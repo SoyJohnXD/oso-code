@@ -108,6 +108,12 @@ const ROWS: readonly Row[] = [
     targets: [{ files: [PARALLEL], tokens: ["launch-token", "green_slice", "wave start"] }],
   },
   {
+    contract: "plan sizes its explorers to the terrain and confirms a light explorer's absence claim",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["Zero explorers only when a prior code map covers the terrain", "a mock alone never counts", "confirm it with a direct search"] },
+    ],
+  },
+  {
     contract: "plan, quick and debug release the gates with oso-state close",
     targets: [{ files: CLOSING_FLOWS, tokens: ["`oso-state close`"] }],
   },

@@ -59,18 +59,18 @@ Iterate until the operator approves the intent.
 
 ## 2. Surface mapping
 
-Turn the approved intent into a map of what the change touches, built from evidence, not a checklist.
+Map what the approved intent touches from evidence, not a checklist.
 
-1. Launch up to 3 exploration subagents in parallel (your host's explorer), each with a focus derived from the intent, to discover modules, contracts and their consumers, shared state, jobs, data flows.
-2. Generate the surface list from what they return — never recited from a fixed list.
-3. Audit the map against the INVARIANT CORE (§3: Contracts, Architecture, Errors, Verification, Reuse) — each lens covered by a surface, marked N/A with a reason, or revealing a surface exploration missed. Derive further categories from the surfaces, each citing its evidence: infra → rollback, cost, observability; front surfaces (when the change touches one, `_shared/front-surface.md`'s trigger) → accessibility, responsive, state, and that file's absence policy; data-touching → data model, migrations, source of truth; auth/payments → security; user-facing → UX behavior.
-4. Generate the question battery from the map — every question cites the code evidence that motivates it and the consequence of not deciding it.
-5. Prioritize blocking decisions first, feeding Decision rounds at the reference file's per-round cap.
-6. Audit the map against the four rules the rubric puts outside its own judgment contract — the three Hard blockers and the inline-comment debt class. A repo convention in tension with one of them is a battery QUESTION, ranked with its consequence, answered by the operator and recorded — never softened as "the project's own convention."
+1. Zero explorers only when a prior code map covers the terrain (a mock alone never counts); one for a known area; two or three in parallel only for several uncertain areas, each your host's explorer focused by the intent on modules, contracts, consumers, shared state, jobs, data flows. Locating runs on the light or default tier, judging absence or design on strong; the Launching milestone states count, model and why. A light explorer's absence claim: confirm it with a direct search before use.
+2. Derive the surface list from that evidence — never a fixed list.
+3. Audit the map against the INVARIANT CORE (§3: Contracts, Architecture, Errors, Verification, Reuse) — each lens covered by a surface, N/A with a reason, or revealing a missed surface. Derive further categories, each citing evidence: infra → rollback, cost, observability; front surfaces (`_shared/front-surface.md`'s trigger) → accessibility, responsive, state, and that file's absence policy; data-touching → data model, migrations, source of truth; auth/payments → security; user-facing → UX behavior.
+4. Generate the question battery from the map — every question cites its code evidence and its consequence if undecided.
+5. Blocking decisions first, feeding Decision rounds at the reference file's per-round cap.
+6. Audit the map against the four rules outside the rubric's judgment contract — the three Hard blockers and the inline-comment debt class. A repo convention in tension with one is a battery QUESTION, ranked with its consequence, operator-answered and recorded — never softened as "the project's own convention."
 
-Fallback: if exploration surfaces nothing clear, use the INVARIANT CORE as the question generator; only the evidence citation is waived.
+Fallback: if exploration surfaces nothing clear, the INVARIANT CORE generates the questions, waiving only the evidence citation.
 
-Exit: every surface has a battery question or an explicit N/A, and every core lens and derived category is questioned or marked N/A.
+Exit: every surface, core lens and derived category is questioned or marked N/A.
 
 ## 3. Decision rounds
 

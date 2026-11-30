@@ -18,7 +18,7 @@ Where this change runs as a child of the ROADMAP mode's chain, this gate is not 
 
 ## The explorer
 
-§2 step 1's exploration subagents and §6 step 3's diagnosis agent, on the strong-tier `model`, are the built-in `Explore` agent.
+§2 step 1's exploration subagents and §6 step 3's diagnosis agent are the built-in `Explore` agent.
 
 ## Shared-file paths
 
