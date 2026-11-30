@@ -17,6 +17,7 @@ export type LaunchRecord = Readonly<{
   effort: LaunchEffort;
   risk: LaunchRisk;
   change: string | null;
+  session: string | null;
   time: string;
 }>;
 
@@ -25,7 +26,7 @@ export function launchesFileFor(stateFile: string): string {
 }
 
 export function appendLaunch(launchesFile: string, launch: Omit<LaunchRecord, "kind" | "time">): boolean {
-  return appendJsonLine<LaunchRecord>(launchesFile, "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
+  return appendJsonLine<LaunchRecord>(launchesFile, launch.session ?? "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
 }
 
 export function readLaunches(launchesFile: string): readonly LaunchRecord[] {
@@ -40,11 +41,11 @@ export function readLaunches(launchesFile: string): readonly LaunchRecord[] {
 }
 
 function launchOf(fields: Record<string, unknown>): LaunchRecord | undefined {
-  const { kind, slice, model, effort, risk, change, time } = fields;
+  const { kind, slice, model, effort, risk, change, session, time } = fields;
   if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return undefined;
   if (change !== null && typeof change !== "string") return undefined;
   const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
   const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
   if (knownEffort === undefined || knownRisk === undefined) return undefined;
-  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, time };
+  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: typeof session === "string" ? session : null, time };
 }
