@@ -1,8 +1,10 @@
 import { RECORDED_VERDICTS, type RecordedVerdict } from "./grammar.ts";
 import { jsonObjectOf } from "../state/store.ts";
+import { LAUNCH_RISKS, type LaunchRecord, type LaunchRisk } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
+  isRecheckPass,
   isVerifierRecord,
   type Marker,
   newestArmingOf,
@@ -22,6 +24,15 @@ export type GreensRead =
   | Readonly<{ kind: "omitted"; reason: string }>;
 
 export type ModelVerdicts = Readonly<{ model: string | null } & Record<RecordedVerdict, number>>;
+
+export type ApplierRow = Readonly<{
+  risk: LaunchRisk | null;
+  model: string | null;
+  slices: number;
+  first_fail_slices: number;
+  first_fail_rate_percent: number;
+  rounds_per_slice: RoundsSummary | null;
+}>;
 
 export type ActiveSlice = Readonly<{
   slice: string;
@@ -56,13 +67,20 @@ export type VerdictMetrics = Readonly<{
   escapes: Escapes;
   recommendation: string;
   escalated_slices: number;
+  recheck_closed_slices: number;
   verdicts_by_model: readonly ModelVerdicts[];
+  applier_models: readonly ApplierRow[];
   malformed: number;
   skipped_lines: number;
   unreceipted_greens: Readonly<{ count: number }> | Readonly<{ omitted: string }>;
 }>;
 
-export function verdictMetrics(log: VerdictLog, greensRead: GreensRead, armedSlice: string | null): VerdictMetrics {
+export function verdictMetrics(
+  log: VerdictLog,
+  greensRead: GreensRead,
+  armedSlice: string | null,
+  launches: readonly LaunchRecord[],
+): VerdictMetrics {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming
     .map((arming) => arming.filter(isVerifierRecord))
@@ -87,7 +105,9 @@ export function verdictMetrics(log: VerdictLog, greensRead: GreensRead, armedSli
     escapes,
     recommendation: recommendationOf(batched, solo, escapes),
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
+    recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
+    applier_models: applierRowsOf(applierOutcomesOf(everyArming, armMarkers, launches)),
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens:
@@ -119,7 +139,9 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["first-fail rate", [firstFailRateText(metrics)]],
     ["rounds per slice", [roundsText(metrics)]],
     ["escalated slices", [String(metrics.escalated_slices)]],
+    ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
+    ["applier models", applierRowsText(metrics.applier_models)],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
@@ -136,7 +158,7 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     .join("");
 }
 
-const INTEGRATION_RED = "integration-red";
+export const INTEGRATION_RED = "integration-red";
 
 const MIN_BATCHED_SLICES = 20;
 
@@ -294,6 +316,70 @@ function zeroCounts(): Record<RecordedVerdict, number> {
   return Object.fromEntries(RECORDED_VERDICTS.map((verdict) => [verdict, 0])) as Record<RecordedVerdict, number>;
 }
 
+type ApplierOutcome = Readonly<{
+  risk: LaunchRisk | null;
+  model: string | null;
+  verdict: RecordedVerdict;
+  rounds: number;
+}>;
+
+function applierOutcomesOf(
+  everyArming: readonly (readonly VerdictLogEntry[])[],
+  armMarkers: readonly Marker[],
+  launches: readonly LaunchRecord[],
+): ApplierOutcome[] {
+  return everyArming.flatMap((arming, index) => {
+    const rounds = arming.filter(isVerifierRecord);
+    const first = rounds[0];
+    if (first === undefined) return [];
+    const launch = launchOfFirstVerdict(launches, armMarkers[index]!, first);
+    return [{ risk: launch?.risk ?? null, model: launch?.model ?? null, verdict: first.verdict, rounds: rounds.length }];
+  });
+}
+
+function launchOfFirstVerdict(launches: readonly LaunchRecord[], armed: Marker, first: VerdictRecord): LaunchRecord | undefined {
+  const armedAt = Date.parse(armed.time);
+  const verdictAt = Date.parse(first.time);
+  return launches
+    .filter((launch) => launch.slice === armed.slice && armedAt <= Date.parse(launch.time) && Date.parse(launch.time) <= verdictAt)
+    .at(-1);
+}
+
+type ApplierGroup = {
+  risk: LaunchRisk | null;
+  model: string | null;
+  verdicts: RecordedVerdict[];
+  rounds: number[];
+};
+
+function applierRowsOf(outcomes: readonly ApplierOutcome[]): ApplierRow[] {
+  const groups: ApplierGroup[] = [];
+  for (const { risk, model, verdict, rounds } of outcomes) {
+    const existing = groups.find((group) => group.risk === risk && group.model === model);
+    const group = existing ?? { risk, model, verdicts: [], rounds: [] };
+    if (existing === undefined) groups.push(group);
+    group.verdicts.push(verdict);
+    group.rounds.push(rounds);
+  }
+  return groups.map(applierRowOf).sort((left, right) => bandRank(left.risk) - bandRank(right.risk));
+}
+
+function applierRowOf({ risk, model, verdicts, rounds }: ApplierGroup): ApplierRow {
+  const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
+  return {
+    risk,
+    model,
+    slices: verdicts.length,
+    first_fail_slices: firstFails,
+    first_fail_rate_percent: oneDecimal((firstFails * 100) / verdicts.length),
+    rounds_per_slice: roundsSummary(rounds),
+  };
+}
+
+function bandRank(risk: LaunchRisk | null): number {
+  return risk === null ? LAUNCH_RISKS.length : LAUNCH_RISKS.indexOf(risk);
+}
+
 function unreceiptedGreenCount(entries: readonly VerdictLogEntry[], greens: readonly UnreceiptedGreen[]): number {
   const armingSessions = new Set(
     entries.filter((entry) => isMarkerOf("arm", entry)).map((marker) => marker.session),
@@ -341,6 +427,16 @@ function modelRowsText(models: readonly ModelVerdicts[]): string[] {
   return models.map((counts) => {
     const tally = RECORDED_VERDICTS.map((verdict) => `${verdict} ${counts[verdict]}`).join(", ");
     return `${counts.model ?? "unknown"}: ${tally}`;
+  });
+}
+
+function applierRowsText(rows: readonly ApplierRow[]): string[] {
+  if (rows.length === 0) return ["none"];
+  return rows.map((row) => {
+    const applier = row.risk === null || row.model === null ? "unregistered" : `risk ${row.risk}, ${row.model}`;
+    const rate = `${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices})`;
+    const rounds = row.rounds_per_slice;
+    return `${applier}: ${rate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
   });
 }
 

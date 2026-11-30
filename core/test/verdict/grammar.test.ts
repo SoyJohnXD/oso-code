@@ -118,3 +118,58 @@ test("reads the launch token line and none when the report carries no token", ()
   assert.equal(readLaunchToken("slice: s1\nverdict: pass"), undefined);
   assert.equal(readLaunchToken("token: w1:batch\nslice: s1\nverdict: pass"), undefined);
 });
+
+const FAIL_WITH_RECHECKS = [
+  "verdict: fail",
+  "evidence:",
+  "  - cmd: npm test  exit: 1  result: 1 fail",
+  "findings:",
+  "  - a.ts:3 — the debug log stays",
+  "    recheck: ! rg -n 'console.log' a.ts",
+  "  - b.ts:9 — the name reads as a generic",
+  "rechecks:",
+  "  - recheck: npm test",
+  "  - recheck: npm run typecheck",
+].join("\n");
+
+test("a finding keeps its recheck command and the bar rechecks are kept apart from the findings", () => {
+  assert.deepEqual(readVerdictShape(FAIL_WITH_RECHECKS), {
+    verdict: "fail",
+    verdict_shape: "valid",
+    findings: [
+      { finding: "a.ts:3 — the debug log stays", recheck: "! rg -n 'console.log' a.ts" },
+      { finding: "b.ts:9 — the name reads as a generic" },
+    ],
+    bar_rechecks: ["npm test", "npm run typecheck"],
+  });
+});
+
+test("an empty recheck line makes the report malformed", () => {
+  const report = "verdict: fail\nfindings:\n  - a.ts:3 — the debug log stays\n    recheck:   \n";
+  assert.deepEqual(readVerdictShape(report), { verdict: "none", verdict_shape: "malformed" });
+});
+
+test("a finding carrying two recheck lines makes the report malformed", () => {
+  const report = "verdict: fail\nfindings:\n  - a.ts:3 — x\n    recheck: true\n    recheck: false\n";
+  assert.deepEqual(readVerdictShape(report), { verdict: "none", verdict_shape: "malformed" });
+});
+
+test("an unindented recheck line inside the findings makes the report malformed instead of ending the findings", () => {
+  const report =
+    "verdict: fail\nfindings:\n- a.ts:1 — x\nrecheck: ! rg -n foo a.ts\n- b.ts:2 — y\n  recheck: true\nrechecks:\n- recheck: npm test\n";
+  assert.deepEqual(readVerdictShape(report), { verdict: "none", verdict_shape: "malformed" });
+});
+
+test("a batch block keeps its own findings and rechecks", () => {
+  const [, failed] = readSliceBlocks(`slice: s1\nverdict: pass\nslice: s2\n${FAIL_WITH_RECHECKS}\n`);
+  assert.deepEqual(failed, {
+    slice: "s2",
+    verdict: "fail",
+    verdict_shape: "valid",
+    findings: [
+      { finding: "a.ts:3 — the debug log stays", recheck: "! rg -n 'console.log' a.ts" },
+      { finding: "b.ts:9 — the name reads as a generic" },
+    ],
+    bar_rechecks: ["npm test", "npm run typecheck"],
+  });
+});

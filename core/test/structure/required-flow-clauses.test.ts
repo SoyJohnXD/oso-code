@@ -30,6 +30,7 @@ const PARALLEL = "plugin/skills/_shared/parallel.md";
 const RUBRIC = "plugin/skills/_shared/rubric.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
+const TRIAGE_FLOWS = ["plugin/skills/triage/SKILL.md", "opencode/skills/oso-triage/SKILL.md"];
 const VERIFIER_CONTRACTS = [VERIFIER_BODY, "plugin/agents/oso-verifier.md", "opencode/agents/oso-verifier.md"];
 
 function contractFiles(roleId: string): string[] {
@@ -91,6 +92,34 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "the Claude binding maps each tier to its alias, routes an applier by its slice's risk, and passes the profile's effort",
+    targets: [
+      {
+        files: ["plugin/skills/_shared/references/claude.md"],
+        tokens: ["`light` → `haiku`", "`default` → `sonnet`", "`strong` → `opus`", "`effort` parameter", "its slice's risk routes to", "never below its applier's"],
+      },
+    ],
+  },
+  {
+    contract: "every applier launch runs on the tier its slice's risk routes to and is registered with its model, effort and risk before it runs",
+    targets: [
+      {
+        files: ["plugin/skills/plan/SKILL.md"],
+        tokens: ["the tier its slice's risk routes to", "`oso-state applier-launch <slice> <model> <effort> <risk>`", "names its model and effort"],
+      },
+      { files: [PARALLEL], tokens: ["its own slice's tier", "`oso-state applier-launch <slice> <model> <effort> <risk>`"] },
+    ],
+  },
+  {
+    contract: "the OpenCode binding names the three applier variants by tier and carries the effort on the model's variant",
+    targets: [
+      {
+        files: ["plugin/skills/_shared/references/opencode.md"],
+        tokens: ["`oso-applier-light`", "`oso-applier`", "`oso-applier-strong`", "`#variant`"],
+      },
+    ],
+  },
+  {
     contract: "work is routed by size and every slice gets its own verifier verdict, fresh and solo where the debug flow or high risk asks for it",
     targets: [
       { files: [REPORTING], tokens: ["one non-trivial file", "mechanical edit of any breadth", "applier agent"] },
@@ -108,6 +137,21 @@ const ROWS: readonly Row[] = [
     targets: [{ files: [PARALLEL], tokens: ["launch-token", "green_slice", "wave start"] }],
   },
   {
+    contract: "plan sizes its explorers to the terrain and confirms a light explorer's absence claim",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["Zero explorers only when a prior code map covers the terrain", "a mock alone never counts", "confirm it with a direct search"] },
+    ],
+  },
+  {
+    contract: "plan builds a mock after intent and before sizing, marks its fidelity for the conformance judge, keeps the operator's viewports and offers the design audit",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["**Front surface — the mock.**", "never re-approved as intent", "**CONTRACT**", "**DIRECTION**, the default", "**Viewports**", "states × viewports matrix", "optional", "record the operator's choice in the ledger"] },
+      { files: ["plugin/skills/debt-sweep/SKILL.md"], tokens: ["fidelity mark", "under DIRECTION"] },
+      { files: ["plugin/skills/plan/references/claude.md"], tokens: ["is an Artifact"] },
+      { files: ["opencode/skills/oso-plan/references/opencode.md"], tokens: ["temporary HTML file outside the repository"] },
+    ],
+  },
+  {
     contract: "plan, quick and debug release the gates with oso-state close",
     targets: [{ files: CLOSING_FLOWS, tokens: ["`oso-state close`"] }],
   },
@@ -117,6 +161,83 @@ const ROWS: readonly Row[] = [
       { files: [RUBRIC], tokens: ["verified builder-inserted annotation in a registered generated output", "no exemption"] },
       { files: [APPLIER_BODY], tokens: ["registered generated-output candidates", "regeneration evidence"] },
       { files: [VERIFIER_BODY], tokens: ["registered generated-output hits separately as candidates"] },
+    ],
+  },
+  {
+    contract: "a declared isolation recipe in the Verification row decides whether a wave's verifications run side by side",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["**Isolation recipe**", "`.env`"] },
+      { files: [PARALLEL], tokens: ["isolation recipe", "shared remote resources", "jumps the queue"] },
+    ],
+  },
+  {
+    contract: "the wave close confirms no worktree or branch of the wave remains and names the result in its closing milestone",
+    targets: [{ files: [PARALLEL], tokens: ["branch --list 'oso/<change>/*'", "closing milestone"] }],
+  },
+  {
+    contract: "orphan worktrees are offered for cleanup, never removed automatically, and their branches are deleted only without force",
+    targets: [
+      { files: [PARALLEL], tokens: ["orphan", "never automatic", "`git branch -d`"] },
+      { files: PLAN_FLOWS, tokens: ["orphan"] },
+    ],
+  },
+  {
+    contract: "a re-verification takes the DELTA shape, whose one declared extra field is the previous verdict's findings",
+    targets: [
+      {
+        files: VERIFIER_CONTRACTS,
+        tokens: ["### A re-verification — the DELTA shape", "`previous_findings`", "the previous verdict's findings verbatim", "never re-judges untouched code"],
+      },
+    ],
+  },
+  {
+    contract: "a mechanical finding carries the verifier's own recheck command and a verdict with any recheck lists its bar commands as rechecks",
+    targets: [{ files: VERIFIER_CONTRACTS, tokens: ["recheck: <command>", "exit 0 means the finding is resolved", "! rg -n '<pattern>' <file>", "rechecks:"] }],
+  },
+  {
+    contract: "a fix round runs one tier up and closes on the recheck verb or a fresh delta verifier at the fixer's tier",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["ONE TIER UP", "`oso-state recheck`", "FRESH DELTA verifier", "`previous_findings`"] },
+      { files: [PARALLEL], tokens: ["ONE TIER UP", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"] },
+    ],
+  },
+  {
+    contract: "the one-slice-at-a-time rule is scoped to sequential execution",
+    targets: [{ files: PLAN_FLOWS, tokens: ["Under SEQUENTIAL, never run two slices at once"] }],
+  },
+  {
+    contract: "after the merge the orchestrator runs the full bar and every slice's regression check by script and records their exit codes as the gate's verdict",
+    targets: [
+      {
+        files: [PARALLEL],
+        tokens: [
+          "YOU run the gate by script on the merged main checkout",
+          "the project's full bar and every wave slice's regression check, none omitted",
+          "their exit codes are the gate's verdict",
+          '`oso-state gate wave-<n> <pass|fail> "<the failing check, or none>"`',
+        ],
+      },
+      { files: contractFiles("oso-integrator"), tokens: ["the orchestrator's scripted gate"] },
+    ],
+  },
+  {
+    contract: "a fresh verifier integration gate runs only when the wave held a high-risk slice",
+    targets: [{ files: [PARALLEL], tokens: ["a fresh `oso-verifier` INTEGRATION gate runs only when the wave held a high-risk slice"] }],
+  },
+  {
+    contract: "a wave touching a front surface adds the orchestrator's visual gate over states and viewports, the operator's own among them",
+    targets: [
+      {
+        files: [PARALLEL],
+        tokens: ["the VISUAL GATE", "the states × viewports matrix", "the operator's own viewports from `oso/preferences`"],
+      },
+    ],
+  },
+  {
+    contract: "triage receives the failing check of the orchestrator's scripted gate",
+    targets: [
+      { files: [PARALLEL], tokens: ["the scripted gate's failing check with its exit code and output verbatim"] },
+      { files: TRIAGE_FLOWS, tokens: ["the orchestrator's scripted gate", "not only from a verifier verdict"] },
     ],
   },
 ];

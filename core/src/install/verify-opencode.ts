@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { JsonParseError, readJsonFile } from "./json.ts";
 import {
+  applierTiersSharingAModel,
   EDIT_CONTROL_BOUNDING_A_REACH,
   editControlDenies,
   EVERY_AGENT_ON_THE_HOST_SESSION_MODEL,
@@ -205,6 +206,7 @@ function checkInstalledTree(report: VerifyReport, input: VerifyOpenCodeInput, tr
     installedAgentModelLine(configFile, input.workingDirectory),
   );
   for (const declared of modelsTheTierCannotRankIn(input.workingDirectory)) report.note(declared);
+  for (const shared of applierTiersOnOneModelIn(configFile, input.workingDirectory)) report.note(shared);
   report.check("nine skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
   report.check("agent contracts installed", "exact", openCodeAgentStatus(input.repositoryRoot, tree.configHome));
   report.check("owned MCP servers closed on every installed agent", "closed", openCodeAgentMcpSurfaceStatus(tree.configHome));
@@ -249,6 +251,18 @@ function installedExternalDirectoryGrants(configFile: string): readonly string[]
 export function modelsTheTierCannotRankIn(workingDirectory: string): readonly string[] {
   const reading = profileForTheRow(workingDirectory);
   return reading.kind === "refused" ? [] : modelOverridesTheTierCannotRank(profileRolesOf(reading.profile));
+}
+
+const TIER_LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+export function applierTiersOnOneModelIn(configFile: string, workingDirectory: string): readonly string[] {
+  const reading = profileForTheRow(workingDirectory);
+  const document = readableConfigDocument(configFile);
+  if (reading.kind === "refused" || document === undefined) return [];
+  const agentModels = openCodeAgentModels(document, profileRolesOf(reading.profile));
+  return applierTiersSharingAModel(agentModels).map(
+    ({ tiers, model }) => `applier tiers ${TIER_LIST.format(tiers)} resolve to the same model ${model}`,
+  );
 }
 
 function noteServersBeyondTheOwnedSet(report: VerifyReport, configFile: string, configHome: string): void {

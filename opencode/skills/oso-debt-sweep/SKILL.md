@@ -67,6 +67,8 @@ Judge the change against the ledger and flag every gap. A trace is executable im
 - **Scope-creep** — work traceable to no decision and no in-scope item.
 - **Partial** — a decision implemented halfway.
 
+Read the ledger's mock fidelity mark: under DIRECTION (the default) a refinement of a mock element is no finding unless it drops the element's intent; under CONTRACT every approved element is an obligation.
+
 When no ledger is provided (direct operator invocation on a branch, or any non-plan flow), report `no ledger provided — conformance axis skipped`, run the debt axis alone, and NEVER fabricate a ledger to judge against.
 
 ## 3. Report

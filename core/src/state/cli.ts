@@ -5,8 +5,11 @@ import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
 import { ereReads } from "../shell/ere.ts";
 import { isSliceId } from "../verdict/grammar.ts";
+import { appendLaunch, LAUNCH_EFFORTS, LAUNCH_RISKS, launchesFileFor, readLaunches } from "../verdict/launch.ts";
 import { greenReceiptOf, type GreenReceipt } from "../verdict/receipt.ts";
+import { recheckSlice } from "../verdict/recheck.ts";
 import {
+  appendJsonLine,
   appendMarker,
   newlyArmedSliceOf,
   readVerdicts,
@@ -25,7 +28,7 @@ import {
   type WaveSlice,
   wavesFileFor,
 } from "../verdict/wave.ts";
-import { type GreensRead, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
+import { type GreensRead, INTEGRATION_RED, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
 import * as store from "./store.ts";
@@ -48,10 +51,13 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
        oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
+       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
+       oso-state --session <id> recheck [slice]
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
+       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -59,10 +65,17 @@ and exits 0 whether or not it found any. comments flags the inline comments the
 diff since <ref> adds; abstractions flags the exports it adds that fewer than
 two use sites reach.
 
+applier-launch records one applier launch of a slice with its model, its effort
+(low, medium, high, xhigh, max or default) and its risk (low, high or none), so
+report can cross each slice's first verdict with the model that built it. The
+launch records the session --session names, or none without it. Any other
+argument list is refused with this usage.
+
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
-rate, rounds per slice, escalated slices, verdicts by model, malformed reports
-and unreceipted greens; --json prints the same fields as one JSON object.
+rate, rounds per slice, escalated slices, verdicts by model, applier models by
+risk band, malformed reports, unreceipted greens and the slices a recheck-pass
+closed; --json prints the same fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
@@ -71,7 +84,14 @@ takes the id of one of the wave's slices instead.
 wave start records a wave's slices with their risk and arms each of them, so its
 rounds are counted per slice. launch-token registers the slices one verifier
 launch covers and is refused for an id outside the wave, a batch of more than 3
-slices or a batch holding a high-risk slice.
+slices or a batch holding a high-risk slice. gate records the verdict of a
+started wave's scripted integration gate with the check that failed, or none
+when it passed, and logs a failing one as an integration red.
+
+recheck runs the recheck commands of the armed slice's newest fail verdict in
+that slice's worktree and records a recheck-pass only when every one exits 0;
+it is refused when a finding carries no recheck, and inside a started wave it
+takes the id of one of the wave's slices.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -99,7 +119,7 @@ export function main(argv: readonly string[]): number {
 
 function verbOf(argv: readonly string[]): string {
   const first = argv[0];
-  if (first === "journal" || first === "scan" || first === "report") return first;
+  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch") return first;
   return argv[2] ?? "";
 }
 
@@ -150,6 +170,7 @@ function dispatch(argv: readonly string[]): number {
   if (first === "journal") return runJournal(argv.slice(1));
   if (first === "scan") return dispatchScan(argv.slice(1));
   if (first === "report") return runReport(argv.slice(1));
+  if (first === "applier-launch") return runApplierLaunch(null, argv.slice(1));
   if (first !== "--session") throw new UsageError();
 
   const sessionId = sanitizeSession(argv[1] ?? "");
@@ -192,6 +213,12 @@ function dispatch(argv: readonly string[]): number {
       return runWave(sessionId, remaining);
     case "launch-token":
       return runLaunchToken(sessionId, remaining);
+    case "gate":
+      return runGate(sessionId, remaining);
+    case "recheck":
+      return runRecheck(sessionId, remaining);
+    case "applier-launch":
+      return runApplierLaunch(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -263,19 +290,43 @@ function runMark(sessionId: string, remaining: readonly string[]): number {
   const mark = SLICE_MARKS.find((value) => value === word);
   if (mark === undefined) throw new RefusedError("mark", `${word} is not one of ${SLICE_MARKS.join(", ")}`);
   const stateFile = store.stateFileFor(process.cwd());
-  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, mark, waveSlice);
+  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, `mark ${mark}`, waveSlice);
   if (slice === null) throw new RefusedError(`mark ${mark}`, "no slice is armed");
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   appendMarker(verdictsFileFor(stateFile), { kind: mark, slice, session: sessionId, change });
   return 0;
 }
 
-function sliceOfArmedWave(stateFile: string, mark: string, slice: string): string {
+function sliceOfArmedWave(stateFile: string, verb: string, slice: string): string {
   const wave = newestWave(readWaveLog(wavesFileFor(stateFile)));
   if (wave === undefined || !wave.slices.some((member) => member.slice === slice)) {
-    throw new RefusedError(`mark ${mark}`, `slice ${slice} is not in the armed wave`);
+    throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
   }
   return slice;
+}
+
+function runRecheck(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 1) throw new UsageError();
+  const [waveSlice] = remaining;
+  const stateFile = store.stateFileFor(process.cwd());
+  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, "recheck", waveSlice);
+  if (slice === null) throw new RefusedError("recheck", "no slice is armed");
+  const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  const outcome = recheckSlice({
+    cwd: process.cwd(),
+    verdictsFile: verdictsFileFor(stateFile),
+    session: sessionId,
+    change,
+    slice,
+    inWave: waveSlice !== undefined,
+  });
+  if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
+  if (outcome.kind === "failed") {
+    process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}\n`).join(""));
+    return 1;
+  }
+  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded\n`);
+  return 0;
 }
 
 function runWave(sessionId: string, remaining: readonly string[]): number {
@@ -336,11 +387,71 @@ function runLaunchToken(sessionId: string, remaining: readonly string[]): number
   });
 }
 
+function runGate(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length !== 3) throw new UsageError();
+  const [wave, word, check] = remaining as [string, string, string];
+  const verdict = GATE_VERDICTS.find((value) => value === word);
+  if (verdict === undefined) throw new RefusedError("gate", `${word} is not pass or fail`);
+  if (verdict === "pass" && check !== NO_FAILING_CHECK) {
+    throw new RefusedError("gate", `a passing gate names no failing check, only ${NO_FAILING_CHECK}`);
+  }
+  if (verdict === "fail" && (check === NO_FAILING_CHECK || check === "")) {
+    throw new RefusedError("gate", "a failing gate names the check that failed");
+  }
+  const failingCheck = verdict === "fail" ? check : null;
+  const stateFile = store.stateFileFor(process.cwd());
+  mkdirSync(store.stateRootDirectory(), { recursive: true });
+  return store.withLock(stateFile, sessionId, () => {
+    const wavesFile = wavesFileFor(stateFile);
+    if (newestWaveNamed(readWaveLog(wavesFile), wave) === undefined) throw new RefusedError("gate", `no ${wave} was started`);
+    const written = appendJsonLine(wavesFile, sessionId, () => ({
+      kind: "gate",
+      wave,
+      verdict,
+      check: failingCheck,
+      session: sessionId,
+      time: store.isoTimestamp(),
+    }));
+    if (!written) {
+      throw new RefusedError("gate", "the gate verdict could not be written");
+    }
+    if (failingCheck !== null) store.logEvent({ event: INTEGRATION_RED, session: sessionId, command: failingCheck });
+    return 0;
+  });
+}
+
+const GATE_VERDICTS = ["pass", "fail"] as const;
+
+const NO_FAILING_CHECK = "none";
+
+function runApplierLaunch(session: string | null, remaining: readonly string[]): number {
+  const [slice, model, effort, risk, ...rest] = remaining;
+  if (rest.length > 0 || slice === undefined || model === undefined || effort === undefined || risk === undefined) {
+    throw new UsageError();
+  }
+  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
+  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
+  if (!isSliceId(slice) || !store.isModelToken(model) || knownEffort === undefined || knownRisk === undefined) {
+    throw new UsageError();
+  }
+  const stateFile = store.stateFileFor(process.cwd());
+  const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change, session })) {
+    throw new RefusedError("applier-launch", "the launch could not be written");
+  }
+  return 0;
+}
+
 function runReport(remaining: readonly string[]): number {
   const [flag, ...rest] = remaining;
   if (rest.length > 0 || (flag !== undefined && flag !== "--json")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
-  const metrics = verdictMetrics(readVerdicts(verdictsFileFor(stateFile)), readGreens(), activeSliceIn(stateFile));
+  const metrics = verdictMetrics(
+    readVerdicts(verdictsFileFor(stateFile)),
+    readGreens(),
+    activeSliceIn(stateFile),
+    readLaunches(launchesFileFor(stateFile)),
+  );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}\n` : renderReportTable(metrics));
   return 0;
 }

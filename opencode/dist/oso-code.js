@@ -356,6 +356,7 @@ var GatesOwnedElsewhereError = class extends Error {
 };
 var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
+var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
 var TOKEN_MAX_LENGTH = 128;
 var LOCK_STALE_SECONDS = 30;
 var LOCK_MAX_TRIES = 200;
@@ -410,9 +411,15 @@ function sessionRunEntryOf(stateFile, sessionId, entry) {
 function denyPatternsFileFor(stateFile) {
   return path.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
 }
+function profileFileFor(stateFile) {
+  return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
+}
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function isNameToken(value) {
   return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
+}
+function isModelToken(value) {
+  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && MODEL_TOKEN_PATTERN.test(value);
 }
 function stateRecords(content, key) {
   const prefix = `${key}=`;
@@ -927,6 +934,56 @@ import path7 from "node:path";
 
 // core/src/prose/routes.ts
 var VERIFIER_AGENT = "oso-verifier";
+var APPLIER_AGENT_BY_TIER = {
+  light: "oso-applier-light",
+  default: "oso-applier",
+  strong: "oso-applier-strong"
+};
+var APPLIER_ROLE = {
+  id: APPLIER_AGENT_BY_TIER.default,
+  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+};
+var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
+  id: APPLIER_AGENT_BY_TIER[tier],
+  sharesBodyOf: APPLIER_ROLE.id,
+  claude: null,
+  opencode: { ...APPLIER_ROLE.opencode, description: `The ${APPLIER_ROLE.id} on the ${tier} tier's model; not for direct use.` }
+}));
+var AGENT_ROLES = [
+  APPLIER_ROLE,
+  ...APPLIER_TIER_VARIANTS,
+  {
+    id: VERIFIER_AGENT,
+    claude: { description: "Independently verifies one implemented slice \u2014 or one merged wave at its integration gate \u2014 against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /plan and /debug orchestrators after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-integrator",
+    claude: { description: "Merges one wave of green, committed slice branches into the main checkout, then tears down their worktrees and deletes those branches. Never resolves a conflict, never judges. Launched by the /plan orchestrator \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Bash"] },
+    opencode: { description: "Merges one wave of green committed slice branches into the main checkout, then removes their worktrees and deletes their branches. Never resolves conflicts and never judges.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-debt-sweep",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
+  },
+  {
+    id: "oso-doubt-pass",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the doubt-pass skill: attacks a candidate ledger using only intent, surface map, and bare decisions, and never edits.", denies: ["glob", "grep", "edit", "shell", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-security-reviewer",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the security-pass skill: reviews the supplied change surface as a judge and never edits, commits, or asks back.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-triage",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the triage skill: establishes read-only attribution for one red plan-wave check and never diagnoses or fixes beyond it.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  }
+];
 
 // core/src/verdict/grammar.ts
 var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
@@ -946,9 +1003,44 @@ function parseAgentVerdict(text) {
   }
   return parsed;
 }
+var MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" };
 function readVerdictShape(text) {
   const { verdict } = parseAgentVerdict(text);
-  return verdict === void 0 ? { verdict: "none", verdict_shape: "malformed" } : { verdict, verdict_shape: "valid" };
+  const rechecks = readRechecks(text);
+  if (verdict === void 0 || rechecks === void 0) return MALFORMED_READING;
+  return { verdict, verdict_shape: "valid", ...rechecks };
+}
+var SECTION_LINE = /^([A-Za-z_]+)\s*:/;
+var FINDING_LINE = /^\s*-\s+(.*?)\s*$/;
+var RECHECK_LINE = /^\s*(?:-\s+)?recheck\s*:(.*)$/i;
+function readRechecks(text) {
+  const findings = [];
+  const barRechecks = [];
+  let section;
+  for (const line of text.split(/\r?\n/).map(classifyLine)) {
+    if (line.kind === "malformed") return void 0;
+    if (line.kind === "section") section = line.section;
+    else if (line.kind === "finding" && section === "findings") findings.push({ finding: line.text });
+    else if (line.kind === "recheck" && section === "rechecks") barRechecks.push(line.command);
+    else if (line.kind === "recheck" && section === "findings") {
+      const owner = findings.at(-1);
+      if (owner === void 0 || owner.recheck !== void 0) return void 0;
+      owner.recheck = line.command;
+    }
+  }
+  return {
+    ...findings.length === 0 ? {} : { findings },
+    ...barRechecks.length === 0 ? {} : { bar_rechecks: barRechecks }
+  };
+}
+function classifyLine(line) {
+  const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
+  if (key === "recheck") return { kind: "malformed" };
+  if (key !== void 0) return { kind: "section", section: key === "findings" || key === "rechecks" ? key : void 0 };
+  const command = line.match(RECHECK_LINE)?.[1]?.trim();
+  if (command !== void 0) return command === "" ? { kind: "malformed" } : { kind: "recheck", command };
+  const finding = line.match(FINDING_LINE)?.[1];
+  return finding === void 0 ? { kind: "other" } : { kind: "finding", text: finding };
 }
 var SLICE_LINE = /^\s*slice\s*:\s*(.*?)\s*$/i;
 var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
@@ -993,6 +1085,7 @@ var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var RISK_HIGH_DISCARDED = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
 var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var RECHECK_PASS = "recheck-pass";
 function verdictsFileFor(stateFile) {
   return path4.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
 }
@@ -1011,7 +1104,9 @@ function appendVerdict(verdictsFile, capture) {
       verdict: capture.verdict,
       verdict_shape: capture.verdict_shape,
       escalated: arming.some((entry) => isMarkerOf("escalated", entry)),
-      ...capture.batch === void 0 ? {} : { batch: capture.batch }
+      ...capture.batch === void 0 ? {} : { batch: capture.batch },
+      ...capture.findings === void 0 ? {} : { findings: capture.findings },
+      ...capture.bar_rechecks === void 0 ? {} : { bar_rechecks: capture.bar_rechecks }
     };
   });
 }
@@ -1076,6 +1171,7 @@ function appendJsonLine(jsonlFile, session, lineOf) {
 function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
   if (parsed === void 0) return void 0;
+  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
   if ("kind" in parsed) return markerOf(parsed);
   return verdictRecordOf(parsed);
 }
@@ -1086,8 +1182,15 @@ function markerOf(fields) {
   if (wave !== void 0 && !isText(wave)) return void 0;
   return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
 }
+function recheckPassOf(fields) {
+  const { slice, session, change, verdict_attempt, time } = fields;
+  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (typeof verdict_attempt !== "number") return void 0;
+  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
+}
 function verdictRecordOf(fields) {
   const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
+  const { findings, bar_rechecks } = fields;
   if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
   if (!isHostName(host) || typeof attempt !== "number") return void 0;
   if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
@@ -1095,6 +1198,8 @@ function verdictRecordOf(fields) {
   const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
   if (recorded === void 0 || shape === void 0) return void 0;
   if (batch !== void 0 && typeof batch !== "number") return void 0;
+  if (findings !== void 0 && !isFindingList(findings)) return void 0;
+  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
   return {
     time,
     host,
@@ -1107,8 +1212,21 @@ function verdictRecordOf(fields) {
     verdict: recorded,
     verdict_shape: shape,
     escalated,
-    ...batch === void 0 ? {} : { batch }
+    ...batch === void 0 ? {} : { batch },
+    ...findings === void 0 ? {} : { findings },
+    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
   };
+}
+function isFindingList(value) {
+  return Array.isArray(value) && value.every(isFinding);
+}
+function isFinding(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { finding, recheck } = value;
+  return isText(finding) && (recheck === void 0 || isCommand(recheck));
+}
+function isCommand(value) {
+  return isText(value) && value.trim() !== "";
 }
 var HOST_NAMES = { claude: true, opencode: true };
 function isHostName(value) {
@@ -1165,7 +1283,6 @@ function tokenOf(fields) {
 
 // core/src/verdict/capture.ts
 var VERDICT_BLOCK_REJECTED = "verdict-block-rejected";
-var MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" };
 function isVerifierAgent(agentType) {
   return agentType === VERIFIER_AGENT || agentType.endsWith(`:${VERIFIER_AGENT}`);
 }
@@ -1227,7 +1344,7 @@ function discardsHighRisk(block, token) {
   return block?.verdict_shape === "valid" && block.highRisk === true && isBatchSize(token.slices.length);
 }
 function tokenRecordOf(base, token, block) {
-  const reading = block?.verdict_shape === "valid" ? { verdict: block.verdict, verdict_shape: "valid" } : MALFORMED_READING;
+  const reading = block?.verdict_shape === "valid" ? { verdict: block.verdict, verdict_shape: "valid", findings: block.findings, bar_rechecks: block.bar_rechecks } : MALFORMED_READING;
   return { ...base, ...reading, batch: token.slices.length };
 }
 
@@ -4081,8 +4198,9 @@ var EDIT_CONTROL_BOUNDING_A_REACH = `edit denied on ${EDIT_RULES_THE_HOST_RESOLV
 ).map((rule) => rule.pattern).join(" ")}`;
 var PATH_SEPARATOR = "/";
 var SURFACE_AT_ANY_DEPTH_PREFIX = "**/";
+var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
-  applier: ["oso-applier"],
+  applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
   verifier: [VERIFIER_AGENT],
   judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"]
 };
@@ -4644,6 +4762,137 @@ function explainedCause(cause) {
   if (cause === void 0) return "";
   return `oso-code: cause: ${cause instanceof Error ? cause.message : String(cause)}
 `;
+}
+
+// core/src/verdict/launch.ts
+var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
+
+// core/src/install/profile.ts
+var TIERS = ["light", "default", "strong"];
+var PROFILE_NAMES = ["normal", "strong", "custom"];
+var EFFORTS = LAUNCH_EFFORTS.filter((effort) => effort !== "default");
+var PROFILE_NAME_RECORD = "model_profile";
+var TIER_RANK = { light: 0, default: 1, strong: 2 };
+var FORKED_JUDGES_FLOOR = "strong";
+var NORMAL_APPLIER_TIER_BY_RISK = { low: "light", high: "strong" };
+var ProfileMirrorRefusedError = class extends Error {
+  constructor(mirror, reason) {
+    super(`the profile mirror at ${mirror} is refused: ${reason}`);
+    this.name = "ProfileMirrorRefusedError";
+  }
+};
+function readProfile(workingDirectory) {
+  const mirror = mirrorFor(workingDirectory);
+  const read = readStateFile(mirror.file);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(mirror.file, read.cause);
+  if (read.kind === "absent") return { kind: "unmirrored", mirror };
+  const name = profileNameOfMirror(mirror.file, read.content);
+  return { kind: "mirrored", mirror, content: read.content, name, roles: roleChoicesOfMirror(mirror.file, read.content) };
+}
+function launchTiersFor(profile, risk) {
+  const applier = applierTierFor(profile, risk);
+  return { applier, verifier: higherTier(profile.roles.verifier.tier, applier) };
+}
+function applierTierFor(profile, risk) {
+  if (profile.name !== "normal" || risk === void 0) return profile.roles.applier.tier;
+  return NORMAL_APPLIER_TIER_BY_RISK[risk];
+}
+function higherTier(first, second) {
+  return TIER_RANK[first] < TIER_RANK[second] ? second : first;
+}
+function mirrorFor(workingDirectory) {
+  const stateFile = stateFileFor(workingDirectory);
+  return { file: profileFileFor(stateFile), repository: repositoryIdentityFor(workingDirectory), digest: repositoryIdFor(stateFile) };
+}
+function profileNameOfMirror(mirror, content) {
+  const declared = requiredRecordOf(mirror, content, PROFILE_NAME_RECORD);
+  if (!isProfileName(declared)) {
+    const names = PROFILE_NAMES.join(", ");
+    throw new ProfileMirrorRefusedError(mirror, `${PROFILE_NAME_RECORD}=${declared} names no profile \u2014 the names are ${names}`);
+  }
+  return declared;
+}
+function roleChoicesOfMirror(mirror, content) {
+  const choiceOf = (role) => ({
+    tier: tierOfMirror(mirror, content, role),
+    model: modelOfMirror(mirror, content, role),
+    effort: effortOfMirror(mirror, content, role)
+  });
+  const chosen = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
+  const breach = tierFloorBreachOf(chosen);
+  if (breach !== void 0) {
+    throw new ProfileMirrorRefusedError(mirror, `${breach.reason} \u2014 ${tierRecord(breach.role)}=${breach.floor} would have passed`);
+  }
+  return chosen;
+}
+function tierOfMirror(mirror, content, role) {
+  const key = tierRecord(role);
+  const declared = requiredRecordOf(mirror, content, key);
+  if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier \u2014 the tiers are ${TIERS.join(", ")}`);
+  return declared;
+}
+function modelOfMirror(mirror, content, role) {
+  const key = modelRecord(role);
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === void 0) return void 0;
+  if (!isModelToken(declared)) {
+    throw new ProfileMirrorRefusedError(mirror, `${key}=${JSON.stringify(declared)} names no model \u2014 ${MODEL_TOKEN_SHAPE} would have passed`);
+  }
+  return declared;
+}
+function effortOfMirror(mirror, content, role) {
+  const key = effortRecord(role);
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === void 0) return void 0;
+  if (!isEffort(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} ${NAMES_NO_EFFORT}`);
+  return declared;
+}
+function soleRecordOf(mirror, content, key) {
+  const records = stateRecords(content, key);
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  return records[0];
+}
+function requiredRecordOf(mirror, content, key) {
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === void 0) throw soleRecordRefusal(mirror, key, 0);
+  return declared;
+}
+function soleRecordRefusal(mirror, key, records) {
+  const found = records === 0 ? `${key} names no record` : `${key} names ${records} records`;
+  return new ProfileMirrorRefusedError(mirror, `${found} \u2014 exactly one ${key}= record would have passed`);
+}
+function tierFloorBreachOf(chosen) {
+  const { applier, verifier, judges } = chosen;
+  if (applier !== void 0 && verifier !== void 0 && TIER_RANK[verifier.tier] < TIER_RANK[applier.tier]) {
+    return { reason: `the verifier tier ${verifier.tier} is below the applier tier ${applier.tier}`, role: "verifier", floor: applier.tier };
+  }
+  if (judges !== void 0 && TIER_RANK[judges.tier] < TIER_RANK[FORKED_JUDGES_FLOOR]) {
+    return {
+      reason: `the judges tier ${judges.tier} is below the ${FORKED_JUDGES_FLOOR} tier the forked judges hold`,
+      role: "judges",
+      floor: FORKED_JUDGES_FLOOR
+    };
+  }
+  return void 0;
+}
+var NAMES_NO_EFFORT = `names no effort \u2014 the efforts are ${EFFORTS.join(", ")}`;
+function tierRecord(role) {
+  return `${role}.tier`;
+}
+function modelRecord(role) {
+  return `${role}.model`;
+}
+function effortRecord(role) {
+  return `${role}.effort`;
+}
+function isProfileName(value) {
+  return PROFILE_NAMES.includes(value);
+}
+function isTier(value) {
+  return TIERS.includes(value);
+}
+function isEffort(value) {
+  return EFFORTS.includes(value);
 }
 
 // core/src/state/plan.ts
@@ -5380,23 +5629,20 @@ function isBatch(launch) {
 function childDirectory(launch, projectDirectory) {
   return isBatch(launch) ? projectDirectory : launch.worktree;
 }
-var HOST_AGENT = {
-  applier: "oso-applier",
-  verifier: VERIFIER_AGENT
-};
 async function pinChildSession(launch, projectCommonDir, request) {
   const directory = childDirectory(launch, request.projectDirectory);
   const rejection = launchRejection(launch, projectCommonDir);
   if (rejection !== void 0) {
     return { state: "unpinnable", launch, reason: rejection };
   }
+  const hostAgent = isBatch(launch) ? VERIFIER_AGENT : launch.hostAgent;
   try {
     const session = await withinBound(
       () => request.transport.create({
         directory,
-        title: `${HOST_AGENT[launch.agent]} in ${directory}`,
+        title: `${hostAgent} in ${directory}`,
         parentSessionID: request.parentSessionID,
-        hostAgent: HOST_AGENT[launch.agent]
+        hostAgent
       }),
       request.timeoutMs
     );
@@ -6311,6 +6557,10 @@ function waveTool(host) {
                 type: "string",
                 description: "The applier's proof, scan, and decisions_used report blocks for the slice this child verifies, verbatim and alone \u2014 a verifier child's field, which an applier child offered it comes back blocked for."
               },
+              slice: {
+                type: "string",
+                description: "The slice an applier child builds. Its risk in the armed wave picks the applier's tier, and so its variant agent; without it the child runs on the default tier."
+              },
               packets: {
                 type: "array",
                 description: "A verifier child's batch: up to 3 slice packets, in place of worktree and applier_proof. The child runs pinned to the project directory and each packet's worktree and applier_proof reach it.",
@@ -6343,7 +6593,7 @@ function waveTool(host) {
         throw new Error(`oso_wave must run inside a git repository, and ${projectDirectory} is not one`);
       }
       const results = await runWave({
-        launches: parseLaunches(input),
+        launches: parseLaunches(input, projectDirectory),
         transport: pinnedSessionTransport(host.session),
         projectDirectory,
         parentSessionID: call.sessionID,
@@ -6356,7 +6606,7 @@ function waveTool(host) {
     }
   };
 }
-function parseLaunches(args) {
+function parseLaunches(args, projectDirectory) {
   const children = args?.children;
   if (!Array.isArray(children) || children.length === 0) {
     throw new Error("oso_wave needs a children array carrying at least one child");
@@ -6364,11 +6614,28 @@ function parseLaunches(args) {
   if (children.length > MAX_WAVE_CHILDREN) {
     throw new Error(`oso_wave runs at most ${MAX_WAVE_CHILDREN} children per call, and this call carries ${children.length}`);
   }
-  return children.map(parseLaunch);
+  return children.map((child, index) => parseLaunch(child, index, projectDirectory));
 }
-function parseLaunch(child, index) {
+function applierAgentFor(projectDirectory, slice) {
+  const reading = readProfile(projectDirectory);
+  if (reading.kind === "unmirrored") {
+    return APPLIER_AGENT_BY_TIER.default;
+  }
+  return APPLIER_AGENT_BY_TIER[launchTiersFor(reading, recordedRiskOf(projectDirectory, slice)).applier];
+}
+function recordedRiskOf(projectDirectory, slice) {
+  if (slice === void 0) {
+    return void 0;
+  }
+  const wave = readWaveLog(wavesFileFor(stateFileFor(projectDirectory))).waves.filter((record) => record.slices.some((member) => member.slice === slice)).at(-1);
+  return wave?.slices.find((member) => member.slice === slice)?.risk;
+}
+function parseLaunch(child, index, projectDirectory) {
   const record = typeof child === "object" && child !== null ? child : {};
-  const { worktree, agent, prompt, applier_proof: applierProof, packets } = record;
+  const { worktree, agent, prompt, applier_proof: applierProof, packets, slice } = record;
+  if (slice !== void 0 && agent !== "applier") {
+    throw new Error(`oso_wave child ${index} names a slice, which only an applier child may`);
+  }
   if (packets !== void 0) {
     return parseBatchLaunch(record, index);
   }
@@ -6384,7 +6651,11 @@ function parseLaunch(child, index) {
   if (applierProof !== void 0 && (typeof applierProof !== "string" || applierProof === "")) {
     throw new Error(`oso_wave child ${index} needs applier_proof as the applier's three report blocks, not ${JSON.stringify(applierProof)}`);
   }
-  return { worktree, agent, prompt, applierProof };
+  if (slice !== void 0 && (typeof slice !== "string" || !isSliceId(slice))) {
+    throw new Error(`oso_wave child ${index} needs a slice id matching the slice id rule, not ${JSON.stringify(slice)}`);
+  }
+  const hostAgent = agent === "applier" ? applierAgentFor(projectDirectory, slice) : VERIFIER_AGENT;
+  return { worktree, agent, hostAgent, prompt, applierProof };
 }
 function parseBatchLaunch(record, index) {
   const { worktree, agent, prompt, applier_proof: applierProof, packets } = record;

@@ -143,6 +143,15 @@ describe("the verdict record writer", () => {
     assert.equal(log.skippedLines, 1);
   });
 
+  test("a fail's findings with their recheck commands and its bar rechecks read back with the record", () => {
+    const findings = [{ finding: "a.ts:3 — the debug log stays", recheck: "! rg -n 'console.log' a.ts" }, { finding: "b.ts:9 — vague name" }];
+    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "alpha" });
+    appendVerdict(verdictsFile, { ...CAPTURE, findings, bar_rechecks: ["npm test"] });
+    const [record] = verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, "2");
+    assert.deepEqual(record?.findings, findings);
+    assert.deepEqual(record?.bar_rechecks, ["npm test"]);
+  });
+
   test("a write that fails returns false and logs telemetry-write-failed instead of throwing", () => {
     writeFileSync(path.join(stateDirectory, "runs"), "a file where the runs directory belongs");
     assert.equal(appendVerdict(verdictsFile, CAPTURE), false);

@@ -10,6 +10,7 @@ export interface SingleChildLaunch {
   worktree: string;
   agent: WaveAgent;
   prompt: string;
+  hostAgent: string;
   applierProof?: string;
 }
 
@@ -92,11 +93,6 @@ function childDirectory(launch: WaveChildLaunch, projectDirectory: string): stri
   return isBatch(launch) ? projectDirectory : launch.worktree;
 }
 
-const HOST_AGENT: Record<WaveAgent, string> = {
-  applier: "oso-applier",
-  verifier: VERIFIER_AGENT,
-};
-
 async function pinChildSession(
   launch: WaveChildLaunch,
   projectCommonDir: string,
@@ -107,13 +103,14 @@ async function pinChildSession(
   if (rejection !== undefined) {
     return { state: "unpinnable", launch, reason: rejection };
   }
+  const hostAgent = isBatch(launch) ? VERIFIER_AGENT : launch.hostAgent;
   try {
     const session = await withinBound(
       () => request.transport.create({
         directory,
-        title: `${HOST_AGENT[launch.agent]} in ${directory}`,
+        title: `${hostAgent} in ${directory}`,
         parentSessionID: request.parentSessionID,
-        hostAgent: HOST_AGENT[launch.agent],
+        hostAgent,
       }),
       request.timeoutMs,
     );

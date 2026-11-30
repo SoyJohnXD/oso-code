@@ -1,5 +1,5 @@
-import { VERIFIER_AGENT } from "../prose/routes.ts";
-import type { Role, RoleChoices, Tier } from "./profile.ts";
+import { APPLIER_AGENT_BY_TIER, VERIFIER_AGENT } from "../prose/routes.ts";
+import type { Role, RoleChoice, RoleChoices, Tier } from "./profile.ts";
 
 export const OPENCODE_CONFIG_SCHEMA_URL = "https://opencode.ai/config.json";
 const CONTEXT7_MCP_URL = "https://mcp.context7.com/mcp";
@@ -91,10 +91,13 @@ const READS_THE_HARNESS_GRANTS_LEAVE_ASKING: readonly Readonly<{ named: string; 
 ];
 const NEVER_PRESERVED_KEYS: readonly string[] = [PERMISSION_KEY, MCP_KEY, PLUGIN_KEY];
 
-const OPENCODE_SESSION_MODEL_FIELDS: Readonly<Record<Tier, string>> = { default: "small_model", strong: "model" };
+const OPENCODE_SESSION_MODEL_FIELDS: Readonly<Record<Tier, string>> = { light: "small_model", default: "small_model", strong: "model" };
+
+const APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER) as readonly (readonly [Tier, string])[];
+const MODEL_VARIANT_SEPARATOR = "#";
 
 const OPENCODE_AGENTS_PER_PROFILE_ROLE: Readonly<Record<Role, readonly string[]>> = {
-  applier: ["oso-applier"],
+  applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
   verifier: [VERIFIER_AGENT],
   judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"],
 };
@@ -123,17 +126,49 @@ export type AgentModels = Readonly<Record<string, string>>;
 
 export type MergedOpenCodeConfig = Readonly<{ document: ConfigDocument; preservedKeys: readonly string[]; agentModels: AgentModels }>;
 
+type AgentChoice = readonly [agent: string, choice: RoleChoice];
+
+type TiersOnOneModel = Readonly<{ tiers: readonly Tier[]; model: string }>;
+
 export function openCodeAgentModels(existing: unknown, profileRoles: RoleChoices): AgentModels {
   const document = isPlainObject(existing) ? existing : {};
   const models: Record<string, string> = {};
-  for (const [role, agents] of Object.entries(OPENCODE_AGENTS_PER_PROFILE_ROLE) as readonly [Role, readonly string[]][]) {
-    const choice = profileRoles[role];
-    if (choice === undefined) continue;
-    const named = choice.model ?? sessionModelNamed(document, OPENCODE_SESSION_MODEL_FIELDS[choice.tier]);
-    if (named === undefined) continue;
-    for (const agent of agents) models[agent] = named;
+  for (const [agent, choice] of agentChoicesOf(profileRoles)) {
+    const named = modelNamedFor(document, choice);
+    if (named !== undefined) models[agent] = named;
   }
   return models;
+}
+
+export function applierTiersSharingAModel(agentModels: AgentModels): readonly TiersOnOneModel[] {
+  const tiersByModel = new Map<string, readonly Tier[]>();
+  for (const [tier, agent] of APPLIER_TIER_AGENTS) {
+    const model = agentModels[agent];
+    if (model !== undefined) tiersByModel.set(model, [...(tiersByModel.get(model) ?? []), tier]);
+  }
+  return [...tiersByModel].filter(([, tiers]) => tiers.length > 1).map(([model, tiers]) => ({ tiers, model }));
+}
+
+function agentChoicesOf(profileRoles: RoleChoices): readonly AgentChoice[] {
+  return (Object.entries(OPENCODE_AGENTS_PER_PROFILE_ROLE) as readonly [Role, readonly string[]][]).flatMap(([role, agents]) => {
+    const choice = profileRoles[role];
+    if (choice === undefined) return [];
+    if (role === "applier") return applierTierChoices(choice);
+    return agents.map((agent): AgentChoice => [agent, choice]);
+  });
+}
+
+function applierTierChoices(applier: RoleChoice): readonly AgentChoice[] {
+  return APPLIER_TIER_AGENTS.map(([tier, agent]): AgentChoice => [
+    agent,
+    tier === applier.tier ? applier : { tier, model: undefined, effort: undefined },
+  ]);
+}
+
+function modelNamedFor(document: ConfigDocument, choice: RoleChoice): string | undefined {
+  const named = choice.model ?? sessionModelNamed(document, OPENCODE_SESSION_MODEL_FIELDS[choice.tier]);
+  if (named === undefined || choice.effort === undefined) return named;
+  return `${named}${MODEL_VARIANT_SEPARATOR}${choice.effort}`;
 }
 
 export function installedAgentModels(existing: unknown): AgentModels {

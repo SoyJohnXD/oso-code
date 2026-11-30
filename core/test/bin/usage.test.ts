@@ -31,16 +31,26 @@ const WATCH_PARAGRAPH =
   "without notice; each is named once across watches.\n";
 const SCAN_LINES =
   "       oso-state scan comments <ref>\n" + "       oso-state scan abstractions <ref>\n";
+const APPLIER_LAUNCH_LINE = "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>\n";
 const REPORT_LINE = "       oso-state report [--json]\n";
+const APPLIER_PARAGRAPH =
+  "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
+  "(low, medium, high, xhigh, max or default) and its risk (low, high or none), so\n" +
+  "report can cross each slice's first verdict with the model that built it. The\n" +
+  "launch records the session --session names, or none without it. Any other\n" +
+  "argument list is refused with this usage.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
-  "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n";
+  "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
+  "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
+  "       oso-state --session <id> recheck [slice]\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
-  "rate, rounds per slice, escalated slices, verdicts by model, malformed reports\n" +
-  "and unreceipted greens; --json prints the same fields as one JSON object.\n";
+  "rate, rounds per slice, escalated slices, verdicts by model, applier models by\n" +
+  "risk band, malformed reports, unreceipted greens and the slices a recheck-pass\n" +
+  "closed; --json prints the same fields as one JSON object.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +
@@ -48,7 +58,13 @@ const MARK_PARAGRAPH =
   "\nwave start records a wave's slices with their risk and arms each of them, so its\n" +
   "rounds are counted per slice. launch-token registers the slices one verifier\n" +
   "launch covers and is refused for an id outside the wave, a batch of more than 3\n" +
-  "slices or a batch holding a high-risk slice.\n";
+  "slices or a batch holding a high-risk slice. gate records the verdict of a\n" +
+  "started wave's scripted integration gate with the check that failed, or none\n" +
+  "when it passed, and logs a failing one as an integration red.\n" +
+  "\nrecheck runs the recheck commands of the armed slice's newest fail verdict in\n" +
+  "that slice's worktree and records a recheck-pass only when every one exits 0;\n" +
+  "it is refused when a finding carries no recheck, and inside a started wave it\n" +
+  "takes the id of one of the wave's slices.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +
   "and exits 0 whether or not it found any. comments flags the inline comments the\n" +
@@ -65,12 +81,12 @@ const TS_USAGE = BASH_USAGE.replace(
   )
   .replace(
     "       oso-state journal --path\n",
-    `       oso-state journal --path\n${SCAN_LINES}${REPORT_LINE}${SCAN_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
+    `       oso-state journal --path\n${SCAN_LINES}${APPLIER_LAUNCH_LINE}${REPORT_LINE}${SCAN_PARAGRAPH}${APPLIER_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
   );
 
 test(
   "the CLI's usage text names the set, get, show, clear, event, plan and journal verbs " +
-    "plus close-slice, deny-pattern add, scan, close, watch, report and mark",
+    "plus close-slice, deny-pattern add, scan, close, watch, report, mark and recheck",
   () => {
     const result = spawnSync(
       process.execPath,
