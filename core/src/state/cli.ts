@@ -5,6 +5,7 @@ import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
 import { ereReads } from "../shell/ere.ts";
 import { isSliceId } from "../verdict/grammar.ts";
+import { appendLaunch, LAUNCH_EFFORTS, LAUNCH_RISKS, launchesFileFor, readLaunches } from "../verdict/launch.ts";
 import { greenReceiptOf, type GreenReceipt } from "../verdict/receipt.ts";
 import {
   appendMarker,
@@ -52,6 +53,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
+       oso-state applier-launch <slice> <model> <effort> <risk>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -59,10 +61,16 @@ and exits 0 whether or not it found any. comments flags the inline comments the
 diff since <ref> adds; abstractions flags the exports it adds that fewer than
 two use sites reach.
 
+applier-launch records one applier launch of a slice with its model, its effort
+(low, medium, high, xhigh, max or default) and its risk (low, high or none), so
+report can cross each slice's first verdict with the model that built it. Any
+other argument list is refused with this usage.
+
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
-rate, rounds per slice, escalated slices, verdicts by model, malformed reports
-and unreceipted greens; --json prints the same fields as one JSON object.
+rate, rounds per slice, escalated slices, verdicts by model, applier models by
+risk band, malformed reports and unreceipted greens; --json prints the same
+fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
@@ -99,7 +107,7 @@ export function main(argv: readonly string[]): number {
 
 function verbOf(argv: readonly string[]): string {
   const first = argv[0];
-  if (first === "journal" || first === "scan" || first === "report") return first;
+  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch") return first;
   return argv[2] ?? "";
 }
 
@@ -150,6 +158,7 @@ function dispatch(argv: readonly string[]): number {
   if (first === "journal") return runJournal(argv.slice(1));
   if (first === "scan") return dispatchScan(argv.slice(1));
   if (first === "report") return runReport(argv.slice(1));
+  if (first === "applier-launch") return runApplierLaunch(argv.slice(1));
   if (first !== "--session") throw new UsageError();
 
   const sessionId = sanitizeSession(argv[1] ?? "");
@@ -336,11 +345,34 @@ function runLaunchToken(sessionId: string, remaining: readonly string[]): number
   });
 }
 
+function runApplierLaunch(remaining: readonly string[]): number {
+  const [slice, model, effort, risk, ...rest] = remaining;
+  if (rest.length > 0 || slice === undefined || model === undefined || effort === undefined || risk === undefined) {
+    throw new UsageError();
+  }
+  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
+  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
+  if (!isSliceId(slice) || !store.isModelToken(model) || knownEffort === undefined || knownRisk === undefined) {
+    throw new UsageError();
+  }
+  const stateFile = store.stateFileFor(process.cwd());
+  const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change })) {
+    throw new RefusedError("applier-launch", "the launch could not be written");
+  }
+  return 0;
+}
+
 function runReport(remaining: readonly string[]): number {
   const [flag, ...rest] = remaining;
   if (rest.length > 0 || (flag !== undefined && flag !== "--json")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
-  const metrics = verdictMetrics(readVerdicts(verdictsFileFor(stateFile)), readGreens(), activeSliceIn(stateFile));
+  const metrics = verdictMetrics(
+    readVerdicts(verdictsFileFor(stateFile)),
+    readGreens(),
+    activeSliceIn(stateFile),
+    readLaunches(launchesFileFor(stateFile)),
+  );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}\n` : renderReportTable(metrics));
   return 0;
 }

@@ -1,6 +1,6 @@
 // core/src/state/cli.ts
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // core/src/scan/changed-lines.ts
 import { spawnSync } from "node:child_process";
@@ -925,9 +925,8 @@ function isSliceId(value) {
 }
 var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
 
-// core/src/verdict/record.ts
-import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
-import path4 from "node:path";
+// core/src/verdict/launch.ts
+import path5 from "node:path";
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -981,6 +980,7 @@ var GatesOwnedElsewhereError = class extends Error {
 };
 var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
+var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
 var TOKEN_MAX_LENGTH = 128;
 var LOCK_STALE_SECONDS = 30;
 var LOCK_MAX_TRIES = 200;
@@ -1035,6 +1035,9 @@ function denyPatternsFileFor(stateFile) {
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function isNameToken(value) {
   return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
+}
+function isModelToken(value) {
+  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && MODEL_TOKEN_PATTERN.test(value);
 }
 function stateRecords(content, key) {
   const prefix = `${key}=`;
@@ -1381,6 +1384,8 @@ function isErrnoException(error) {
 }
 
 // core/src/verdict/record.ts
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
+import path4 from "node:path";
 var VERIFIER_ROLE = "verifier";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
@@ -1505,15 +1510,41 @@ function isTextOrNull(value) {
   return value === null || typeof value === "string";
 }
 
+// core/src/verdict/launch.ts
+var LAUNCH_RISKS = ["low", "high", "none"];
+var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
+function launchesFileFor(stateFile) {
+  return path5.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+function appendLaunch(launchesFile, launch) {
+  return appendJsonLine(launchesFile, "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
+}
+function readLaunches(launchesFile) {
+  return (readFileIfPresent(launchesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
+    const entry = jsonObjectOf(line);
+    const launch = entry === void 0 ? void 0 : launchOf(entry);
+    return launch === void 0 ? [] : [launch];
+  });
+}
+function launchOf(fields) {
+  const { kind, slice, model, effort, risk, change, time } = fields;
+  if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
+  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
+  if (knownEffort === void 0 || knownRisk === void 0) return void 0;
+  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, time };
+}
+
 // core/src/verdict/wave.ts
-import path5 from "node:path";
+import path6 from "node:path";
 var SLICE_RISKS = ["low", "high"];
 var BATCH_MAX_SLICES = 3;
 function isBatchSize(sliceCount) {
   return sliceCount >= 2;
 }
 function wavesFileFor(stateFile) {
-  return path5.join(runsDirectoryOf(stateFile), "waves.jsonl");
+  return path6.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 function appendWave(wavesFile, wave) {
   return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", ...wave, time: isoTimestamp() }));
@@ -1616,7 +1647,7 @@ function refusalReason(slice, record) {
 }
 
 // core/src/verdict/report.ts
-function verdictMetrics(log, greensRead, armedSlice) {
+function verdictMetrics(log, greensRead, armedSlice, launches = []) {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming.map((arming) => arming.filter(isVerifierRecord)).filter((rounds) => rounds.length > 0);
   const verifierRecords = roundsOfEachSlice.flat();
@@ -1639,6 +1670,7 @@ function verdictMetrics(log, greensRead, armedSlice) {
     recommendation: recommendationOf(batched, solo, escapes),
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
+    applier_models: applierRowsOf(applierOutcomesOf(everyArming, armMarkers, launches)),
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens: greensRead.kind === "omitted" ? { omitted: greensRead.reason } : { count: unreceiptedGreenCount(log.entries, greensRead.greens) }
@@ -1665,6 +1697,7 @@ function renderReportTable(metrics) {
     ["rounds per slice", [roundsText(metrics)]],
     ["escalated slices", [String(metrics.escalated_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
+    ["applier models", applierRowsText(metrics.applier_models)],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
@@ -1799,6 +1832,45 @@ function verdictsByModel(records) {
 function zeroCounts() {
   return Object.fromEntries(RECORDED_VERDICTS.map((verdict) => [verdict, 0]));
 }
+function applierOutcomesOf(everyArming, armMarkers, launches) {
+  return everyArming.flatMap((arming, index) => {
+    const rounds = arming.filter(isVerifierRecord);
+    const first = rounds[0];
+    if (first === void 0) return [];
+    const launch = launchOfFirstVerdict(launches, armMarkers[index], first);
+    return [{ risk: launch?.risk ?? null, model: launch?.model ?? null, verdict: first.verdict, rounds: rounds.length }];
+  });
+}
+function launchOfFirstVerdict(launches, armed, first) {
+  const armedAt = Date.parse(armed.time);
+  const verdictAt = Date.parse(first.time);
+  return launches.filter((launch) => launch.slice === armed.slice && armedAt <= Date.parse(launch.time) && Date.parse(launch.time) <= verdictAt).at(-1);
+}
+function applierRowsOf(outcomes) {
+  const groups = [];
+  for (const { risk, model, verdict, rounds } of outcomes) {
+    const existing = groups.find((group2) => group2.risk === risk && group2.model === model);
+    const group = existing ?? { risk, model, verdicts: [], rounds: [] };
+    if (existing === void 0) groups.push(group);
+    group.verdicts.push(verdict);
+    group.rounds.push(rounds);
+  }
+  return groups.map(applierRowOf).sort((left, right) => bandRank(left.risk) - bandRank(right.risk));
+}
+function applierRowOf({ risk, model, verdicts, rounds }) {
+  const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
+  return {
+    risk,
+    model,
+    slices: verdicts.length,
+    first_fail_slices: firstFails,
+    first_fail_rate_percent: oneDecimal(firstFails * 100 / verdicts.length),
+    rounds_per_slice: roundsSummary(rounds)
+  };
+}
+function bandRank(risk) {
+  return risk === null ? LAUNCH_RISKS.length : LAUNCH_RISKS.indexOf(risk);
+}
 function unreceiptedGreenCount(entries, greens) {
   const armingSessions = new Set(
     entries.filter((entry) => isMarkerOf("arm", entry)).map((marker) => marker.session)
@@ -1839,6 +1911,15 @@ function modelRowsText(models) {
     return `${counts.model ?? "unknown"}: ${tally}`;
   });
 }
+function applierRowsText(rows) {
+  if (rows.length === 0) return ["none"];
+  return rows.map((row) => {
+    const applier = row.risk === null || row.model === null ? "unregistered" : `risk ${row.risk}, ${row.model}`;
+    const rate = `${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices})`;
+    const rounds = row.rounds_per_slice;
+    return `${applier}: ${rate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
+  });
+}
 function unreceiptedGreensText({ unreceipted_greens: greens }) {
   return "omitted" in greens ? `omitted: ${greens.omitted}` : String(greens.count);
 }
@@ -1874,7 +1955,7 @@ function pairRejection(pair) {
 
 // core/src/state/plan.ts
 import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 
 // core/src/state/transitions.ts
 function closeSlice() {
@@ -1894,14 +1975,14 @@ function isValidPlanDigest(value) {
   return PLAN_DIGEST_PATTERN.test(value);
 }
 function planPaths(stateFile, digest) {
-  const root = path6.join(stateRootDirectory(), "plans");
-  const dir = path6.join(root, repositoryIdFor(stateFile));
+  const root = path7.join(stateRootDirectory(), "plans");
+  const dir = path7.join(root, repositoryIdFor(stateFile));
   return {
     root,
     dir,
-    presentedFile: path6.join(dir, `presented-${digest}.md`),
-    approvedFile: path6.join(dir, `approved-${digest}.md`),
-    currentFile: path6.join(dir, "current.md")
+    presentedFile: path7.join(dir, `presented-${digest}.md`),
+    approvedFile: path7.join(dir, `approved-${digest}.md`),
+    currentFile: path7.join(dir, "current.md")
   };
 }
 function ensurePlanDirectory(paths) {
@@ -2173,11 +2254,11 @@ function namesAVerifyCheck(blockText) {
 
 // core/src/state/watch.ts
 import { rmSync as rmSync4, statSync as statSync2 } from "node:fs";
-import path8 from "node:path";
+import path9 from "node:path";
 
 // core/src/state/in-flight-registry.ts
 import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync3, writeSync } from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -2188,7 +2269,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path7.join(registry, agentId);
+  const entryFile = path8.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -2212,7 +2293,7 @@ function markReported(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path7.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync(path8.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
@@ -2225,7 +2306,7 @@ function appendMark(registry, agentId, mark) {
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync3(path7.join(registry, agentId), { recursive: true, force: true });
+  rmSync3(path8.join(registry, agentId), { recursive: true, force: true });
 }
 
 // core/src/state/watch.ts
@@ -2259,7 +2340,7 @@ function watchdogRecordOf(pid) {
 }
 function heartbeat(pidFile) {
   const record = watchdogRecordOf(process.pid);
-  withOwnerOnlyUmask(() => writeFileAtomically(path8.dirname(pidFile), pidFile, record, ".watch-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(path9.dirname(pidFile), pidFile, record, ".watch-"));
 }
 function pollOnce(registry, limits) {
   const { agents, unreadable } = readRegistry(registry);
@@ -2344,6 +2425,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
+       oso-state applier-launch <slice> <model> <effort> <risk>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -2351,10 +2433,16 @@ and exits 0 whether or not it found any. comments flags the inline comments the
 diff since <ref> adds; abstractions flags the exports it adds that fewer than
 two use sites reach.
 
+applier-launch records one applier launch of a slice with its model, its effort
+(low, medium, high, xhigh, max or default) and its risk (low, high or none), so
+report can cross each slice's first verdict with the model that built it. Any
+other argument list is refused with this usage.
+
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
-rate, rounds per slice, escalated slices, verdicts by model, malformed reports
-and unreceipted greens; --json prints the same fields as one JSON object.
+rate, rounds per slice, escalated slices, verdicts by model, applier models by
+risk band, malformed reports and unreceipted greens; --json prints the same
+fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
@@ -2387,7 +2475,7 @@ function main(argv) {
 }
 function verbOf(argv) {
   const first = argv[0];
-  if (first === "journal" || first === "scan" || first === "report") return first;
+  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch") return first;
   return argv[2] ?? "";
 }
 function report(error, verb) {
@@ -2445,6 +2533,7 @@ function dispatch(argv) {
   if (first === "journal") return runJournal(argv.slice(1));
   if (first === "scan") return dispatchScan(argv.slice(1));
   if (first === "report") return runReport(argv.slice(1));
+  if (first === "applier-launch") return runApplierLaunch(argv.slice(1));
   if (first !== "--session") throw new UsageError();
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
@@ -2611,11 +2700,33 @@ function runLaunchToken(sessionId, remaining) {
     return 0;
   });
 }
+function runApplierLaunch(remaining) {
+  const [slice, model, effort, risk, ...rest] = remaining;
+  if (rest.length > 0 || slice === void 0 || model === void 0 || effort === void 0 || risk === void 0) {
+    throw new UsageError();
+  }
+  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
+  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
+  if (!isSliceId(slice) || !isModelToken(model) || knownEffort === void 0 || knownRisk === void 0) {
+    throw new UsageError();
+  }
+  const stateFile = stateFileFor(process.cwd());
+  const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change })) {
+    throw new RefusedError("applier-launch", "the launch could not be written");
+  }
+  return 0;
+}
 function runReport(remaining) {
   const [flag, ...rest] = remaining;
   if (rest.length > 0 || flag !== void 0 && flag !== "--json") throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
-  const metrics = verdictMetrics(readVerdicts(verdictsFileFor(stateFile)), readGreens(), activeSliceIn(stateFile));
+  const metrics = verdictMetrics(
+    readVerdicts(verdictsFileFor(stateFile)),
+    readGreens(),
+    activeSliceIn(stateFile),
+    readLaunches(launchesFileFor(stateFile))
+  );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}
 ` : renderReportTable(metrics));
   return 0;
@@ -2725,7 +2836,7 @@ function runDenyPattern(sessionId, remaining) {
     }
     const content = [...existing, pattern].map((line) => `${line}
 `).join("");
-    writeFileAtomically(path9.dirname(patternsFile), patternsFile, content, ".patterns.");
+    writeFileAtomically(path10.dirname(patternsFile), patternsFile, content, ".patterns.");
     logEvent({ event: "deny-pattern-add", session: sessionId, command: pattern });
     process.stdout.write(`oso-state: wrote ${patternsFile}
 `);

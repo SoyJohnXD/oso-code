@@ -31,7 +31,13 @@ const WATCH_PARAGRAPH =
   "without notice; each is named once across watches.\n";
 const SCAN_LINES =
   "       oso-state scan comments <ref>\n" + "       oso-state scan abstractions <ref>\n";
+const APPLIER_LAUNCH_LINE = "       oso-state applier-launch <slice> <model> <effort> <risk>\n";
 const REPORT_LINE = "       oso-state report [--json]\n";
+const APPLIER_PARAGRAPH =
+  "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
+  "(low, medium, high, xhigh, max or default) and its risk (low, high or none), so\n" +
+  "report can cross each slice's first verdict with the model that built it. Any\n" +
+  "other argument list is refused with this usage.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
@@ -39,8 +45,9 @@ const MARK_LINE =
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
-  "rate, rounds per slice, escalated slices, verdicts by model, malformed reports\n" +
-  "and unreceipted greens; --json prints the same fields as one JSON object.\n";
+  "rate, rounds per slice, escalated slices, verdicts by model, applier models by\n" +
+  "risk band, malformed reports and unreceipted greens; --json prints the same\n" +
+  "fields as one JSON object.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +
@@ -65,7 +72,7 @@ const TS_USAGE = BASH_USAGE.replace(
   )
   .replace(
     "       oso-state journal --path\n",
-    `       oso-state journal --path\n${SCAN_LINES}${REPORT_LINE}${SCAN_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
+    `       oso-state journal --path\n${SCAN_LINES}${APPLIER_LAUNCH_LINE}${REPORT_LINE}${SCAN_PARAGRAPH}${APPLIER_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
   );
 
 test(
