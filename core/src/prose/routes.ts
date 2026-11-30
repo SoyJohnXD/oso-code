@@ -1,4 +1,5 @@
 import type { OwnedMcpName } from "../install/opencode-config.ts";
+import type { Tier } from "../install/profile.ts";
 import type { HostName } from "../routes/routes.ts";
 
 export type SkillHost = Extract<HostName, "opencode">;
@@ -44,6 +45,7 @@ export type OpenCodeAgentSpec = Readonly<{
 
 export type AgentRole = Readonly<{
   id: string;
+  sharesBodyOf?: string;
   claude: ClaudeAgentSpec | null;
   opencode: OpenCodeAgentSpec;
 }>;
@@ -54,12 +56,28 @@ export function agentHosts(role: AgentRole): readonly HostName[] {
 
 export const VERIFIER_AGENT = "oso-verifier";
 
+export const APPLIER_AGENT_BY_TIER: Readonly<Record<Tier, string>> = {
+  light: "oso-applier-light",
+  default: "oso-applier",
+  strong: "oso-applier-strong",
+};
+
+const APPLIER_ROLE: AgentRole = {
+  id: APPLIER_AGENT_BY_TIER.default,
+  claude: { description: "Implements exactly one oso-code assignment — a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators — not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] },
+};
+
+const APPLIER_TIER_VARIANTS: readonly AgentRole[] = (["light", "strong"] as const).map((tier) => ({
+  id: APPLIER_AGENT_BY_TIER[tier],
+  sharesBodyOf: APPLIER_ROLE.id,
+  claude: null,
+  opencode: { ...APPLIER_ROLE.opencode, description: `The ${APPLIER_ROLE.id} on the ${tier} tier's model; not for direct use.` },
+}));
+
 export const AGENT_ROLES: readonly AgentRole[] = [
-  {
-    id: "oso-applier",
-    claude: { description: "Implements exactly one oso-code assignment — a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators — not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
-    opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] },
-  },
+  APPLIER_ROLE,
+  ...APPLIER_TIER_VARIANTS,
   {
     id: VERIFIER_AGENT,
     claude: { description: "Independently verifies one implemented slice — or one merged wave at its integration gate — against its criteria and the project's zero-warnings bar. Judges only — never edits files. Launched by the /plan and /debug orchestrators after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },

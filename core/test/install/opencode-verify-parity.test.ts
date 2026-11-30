@@ -19,6 +19,7 @@ import { SUPPORTED_OPENCODE_VERSION } from "../../src/install/pins.ts";
 import { profileRolesOf, readProfile, setProfile } from "../../src/install/profile.ts";
 import { firstExecutableOnPath } from "../../src/install/verify-claude.ts";
 import {
+  applierTiersOnOneModelIn,
   externalDirectoryReachTheEditControlBounds,
   harnessExternalDirectoryReach,
   HARNESS_EXTERNAL_DIRECTORY_REACH_ROW,
@@ -429,6 +430,18 @@ describe("a mirror the reader refuses reaches the report as a row rather than as
     });
     underStateRoot(rootWhereAProfileNamesThisRepository(), () => assert.deepEqual(modelsTheTierCannotRankIn(repositoryRoot), []));
   });
+
+  test("applier tiers resolving to one model yield the note the report prints, and a custom naming its light model parts them", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
+    underStateRoot(rootWhereAProfileNamesThisRepository(), () => {
+      assert.deepEqual(applierTiersOnOneModelIn(fixture().configFile, repositoryRoot), [
+        `applier tiers light and default resolve to the same model ${OPERATOR_CONFIG_PROBE.sessionSmallModel}`,
+      ]);
+    });
+    underStateRoot(rootWhereACustomNamesTheLightApplierModel(), () => {
+      assert.deepEqual(applierTiersOnOneModelIn(fixture().configFile, repositoryRoot), []);
+    });
+    underStateRoot(rootNoProfileNames(), () => assert.deepEqual(applierTiersOnOneModelIn(fixture().configFile, repositoryRoot), []));
+  });
 });
 
 describe("the agent model row reads the installed keys against the mirror of the repository the verb runs in, under a state root this fixture owns rather than whichever one the machine running it carries", () => {
@@ -587,6 +600,13 @@ function rootWhereTheMirrorIsRefused(): string {
 function rootWhereAMirrorNamesAModelOverride(): string {
   const stateRoot = path.join(sandbox, "state-a-mirror-names-a-model-override");
   const roleTokens = ["--applier", "default", "--verifier", "default", "--judges", `strong:${OVERRIDE_MODEL}`];
+  underStateRoot(stateRoot, () => setProfile(repositoryRoot, "custom", roleTokens));
+  return stateRoot;
+}
+
+function rootWhereACustomNamesTheLightApplierModel(): string {
+  const stateRoot = path.join(sandbox, "state-a-custom-names-the-light-applier-model");
+  const roleTokens = ["--applier", `light:${OVERRIDE_MODEL}`, "--verifier", "default", "--judges", "strong"];
   underStateRoot(stateRoot, () => setProfile(repositoryRoot, "custom", roleTokens));
   return stateRoot;
 }

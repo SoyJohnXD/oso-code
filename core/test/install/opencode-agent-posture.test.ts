@@ -38,11 +38,12 @@ const CUSTOM_APPLIER_MODEL = "ollama/a-model-the-profile-names-outright";
 const OPERATOR_DECLARED_SERVER = "blender";
 
 const BOUNDED_EDIT_AGENT = "oso-applier";
+const APPLIER_AGENTS = ["oso-applier", "oso-applier-light", "oso-applier-strong"];
 
 const NORMAL_PROFILE_ROLES = {
-  applier: { tier: "default", model: undefined },
-  verifier: { tier: "default", model: undefined },
-  judges: { tier: "strong", model: undefined },
+  applier: { tier: "default", model: undefined, effort: undefined },
+  verifier: { tier: "default", model: undefined, effort: undefined },
+  judges: { tier: "strong", model: undefined, effort: undefined },
 } as const;
 
 provedSomething(
@@ -54,7 +55,9 @@ provedSomething(
 describe("the OpenCode spelling of a tier: it resolves through the operator's own session model fields, and a named model overrides both", () => {
   test("default reads small_model and strong reads model, so the normal preset splits the judges from the applier and verifier", () => {
     assert.deepEqual(openCodeAgentModels(operatorConfigSeed(), NORMAL_PROFILE_ROLES), {
+      "oso-applier-light": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-applier": OPERATOR_CONFIG_PROBE.sessionSmallModel,
+      "oso-applier-strong": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-verifier": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-debt-sweep": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-doubt-pass": OPERATOR_CONFIG_PROBE.sessionModel,
@@ -66,9 +69,10 @@ describe("the OpenCode spelling of a tier: it resolves through the operator's ow
   test("a custom profile's own model string overrides the tier field it would otherwise have read", () => {
     const models = openCodeAgentModels(operatorConfigSeed(), {
       ...NORMAL_PROFILE_ROLES,
-      applier: { tier: "strong", model: CUSTOM_APPLIER_MODEL },
+      applier: { tier: "strong", model: CUSTOM_APPLIER_MODEL, effort: undefined },
     });
-    assert.equal(models["oso-applier"], CUSTOM_APPLIER_MODEL);
+    assert.equal(models["oso-applier-strong"], CUSTOM_APPLIER_MODEL);
+    assert.equal(models["oso-applier"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
     assert.equal(models["oso-verifier"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
   });
 
@@ -87,7 +91,7 @@ describe("the OpenCode spelling of a tier: it resolves through the operator's ow
 });
 
 describe("the leaf merge into agent: the installer owns each oso agent's model key and nothing else under it", () => {
-  test("the six keys land while an operator agent, its own keys and the rest of the document stay put", () => {
+  test("the profiled keys land while an operator agent, its own keys and the rest of the document stay put", () => {
     const merged = mergeOpenCodeConfig(seedWithOperatorAgent(), "fallow-mcp", NORMAL_PROFILE_ROLES);
     const agents = merged.document["agent"] as ConfigDocument;
     assert.equal((agents["oso-applier"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
@@ -96,7 +100,7 @@ describe("the leaf merge into agent: the installer owns each oso agent's model k
     assert.equal(merged.document["small_model"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
   });
 
-  test("the operator's own agent is recorded as preserved and the six the installer wrote are not", () => {
+  test("the operator's own agent is recorded as preserved and the keys the installer wrote are not", () => {
     const merged = mergeOpenCodeConfig(seedWithOperatorAgent(), "fallow-mcp", NORMAL_PROFILE_ROLES);
     assert.ok(merged.preservedKeys.includes("agent.operator-agent"), merged.preservedKeys.join(" "));
     assert.deepEqual(merged.preservedKeys.filter((key) => key.startsWith("agent.oso-")), []);
@@ -121,28 +125,31 @@ describe("the closed surface: each shipped block denies every declared MCP serve
     });
   }
 
-  test("the applier is the one role that keeps context7, and the debt-sweep the one that keeps fallow with its fix tool still denied", () => {
-    assert.deepEqual(rolesKeeping("context7"), ["oso-applier"]);
+  test("the applier variants are the roles that keep context7, and the debt-sweep the one that keeps fallow with its fix tool still denied", () => {
+    assert.deepEqual(rolesKeeping("context7").sort(), APPLIER_AGENTS);
     assert.deepEqual(rolesKeeping("engram"), []);
     assert.deepEqual(rolesKeeping("fallow"), ["oso-debt-sweep"]);
     assert.ok(permissionBlockOf(path.join(SHIPPED_AGENTS, "oso-debt-sweep.md")).includes("fallow_fix_apply: deny"));
   });
 });
 
-describe("the edit verdict every rendered block now carries, the applier's bounded and the other six outright", () => {
-  test("the six that never edit keep the scalar deny, and the applier is no longer the one block without an edit verdict", () => {
+describe("the edit verdict every rendered block now carries, the applier variants' bounded and the rest outright", () => {
+  test("the roles that never edit keep the scalar deny, and only the applier variants carry the bounded edit verdict", () => {
     const scalarDenials = AGENT_ROLES.filter((role) => permissionBlockOf(path.join(SHIPPED_AGENTS, `${role.id}.md`)).includes("edit: deny"));
     assert.deepEqual(
       scalarDenials.map((role) => role.id),
-      AGENT_ROLES.filter((role) => role.id !== BOUNDED_EDIT_AGENT).map((role) => role.id),
+      AGENT_ROLES.filter((role) => !APPLIER_AGENTS.includes(role.id)).map((role) => role.id),
     );
   });
 
-  test("the applier's block carries the rules the host resolves by last match, the broad allow first and the denies after it", () => {
-    assert.deepEqual(
-      editBlockOf(path.join(SHIPPED_AGENTS, `${BOUNDED_EDIT_AGENT}.md`)),
-      EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH.map((rule) => `    "${rule.pattern}": ${rule.verdict}`),
-    );
+  test("each applier variant's block carries the rules the host resolves by last match, the broad allow first and the denies after it", () => {
+    for (const agent of APPLIER_AGENTS) {
+      assert.deepEqual(
+        editBlockOf(path.join(SHIPPED_AGENTS, `${agent}.md`)),
+        EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH.map((rule) => `    "${rule.pattern}": ${rule.verdict}`),
+        agent,
+      );
+    }
   });
 
   test("every denied surface is spelled in both shapes, the bare one the host derives in-project and the **/ one it derives for an absolute path", () => {
@@ -240,7 +247,7 @@ describe("what the row cannot close it prints: a server the operator declared is
 });
 
 describe("an install carrying a profile writes the agent model keys the mirror names", () => {
-  test("the six keys resolve through the operator's own session model fields", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
+  test("the profiled keys resolve through the operator's own session model fields", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
     const root = path.join(sandbox, "profiled-install");
     const home = path.join(root, "home");
     mkdirSync(home, { recursive: true });
@@ -251,6 +258,22 @@ describe("an install carrying a profile writes the agent model keys the mirror n
     assert.deepEqual(Object.keys(agents).sort(), [...OPENCODE_AGENTS_THE_PROFILE_DRIVES, OPERATOR_CONFIG_PROBE.agentName].sort());
     assert.equal((agents["oso-verifier"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
     assert.equal((agents["oso-triage"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionModel);
+  });
+
+  test("the three applier agents are installed beside one another, each pinned to its own tier's session model", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
+    const root = path.join(sandbox, "profiled-install-applier-tiers");
+    const home = path.join(root, "home");
+    mkdirSync(home, { recursive: true });
+    assert.equal(profileSetIn(home, root, "normal").status, 0);
+    const staged = stageInstalledFixture(root, { config: `${JSON.stringify(operatorConfigSeed(), null, 2)}\n` });
+    const agents = (JSON.parse(readFileSync(staged.configFile, "utf8")) as ConfigDocument)["agent"] as ConfigDocument;
+    const modelOf = (agent: string) => (agents[agent] as ConfigDocument)["model"];
+    assert.equal(modelOf("oso-applier-light"), OPERATOR_CONFIG_PROBE.sessionSmallModel);
+    assert.equal(modelOf("oso-applier"), OPERATOR_CONFIG_PROBE.sessionSmallModel);
+    assert.equal(modelOf("oso-applier-strong"), OPERATOR_CONFIG_PROBE.sessionModel);
+    for (const agent of APPLIER_AGENTS) {
+      assert.equal(readFileSync(path.join(staged.configHome, "agent", `${agent}.md`), "utf8"), readFileSync(path.join(SHIPPED_AGENTS, `${agent}.md`), "utf8"));
+    }
   });
 });
 

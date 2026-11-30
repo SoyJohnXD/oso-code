@@ -12,6 +12,7 @@ import {
   stateRecords,
   writeFileAtomically,
 } from "../state/store.ts";
+import { LAUNCH_EFFORTS, type LaunchEffort } from "../verdict/launch.ts";
 import type { SliceRisk } from "../verdict/wave.ts";
 import { JsonParseError, readJsonFile } from "./json.ts";
 import { installedAgentModels, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "./opencode-config.ts";
@@ -23,10 +24,12 @@ const PROFILE_NAMES = ["normal", "strong", "custom"] as const;
 
 export type Role = (typeof ROLES)[number];
 export type Tier = (typeof TIERS)[number];
+type Effort = Exclude<LaunchEffort, "default">;
+const EFFORTS = LAUNCH_EFFORTS.filter((effort): effort is Effort => effort !== "default");
 type ProfileName = (typeof PROFILE_NAMES)[number];
 type PresetName = Exclude<ProfileName, "custom">;
 
-export type RoleChoice = Readonly<{ tier: Tier; model: string | undefined }>;
+export type RoleChoice = Readonly<{ tier: Tier; model: string | undefined; effort: Effort | undefined }>;
 type RolesOfProfile = Readonly<Record<Role, RoleChoice>>;
 export type RoleChoices = Partial<Record<Role, RoleChoice>>;
 type Profile = Readonly<{ name: ProfileName; roles: RolesOfProfile }>;
@@ -45,8 +48,8 @@ export type ProfileReading = Readonly<
   | { kind: "unmirrored"; mirror: ProfileMirror }
 >;
 
-const ON_DEFAULT: RoleChoice = { tier: "default", model: undefined };
-const ON_STRONG: RoleChoice = { tier: "strong", model: undefined };
+const ON_DEFAULT: RoleChoice = { tier: "default", model: undefined, effort: undefined };
+const ON_STRONG: RoleChoice = { tier: "strong", model: undefined, effort: undefined };
 
 const PRESETS: Readonly<Record<PresetName, RolesOfProfile>> = {
   normal: { applier: ON_DEFAULT, verifier: ON_DEFAULT, judges: ON_STRONG },
@@ -218,6 +221,7 @@ function roleChoicesOfMirror(mirror: string, content: string): RolesOfProfile {
   const choiceOf = (role: Role): RoleChoice => ({
     tier: tierOfMirror(mirror, content, role),
     model: modelOfMirror(mirror, content, role),
+    effort: effortOfMirror(mirror, content, role),
   });
   const chosen: RolesOfProfile = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
   const breach = tierFloorBreachOf(chosen);
@@ -245,6 +249,16 @@ function modelOfMirror(mirror: string, content: string, role: Role): string | un
   if (!isModelToken(declared)) {
     throw new ProfileMirrorRefusedError(mirror, `${key}=${JSON.stringify(declared)} names no model — ${MODEL_TOKEN_SHAPE} would have passed`);
   }
+  return declared;
+}
+
+function effortOfMirror(mirror: string, content: string, role: Role): Effort | undefined {
+  const key = effortRecord(role);
+  const records = stateRecords(content, key);
+  if (records.length === 0) return undefined;
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  const declared = records[0] as string;
+  if (!isEffort(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} ${NAMES_NO_EFFORT}`);
   return declared;
 }
 
@@ -296,7 +310,7 @@ function tierFloorBreachOf(chosen: RoleChoices): TierFloorBreach | undefined {
 }
 
 function missingRole(role: Role): ProfileRefusedError {
-  return new ProfileRefusedError(`a custom profile names every role — ${roleFlag(role)} <tier>[:<model>] is missing`);
+  return new ProfileRefusedError(`a custom profile names every role — ${roleFlag(role)} ${ROLE_VALUE_SHAPE} is missing`);
 }
 
 function roleChoicesFrom(tokens: readonly string[]): RoleChoices {
@@ -316,17 +330,24 @@ function roleOf(flag: string): Role {
   return role;
 }
 
+const ROLE_VALUE_SHAPE = "<tier>[:<model>][@<effort>]";
+const NAMES_NO_EFFORT = `names no effort — the efforts are ${EFFORTS.join(", ")}`;
+
 function roleChoiceFrom(flag: string, value: string | undefined): RoleChoice {
-  if (value === undefined) throw new ProfileRefusedError(`${flag} takes <tier>[:<model>] and was given nothing`);
-  const colon = value.indexOf(":");
-  const tier = colon === -1 ? value : value.slice(0, colon);
-  const model = colon === -1 ? undefined : value.slice(colon + 1);
+  if (value === undefined) throw new ProfileRefusedError(`${flag} takes ${ROLE_VALUE_SHAPE} and was given nothing`);
+  const at = value.lastIndexOf("@");
+  const tierAndModel = at === -1 ? value : value.slice(0, at);
+  const effort = at === -1 ? undefined : value.slice(at + 1);
+  if (effort !== undefined && !isEffort(effort)) throw new ProfileRefusedError(`${flag} ${value} ${NAMES_NO_EFFORT}`);
+  const colon = tierAndModel.indexOf(":");
+  const tier = colon === -1 ? tierAndModel : tierAndModel.slice(0, colon);
+  const model = colon === -1 ? undefined : tierAndModel.slice(colon + 1);
   if (!isTier(tier)) throw new ProfileRefusedError(`${flag} ${value} names no tier — the tiers are ${TIERS.join(", ")}`);
   if (model === "") throw new ProfileRefusedError(`${flag} ${value} names no model after its colon — ${flag} ${tier} would have passed`);
   if (model !== undefined && !isModelToken(model)) {
     throw new ProfileRefusedError(`${flag} ${tier}:${JSON.stringify(model)} names no model — ${MODEL_TOKEN_SHAPE} would have passed`);
   }
-  return { tier, model };
+  return { tier, model, effort };
 }
 
 function roleFlag(role: Role): string {
@@ -343,8 +364,9 @@ function mirrorContentOf(profile: Profile): string {
 }
 
 function roleLines(role: Role, choice: RoleChoice): readonly string[] {
-  const tier = `${tierRecord(role)}=${choice.tier}`;
-  return choice.model === undefined ? [tier] : [tier, `${modelRecord(role)}=${choice.model}`];
+  const model = choice.model === undefined ? [] : [`${modelRecord(role)}=${choice.model}`];
+  const effort = choice.effort === undefined ? [] : [`${effortRecord(role)}=${choice.effort}`];
+  return [`${tierRecord(role)}=${choice.tier}`, ...model, ...effort];
 }
 
 function tierRecord(role: Role): string {
@@ -355,10 +377,18 @@ function modelRecord(role: Role): string {
   return `${role}.model`;
 }
 
+function effortRecord(role: Role): string {
+  return `${role}.effort`;
+}
+
 function isProfileName(value: string): value is ProfileName {
   return (PROFILE_NAMES as readonly string[]).includes(value);
 }
 
 function isTier(value: string): value is Tier {
   return (TIERS as readonly string[]).includes(value);
+}
+
+function isEffort(value: string): value is Effort {
+  return (EFFORTS as readonly string[]).includes(value);
 }

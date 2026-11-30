@@ -47,6 +47,7 @@ const HAND_EDITED_MIRRORS = [
 ] as const;
 
 const OPERATOR_MODEL = "ollama/kimi-k2.6:cloud";
+const EFFORT_WORDS = "low, medium, high, xhigh, max";
 const CUSTOM_STRONG_JUDGES = "model_profile=custom\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\n";
 const JUDGES_OVERRIDE_LINE = `judges: strong declared — model ${OPERATOR_MODEL} overrides the tier's session field; the harness cannot rank it`;
 
@@ -92,6 +93,16 @@ const REFUSED_MIRRORS = [
     reason: `judges.model="a model" names no model — ${MODEL_TOKEN_SHAPE} would have passed`,
   },
   {
+    label: "an applier effort no effort vocabulary spells",
+    content: `${CUSTOM_STRONG_JUDGES}applier.effort=turbo\n`,
+    reason: `applier.effort=turbo names no effort — the efforts are ${EFFORT_WORDS}`,
+  },
+  {
+    label: "a second applier effort record beside the first",
+    content: `${CUSTOM_STRONG_JUDGES}applier.effort=high\napplier.effort=low\n`,
+    reason: "applier.effort names 2 records — exactly one applier.effort= record would have passed",
+  },
+  {
     label: "a judges model carrying an equals sign",
     content: `${CUSTOM_STRONG_JUDGES}judges.model=vendor=model\n`,
     reason: `judges.model="vendor=model" names no model — ${MODEL_TOKEN_SHAPE} would have passed`,
@@ -120,6 +131,16 @@ unattended.doom_loop=ask
 `;
 
 const LIGHT_APPLIER_MODEL = "ollama/a-light-model-the-profile-names";
+
+const CUSTOM_EFFORT_MIRROR = `model_profile=custom
+applier.tier=light
+applier.model=${LIGHT_APPLIER_MODEL}
+applier.effort=high
+verifier.tier=default
+verifier.effort=low
+judges.tier=strong
+unattended.doom_loop=ask
+`;
 
 function runProfileFrom(workingDirectory: string, home: string, ...profileArguments: readonly string[]) {
   return spawnSync(process.execPath, ["--experimental-strip-types", cliSource, "profile", ...profileArguments], {
@@ -185,7 +206,7 @@ function configCarryingInstalledAgentModels(): string {
   const seed = {
     model: SESSION_STRONG_MODEL,
     small_model: SESSION_DEFAULT_MODEL,
-    agent: { "oso-applier": { model: SESSION_STRONG_MODEL }, "oso-verifier": { model: SESSION_DEFAULT_MODEL } },
+    agent: { "oso-applier-strong": { model: SESSION_STRONG_MODEL }, "oso-verifier": { model: SESSION_DEFAULT_MODEL } },
   };
   return `${JSON.stringify(mergeOpenCodeConfig(seed, "fallow-mcp").document, null, 2)}\n`;
 }
@@ -306,7 +327,7 @@ describe("oso profile show marks every agent model key the installed config carr
     const home = homeCarrying("home-with-installed-agent-models", configCarryingInstalledAgentModels());
     const shown = runProfileIn(home, "show");
     assert.equal(shown.status, 0);
-    assert.ok(shown.stdout.includes(`  oso-applier=${SESSION_STRONG_MODEL} — matches this mirror\n`), shown.stdout);
+    assert.ok(shown.stdout.includes(`  oso-applier-strong=${SESSION_STRONG_MODEL} — matches this mirror\n`), shown.stdout);
     assert.ok(
       shown.stdout.includes(
         `  oso-verifier=${SESSION_DEFAULT_MODEL} — differs — set from another repository or by hand; ${AN_INSTALL_FROM_THIS_DIRECTORY} to apply this mirror\n`,
@@ -324,7 +345,7 @@ describe("oso profile show marks every agent model key the installed config carr
     assert.ok(shown.stdout.includes("\nno profile at "), shown.stdout);
     assert.equal(marked.length, OPENCODE_AGENTS_THE_PROFILE_DRIVES.length);
     assert.deepEqual(marked.filter((line) => line.includes(AN_INSTALL_FROM_THIS_DIRECTORY)), [], shown.stdout);
-    assert.ok(marked.includes(`  oso-applier — installed: ${SESSION_STRONG_MODEL}`), shown.stdout);
+    assert.ok(marked.includes(`  oso-applier-strong — installed: ${SESSION_STRONG_MODEL}`), shown.stdout);
     assert.ok(marked.includes(`  oso-verifier — installed: ${SESSION_DEFAULT_MODEL}`), shown.stdout);
     assert.ok(marked.includes("  oso-triage — installed: none"), shown.stdout);
     assert.ok(shown.stdout.includes(`  ${SET_A_PROFILE_FOR_THIS_REPOSITORY}\n`), shown.stdout);
@@ -486,17 +507,62 @@ describe("the light tier ranks below default, so a custom may name it wherever t
   test("a custom mirror written before the light tier existed still loads with the tiers it names", () => {
     const reading = mirroredReadingOf(`${CUSTOM_STRONG_JUDGES}unattended.doom_loop=ask\n`);
     assert.deepEqual(reading.roles, {
-      applier: { tier: "default", model: undefined },
-      verifier: { tier: "default", model: undefined },
-      judges: { tier: "strong", model: undefined },
+      applier: { tier: "default", model: undefined, effort: undefined },
+      verifier: { tier: "default", model: undefined, effort: undefined },
+      judges: { tier: "strong", model: undefined, effort: undefined },
     });
   });
 
-  test("on OpenCode a light role reads the session small_model, and a model the custom names overrides it", () => {
+  test("on OpenCode the light applier reads the session small_model, and a model the custom names overrides it", () => {
     const session = { model: SESSION_STRONG_MODEL, small_model: SESSION_DEFAULT_MODEL };
-    const light = { tier: "light", model: undefined } as const;
-    assert.equal(openCodeAgentModels(session, { applier: light })["oso-applier"], SESSION_DEFAULT_MODEL);
-    assert.equal(openCodeAgentModels(session, { applier: { ...light, model: LIGHT_APPLIER_MODEL } })["oso-applier"], LIGHT_APPLIER_MODEL);
+    const light = { tier: "light", model: undefined, effort: undefined } as const;
+    assert.equal(openCodeAgentModels(session, { applier: light })["oso-applier-light"], SESSION_DEFAULT_MODEL);
+    assert.equal(openCodeAgentModels(session, { applier: { ...light, model: LIGHT_APPLIER_MODEL } })["oso-applier-light"], LIGHT_APPLIER_MODEL);
+  });
+});
+
+describe("a custom role may carry an effort, which the mirror records and OpenCode reads as the model's variant", () => {
+  test("an effort after the model and one after a bare tier are written as records of their own and read back whole", () => {
+    const set = runProfile("set", "custom", "--applier", `light:${LIGHT_APPLIER_MODEL}@high`, "--verifier", "default@low", "--judges", "strong");
+    assert.equal(set.status, 0, set.stderr);
+    assert.equal(readFileSync(mirror, "utf8"), CUSTOM_EFFORT_MIRROR);
+    const roles = mirroredReadingOf(CUSTOM_EFFORT_MIRROR).roles;
+    assert.deepEqual(roles.applier, { tier: "light", model: LIGHT_APPLIER_MODEL, effort: "high" });
+    assert.deepEqual(roles.verifier, { tier: "default", model: undefined, effort: "low" });
+    assert.equal(roles.judges.effort, undefined);
+  });
+
+  test("the OpenCode light applier carries the named model with the effort as its variant, and a bare tier's session model carries it too", () => {
+    const session = { model: SESSION_STRONG_MODEL, small_model: SESSION_DEFAULT_MODEL };
+    const models = openCodeAgentModels(session, mirroredReadingOf(CUSTOM_EFFORT_MIRROR).roles);
+    assert.equal(models["oso-applier-light"], `${LIGHT_APPLIER_MODEL}#high`);
+    assert.equal(models["oso-applier"], SESSION_DEFAULT_MODEL);
+    assert.equal(models["oso-verifier"], `${SESSION_DEFAULT_MODEL}#low`);
+    assert.equal(models["oso-triage"], SESSION_STRONG_MODEL);
+  });
+
+  test("show prints the effort records the mirror holds", () => {
+    writeFileSync(mirror, CUSTOM_EFFORT_MIRROR);
+    const shown = runProfile("show");
+    assert.equal(shown.status, 0);
+    assert.ok(shown.stdout.includes(`${mirror}\n${CUSTOM_EFFORT_MIRROR}`), shown.stdout);
+  });
+
+  test("an effort word outside the vocabulary is refused before any record is written, naming the efforts that would have passed", () => {
+    writeFileSync(mirror, CUSTOM_EFFORT_MIRROR);
+    const refused = runProfile("set", "custom", "--applier", `light:${LIGHT_APPLIER_MODEL}@turbo`, "--verifier", "default", "--judges", "strong");
+    assert.equal(refused.status, 1);
+    assert.equal(
+      refused.stderr,
+      `oso: profile set refused: --applier light:${LIGHT_APPLIER_MODEL}@turbo names no effort — the efforts are ${EFFORT_WORDS}\n`,
+    );
+    assert.equal(readFileSync(mirror, "utf8"), CUSTOM_EFFORT_MIRROR);
+  });
+
+  test("an empty effort after the at sign is refused the same way rather than read as the model's default", () => {
+    const refused = runProfile("set", "custom", "--applier", "light@", "--verifier", "default", "--judges", "strong");
+    assert.equal(refused.status, 1);
+    assert.equal(refused.stderr, `oso: profile set refused: --applier light@ names no effort — the efforts are ${EFFORT_WORDS}\n`);
   });
 });
 

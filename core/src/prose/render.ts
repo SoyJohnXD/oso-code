@@ -12,11 +12,15 @@ export { agentHosts, AGENT_ROLES, SHARED_REFERENCE_HOSTS, SKILL_STUBS } from "./
 export type { AgentRole, SkillHost, SkillStub } from "./routes.ts";
 
 export function agentSharedBodyPath(role: AgentRole): string {
-  return `core/src/prose/agents/${role.id}/body.md`;
+  return `${agentProseDirectoryOf(role)}/body.md`;
 }
 
 export function agentBodyPath(role: AgentRole, host: HostName): string {
-  return `core/src/prose/agents/${role.id}/${host}.md`;
+  return `${agentProseDirectoryOf(role)}/${host}.md`;
+}
+
+function agentProseDirectoryOf(role: AgentRole): string {
+  return `core/src/prose/agents/${role.sharesBodyOf ?? role.id}`;
 }
 
 export function skillBodyPath(stub: SkillStub, host: SkillHost): string {

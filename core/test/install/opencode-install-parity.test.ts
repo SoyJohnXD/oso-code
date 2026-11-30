@@ -199,7 +199,8 @@ describe("the install applies the profile mirror of the repository it runs in, a
 
     assert.equal(port.outcome.exitCode, 0);
     assert.match(port.outcome.report, new RegExp(`wrote ${OPENCODE_AGENTS_THE_PROFILE_DRIVES.length} agent model key\\(s\\) from ${escapedForPattern(port.mirror)}`));
-    assert.equal(installedAgentModelOf(home, "oso-applier"), OPERATOR_CONFIG_PROBE.sessionModel);
+    assert.equal(installedAgentModelOf(home, "oso-applier-strong"), OPERATOR_CONFIG_PROBE.sessionModel);
+    assert.equal(installedAgentModelOf(home, "oso-applier"), OPERATOR_CONFIG_PROBE.sessionSmallModel);
   });
 
   test("with no mirror for that repository, the report names the mirror it looked for and leaves every agent on the host session model", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
