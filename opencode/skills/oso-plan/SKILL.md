@@ -47,7 +47,7 @@ The operator decides; you guide, present options with tradeoffs, and never assum
 
 Search engram: `mem_search(query: "oso/index")`, then `mem_get_observation(id)` for the full table (else: `mem_search(query: "oso/{change}/plan")`). Self-heal every `executing` row against its `oso/{change}/plan` or `/summary` observation before trusting it — `mem_update` merge, never overwrite, never scan the whole index otherwise. Locate `{change}`'s row, fetch its ledger and plan, report the recorded position, and continue from there — never re-ask what the ledger already answers.
 
-Resuming into execution re-arms runtime state first: `oso-state set mode=plan active_slice=<current> verify_green=false`, reading its echo. A change whose ledger picked PARALLEL reports its standing worktrees per `_shared/parallel.md`.
+Resuming into execution re-arms runtime state first: `oso-state set mode=plan active_slice=<current> verify_green=false`, reading its echo. A PARALLEL change reports standing and orphan worktrees per `_shared/parallel.md`.
 
 Read `oso/preferences` (one record per project; `mem_search` filters by cwd). Self-heal a retired field or a legacy `scope: personal` copy via `mem_update`, then apply silently:
 
@@ -104,7 +104,7 @@ Derived categories (§2 step 3) — Data, UX behavior, Security among others —
 
 - **Base ref** — what the close's two judges (§7) diff against; `none` when nothing is committed yet, which forces SEQUENTIAL execution (§4).
 - **Per-slice commits** — ON by default: a slice commits when it goes green, in both modes. A branch policy that can't take one commit per slice turns them off here, which also forces SEQUENTIAL.
-- **Concurrency** — whether this project's bar tolerates N slices' checks side by side (a shared port, one test database, a build cache, a lockfile). Record it as a QUESTION; §6 answers it at the first wave from evidence, never as an operator question.
+- **Isolation recipe** — each worktree's own local, disposable port, database and env; a `.env` is copied in only when it points at local resources. Declared: verifications run in parallel. None, or shared remote resources: they serialize.
 - **Worktrees** — from evidence, whether a worktree builds and tests on its own dependency install (never a symlink of the main checkout's); unknown is measured at the first wave.
 - When the change touches a front surface, the pinned design detector joins these commands as `_shared/front-surface.md`'s PLAN wiring records it.
 
@@ -193,7 +193,7 @@ For the active slice:
 4. Only on the verifier's `pass`: `oso-state set mode=plan active_slice=none verify_green=true`, then COMMIT the slice (`git -C <main checkout> add -A` and `commit`, conventional-commit message, no AI attribution or `Co-Authored-By` trailer) — never a push — mark it `[x]` (`mem_update`), report the result, and move to the next slice.
    - Only the ledger's Verification row turning per-slice commits off, or a base ref of `none`, skips this commit.
 
-Never run two slices at once. Never start slice N+1 while slice N is red.
+Under SEQUENTIAL, never run two slices at once. Never start slice N+1 while slice N is red.
 
 ## 7. Close — when the operator says they are happy
 

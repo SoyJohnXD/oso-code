@@ -119,6 +119,28 @@ const ROWS: readonly Row[] = [
       { files: [VERIFIER_BODY], tokens: ["registered generated-output hits separately as candidates"] },
     ],
   },
+  {
+    contract: "a declared isolation recipe in the Verification row decides whether a wave's verifications run side by side",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["**Isolation recipe**", "`.env`"] },
+      { files: [PARALLEL], tokens: ["isolation recipe", "shared remote resources", "jumps the queue"] },
+    ],
+  },
+  {
+    contract: "the wave close confirms no worktree or branch of the wave remains and names the result in its closing milestone",
+    targets: [{ files: [PARALLEL], tokens: ["branch --list 'oso/<change>/*'", "closing milestone"] }],
+  },
+  {
+    contract: "orphan worktrees are offered for cleanup, never removed automatically, and their branches are deleted only without force",
+    targets: [
+      { files: [PARALLEL], tokens: ["orphan", "never automatic", "`git branch -d`"] },
+      { files: PLAN_FLOWS, tokens: ["orphan"] },
+    ],
+  },
+  {
+    contract: "the one-slice-at-a-time rule is scoped to sequential execution",
+    targets: [{ files: PLAN_FLOWS, tokens: ["Under SEQUENTIAL, never run two slices at once"] }],
+  },
 ];
 
 function missingFrom(text: string, tokens: readonly string[]): string[] {
