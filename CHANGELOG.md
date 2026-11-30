@@ -5,6 +5,14 @@ From here on a release entry is at most about 12 lines.
 
 ## Unreleased
 
+- **Adaptive sizing.** `/plan` sizes its exploration to the terrain: no explorer only with a prior code map, one for a known area, two or three for several uncertain areas, locating on the light or default tier and judging on strong.
+- **Three model tiers.** Light, default and strong map to haiku, sonnet and opus on Claude Code; the normal profile routes an applier by its slice's risk, a custom role may carry an effort, and OpenCode installs one applier agent per tier and routes its wave tool by tier.
+- **Applier launches are registered.** `oso-state report` shows first-fail and rounds per applier model within each risk band.
+- **Cheaper fix rounds.** A fix round goes one tier up. A verifier may attach `recheck:` commands to mechanical findings, and `oso-state recheck` closes such a round by running the judge's own commands (a `recheck-pass` the receipt accepts); any other re-verification is a delta verifier carrying the previous findings.
+- **A scripted wave gate.** The orchestrator runs its bar plus every slice's regression check, recorded with `oso-state gate`; a fresh verifier gate runs only for a wave holding a high-risk slice, and a front-surface wave adds a visual gate over states and viewports.
+- **Safer parallel verification.** Verifications run in parallel only with a declared per-worktree isolation recipe; wave-close and orphan worktree cleanup is offered, never automatic.
+- **Front-surface planning.** The mock comes after the intent and is approved once with a CONTRACT or DIRECTION fidelity mark the conformance judge reads; the operator's viewports live in preferences; the Impeccable design audit is optional.
+
 - **Batched verification for low-risk parallel slices.** Each slice declares its risk, and `/plan` derives SEQUENTIAL or PARALLEL from the dependency graph instead of asking. High-risk slices keep a fresh solo verifier; the low-risk slices of a parallel wave are verified in batches of up to 3, each slice with its own verdict and receipt, and the integration gate still re-verifies the merged wave. A batch verifier judges later slices with earlier ones in context, so each verdict is the slice's own, not an independent one. This supersedes the 0.28.0 statement that every slice and fix still goes to a fresh verifier: it no longer holds for low-risk parallel slices.
 - **One verdict record per slice.** The verdict capture reads one block per slice from a batch report under a launch token, on both hosts; `oso_wave` on OpenCode accepts one batch verifier child with a list of packets, refuses a batch above 3 packets and a call above 4 children, and the applier report gains a `risk-surface` field.
 - **Per-slice receipts and branch-bound commits.** A green window can name its slice (`green_slice`), and both commit layers refuse a commit from another slice's branch while that window is open.
