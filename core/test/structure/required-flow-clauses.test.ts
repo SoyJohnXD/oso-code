@@ -115,6 +115,15 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "plan builds a mock after intent and before sizing, marks its fidelity for the conformance judge, keeps the operator's viewports and offers the design audit",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["**Front surface — the mock.**", "never re-approved as intent", "**CONTRACT**", "**DIRECTION**, the default", "**Viewports**", "states × viewports matrix", "optional", "record the operator's choice in the ledger"] },
+      { files: ["plugin/skills/debt-sweep/SKILL.md"], tokens: ["fidelity mark", "under DIRECTION"] },
+      { files: ["plugin/skills/plan/references/claude.md"], tokens: ["is an Artifact"] },
+      { files: ["opencode/skills/oso-plan/references/opencode.md"], tokens: ["temporary HTML file outside the repository"] },
+    ],
+  },
+  {
     contract: "plan, quick and debug release the gates with oso-state close",
     targets: [{ files: CLOSING_FLOWS, tokens: ["`oso-state close`"] }],
   },

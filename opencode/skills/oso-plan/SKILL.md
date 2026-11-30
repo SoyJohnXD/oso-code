@@ -52,6 +52,7 @@ Resuming into execution re-arms runtime state first: `oso-state set mode=plan ac
 Read `oso/preferences` (one record per project; `mem_search` filters by cwd). Self-heal a retired field or a legacy `scope: personal` copy via `mem_update`, then apply silently:
 
 - **Behavior**, asked at the FIRST plan in this project (no record yet): one round of two questions — **explanation depth** (concise/standard/didactic) and **adaptive teaching** (auto-detect/always/off).
+- **Viewports**, asked once at the FIRST front-surface plan: the operator's own viewports, a list of width × height; every states × viewports matrix includes them.
 - **Ceiling**, never asked here — `_shared/unattended.md` asks it at the first AUTO or ROADMAP arming.
 - **Model profile**, never asked: `model_profile` — `normal`, `strong`, or a `custom` naming a tier per role — read silently for the launches below, changed only by the operator's own request or `oso profile set`.
 
@@ -69,9 +70,11 @@ Understand WHAT the operator wants, one level above code — no stack talk, file
 
 Iterate until the operator approves the intent.
 
+**Front surface — the mock.** When the change touches a front surface, read the existing components and design system, then build a mock of every state it shows (the reference file says where it lives) and iterate it to approval. That approval is the only one: the direction is never re-approved as intent. Only approved elements enter the ledger as scope items, placeholders excluded. At approval the operator marks fidelity, recorded in the ledger: **CONTRACT** — every approved element is an obligation, a deviation needs a ledger amendment; **DIRECTION**, the default — elements are intent, the implementation may refine them, deviations are reported in the slice and the visual gate, never violations.
+
 ## 2. Surface mapping
 
-Map what the approved intent touches from evidence, not a checklist.
+Map what the approved intent and its mock touch from evidence, not a checklist.
 
 1. Zero explorers only when a prior code map covers the terrain (a mock alone never counts); one for a known area; two or three in parallel only for several uncertain areas, each your host's explorer focused by the intent on modules, contracts, consumers, shared state, jobs, data flows. Locating runs on the light or default tier, judging absence or design on strong; the Launching milestone states count, model and why. A light explorer's absence claim: confirm it with a direct search before use.
 2. Derive the surface list from that evidence — never a fixed list.
@@ -124,7 +127,7 @@ Split the change into vertical slices — each delivers observable progress and 
 
 - **Goal** — the observable progress it delivers.
 - **Files** — expected touch points.
-- **Verify** — which project checks plus what observable behavior proves it, and at least one automated check that fails without the slice. When none is sensible (docs, config), state `Verify-exception: <reason>` instead.
+- **Verify** — which project checks plus what observable behavior proves it, and at least one automated check that fails without the slice; a front-surface slice adds its states × viewports matrix. When none is sensible (docs, config), state `Verify-exception: <reason>` instead.
 - **Depends-on** — the slices that must land first, by number, or nothing.
 - **Risk** — `low` or `high`, proposed from the surface map's evidence and changeable at approval. High: auth or payments security surfaces, data model and migrations, rollback or infra, many-consumer contracts (expand-contract), irreversible actions per the roadmap irreversibility bar; doubt is high. A slice revealing such a surface while applied becomes high.
 
@@ -211,7 +214,7 @@ A change that ran in waves first runs `_shared/parallel.md`'s teardown.
    Re-invoke the debt-sweep judge to confirm, restating CHANGE BASE, the ledger AS IT NOW STANDS (amendments included), and every finding raised so far with its disposition (`fixed`, `operator-dismissed`, `accepted-residual`) — bare, never the reasoning. Loop judge → fix under the exit bar below.
 
    **Exit bar** — a severity BAND, never an empty findings list: no `blocker` and no `structural` finding open on the debt axis, and `Conformance: clean` on the other. An open `nit` is this loop's NAMED RESIDUAL — recorded in the ledger and relayed to the operator verbatim under the residual exception in `_shared/reporting.md`. HARD CAP three judge → fix rounds. At the cap with a `blocker` or `structural` finding still open, the OPERATOR picks: accept the residual, grant more rounds, or send the remainder to §6 as its own slice. Under a ROADMAP the policy picks, or the change is set aside at the cap.
-4. **Design audit (subagent, front surface only)** — after the sweep meets its exit bar on both axes and before `verify_green`, run as `_shared/front-surface.md`'s PLAN wiring states.
+4. **Design audit (subagent, front surface only, optional)** — offered after the sweep meets its exit bar and before `verify_green`; record the operator's choice in the ledger. When accepted, run as `_shared/front-surface.md`'s PLAN wiring states.
 5. Update the change's `oso/index` row to `status: done` (`mem_update`), keeping the title and `NEXT:` line current.
 6. Save a session summary to engram (`"oso/{change}/summary — {human description}"`) — decisions and outcomes only, never phase artifacts.
 7. **Green, last** — only once the sweep has MET its exit bar on both axes, and the design audit, if it ran, has met its own exit bar or the operator explicitly accepted its residual: `oso-state set mode=plan active_slice=none verify_green=true`. Nothing may edit code after this write: a path that has to — an accepted security fix, a late correction — re-arms the state as its own slice, lands the edit by §6's threshold (the `oso-applier` agent when over it), re-runs the zero-warnings bar, and only then repeats this step. A named residual is not such an edit and never re-reds this flag.
