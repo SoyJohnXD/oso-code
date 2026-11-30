@@ -4,6 +4,7 @@ import { LAUNCH_RISKS, type LaunchRecord, type LaunchRisk } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
+  isRecheckPass,
   isVerifierRecord,
   type Marker,
   newestArmingOf,
@@ -66,6 +67,7 @@ export type VerdictMetrics = Readonly<{
   escapes: Escapes;
   recommendation: string;
   escalated_slices: number;
+  recheck_closed_slices: number;
   verdicts_by_model: readonly ModelVerdicts[];
   applier_models: readonly ApplierRow[];
   malformed: number;
@@ -103,6 +105,7 @@ export function verdictMetrics(
     escapes,
     recommendation: recommendationOf(batched, solo, escapes),
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
+    recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
     applier_models: applierRowsOf(applierOutcomesOf(everyArming, armMarkers, launches)),
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
@@ -136,6 +139,7 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["first-fail rate", [firstFailRateText(metrics)]],
     ["rounds per slice", [roundsText(metrics)]],
     ["escalated slices", [String(metrics.escalated_slices)]],
+    ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
     ["malformed reports", [String(metrics.malformed)]],

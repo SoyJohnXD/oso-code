@@ -154,6 +154,26 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "a re-verification takes the DELTA shape, whose one declared extra field is the previous verdict's findings",
+    targets: [
+      {
+        files: VERIFIER_CONTRACTS,
+        tokens: ["### A re-verification — the DELTA shape", "`previous_findings`", "the previous verdict's findings verbatim", "never re-judges untouched code"],
+      },
+    ],
+  },
+  {
+    contract: "a mechanical finding carries the verifier's own recheck command and a verdict with any recheck lists its bar commands as rechecks",
+    targets: [{ files: VERIFIER_CONTRACTS, tokens: ["recheck: <command>", "exit 0 means the finding is resolved", "! rg -n '<pattern>' <file>", "rechecks:"] }],
+  },
+  {
+    contract: "a fix round runs one tier up and closes on the recheck verb or a fresh delta verifier at the fixer's tier",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["ONE TIER UP", "`oso-state recheck`", "FRESH DELTA verifier", "`previous_findings`"] },
+      { files: [PARALLEL], tokens: ["ONE TIER UP", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"] },
+    ],
+  },
+  {
     contract: "the one-slice-at-a-time rule is scoped to sequential execution",
     targets: [{ files: PLAN_FLOWS, tokens: ["Under SEQUENTIAL, never run two slices at once"] }],
   },
