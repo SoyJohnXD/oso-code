@@ -41,13 +41,14 @@ const APPLIER_PARAGRAPH =
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
-  "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n";
+  "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
+  "       oso-state --session <id> recheck [slice]\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
   "rate, rounds per slice, escalated slices, verdicts by model, applier models by\n" +
-  "risk band, malformed reports and unreceipted greens; --json prints the same\n" +
-  "fields as one JSON object.\n";
+  "risk band, malformed reports, unreceipted greens and the slices a recheck-pass\n" +
+  "closed; --json prints the same fields as one JSON object.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +
@@ -55,7 +56,11 @@ const MARK_PARAGRAPH =
   "\nwave start records a wave's slices with their risk and arms each of them, so its\n" +
   "rounds are counted per slice. launch-token registers the slices one verifier\n" +
   "launch covers and is refused for an id outside the wave, a batch of more than 3\n" +
-  "slices or a batch holding a high-risk slice.\n";
+  "slices or a batch holding a high-risk slice.\n" +
+  "\nrecheck runs the recheck commands of the armed slice's newest fail verdict in\n" +
+  "that slice's worktree and records a recheck-pass only when every one exits 0;\n" +
+  "it is refused when a finding carries no recheck, and inside a started wave it\n" +
+  "takes the id of one of the wave's slices.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +
   "and exits 0 whether or not it found any. comments flags the inline comments the\n" +
@@ -77,7 +82,7 @@ const TS_USAGE = BASH_USAGE.replace(
 
 test(
   "the CLI's usage text names the set, get, show, clear, event, plan and journal verbs " +
-    "plus close-slice, deny-pattern add, scan, close, watch, report and mark",
+    "plus close-slice, deny-pattern add, scan, close, watch, report, mark and recheck",
   () => {
     const result = spawnSync(
       process.execPath,

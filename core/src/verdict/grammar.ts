@@ -9,8 +9,12 @@ export interface ParsedAgentVerdict {
   verdict?: VerdictValue;
 }
 
+export type Finding = Readonly<{ finding: string; recheck?: string }>;
+
+export type Rechecks = Readonly<{ findings?: readonly Finding[]; bar_rechecks?: readonly string[] }>;
+
 export type VerdictReading =
-  | { verdict: VerdictValue; verdict_shape: "valid" }
+  | ({ verdict: VerdictValue; verdict_shape: "valid" } & Rechecks)
   | { verdict: "none"; verdict_shape: "malformed" };
 
 export const VERDICT_SHAPES = ["valid", "malformed"] as const;
@@ -33,13 +37,50 @@ export function parseAgentVerdict(text: string): ParsedAgentVerdict {
   return parsed;
 }
 
+export const MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" } as const;
+
 export function readVerdictShape(text: string): VerdictReading {
   const { verdict } = parseAgentVerdict(text);
-  return verdict === undefined ? { verdict: "none", verdict_shape: "malformed" } : { verdict, verdict_shape: "valid" };
+  const rechecks = readRechecks(text);
+  if (verdict === undefined || rechecks === undefined) return MALFORMED_READING;
+  return { verdict, verdict_shape: "valid", ...rechecks };
+}
+
+const SECTION_LINE = /^([A-Za-z_]+)\s*:/;
+const FINDING_LINE = /^\s*-\s+(.*?)\s*$/;
+const RECHECK_LINE = /^\s*(?:-\s+)?recheck\s*:(.*)$/i;
+
+function readRechecks(text: string): Rechecks | undefined {
+  const findings: { finding: string; recheck?: string }[] = [];
+  const barRechecks: string[] = [];
+  let section: "findings" | "rechecks" | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
+    if (key !== undefined) {
+      section = key === "findings" || key === "rechecks" ? key : undefined;
+      continue;
+    }
+    const recheck = line.match(RECHECK_LINE)?.[1]?.trim();
+    if (recheck === undefined) {
+      const finding = section === "findings" ? line.match(FINDING_LINE)?.[1] : undefined;
+      if (finding !== undefined) findings.push({ finding });
+      continue;
+    }
+    if (recheck === "") return undefined;
+    if (section === "rechecks") barRechecks.push(recheck);
+    if (section !== "findings") continue;
+    const owner = findings.at(-1);
+    if (owner === undefined || owner.recheck !== undefined) return undefined;
+    owner.recheck = recheck;
+  }
+  return {
+    ...(findings.length === 0 ? {} : { findings }),
+    ...(barRechecks.length === 0 ? {} : { bar_rechecks: barRechecks }),
+  };
 }
 
 export type SliceBlockReading =
-  | { slice: string; verdict: VerdictValue; verdict_shape: "valid"; highRisk?: true }
+  | ({ slice: string; verdict: VerdictValue; verdict_shape: "valid"; highRisk?: true } & Rechecks)
   | { slice?: string; verdict: "none"; verdict_shape: "malformed" };
 
 const SLICE_LINE = /^\s*slice\s*:\s*(.*?)\s*$/i;

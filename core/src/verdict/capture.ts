@@ -8,7 +8,14 @@ import {
   recordedStateValue,
   stateFileFor,
 } from "../state/store.ts";
-import { readLaunchToken, readSliceBlocks, readVerdictShape, type SliceBlockReading, type VerdictReading } from "./grammar.ts";
+import {
+  MALFORMED_READING,
+  readLaunchToken,
+  readSliceBlocks,
+  readVerdictShape,
+  type SliceBlockReading,
+  type VerdictReading,
+} from "./grammar.ts";
 import {
   appendMarker,
   appendVerdict,
@@ -22,8 +29,6 @@ import {
 import { isBatchSize, type LaunchToken, readWaveLog, wavesFileFor } from "./wave.ts";
 
 const VERDICT_BLOCK_REJECTED = "verdict-block-rejected";
-
-const MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" } as const;
 
 export type VerifierReport = Readonly<{
   host: HostName;
@@ -109,6 +114,8 @@ function discardsHighRisk(block: SliceBlockReading | undefined, token: LaunchTok
 
 function tokenRecordOf(base: Omit<VerdictCapture, "verdict" | "verdict_shape">, token: LaunchToken, block: SliceBlockReading | undefined): VerdictCapture {
   const reading: VerdictReading =
-    block?.verdict_shape === "valid" ? { verdict: block.verdict, verdict_shape: "valid" } : MALFORMED_READING;
+    block?.verdict_shape === "valid"
+      ? { verdict: block.verdict, verdict_shape: "valid", findings: block.findings, bar_rechecks: block.bar_rechecks }
+      : MALFORMED_READING;
   return { ...base, ...reading, batch: token.slices.length };
 }

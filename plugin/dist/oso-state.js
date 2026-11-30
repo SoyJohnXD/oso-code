@@ -1393,6 +1393,7 @@ var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var RISK_HIGH_DISCARDED = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
 var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var RECHECK_PASS = "recheck-pass";
 function verdictsFileFor(stateFile) {
   return path4.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
 }
@@ -1428,6 +1429,9 @@ function newestArmingOf(entries, slice) {
 }
 function isMarkerOf(kind, entry) {
   return "kind" in entry && entry.kind === kind;
+}
+function isRecheckPass(entry) {
+  return "kind" in entry && entry.kind === RECHECK_PASS;
 }
 function isVerifierRecord(entry) {
   return !("kind" in entry) && entry.role === VERIFIER_ROLE;
@@ -1465,6 +1469,7 @@ function appendJsonLine(jsonlFile, session, lineOf) {
 function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
   if (parsed === void 0) return void 0;
+  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
   if ("kind" in parsed) return markerOf(parsed);
   return verdictRecordOf(parsed);
 }
@@ -1475,8 +1480,15 @@ function markerOf(fields) {
   if (wave !== void 0 && !isText(wave)) return void 0;
   return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
 }
+function recheckPassOf(fields) {
+  const { slice, session, change, verdict_attempt, time } = fields;
+  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (typeof verdict_attempt !== "number") return void 0;
+  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
+}
 function verdictRecordOf(fields) {
   const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
+  const { findings, bar_rechecks } = fields;
   if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
   if (!isHostName(host) || typeof attempt !== "number") return void 0;
   if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
@@ -1484,6 +1496,8 @@ function verdictRecordOf(fields) {
   const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
   if (recorded === void 0 || shape === void 0) return void 0;
   if (batch !== void 0 && typeof batch !== "number") return void 0;
+  if (findings !== void 0 && !isFindingList(findings)) return void 0;
+  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
   return {
     time,
     host,
@@ -1496,8 +1510,21 @@ function verdictRecordOf(fields) {
     verdict: recorded,
     verdict_shape: shape,
     escalated,
-    ...batch === void 0 ? {} : { batch }
+    ...batch === void 0 ? {} : { batch },
+    ...findings === void 0 ? {} : { findings },
+    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
   };
+}
+function isFindingList(value) {
+  return Array.isArray(value) && value.every(isFinding);
+}
+function isFinding(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { finding, recheck } = value;
+  return isText(finding) && (recheck === void 0 || isCommand(recheck));
+}
+function isCommand(value) {
+  return isText(value) && value.trim() !== "";
 }
 var HOST_NAMES = { claude: true, opencode: true };
 function isHostName(value) {
@@ -1611,9 +1638,10 @@ function greenReceiptOf(files, preWriteSlice, written) {
   const named = written.get("green_slice");
   if (named !== void 0 && namesAWindowOf(preWriteSlice, written)) return namedWindowReceipt(files, preWriteSlice, named);
   if (keepsTheWaveArmed(preWriteSlice, written)) return { kind: "unreceipted", slice: preWriteSlice };
-  const newest = verifierRecordsSinceArm(readVerdicts(files.verdictsFile).entries, preWriteSlice).at(-1);
+  const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, preWriteSlice);
+  const newest = arming.filter(isVerifierRecord).at(-1);
   if (newest === void 0) return { kind: "unreceipted", slice: preWriteSlice };
-  if (newest.verdict === "pass" && newest.verdict_shape === "valid") return { kind: "receipted" };
+  if (greensTheSlice(arming, newest)) return { kind: "receipted" };
   return { kind: "refused", reason: refusalReason(preWriteSlice, newest) };
 }
 function namedWindowReceipt(files, wave, slice) {
@@ -1626,13 +1654,21 @@ function namedWindowReceipt(files, wave, slice) {
   if (newest === void 0) {
     return { kind: "refused", reason: `slice ${slice} has no verifier record since its arm` };
   }
-  if (newest.verdict !== "pass" || newest.verdict_shape !== "valid") {
+  if (!greensTheSlice(arming, newest)) {
     return { kind: "refused", reason: refusalReason(slice, newest) };
   }
-  if (arming.slice(arming.indexOf(newest) + 1).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
+  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
     return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
+}
+function greensTheSlice(arming, newest) {
+  if (newest.verdict_shape !== "valid") return false;
+  if (newest.verdict === "pass") return true;
+  return newest.verdict === "fail" && entriesAfter(arming, newest).some((entry) => isRecheckPass(entry) && entry.verdict_attempt === newest.attempt);
+}
+function entriesAfter(arming, record) {
+  return arming.slice(arming.indexOf(record) + 1);
 }
 function namesAWindowOf(preWriteSlice, written) {
   const slice = written.get("active_slice") ?? preWriteSlice;
@@ -1644,6 +1680,65 @@ function keepsTheWaveArmed(preWriteSlice, written) {
 function refusalReason(slice, record) {
   const verdict = record.verdict_shape === "malformed" ? "malformed" : record.verdict;
   return `the newest verifier record of slice ${slice} is ${verdict}: ${JSON.stringify(record)}`;
+}
+
+// core/src/verdict/recheck.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+function recheckSlice(request) {
+  const { verdictsFile, session, change, slice } = request;
+  const plan = recheckPlanOf(slice, verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, slice).at(-1));
+  if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
+  const worktree = worktreeOf(request);
+  if (typeof worktree !== "string") return { kind: "refused", reason: worktree.refusal };
+  const failures = plan.commands.flatMap((command) => failureOf(command, worktree) ?? []);
+  if (failures.length > 0) return { kind: "failed", failures };
+  const pass = () => ({ kind: RECHECK_PASS, slice, session, change, verdict_attempt: plan.attempt, time: isoTimestamp() });
+  if (!appendJsonLine(verdictsFile, session, pass)) {
+    return { kind: "refused", reason: "the recheck-pass record could not be written" };
+  }
+  return { kind: "passed", commands: plan.commands.length };
+}
+function recheckPlanOf(slice, newest) {
+  if (newest === void 0) return { refusal: `slice ${slice} has no verifier record since its arm` };
+  if (newest.verdict !== "fail" || newest.verdict_shape !== "valid") {
+    const verdict = newest.verdict_shape === "malformed" ? "malformed" : newest.verdict;
+    return { refusal: `the newest verifier record of slice ${slice} is ${verdict}, and only a fail is rechecked` };
+  }
+  const findings = newest.findings ?? [];
+  if (findings.length === 0) return { refusal: `the newest verdict of slice ${slice} records no findings` };
+  const unrechecked = findings.filter((finding) => finding.recheck === void 0).map((finding) => finding.finding);
+  if (unrechecked.length > 0) return { refusal: `findings of slice ${slice} carry no recheck: ${unrechecked.join("; ")}` };
+  const bar = newest.bar_rechecks ?? [];
+  if (bar.length === 0) return { refusal: `the newest verdict of slice ${slice} lists no bar recheck` };
+  return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
+}
+function worktreeOf({ cwd, slice, inWave }) {
+  const listing = spawnSync2("git", ["-C", cwd, "worktree", "list", "--porcelain"], { encoding: "utf8" });
+  if (listing.error !== void 0 || listing.status !== 0) {
+    return { refusal: `git worktree list failed in ${cwd}: ${listing.error?.message ?? listing.stderr.trim()}` };
+  }
+  const worktrees = listedWorktreesOf(listing.stdout);
+  if (!inWave) return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
+  const holding = worktrees.filter((worktree) => holdsTheSliceBranch(worktree, slice));
+  if (holding.length === 1) return holding[0].path;
+  return { refusal: `${holding.length} worktrees of this repository hold a branch oso/<change>/${slice}, and exactly one must` };
+}
+function listedWorktreesOf(porcelain) {
+  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
+    const worktree = lines.find((line) => line.startsWith("worktree "));
+    const branch = lines.find((line) => line.startsWith("branch "));
+    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
+  });
+}
+function holdsTheSliceBranch({ branch }, slice) {
+  const [refs, heads, oso, change, branchSlice, ...rest] = branch?.split("/") ?? [];
+  return refs === "refs" && heads === "heads" && oso === "oso" && change !== void 0 && branchSlice === slice && rest.length === 0;
+}
+function failureOf(command, directory) {
+  const run = spawnSync2(command, { cwd: directory, shell: true, stdio: "ignore" });
+  if (run.error !== void 0) return `${command} \u2014 could not run: ${run.error.message}`;
+  if (run.status === 0) return void 0;
+  return `${command} \u2014 ${run.status === null ? `killed by ${run.signal}` : `exit ${run.status}`}`;
 }
 
 // core/src/verdict/report.ts
@@ -1669,6 +1764,7 @@ function verdictMetrics(log, greensRead, armedSlice, launches = []) {
     escapes,
     recommendation: recommendationOf(batched, solo, escapes),
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
+    recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
     applier_models: applierRowsOf(applierOutcomesOf(everyArming, armMarkers, launches)),
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
@@ -1696,6 +1792,7 @@ function renderReportTable(metrics) {
     ["first-fail rate", [firstFailRateText(metrics)]],
     ["rounds per slice", [roundsText(metrics)]],
     ["escalated slices", [String(metrics.escalated_slices)]],
+    ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
     ["malformed reports", [String(metrics.malformed)]],
@@ -2421,6 +2518,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
        oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
+       oso-state --session <id> recheck [slice]
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -2441,8 +2539,8 @@ other argument list is refused with this usage.
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
 rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, malformed reports and unreceipted greens; --json prints the same
-fields as one JSON object.
+risk band, malformed reports, unreceipted greens and the slices a recheck-pass
+closed; --json prints the same fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
@@ -2452,6 +2550,11 @@ wave start records a wave's slices with their risk and arms each of them, so its
 rounds are counted per slice. launch-token registers the slices one verifier
 launch covers and is refused for an id outside the wave, a batch of more than 3
 slices or a batch holding a high-risk slice.
+
+recheck runs the recheck commands of the armed slice's newest fail verdict in
+that slice's worktree and records a recheck-pass only when every one exits 0;
+it is refused when a finding carries no recheck, and inside a started wave it
+takes the id of one of the wave's slices.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -2574,6 +2677,8 @@ function dispatch(argv) {
       return runWave(sessionId, remaining);
     case "launch-token":
       return runLaunchToken(sessionId, remaining);
+    case "recheck":
+      return runRecheck(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -2633,18 +2738,43 @@ function runMark(sessionId, remaining) {
   const mark = SLICE_MARKS.find((value) => value === word);
   if (mark === void 0) throw new RefusedError("mark", `${word} is not one of ${SLICE_MARKS.join(", ")}`);
   const stateFile = stateFileFor(process.cwd());
-  const slice = waveSlice === void 0 ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, mark, waveSlice);
+  const slice = waveSlice === void 0 ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, `mark ${mark}`, waveSlice);
   if (slice === null) throw new RefusedError(`mark ${mark}`, "no slice is armed");
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   appendMarker(verdictsFileFor(stateFile), { kind: mark, slice, session: sessionId, change });
   return 0;
 }
-function sliceOfArmedWave(stateFile, mark, slice) {
+function sliceOfArmedWave(stateFile, verb, slice) {
   const wave = newestWave(readWaveLog(wavesFileFor(stateFile)));
   if (wave === void 0 || !wave.slices.some((member) => member.slice === slice)) {
-    throw new RefusedError(`mark ${mark}`, `slice ${slice} is not in the armed wave`);
+    throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
   }
   return slice;
+}
+function runRecheck(sessionId, remaining) {
+  if (remaining.length > 1) throw new UsageError();
+  const [waveSlice] = remaining;
+  const stateFile = stateFileFor(process.cwd());
+  const slice = waveSlice === void 0 ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, "recheck", waveSlice);
+  if (slice === null) throw new RefusedError("recheck", "no slice is armed");
+  const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  const outcome = recheckSlice({
+    cwd: process.cwd(),
+    verdictsFile: verdictsFileFor(stateFile),
+    session: sessionId,
+    change,
+    slice,
+    inWave: waveSlice !== void 0
+  });
+  if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
+  if (outcome.kind === "failed") {
+    process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}
+`).join(""));
+    return 1;
+  }
+  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded
+`);
+  return 0;
 }
 function runWave(sessionId, remaining) {
   const [subverb, wave, ...pairs] = remaining;

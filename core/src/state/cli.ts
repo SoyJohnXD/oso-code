@@ -7,6 +7,7 @@ import { ereReads } from "../shell/ere.ts";
 import { isSliceId } from "../verdict/grammar.ts";
 import { appendLaunch, LAUNCH_EFFORTS, LAUNCH_RISKS, launchesFileFor, readLaunches } from "../verdict/launch.ts";
 import { greenReceiptOf, type GreenReceipt } from "../verdict/receipt.ts";
+import { recheckSlice } from "../verdict/recheck.ts";
 import {
   appendMarker,
   newlyArmedSliceOf,
@@ -49,6 +50,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
        oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
+       oso-state --session <id> recheck [slice]
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -69,8 +71,8 @@ other argument list is refused with this usage.
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
 rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, malformed reports and unreceipted greens; --json prints the same
-fields as one JSON object.
+risk band, malformed reports, unreceipted greens and the slices a recheck-pass
+closed; --json prints the same fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
@@ -80,6 +82,11 @@ wave start records a wave's slices with their risk and arms each of them, so its
 rounds are counted per slice. launch-token registers the slices one verifier
 launch covers and is refused for an id outside the wave, a batch of more than 3
 slices or a batch holding a high-risk slice.
+
+recheck runs the recheck commands of the armed slice's newest fail verdict in
+that slice's worktree and records a recheck-pass only when every one exits 0;
+it is refused when a finding carries no recheck, and inside a started wave it
+takes the id of one of the wave's slices.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -201,6 +208,8 @@ function dispatch(argv: readonly string[]): number {
       return runWave(sessionId, remaining);
     case "launch-token":
       return runLaunchToken(sessionId, remaining);
+    case "recheck":
+      return runRecheck(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -272,19 +281,43 @@ function runMark(sessionId: string, remaining: readonly string[]): number {
   const mark = SLICE_MARKS.find((value) => value === word);
   if (mark === undefined) throw new RefusedError("mark", `${word} is not one of ${SLICE_MARKS.join(", ")}`);
   const stateFile = store.stateFileFor(process.cwd());
-  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, mark, waveSlice);
+  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, `mark ${mark}`, waveSlice);
   if (slice === null) throw new RefusedError(`mark ${mark}`, "no slice is armed");
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   appendMarker(verdictsFileFor(stateFile), { kind: mark, slice, session: sessionId, change });
   return 0;
 }
 
-function sliceOfArmedWave(stateFile: string, mark: string, slice: string): string {
+function sliceOfArmedWave(stateFile: string, verb: string, slice: string): string {
   const wave = newestWave(readWaveLog(wavesFileFor(stateFile)));
   if (wave === undefined || !wave.slices.some((member) => member.slice === slice)) {
-    throw new RefusedError(`mark ${mark}`, `slice ${slice} is not in the armed wave`);
+    throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
   }
   return slice;
+}
+
+function runRecheck(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 1) throw new UsageError();
+  const [waveSlice] = remaining;
+  const stateFile = store.stateFileFor(process.cwd());
+  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, "recheck", waveSlice);
+  if (slice === null) throw new RefusedError("recheck", "no slice is armed");
+  const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  const outcome = recheckSlice({
+    cwd: process.cwd(),
+    verdictsFile: verdictsFileFor(stateFile),
+    session: sessionId,
+    change,
+    slice,
+    inWave: waveSlice !== undefined,
+  });
+  if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
+  if (outcome.kind === "failed") {
+    process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}\n`).join(""));
+    return 1;
+  }
+  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded\n`);
+  return 0;
 }
 
 function runWave(sessionId: string, remaining: readonly string[]): number {

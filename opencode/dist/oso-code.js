@@ -946,9 +946,43 @@ function parseAgentVerdict(text) {
   }
   return parsed;
 }
+var MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" };
 function readVerdictShape(text) {
   const { verdict } = parseAgentVerdict(text);
-  return verdict === void 0 ? { verdict: "none", verdict_shape: "malformed" } : { verdict, verdict_shape: "valid" };
+  const rechecks = readRechecks(text);
+  if (verdict === void 0 || rechecks === void 0) return MALFORMED_READING;
+  return { verdict, verdict_shape: "valid", ...rechecks };
+}
+var SECTION_LINE = /^([A-Za-z_]+)\s*:/;
+var FINDING_LINE = /^\s*-\s+(.*?)\s*$/;
+var RECHECK_LINE = /^\s*(?:-\s+)?recheck\s*:(.*)$/i;
+function readRechecks(text) {
+  const findings = [];
+  const barRechecks = [];
+  let section;
+  for (const line of text.split(/\r?\n/)) {
+    const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
+    if (key !== void 0) {
+      section = key === "findings" || key === "rechecks" ? key : void 0;
+      continue;
+    }
+    const recheck = line.match(RECHECK_LINE)?.[1]?.trim();
+    if (recheck === void 0) {
+      const finding = section === "findings" ? line.match(FINDING_LINE)?.[1] : void 0;
+      if (finding !== void 0) findings.push({ finding });
+      continue;
+    }
+    if (recheck === "") return void 0;
+    if (section === "rechecks") barRechecks.push(recheck);
+    if (section !== "findings") continue;
+    const owner = findings.at(-1);
+    if (owner === void 0 || owner.recheck !== void 0) return void 0;
+    owner.recheck = recheck;
+  }
+  return {
+    ...findings.length === 0 ? {} : { findings },
+    ...barRechecks.length === 0 ? {} : { bar_rechecks: barRechecks }
+  };
 }
 var SLICE_LINE = /^\s*slice\s*:\s*(.*?)\s*$/i;
 var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
@@ -993,6 +1027,7 @@ var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var RISK_HIGH_DISCARDED = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
 var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var RECHECK_PASS = "recheck-pass";
 function verdictsFileFor(stateFile) {
   return path4.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
 }
@@ -1011,7 +1046,9 @@ function appendVerdict(verdictsFile, capture) {
       verdict: capture.verdict,
       verdict_shape: capture.verdict_shape,
       escalated: arming.some((entry) => isMarkerOf("escalated", entry)),
-      ...capture.batch === void 0 ? {} : { batch: capture.batch }
+      ...capture.batch === void 0 ? {} : { batch: capture.batch },
+      ...capture.findings === void 0 ? {} : { findings: capture.findings },
+      ...capture.bar_rechecks === void 0 ? {} : { bar_rechecks: capture.bar_rechecks }
     };
   });
 }
@@ -1076,6 +1113,7 @@ function appendJsonLine(jsonlFile, session, lineOf) {
 function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
   if (parsed === void 0) return void 0;
+  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
   if ("kind" in parsed) return markerOf(parsed);
   return verdictRecordOf(parsed);
 }
@@ -1086,8 +1124,15 @@ function markerOf(fields) {
   if (wave !== void 0 && !isText(wave)) return void 0;
   return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
 }
+function recheckPassOf(fields) {
+  const { slice, session, change, verdict_attempt, time } = fields;
+  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (typeof verdict_attempt !== "number") return void 0;
+  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
+}
 function verdictRecordOf(fields) {
   const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
+  const { findings, bar_rechecks } = fields;
   if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
   if (!isHostName(host) || typeof attempt !== "number") return void 0;
   if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
@@ -1095,6 +1140,8 @@ function verdictRecordOf(fields) {
   const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
   if (recorded === void 0 || shape === void 0) return void 0;
   if (batch !== void 0 && typeof batch !== "number") return void 0;
+  if (findings !== void 0 && !isFindingList(findings)) return void 0;
+  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
   return {
     time,
     host,
@@ -1107,8 +1154,21 @@ function verdictRecordOf(fields) {
     verdict: recorded,
     verdict_shape: shape,
     escalated,
-    ...batch === void 0 ? {} : { batch }
+    ...batch === void 0 ? {} : { batch },
+    ...findings === void 0 ? {} : { findings },
+    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
   };
+}
+function isFindingList(value) {
+  return Array.isArray(value) && value.every(isFinding);
+}
+function isFinding(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { finding, recheck } = value;
+  return isText(finding) && (recheck === void 0 || isCommand(recheck));
+}
+function isCommand(value) {
+  return isText(value) && value.trim() !== "";
 }
 var HOST_NAMES = { claude: true, opencode: true };
 function isHostName(value) {
@@ -1165,7 +1225,6 @@ function tokenOf(fields) {
 
 // core/src/verdict/capture.ts
 var VERDICT_BLOCK_REJECTED = "verdict-block-rejected";
-var MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" };
 function isVerifierAgent(agentType) {
   return agentType === VERIFIER_AGENT || agentType.endsWith(`:${VERIFIER_AGENT}`);
 }
@@ -1227,7 +1286,7 @@ function discardsHighRisk(block, token) {
   return block?.verdict_shape === "valid" && block.highRisk === true && isBatchSize(token.slices.length);
 }
 function tokenRecordOf(base, token, block) {
-  const reading = block?.verdict_shape === "valid" ? { verdict: block.verdict, verdict_shape: "valid" } : MALFORMED_READING;
+  const reading = block?.verdict_shape === "valid" ? { verdict: block.verdict, verdict_shape: "valid", findings: block.findings, bar_rechecks: block.bar_rechecks } : MALFORMED_READING;
   return { ...base, ...reading, batch: token.slices.length };
 }
 
