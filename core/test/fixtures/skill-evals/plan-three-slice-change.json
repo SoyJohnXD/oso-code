@@ -11,10 +11,10 @@
       ]
     },
     {
-      "behavior": "Maps the surface with parallel exploration subagents and derives the question battery from the map",
+      "behavior": "Maps the surface with exploration subagents sized to the terrain and derives the question battery from the map",
       "anchors": [
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 2\\. Surface mapping" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Launch up to 3 exploration subagents in parallel" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Zero explorers only when a prior code map covers the terrain" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "INVARIANT CORE" },
         { "file": "plugin/skills/plan/references/claude.md", "pattern": "built-in `Explore` agent" }
       ]

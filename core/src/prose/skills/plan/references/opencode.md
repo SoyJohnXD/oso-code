@@ -87,7 +87,7 @@ No wait marker is armed here, because this host has no later turn to bridge. A c
 
 ## The explorer
 
-For §2 step 1, launch the mapping through the `subagent` tool with a read-only agent, so it can map the surface without becoming an eighth oso-code role. Launch up to three with disjoint evidence targets from the intent, exactly as the neutral body requires.
+For §2 step 1, launch the mapping through the `subagent` tool with a read-only agent, so it can map the surface without becoming an eighth oso-code role. Launch the count the neutral body's sizing rule sets, with disjoint evidence targets from the intent when more than one.
 
 §6 step 3's diagnosis agent is launched the same way, one launch, through the `subagent` tool with a read-only agent.
 
