@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
@@ -155,6 +155,67 @@ function seedInstalledPlugin(claudeDir: string, homeDirectory: string): string {
   return installRoot;
 }
 
+describe("client config files that are symbolic links", () => {
+  function sharedConfig(homeDirectory: string): { configDirectory: string; sharedSettings: string; sharedClaudeMd: string } {
+    const sharedDirectory = path.join(homeDirectory, "shared-claude");
+    mkdirSync(sharedDirectory, { recursive: true });
+    const sharedSettings = path.join(sharedDirectory, "settings.json");
+    const sharedClaudeMd = path.join(sharedDirectory, "CLAUDE.md");
+    writeFileSync(sharedSettings, JSON.stringify({ theme: "dark" }));
+    writeFileSync(sharedClaudeMd, "my own rules\n");
+    const configDirectory = path.join(homeDirectory, "swapped-config");
+    mkdirSync(configDirectory, { recursive: true });
+    symlinkSync(sharedSettings, path.join(configDirectory, "settings.json"));
+    symlinkSync(sharedClaudeMd, path.join(configDirectory, "CLAUDE.md"));
+    return { configDirectory, sharedSettings, sharedClaudeMd };
+  }
+
+  test("installClaude writes through a symlinked settings.json and CLAUDE.md, leaving the links in place and the shared targets updated", { skip: STUBS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
+    const homeDirectory = freshHome();
+    const { configDirectory, sharedSettings, sharedClaudeMd } = sharedConfig(homeDirectory);
+    seedInstalledPlugin(configDirectory, homeDirectory);
+    const outcome = installClaude(
+      commandInput({ homeDirectory, repositoryRoot: scratchRepositoryRoot(), environment: { PATH: fakeBinDir, CLAUDE_CONFIG_DIR: configDirectory } }),
+    );
+    assert.equal(outcome.exitCode, 0, outcome.report);
+    assert.ok(lstatSync(path.join(configDirectory, "settings.json")).isSymbolicLink());
+    assert.ok(lstatSync(path.join(configDirectory, "CLAUDE.md")).isSymbolicLink());
+    const shared = JSON.parse(readFileSync(sharedSettings, "utf8")) as Record<string, unknown>;
+    assert.equal(shared["theme"], "dark");
+    assert.equal(shared["outputStyle"], "Oso");
+    assert.ok((shared["env"] as Record<string, string>)["OSO_STATE_BIN"]?.endsWith("oso-state"));
+    const claudeMd = readFileSync(sharedClaudeMd, "utf8");
+    assert.ok(claudeMd.includes("my own rules") && claudeMd.includes("the oso-code global body"), claudeMd);
+  });
+
+  test("installClaude backs up the shared target's content rather than the link", { skip: STUBS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
+    const homeDirectory = freshHome();
+    const { configDirectory } = sharedConfig(homeDirectory);
+    installClaude(commandInput({ homeDirectory, repositoryRoot: scratchRepositoryRoot(), environment: { PATH: fakeBinDir, CLAUDE_CONFIG_DIR: configDirectory } }));
+    const backupsRoot = path.join(homeDirectory, ".local", "state", "oso-code", "claude-backups");
+    const backup = readdirSync(backupsRoot).at(0) ?? "";
+    assert.equal(readFileSync(path.join(backupsRoot, backup, "items", "claude-md"), "utf8"), "my own rules\n");
+    assert.ok(!lstatSync(path.join(backupsRoot, backup, "items", "settings")).isSymbolicLink());
+  });
+
+  test("install, repair and purge refuse a dangling link before mutating anything", { skip: STUBS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
+    for (const command of [installClaude, repairClaude, purgeClaude]) {
+      const homeDirectory = freshHome();
+      const configDirectory = path.join(homeDirectory, "swapped-config");
+      mkdirSync(configDirectory, { recursive: true });
+      const dangling = path.join(configDirectory, "settings.json");
+      symlinkSync(path.join(homeDirectory, "gone.json"), dangling);
+      const outcome = command(
+        commandInput({ homeDirectory, repositoryRoot: scratchRepositoryRoot(), environment: { PATH: fakeBinDir, CLAUDE_CONFIG_DIR: configDirectory } }),
+      );
+      assert.notEqual(outcome.exitCode, 0, outcome.report);
+      assert.ok(outcome.report.includes(dangling) && outcome.report.includes("target is missing"), outcome.report);
+      assert.ok(lstatSync(dangling).isSymbolicLink());
+      assert.equal(existsSync(path.join(homeDirectory, ".local", "state", "oso-code", "claude-backups")), false);
+    }
+  });
+});
+
 describe("ownership table: env.OSO_STATE_BIN is set", () => {
   test("publishes the resolved bin/oso-state path when the plugin manifest names an executable one", { skip: STUBS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
     const homeDirectory = freshHome();
@@ -164,6 +225,23 @@ describe("ownership table: env.OSO_STATE_BIN is set", () => {
     assert.equal(outcome.exitCode, 0);
     const env = readSettings(claudeDir)["env"] as Record<string, string> | undefined;
     assert.equal(env?.["OSO_STATE_BIN"], path.join(installRoot, "bin", "oso-state"));
+  });
+
+  test("installClaude publishes OSO_STATE_BIN from the manifest under CLAUDE_CONFIG_DIR into that dir's settings.json", { skip: STUBS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
+    const homeDirectory = freshHome();
+    const configDirectory = path.join(homeDirectory, "swapped-config");
+    const installRoot = seedInstalledPlugin(configDirectory, homeDirectory);
+    const outcome = installClaude(
+      commandInput({
+        homeDirectory,
+        repositoryRoot: scratchRepositoryRoot(),
+        environment: { PATH: fakeBinDir, CLAUDE_CONFIG_DIR: configDirectory },
+      }),
+    );
+    assert.equal(outcome.exitCode, 0);
+    const env = readSettings(configDirectory)["env"] as Record<string, string> | undefined;
+    assert.equal(env?.["OSO_STATE_BIN"], path.join(installRoot, "bin", "oso-state"));
+    assert.equal(existsSync(path.join(homeDirectory, ".claude")), false);
   });
 
   test("reports the row as failed rather than writing a key when no installed plugin manifest resolves", { skip: STUBS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {

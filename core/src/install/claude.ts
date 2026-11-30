@@ -18,6 +18,8 @@ import { SUPPORTED_ENGRAM_VERSION } from "./pins.ts";
 import {
   CLAUDE_MD_BUDGET_BYTES,
   LEGACY_HOOK_COMMAND_PATTERNS,
+  clientConfigFilesIn,
+  type ClientConfigFiles,
   clientEnvValue,
   collapsedNewlines,
   engramBinaryRuns,
@@ -32,7 +34,7 @@ import {
   PLUGIN_CACHE_REFRESH_FIX,
   repositoryHeadSha,
 } from "./verify-claude.ts";
-import { isDirectory, isExecutableRegularFile, isReadableRegularFile, isRegularNonSymlinkFile, isoTimestamp, writeFileAtomically } from "../state/store.ts";
+import { claudeConfigDirFrom, claudeGlobalConfigFileFrom, isDirectory, isExecutableRegularFile, isReadableRegularFile, isRegularNonSymlinkFile, isoTimestamp, resolvedClientConfigFile, writeFileAtomically } from "../state/store.ts";
 
 const MARKETPLACE_SOURCE = "SoyJohnXD/oso-code";
 const SUPPORTED_FALLOW_VERSION = "3.14.0";
@@ -69,15 +71,17 @@ class ClaudePluginInstallError extends Error {
 
 export function installClaude(input: ClaudeCommandInput): ClaudeOutcome {
   if (!input.assumeYes) return requiresYes("install");
-  const claudeDir = path.join(input.homeDirectory, ".claude");
-  const settingsFile = path.join(claudeDir, "settings.json");
-  const claudeMdFile = path.join(claudeDir, "CLAUDE.md");
+  const claudeDir = claudeConfigDirFrom(input.homeDirectory, input.environment);
+  const resolution = resolveClientConfigFiles("install", claudeDir);
+  if (resolution.kind === "fatal") return resolution.outcome;
+  const { settingsFile, claudeMdFile } = resolution.files;
   const legacyTargets = legacyArtifactTargets(input.repositoryRoot, claudeDir);
 
   let tx: BackupTransaction;
   try {
+    const globalConfigFile = resolvedClientConfigFile(claudeGlobalConfigFileFrom(input.homeDirectory, input.environment));
     tx = beginTransaction(backupsRootOf(input.homeDirectory), CLAUDE_INSTALL_BACKUP_FORMAT);
-    for (const { label, target } of backupClientConfigTargets(input.homeDirectory, claudeDir)) backupTarget(tx, label, target);
+    for (const { label, target } of backupClientConfigTargets(globalConfigFile, claudeDir)) backupTarget(tx, label, target);
     backupTarget(tx, "settings", settingsFile);
     backupTarget(tx, "claude-md", claudeMdFile);
     for (const { label, target } of legacyTargets) backupTarget(tx, label, target);
@@ -148,9 +152,10 @@ export function installClaude(input: ClaudeCommandInput): ClaudeOutcome {
 
 export function repairClaude(input: ClaudeCommandInput): ClaudeOutcome {
   if (!input.assumeYes) return requiresYes("repair");
-  const claudeDir = path.join(input.homeDirectory, ".claude");
-  const settingsFile = path.join(claudeDir, "settings.json");
-  const claudeMdFile = path.join(claudeDir, "CLAUDE.md");
+  const claudeDir = claudeConfigDirFrom(input.homeDirectory, input.environment);
+  const resolution = resolveClientConfigFiles("repair", claudeDir);
+  if (resolution.kind === "fatal") return resolution.outcome;
+  const { settingsFile, claudeMdFile } = resolution.files;
 
   let tx: BackupTransaction;
   try {
@@ -186,9 +191,10 @@ export function repairClaude(input: ClaudeCommandInput): ClaudeOutcome {
 
 export function purgeClaude(input: ClaudeCommandInput): ClaudeOutcome {
   if (!input.assumeYes) return requiresYes("purge");
-  const claudeDir = path.join(input.homeDirectory, ".claude");
-  const settingsFile = path.join(claudeDir, "settings.json");
-  const claudeMdFile = path.join(claudeDir, "CLAUDE.md");
+  const claudeDir = claudeConfigDirFrom(input.homeDirectory, input.environment);
+  const resolution = resolveClientConfigFiles("purge", claudeDir);
+  if (resolution.kind === "fatal") return resolution.outcome;
+  const { settingsFile, claudeMdFile } = resolution.files;
 
   let tx: BackupTransaction;
   try {
@@ -226,14 +232,24 @@ export function purgeClaude(input: ClaudeCommandInput): ClaudeOutcome {
   return { report: claudeReport("purge", infoLines, wiring), exitCode: 0 };
 }
 
+type ClientConfigResolution = { kind: "resolved"; files: ClientConfigFiles } | { kind: "fatal"; outcome: ClaudeOutcome };
+
+function resolveClientConfigFiles(verb: string, claudeDir: string): ClientConfigResolution {
+  try {
+    return { kind: "resolved", files: clientConfigFilesIn(claudeDir) };
+  } catch (error) {
+    return { kind: "fatal", outcome: claudeFatal(verb, "a client config file cannot be written through", error) };
+  }
+}
+
 function backupsRootOf(homeDirectory: string): string {
   return path.join(homeDirectory, ".local", "state", "oso-code", "claude-backups");
 }
 
 type BackupCandidate = Readonly<{ label: string; target: string }>;
 
-function backupClientConfigTargets(homeDirectory: string, claudeDir: string): readonly BackupCandidate[] {
-  const targets: BackupCandidate[] = [{ label: "claude-json", target: path.join(homeDirectory, ".claude.json") }];
+function backupClientConfigTargets(globalConfigFile: string, claudeDir: string): readonly BackupCandidate[] {
+  const targets: BackupCandidate[] = [{ label: "claude-json", target: globalConfigFile }];
   const pluginsDir = path.join(claudeDir, "plugins");
   if (!isDirectory(pluginsDir)) return targets;
   for (const name of readdirSync(pluginsDir).filter((entry) => entry.endsWith(".json"))) {

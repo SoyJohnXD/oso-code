@@ -88,7 +88,7 @@ No Rust toolchain is required anywhere: the npm package ships prebuilt binaries 
 
 ## Claude Desktop
 
-Claude Desktop's **Code tab runs the same engine as the CLI** and shares its configuration out of `~/.claude` — `CLAUDE.md`, MCP servers, hooks, skills and `settings.json`. So the harness reaches Desktop with nothing extra installed: the tree the installer writes is the tree Desktop opens, and the `settings.json` `env` block is how a client started from Explorer is handed what a client started from a shell gets out of its shell.
+Claude Desktop's **Code tab runs the same engine as the CLI** and shares its configuration out of `~/.claude` (or `$CLAUDE_CONFIG_DIR` when set) — `CLAUDE.md`, MCP servers, hooks, skills and `settings.json`. So the harness reaches Desktop with nothing extra installed: the tree the installer writes is the tree Desktop opens, and the `settings.json` `env` block is how a client started from Explorer is handed what a client started from a shell gets out of its shell.
 
 Two things are worth knowing anyway:
 

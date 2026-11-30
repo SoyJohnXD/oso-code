@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { ALLOWED, jsonField, type GateOutcome, type SessionStartVerdict } from "../hosts/envelope.ts";
-import { homeDirectoryFrom, readFileIfPresent, secondsSinceModified, stateRootDirectory, writeFileAtomically } from "../state/store.ts";
+import { claudeConfigDirFrom, homeDirectoryFrom, readFileIfPresent, secondsSinceModified, stateRootDirectory, writeFileAtomically } from "../state/store.ts";
 import { judgeOpenCodeDrift } from "./opencode-drift.ts";
 import { pluginRootDirectory, type GateDefinition, type GateRequest } from "./preflight.ts";
 
@@ -58,8 +58,8 @@ function repositorySlugOf(repositoryUrl: string): string | undefined {
 }
 
 function marketplaceServesRepository(repositorySlug: string): boolean {
-  const home = homeDirectoryFrom(process.platform, process.env);
-  const marketplacesFile = path.join(home, ".claude", "plugins", "known_marketplaces.json");
+  const claudeDir = claudeConfigDirFrom(homeDirectoryFrom(process.platform, process.env), process.env);
+  const marketplacesFile = path.join(claudeDir, "plugins", "known_marketplaces.json");
   const registrations = readFileOrEmpty(marketplacesFile).replace(/\s/g, "");
   return registrations.includes(`"repo":"${repositorySlug}"`);
 }

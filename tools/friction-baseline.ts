@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
+import { claudeConfigDirFrom } from "../core/src/state/store.ts";
 
 const MODES = ["plan", "quick", "debug", "roadmap"] as const;
 export type Mode = (typeof MODES)[number];
@@ -844,7 +845,7 @@ function main(): void {
     const { values } = parseArgs({
       options: {
         days: { type: "string", default: String(DEFAULT_WINDOW_DAYS) },
-        root: { type: "string", default: path.join(homedir(), ".claude", "projects") },
+        root: { type: "string", default: path.join(claudeConfigDirFrom(homedir(), process.env), "projects") },
         json: { type: "boolean", default: false },
         host: { type: "string", default: "claude" },
         "opencode-db": { type: "string", default: openCodeDefaultDb() },

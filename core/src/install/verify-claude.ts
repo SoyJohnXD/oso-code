@@ -6,11 +6,13 @@ import { childDirectoryNames, existsAtAll } from "./backup.ts";
 import { readJsonObject } from "./json.ts";
 import { VerifyReport } from "./report.ts";
 import {
+  claudeConfigDirFrom,
   isDirectory,
   isErrnoException,
   isExecutableRegularFile,
   isReadableRegularFile,
   isRegularNonSymlinkFile,
+  resolvedClientConfigFile,
   sha256Hex,
 } from "../state/store.ts";
 
@@ -44,7 +46,7 @@ export type VerifyOutcome = Readonly<{ report: string; exitCode: number }>;
 
 export function verifyClaude(input: VerifyClaudeInput): VerifyOutcome {
   const { homeDirectory, repositoryRoot, environment, platform } = input;
-  const claudeDir = path.join(homeDirectory, ".claude");
+  const claudeDir = claudeConfigDirFrom(homeDirectory, environment);
   const report = new VerifyReport();
 
   const pluginListing = spawnClaudeStdout(environment, ["plugin", "list"]);
@@ -53,20 +55,40 @@ export function verifyClaude(input: VerifyClaudeInput): VerifyOutcome {
   checkPluginCacheMatchesHead(report, claudeDir, repositoryRoot, environment);
   checkMcpConnectivity(report, mcpListing);
   checkLegacyArtifactsRemoved(report, repositoryRoot, claudeDir);
-  checkSettingsFreeOfGentleHooks(report, claudeDir);
-  checkClaudeMdBudget(report, claudeDir);
   checkInstalledHookDeniesRedCommit(report, claudeDir, environment);
-  checkOsoStateBinRoundTrips(report, claudeDir, environment);
+  checkClientConfigFiles(report, claudeDir, environment);
   checkImpeccablePluginInstalled(report, homeDirectory, pluginListing);
   checkImpeccableCliRunnable(report, environment);
   checkGitCommitHook(report, repositoryRoot, environment);
   checkNoCarriageReturnBytes(report, repositoryRoot);
   checkWindowsHomeDirectory(report, environment);
   checkEngramBinaryResolves(report, environment, platform);
-  checkGitBashPath(report, claudeDir);
   noteClaudeDesktop(report, homeDirectory, environment);
 
   return { report: report.render(), exitCode: report.exitCode };
+}
+
+export type ClientConfigFiles = Readonly<{ settingsFile: string; claudeMdFile: string }>;
+
+export function clientConfigFilesIn(claudeDir: string): ClientConfigFiles {
+  return {
+    settingsFile: resolvedClientConfigFile(path.join(claudeDir, "settings.json")),
+    claudeMdFile: resolvedClientConfigFile(path.join(claudeDir, "CLAUDE.md")),
+  };
+}
+
+function checkClientConfigFiles(report: VerifyReport, claudeDir: string, environment: NodeJS.ProcessEnv): void {
+  let files: ClientConfigFiles;
+  try {
+    files = clientConfigFilesIn(claudeDir);
+  } catch (error) {
+    report.check("client config files resolve", "1", errorMessageOf(error));
+    return;
+  }
+  checkSettingsFreeOfGentleHooks(report, files.settingsFile);
+  checkClaudeMdBudget(report, files.claudeMdFile);
+  checkOsoStateBinRoundTrips(report, files.settingsFile, environment);
+  checkGitBashPath(report, files.settingsFile);
 }
 
 export function checkPluginInstalled(report: VerifyReport, pluginListing: string): void {
@@ -116,18 +138,16 @@ export function checkLegacyArtifactsRemoved(report: VerifyReport, repositoryRoot
   report.check("legacy artifacts removed", "0", String(left));
 }
 
-export function checkSettingsFreeOfGentleHooks(report: VerifyReport, claudeDir: string): void {
-  const settings = path.join(claudeDir, "settings.json");
-  report.check("settings.json free of gentle hooks", "0", grepCountOrErrorMessage(settings, LEGACY_HOOK_COMMAND_PATTERNS));
+export function checkSettingsFreeOfGentleHooks(report: VerifyReport, settingsFile: string): void {
+  report.check("settings.json free of gentle hooks", "0", grepCountOrErrorMessage(settingsFile, LEGACY_HOOK_COMMAND_PATTERNS));
 }
 
-export function checkClaudeMdBudget(report: VerifyReport, claudeDir: string): void {
-  const claudeMd = path.join(claudeDir, "CLAUDE.md");
-  if (!isReadableRegularFile(claudeMd)) {
-    report.check("CLAUDE.md under budget", "1", `unreadable ${claudeMd}`);
+export function checkClaudeMdBudget(report: VerifyReport, claudeMdFile: string): void {
+  if (!isReadableRegularFile(claudeMdFile)) {
+    report.check("CLAUDE.md under budget", "1", `unreadable ${claudeMdFile}`);
     return;
   }
-  const byteSize = statSync(claudeMd).size;
+  const byteSize = statSync(claudeMdFile).size;
   report.check("CLAUDE.md under budget", "1", byteSize < CLAUDE_MD_BUDGET_BYTES ? "1" : "0");
   report.detail(`CLAUDE.md size: ${byteSize} bytes`);
 }
@@ -151,8 +171,7 @@ export function checkInstalledHookDeniesRedCommit(report: VerifyReport, claudeDi
   report.check("installed hook denies red commit (e2e)", "deny", outcome === "" ? "empty" : outcome);
 }
 
-export function checkOsoStateBinRoundTrips(report: VerifyReport, claudeDir: string, environment: NodeJS.ProcessEnv): void {
-  const settingsFile = path.join(claudeDir, "settings.json");
+export function checkOsoStateBinRoundTrips(report: VerifyReport, settingsFile: string, environment: NodeJS.ProcessEnv): void {
   const storedStateBin = clientEnvValue(settingsFile, "OSO_STATE_BIN");
   if (storedStateBin === "") {
     report.check("OSO_STATE_BIN round-trips oso-state (e2e)", "probe", `no OSO_STATE_BIN in ${settingsFile}`, STATE_BIN_FIX);
@@ -247,8 +266,7 @@ export function checkEngramBinaryResolves(report: VerifyReport, environment: Nod
   if (resolved !== undefined) report.detail(`engram binary: ${resolved}`);
 }
 
-export function checkGitBashPath(report: VerifyReport, claudeDir: string): void {
-  const settingsFile = path.join(claudeDir, "settings.json");
+export function checkGitBashPath(report: VerifyReport, settingsFile: string): void {
   const storedGitBash = clientEnvValue(settingsFile, "CLAUDE_CODE_GIT_BASH_PATH");
   if (storedGitBash === "") {
     report.note(
@@ -270,8 +288,9 @@ export function noteClaudeDesktop(report: VerifyReport, homeDirectory: string, e
     );
     return;
   }
+  const claudeDir = claudeConfigDirFrom(homeDirectory, environment);
   report.note(
-    `Claude Desktop — ${installed}; its Code tab runs the CLI's engine and shares this ~/.claude — CLAUDE.md, MCP servers, hooks, skills and settings — so every check above answers for it too; what no shell can see is whether a running Desktop has loaded them, and the chat tab is a separate surface nothing here writes`,
+    `Claude Desktop — ${installed}; its Code tab runs the CLI's engine and shares this ${claudeDir} — CLAUDE.md, MCP servers, hooks, skills and settings — so every check above answers for it too; what no shell can see is whether a running Desktop has loaded them, and the chat tab is a separate surface nothing here writes`,
   );
 }
 

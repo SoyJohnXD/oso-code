@@ -83,6 +83,7 @@ const AMBIENT_ENV_A_FIXTURE_OWNS = {
   OSO_STATE_BIN: "",
   OSO_STATE_DIR: "",
   CLAUDE_PLUGIN_ROOT: "",
+  CLAUDE_CONFIG_DIR: "",
 };
 
 export function unresolvedHomeCause(): string {

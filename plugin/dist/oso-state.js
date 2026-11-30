@@ -939,6 +939,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync as readFileSync2,
+  realpathSync as realpathSync2,
   renameSync,
   rmSync,
   statSync,

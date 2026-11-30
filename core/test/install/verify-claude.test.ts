@@ -61,6 +61,43 @@ describe("verifyClaude", () => {
   });
 });
 
+describe("verifyClaude: client config files that are symbolic links", () => {
+  const realStateBin = path.join(repositoryRoot, "plugin", "bin", "oso-state");
+
+  function verifyUnder(configDirectory: string): string {
+    const homeDirectory = freshDirectory();
+    return verifyClaude({
+      homeDirectory,
+      repositoryRoot,
+      environment: { OSO_VERIFY_SKIP_SLOW: "1", HOME: homeDirectory, USERPROFILE: homeDirectory, PATH: "", CLAUDE_CONFIG_DIR: configDirectory },
+      platform: "linux",
+    }).report;
+  }
+
+  test("reads OSO_STATE_BIN and the CLAUDE.md budget through symlinked settings.json and CLAUDE.md", () => {
+    const sharedDirectory = freshDirectory();
+    writeJsonFile(path.join(sharedDirectory, "settings.json"), { env: { OSO_STATE_BIN: realStateBin } });
+    writeFileSync(path.join(sharedDirectory, "CLAUDE.md"), "short\n");
+    const configDirectory = freshDirectory();
+    symlinkSync(path.join(sharedDirectory, "settings.json"), path.join(configDirectory, "settings.json"));
+    symlinkSync(path.join(sharedDirectory, "CLAUDE.md"), path.join(configDirectory, "CLAUDE.md"));
+    const lines = verifyUnder(configDirectory).split("\n");
+    assert.ok(lines.includes("ok:   OSO_STATE_BIN round-trips oso-state (e2e) (probe)"), lines.join("\n"));
+    assert.ok(lines.includes("ok:   CLAUDE.md under budget (1)"), lines.join("\n"));
+    assert.ok(lines.includes("ok:   settings.json free of gentle hooks (0)"), lines.join("\n"));
+  });
+
+  test("fails naming the link when its target is missing", () => {
+    const configDirectory = freshDirectory();
+    const dangling = path.join(configDirectory, "settings.json");
+    symlinkSync(path.join(configDirectory, "gone.json"), dangling);
+    const failure = verifyUnder(configDirectory)
+      .split("\n")
+      .find((line) => line.startsWith("FAIL: client config files resolve"));
+    assert.ok(failure !== undefined && failure.includes(dangling) && failure.includes("target is missing"), String(failure));
+  });
+});
+
 describe("checkPluginInstalled", () => {
   test("passes when the plugin listing names oso-code", () => {
     const report = new VerifyReport();
@@ -111,6 +148,25 @@ describe("checkPluginCacheMatchesHead", () => {
     const report = new VerifyReport();
     checkPluginCacheMatchesHead(report, claudeDirRecording(head), root, process.env);
     assert.ok(linesOf(report).includes(`ok:   oso-code plugin cache at repository HEAD (${head})`), report.render());
+  });
+
+  test("verifyClaude reads the plugin cache record under CLAUDE_CONFIG_DIR rather than ~/.claude", () => {
+    const { root, head } = committedRepository();
+    const homeDirectory = freshDirectory();
+    mkdirSync(path.join(homeDirectory, ".claude", "plugins"), { recursive: true });
+    writeJsonFile(path.join(homeDirectory, ".claude", "plugins", "installed_plugins.json"), {
+      plugins: { "oso-code@oso-code": [{ installPath: "/cache/stale", gitCommitSha: STALE_SHA }] },
+    });
+    const configDirectory = claudeDirRecording(head);
+    const outcome = verifyClaude({
+      homeDirectory,
+      repositoryRoot: root,
+      environment: { OSO_VERIFY_SKIP_SLOW: "1", HOME: homeDirectory, USERPROFILE: homeDirectory, PATH: process.env["PATH"] ?? "", CLAUDE_CONFIG_DIR: configDirectory },
+      platform: "linux",
+    });
+    const lines = outcome.report.split("\n");
+    assert.ok(lines.includes(`ok:   oso-code plugin cache at repository HEAD (${head})`), outcome.report);
+    assert.ok(!lines.some((line) => line.startsWith("FAIL: oso-code plugin cache")), outcome.report);
   });
 
   test("skips rather than fails when the record carries no gitCommitSha or the checkout has no HEAD", () => {
@@ -187,7 +243,7 @@ describe("checkSettingsFreeOfGentleHooks", () => {
   test("reports the grep-style missing-file message when settings.json is absent", () => {
     const claudeDir = freshDirectory();
     const report = new VerifyReport();
-    checkSettingsFreeOfGentleHooks(report, claudeDir);
+    checkSettingsFreeOfGentleHooks(report, path.join(claudeDir, "settings.json"));
     assert.ok(
       linesOf(report).some(
         (line) => line.startsWith("FAIL: settings.json free of gentle hooks — expected 0, got grep: ") && line.endsWith("No such file or directory"),
@@ -199,7 +255,7 @@ describe("checkSettingsFreeOfGentleHooks", () => {
     const claudeDir = freshDirectory();
     writeJsonFile(path.join(claudeDir, "settings.json"), { env: { OSO_STATE_BIN: "/bin/oso-state" } });
     const report = new VerifyReport();
-    checkSettingsFreeOfGentleHooks(report, claudeDir);
+    checkSettingsFreeOfGentleHooks(report, path.join(claudeDir, "settings.json"));
     assert.ok(linesOf(report).includes("ok:   settings.json free of gentle hooks (0)"));
   });
 
@@ -207,7 +263,7 @@ describe("checkSettingsFreeOfGentleHooks", () => {
     const claudeDir = freshDirectory();
     writeFileSync(path.join(claudeDir, "settings.json"), '{"command":"clean-code-gate.sh and gentle-ai too"}\n{"other":"line"}\n');
     const report = new VerifyReport();
-    checkSettingsFreeOfGentleHooks(report, claudeDir);
+    checkSettingsFreeOfGentleHooks(report, path.join(claudeDir, "settings.json"));
     assert.ok(linesOf(report).includes("FAIL: settings.json free of gentle hooks — expected 0, got 1"));
   });
 });
@@ -216,7 +272,7 @@ describe("checkClaudeMdBudget", () => {
   test("reports unreadable when CLAUDE.md is absent", () => {
     const claudeDir = freshDirectory();
     const report = new VerifyReport();
-    checkClaudeMdBudget(report, claudeDir);
+    checkClaudeMdBudget(report, path.join(claudeDir, "CLAUDE.md"));
     assert.ok(linesOf(report).some((line) => line.startsWith("FAIL: CLAUDE.md under budget — expected 1, got unreadable ")));
   });
 
@@ -224,7 +280,7 @@ describe("checkClaudeMdBudget", () => {
     const claudeDir = freshDirectory();
     writeFileSync(path.join(claudeDir, "CLAUDE.md"), "short\n");
     const report = new VerifyReport();
-    checkClaudeMdBudget(report, claudeDir);
+    checkClaudeMdBudget(report, path.join(claudeDir, "CLAUDE.md"));
     const lines = linesOf(report);
     assert.ok(lines.includes("ok:   CLAUDE.md under budget (1)"));
     assert.ok(lines.includes("      CLAUDE.md size: 6 bytes"));
@@ -234,7 +290,7 @@ describe("checkClaudeMdBudget", () => {
     const claudeDir = freshDirectory();
     writeFileSync(path.join(claudeDir, "CLAUDE.md"), "x".repeat(8000));
     const report = new VerifyReport();
-    checkClaudeMdBudget(report, claudeDir);
+    checkClaudeMdBudget(report, path.join(claudeDir, "CLAUDE.md"));
     assert.ok(linesOf(report).includes("FAIL: CLAUDE.md under budget — expected 1, got 0"));
   });
 });
@@ -281,7 +337,7 @@ describe("checkOsoStateBinRoundTrips", () => {
   test("fails naming settings.json when no OSO_STATE_BIN is stored", () => {
     const claudeDir = freshDirectory();
     const report = new VerifyReport();
-    checkOsoStateBinRoundTrips(report, claudeDir, process.env);
+    checkOsoStateBinRoundTrips(report, path.join(claudeDir, "settings.json"), process.env);
     assert.ok(linesOf(report).some((line) => line.startsWith("FAIL: OSO_STATE_BIN round-trips oso-state (e2e) — expected probe, got no OSO_STATE_BIN in ")));
   });
 
@@ -289,7 +345,7 @@ describe("checkOsoStateBinRoundTrips", () => {
     const claudeDir = freshDirectory();
     writeJsonFile(path.join(claudeDir, "settings.json"), { env: { OSO_STATE_BIN: realStateBin } });
     const report = new VerifyReport();
-    checkOsoStateBinRoundTrips(report, claudeDir, process.env);
+    checkOsoStateBinRoundTrips(report, path.join(claudeDir, "settings.json"), process.env);
     const lines = linesOf(report);
     assert.ok(lines.includes("ok:   OSO_STATE_BIN round-trips oso-state (e2e) (probe)"));
     assert.ok(lines.includes(`      OSO_STATE_BIN: ${realStateBin}`));
@@ -542,7 +598,7 @@ describe("checkGitBashPath", () => {
   test("notes when settings.json publishes no CLAUDE_CODE_GIT_BASH_PATH", () => {
     const claudeDir = freshDirectory();
     const report = new VerifyReport();
-    checkGitBashPath(report, claudeDir);
+    checkGitBashPath(report, path.join(claudeDir, "settings.json"));
     assert.ok(linesOf(report).some((line) => line.startsWith("note: Git Bash path the client spawns hooks with")));
   });
 
@@ -550,7 +606,7 @@ describe("checkGitBashPath", () => {
     const claudeDir = freshDirectory();
     writeJsonFile(path.join(claudeDir, "settings.json"), { env: { CLAUDE_CODE_GIT_BASH_PATH: "/nowhere/bash.exe" } });
     const report = new VerifyReport();
-    checkGitBashPath(report, claudeDir);
+    checkGitBashPath(report, path.join(claudeDir, "settings.json"));
     assert.ok(
       linesOf(report).some((line) =>
         line.startsWith("FAIL: Git Bash path the client spawns hooks with — expected 1, got /nowhere/bash.exe is not there any more"),
@@ -564,7 +620,7 @@ describe("checkGitBashPath", () => {
     writeFileSync(bash, "");
     writeJsonFile(path.join(claudeDir, "settings.json"), { env: { CLAUDE_CODE_GIT_BASH_PATH: bash } });
     const report = new VerifyReport();
-    checkGitBashPath(report, claudeDir);
+    checkGitBashPath(report, path.join(claudeDir, "settings.json"));
     const lines = linesOf(report);
     assert.ok(lines.includes("ok:   Git Bash path the client spawns hooks with (1)"));
     assert.ok(lines.includes(`      Git Bash: ${bash}`));
