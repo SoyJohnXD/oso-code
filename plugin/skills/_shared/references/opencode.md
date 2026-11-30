@@ -19,6 +19,8 @@ Spawning a role runs one of this host's own native agent files — the seven sub
 
 The model a launch runs on is written into those same agent files at install: `oso install --host opencode`, run from the same project directory `oso profile set` was run in, renders the profile's tier for each role into the `agent.<role>.model` key the installer owns, so the model clause the neutral body carries is already resolved when a role is spawned, the spawn passes no model of its own, and the Launching milestone names the model that installed key holds.
 
+An applier launch targets the variant agent of its slice's tier: `oso-applier-light`, `oso-applier` or `oso-applier-strong`, each pinned at install to its tier's model, with the effort riding that model's `#variant`. A wave's applier child names its slice, and `oso_wave` opens the variant its recorded risk routes to through the profile. Each applier launch is registered before it runs with `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" applier-launch <slice> <model> <effort> <risk>`.
+
 ## Milestones ride the stream, and the record that carries them
 
 On this host a milestone never ends the turn, in any run, attended or unattended: the text is written and the next tool call follows in the same turn. A Launching milestone that ended the turn would stall the launch behind an operator "go" nobody owes it.

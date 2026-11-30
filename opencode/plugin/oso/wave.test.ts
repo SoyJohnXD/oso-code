@@ -130,8 +130,8 @@ test("an applier and a verifier each run in a session pinned to their own worktr
       hostAgent === "oso-applier" ? "files: a.ts\nstatus: done\n" : "verdict: pass\n");
     const results = await runWave({
       launches: [
-        { worktree: pair.applierWorktree, agent: "applier", prompt: "build slice a" },
-        { worktree: pair.verifierWorktree, agent: "verifier", prompt: "verify slice a" },
+        { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build slice a" },
+        { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify slice a" },
       ],
       transport,
       projectDirectory: pair.repoDir,
@@ -171,8 +171,8 @@ test("the verifier child's prompt carries the three-block package under one head
 
     await runWave({
       launches: [
-        { worktree: pair.applierWorktree, agent: "applier", prompt: "build slice a" },
-        { worktree: pair.verifierWorktree, agent: "verifier", prompt: "verify slice a", applierProof: proofBlock },
+        { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build slice a" },
+        { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify slice a", applierProof: proofBlock },
       ],
       transport,
       projectDirectory: pair.repoDir,
@@ -193,8 +193,8 @@ test("an applier child handed applier_proof is blocked by the field's name befor
     const { transport, log } = recordingTransport(async () => "verdict: pass\n");
     const results = await runWave({
       launches: [
-        { worktree: pair.applierWorktree, agent: "applier", prompt: "build slice a", applierProof: proofBlock },
-        { worktree: pair.verifierWorktree, agent: "verifier", prompt: "verify slice a", applierProof: proofBlock },
+        { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build slice a", applierProof: proofBlock },
+        { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify slice a", applierProof: proofBlock },
       ],
       transport,
       projectDirectory: pair.repoDir,
@@ -219,8 +219,8 @@ test("the readiness barrier opens every child session before any child is prompt
     );
     await runWave({
       launches: [
-        { worktree: pair.applierWorktree, agent: "applier", prompt: "slow" },
-        { worktree: pair.verifierWorktree, agent: "verifier", prompt: "fast" },
+        { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "slow" },
+        { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "fast" },
       ],
       transport,
       projectDirectory: pair.repoDir,
@@ -244,9 +244,9 @@ test("a path that is not a worktree of this project is blocked before any sessio
     const { transport, log } = recordingTransport(async () => "status: done\n");
     const results = await runWave({
       launches: [
-        { worktree: pair.repoDir, agent: "applier", prompt: "the main checkout is not a worktree" },
-        { worktree: strangerWorktree, agent: "applier", prompt: "another repository" },
-        { worktree: "relative/path", agent: "verifier", prompt: "not absolute" },
+        { worktree: pair.repoDir, agent: "applier", hostAgent: "oso-applier", prompt: "the main checkout is not a worktree" },
+        { worktree: strangerWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "another repository" },
+        { worktree: "relative/path", agent: "verifier", hostAgent: "oso-verifier", prompt: "not absolute" },
       ],
       transport,
       projectDirectory: pair.repoDir,
@@ -277,7 +277,7 @@ test("a host that opens the child somewhere else is blocked instead of prompted"
       interrupt: async () => {},
     };
     const results = await runWave({
-      launches: [{ worktree: pair.applierWorktree, agent: "applier", prompt: "build" }],
+      launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build" }],
       transport,
       projectDirectory: pair.repoDir,
       parentSessionID: "ses-root",
@@ -303,7 +303,7 @@ test("a child that outlives its bound is aborted and comes back blocked, never a
       },
     };
     const results = await runWave({
-      launches: [{ worktree: pair.applierWorktree, agent: "applier", prompt: "never replies" }],
+      launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "never replies" }],
       transport,
       projectDirectory: pair.repoDir,
       parentSessionID: "ses-root",
@@ -328,7 +328,7 @@ test("a child whose abort also fails names both failures and never loses the cau
       },
     };
     const results = await runWave({
-      launches: [{ worktree: pair.applierWorktree, agent: "applier", prompt: "explodes" }],
+      launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "explodes" }],
       transport,
       projectDirectory: pair.repoDir,
       parentSessionID: "ses-root",
@@ -354,8 +354,8 @@ test("a blocked child leaves its siblings reporting intact", async () => {
     };
     const results = await runWave({
       launches: [
-        { worktree: pair.applierWorktree, agent: "applier", prompt: "build" },
-        { worktree: pair.verifierWorktree, agent: "verifier", prompt: "verify" },
+        { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build" },
+        { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify" },
       ],
       transport,
       projectDirectory: pair.repoDir,
@@ -376,7 +376,7 @@ test("a child that reports without a verdict line is never read as a verdict", a
   await withWavePair(async (pair) => {
     const { transport } = recordingTransport(async () => "I finished the work.\n");
     const results = await runWave({
-      launches: [{ worktree: pair.applierWorktree, agent: "applier", prompt: "build" }],
+      launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build" }],
       transport,
       projectDirectory: pair.repoDir,
       parentSessionID: "ses-root",

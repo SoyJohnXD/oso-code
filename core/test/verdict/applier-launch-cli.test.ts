@@ -17,7 +17,7 @@ const CLI_SUBJECT: StateSubject = {
 const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const LAUNCHES_LOG = `${REPOSITORY_RUNS_DIR}/launches.jsonl`;
 const SESSION = "ses-applier";
-const APPLIER_USAGE_LINE = "       oso-state applier-launch <slice> <model> <effort> <risk>\n";
+const APPLIER_USAGE_LINE = "       oso-state --session <id> applier-launch <slice> <model> <effort> <risk>\n";
 
 function oso(sandbox: StateSandbox, ...args: string[]) {
   return sandbox.run(CLI_SUBJECT, ["--session", SESSION, ...args]);
@@ -71,8 +71,19 @@ describe("oso-state applier-launch", () => {
       assert.equal(applierLaunch(sandbox, "s2", "sonnet", "default", "none").exit, 0);
       const launches = linesOf(sandbox, LAUNCHES_LOG).map(({ time, ...named }) => named);
       assert.deepEqual(launches, [
-        { kind: "launch", slice: "s1", model: "haiku", effort: "low", risk: "low", change: "alpha" },
-        { kind: "launch", slice: "s2", model: "sonnet", effort: "default", risk: "none", change: "alpha" },
+        { kind: "launch", slice: "s1", model: "haiku", effort: "low", risk: "low", change: "alpha", session: null },
+        { kind: "launch", slice: "s2", model: "sonnet", effort: "default", risk: "none", change: "alpha", session: null },
+      ]);
+    });
+  });
+
+  test("accepts the --session flag every write verb takes and records the session with the launch", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(oso(sandbox, "set", "auto_change=alpha").exit, 0);
+      assert.equal(oso(sandbox, "applier-launch", "s1", "haiku", "low", "low").exit, 0);
+      const launches = linesOf(sandbox, LAUNCHES_LOG).map(({ time, ...named }) => named);
+      assert.deepEqual(launches, [
+        { kind: "launch", slice: "s1", model: "haiku", effort: "low", risk: "low", change: "alpha", session: SESSION },
       ]);
     });
   });

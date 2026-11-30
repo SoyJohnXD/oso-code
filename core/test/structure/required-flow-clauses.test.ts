@@ -92,6 +92,34 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "the Claude binding maps each tier to its alias, routes an applier by its slice's risk, and passes the profile's effort",
+    targets: [
+      {
+        files: ["plugin/skills/_shared/references/claude.md"],
+        tokens: ["`light` → `haiku`", "`default` → `sonnet`", "`strong` → `opus`", "`effort` parameter", "its slice's risk routes to", "never below its applier's"],
+      },
+    ],
+  },
+  {
+    contract: "every applier launch runs on the tier its slice's risk routes to and is registered with its model, effort and risk before it runs",
+    targets: [
+      {
+        files: ["plugin/skills/plan/SKILL.md"],
+        tokens: ["the tier its slice's risk routes to", "`oso-state applier-launch <slice> <model> <effort> <risk>`", "names its model and effort"],
+      },
+      { files: [PARALLEL], tokens: ["its own slice's tier", "`oso-state applier-launch <slice> <model> <effort> <risk>`"] },
+    ],
+  },
+  {
+    contract: "the OpenCode binding names the three applier variants by tier and carries the effort on the model's variant",
+    targets: [
+      {
+        files: ["plugin/skills/_shared/references/opencode.md"],
+        tokens: ["`oso-applier-light`", "`oso-applier`", "`oso-applier-strong`", "`#variant`"],
+      },
+    ],
+  },
+  {
     contract: "work is routed by size and every slice gets its own verifier verdict, fresh and solo where the debug flow or high risk asks for it",
     targets: [
       { files: [REPORTING], tokens: ["one non-trivial file", "mechanical edit of any breadth", "applier agent"] },

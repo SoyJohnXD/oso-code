@@ -1,6 +1,17 @@
 import { commonDirOf } from "./identity.ts";
 import { DIRECT_CALL, type OsoTool, type ToolHost } from "./tool.ts";
-import { BATCH_MAX_SLICES, isSliceId, readSliceBlocks, type ParsedAgentVerdict } from "@oso-code/core";
+import {
+  APPLIER_AGENT_BY_TIER,
+  BATCH_MAX_SLICES,
+  isSliceId,
+  launchTiersFor,
+  readProfile,
+  readSliceBlocks,
+  readWaveLog,
+  stateFileFor,
+  VERIFIER_AGENT,
+  wavesFileFor,
+} from "@oso-code/core";
 import {
   pinnedSessionTransport,
   runWave,
@@ -39,6 +50,11 @@ export function waveTool(host: ToolHost): OsoTool {
                 description: "The applier's proof, scan, and decisions_used report blocks for the slice this child verifies,"
                   + " verbatim and alone — a verifier child's field, which an applier child offered it comes back blocked for.",
               },
+              slice: {
+                type: "string",
+                description: "The slice an applier child builds. Its risk in the armed wave picks the applier's tier, and so its variant agent;"
+                  + " without it the child runs on the default tier.",
+              },
               packets: {
                 type: "array",
                 description: "A verifier child's batch: up to 3 slice packets, in place of worktree and applier_proof."
@@ -72,7 +88,7 @@ export function waveTool(host: ToolHost): OsoTool {
         throw new Error(`oso_wave must run inside a git repository, and ${projectDirectory} is not one`);
       }
       const results = await runWave({
-        launches: parseLaunches(input),
+        launches: parseLaunches(input, projectDirectory),
         transport: pinnedSessionTransport(host.session),
         projectDirectory,
         parentSessionID: call.sessionID,
@@ -86,7 +102,7 @@ export function waveTool(host: ToolHost): OsoTool {
   };
 }
 
-function parseLaunches(args: unknown): WaveChildLaunch[] {
+function parseLaunches(args: unknown, projectDirectory: string): WaveChildLaunch[] {
   const children = (args as { children?: unknown } | null | undefined)?.children;
   if (!Array.isArray(children) || children.length === 0) {
     throw new Error("oso_wave needs a children array carrying at least one child");
@@ -94,12 +110,33 @@ function parseLaunches(args: unknown): WaveChildLaunch[] {
   if (children.length > MAX_WAVE_CHILDREN) {
     throw new Error(`oso_wave runs at most ${MAX_WAVE_CHILDREN} children per call, and this call carries ${children.length}`);
   }
-  return children.map(parseLaunch);
+  return children.map((child, index) => parseLaunch(child, index, projectDirectory));
 }
 
-function parseLaunch(child: unknown, index: number): WaveChildLaunch {
+function applierAgentFor(projectDirectory: string, slice: string | undefined): string {
+  const reading = readProfile(projectDirectory);
+  if (reading.kind === "unmirrored") {
+    return APPLIER_AGENT_BY_TIER.default;
+  }
+  return APPLIER_AGENT_BY_TIER[launchTiersFor(reading, recordedRiskOf(projectDirectory, slice)).applier];
+}
+
+function recordedRiskOf(projectDirectory: string, slice: string | undefined) {
+  if (slice === undefined) {
+    return undefined;
+  }
+  const wave = readWaveLog(wavesFileFor(stateFileFor(projectDirectory)))
+    .waves.filter((record) => record.slices.some((member) => member.slice === slice))
+    .at(-1);
+  return wave?.slices.find((member) => member.slice === slice)?.risk;
+}
+
+function parseLaunch(child: unknown, index: number, projectDirectory: string): WaveChildLaunch {
   const record = (typeof child === "object" && child !== null ? child : {}) as Record<string, unknown>;
-  const { worktree, agent, prompt, applier_proof: applierProof, packets } = record;
+  const { worktree, agent, prompt, applier_proof: applierProof, packets, slice } = record;
+  if (slice !== undefined && agent !== "applier") {
+    throw new Error(`oso_wave child ${index} names a slice, which only an applier child may`);
+  }
   if (packets !== undefined) {
     return parseBatchLaunch(record, index);
   }
@@ -115,7 +152,11 @@ function parseLaunch(child: unknown, index: number): WaveChildLaunch {
   if (applierProof !== undefined && (typeof applierProof !== "string" || applierProof === "")) {
     throw new Error(`oso_wave child ${index} needs applier_proof as the applier's three report blocks, not ${JSON.stringify(applierProof)}`);
   }
-  return { worktree, agent, prompt, applierProof };
+  if (slice !== undefined && (typeof slice !== "string" || !isSliceId(slice))) {
+    throw new Error(`oso_wave child ${index} needs a slice id matching the slice id rule, not ${JSON.stringify(slice)}`);
+  }
+  const hostAgent = agent === "applier" ? applierAgentFor(projectDirectory, slice) : VERIFIER_AGENT;
+  return { worktree, agent, hostAgent, prompt, applierProof };
 }
 
 function parseBatchLaunch(record: Record<string, unknown>, index: number): WaveChildLaunch {

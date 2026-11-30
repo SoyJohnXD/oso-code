@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fakeChildSessions } from "../../test-support/child-sessions.ts";
 import type { OsoToolContext, ToolHost } from "./tool.ts";
+import { appendWave, setProfile, stateFileFor, wavesFileFor } from "@oso-code/core";
 import { waveTool } from "./wave-tool.ts";
 
 const COMMIT_ENV = {
@@ -74,6 +75,48 @@ test("oso_wave declares the children the model must name and the two agents it a
   assert.deepEqual(children.items.properties.agent?.enum, ["applier", "verifier"]);
   assert.equal(children.items.properties.applier_proof?.type, "string");
   assert.match(tool.description, /worktree/);
+});
+
+function recordWave(repoDir: string, slices: Array<{ slice: string; risk: "low" | "high" }>): void {
+  appendWave(wavesFileFor(stateFileFor(repoDir)), { wave: "wave-1", slices, session: "ses-root", change: null });
+}
+
+async function appliersOpenedFor(fixture: ToolFixture, slice: string): Promise<string[]> {
+  const children = replyingSessions(() => "status: done\n");
+  await waveTool(hostIn(fixture.repoDir, children)).execute(
+    { children: [{ worktree: fixture.applierWorktree, agent: "applier", prompt: "build the slice", slice }] },
+    CALL,
+  );
+  return children.created.map((child) => child.agent ?? "");
+}
+
+test("oso_wave opens an applier child on the variant agent of the tier its slice's recorded risk routes to under the strong preset", async () => {
+  await withToolFixture(async (fixture) => {
+    setProfile(fixture.repoDir, "strong", []);
+    recordWave(fixture.repoDir, [{ slice: "s1", risk: "high" }]);
+    assert.deepEqual(await appliersOpenedFor(fixture, "s1"), ["oso-applier-strong"]);
+  });
+});
+
+test("oso_wave opens a low-risk slice's applier on oso-applier-light under the normal preset, and a slice with no recorded risk on oso-applier", async () => {
+  await withToolFixture(async (fixture) => {
+    setProfile(fixture.repoDir, "normal", []);
+    recordWave(fixture.repoDir, [{ slice: "s1", risk: "low" }]);
+    assert.deepEqual(await appliersOpenedFor(fixture, "s1"), ["oso-applier-light"]);
+    assert.deepEqual(await appliersOpenedFor(fixture, "s9"), ["oso-applier"]);
+  });
+});
+
+test("oso_wave refuses a slice id on a verifier child, since only an applier child routes by its slice", async () => {
+  await withToolFixture(async (fixture) => {
+    await assert.rejects(
+      () => waveTool(hostIn(fixture.repoDir, replyingSessions(() => "verdict: pass\n"))).execute(
+        { children: [{ worktree: fixture.verifierWorktree, agent: "verifier", prompt: "verify", slice: "s1" }] },
+        CALL,
+      ),
+      /oso_wave child 0 names a slice, which only an applier child may/,
+    );
+  });
 });
 
 test("oso_wave hands the three applier_proof blocks to a verifier child under one header and blocks an applier child that names it", async () => {

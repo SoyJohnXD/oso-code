@@ -356,6 +356,7 @@ var GatesOwnedElsewhereError = class extends Error {
 };
 var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
+var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
 var TOKEN_MAX_LENGTH = 128;
 var LOCK_STALE_SECONDS = 30;
 var LOCK_MAX_TRIES = 200;
@@ -410,9 +411,15 @@ function sessionRunEntryOf(stateFile, sessionId, entry) {
 function denyPatternsFileFor(stateFile) {
   return path.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
 }
+function profileFileFor(stateFile) {
+  return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
+}
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function isNameToken(value) {
   return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
+}
+function isModelToken(value) {
+  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && MODEL_TOKEN_PATTERN.test(value);
 }
 function stateRecords(content, key) {
   const prefix = `${key}=`;
@@ -4756,6 +4763,135 @@ function explainedCause(cause) {
 `;
 }
 
+// core/src/verdict/launch.ts
+var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
+
+// core/src/install/profile.ts
+var TIERS = ["light", "default", "strong"];
+var PROFILE_NAMES = ["normal", "strong", "custom"];
+var EFFORTS = LAUNCH_EFFORTS.filter((effort) => effort !== "default");
+var PROFILE_NAME_RECORD = "model_profile";
+var TIER_RANK = { light: 0, default: 1, strong: 2 };
+var FORKED_JUDGES_FLOOR = "strong";
+var NORMAL_APPLIER_TIER_BY_RISK = { low: "light", high: "strong" };
+var ProfileMirrorRefusedError = class extends Error {
+  constructor(mirror, reason) {
+    super(`the profile mirror at ${mirror} is refused: ${reason}`);
+    this.name = "ProfileMirrorRefusedError";
+  }
+};
+function readProfile(workingDirectory) {
+  const mirror = mirrorFor(workingDirectory);
+  const read = readStateFile(mirror.file);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(mirror.file, read.cause);
+  if (read.kind === "absent") return { kind: "unmirrored", mirror };
+  const name = profileNameOfMirror(mirror.file, read.content);
+  return { kind: "mirrored", mirror, content: read.content, name, roles: roleChoicesOfMirror(mirror.file, read.content) };
+}
+function launchTiersFor(profile, risk) {
+  const applier = applierTierFor(profile, risk);
+  return { applier, verifier: higherTier(profile.roles.verifier.tier, applier) };
+}
+function applierTierFor(profile, risk) {
+  if (profile.name !== "normal" || risk === void 0) return profile.roles.applier.tier;
+  return NORMAL_APPLIER_TIER_BY_RISK[risk];
+}
+function higherTier(first, second) {
+  return TIER_RANK[first] < TIER_RANK[second] ? second : first;
+}
+function mirrorFor(workingDirectory) {
+  const stateFile = stateFileFor(workingDirectory);
+  return { file: profileFileFor(stateFile), repository: repositoryIdentityFor(workingDirectory), digest: repositoryIdFor(stateFile) };
+}
+function profileNameOfMirror(mirror, content) {
+  const records = stateRecords(content, PROFILE_NAME_RECORD);
+  if (records.length !== 1) throw soleRecordRefusal(mirror, PROFILE_NAME_RECORD, records.length);
+  const declared = records[0];
+  if (!isProfileName(declared)) {
+    const names = PROFILE_NAMES.join(", ");
+    throw new ProfileMirrorRefusedError(mirror, `${PROFILE_NAME_RECORD}=${declared} names no profile \u2014 the names are ${names}`);
+  }
+  return declared;
+}
+function roleChoicesOfMirror(mirror, content) {
+  const choiceOf = (role) => ({
+    tier: tierOfMirror(mirror, content, role),
+    model: modelOfMirror(mirror, content, role),
+    effort: effortOfMirror(mirror, content, role)
+  });
+  const chosen = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
+  const breach = tierFloorBreachOf(chosen);
+  if (breach !== void 0) {
+    throw new ProfileMirrorRefusedError(mirror, `${breach.reason} \u2014 ${tierRecord(breach.role)}=${breach.floor} would have passed`);
+  }
+  return chosen;
+}
+function tierOfMirror(mirror, content, role) {
+  const key = tierRecord(role);
+  const records = stateRecords(content, key);
+  if (records.length !== 1) throw soleRecordRefusal(mirror, key, records.length);
+  const declared = records[0];
+  if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier \u2014 the tiers are ${TIERS.join(", ")}`);
+  return declared;
+}
+function modelOfMirror(mirror, content, role) {
+  const key = modelRecord(role);
+  const records = stateRecords(content, key);
+  if (records.length === 0) return void 0;
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  const declared = records[0];
+  if (!isModelToken(declared)) {
+    throw new ProfileMirrorRefusedError(mirror, `${key}=${JSON.stringify(declared)} names no model \u2014 ${MODEL_TOKEN_SHAPE} would have passed`);
+  }
+  return declared;
+}
+function effortOfMirror(mirror, content, role) {
+  const key = effortRecord(role);
+  const records = stateRecords(content, key);
+  if (records.length === 0) return void 0;
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  const declared = records[0];
+  if (!isEffort(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} ${NAMES_NO_EFFORT}`);
+  return declared;
+}
+function soleRecordRefusal(mirror, key, records) {
+  const found = records === 0 ? `${key} names no record` : `${key} names ${records} records`;
+  return new ProfileMirrorRefusedError(mirror, `${found} \u2014 exactly one ${key}= record would have passed`);
+}
+function tierFloorBreachOf(chosen) {
+  const { applier, verifier, judges } = chosen;
+  if (applier !== void 0 && verifier !== void 0 && TIER_RANK[verifier.tier] < TIER_RANK[applier.tier]) {
+    return { reason: `the verifier tier ${verifier.tier} is below the applier tier ${applier.tier}`, role: "verifier", floor: applier.tier };
+  }
+  if (judges !== void 0 && TIER_RANK[judges.tier] < TIER_RANK[FORKED_JUDGES_FLOOR]) {
+    return {
+      reason: `the judges tier ${judges.tier} is below the ${FORKED_JUDGES_FLOOR} tier the forked judges hold`,
+      role: "judges",
+      floor: FORKED_JUDGES_FLOOR
+    };
+  }
+  return void 0;
+}
+var NAMES_NO_EFFORT = `names no effort \u2014 the efforts are ${EFFORTS.join(", ")}`;
+function tierRecord(role) {
+  return `${role}.tier`;
+}
+function modelRecord(role) {
+  return `${role}.model`;
+}
+function effortRecord(role) {
+  return `${role}.effort`;
+}
+function isProfileName(value) {
+  return PROFILE_NAMES.includes(value);
+}
+function isTier(value) {
+  return TIERS.includes(value);
+}
+function isEffort(value) {
+  return EFFORTS.includes(value);
+}
+
 // core/src/state/plan.ts
 import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync4, renameSync as renameSync3, rmSync as rmSync6 } from "node:fs";
 import path19 from "node:path";
@@ -5490,23 +5626,20 @@ function isBatch(launch) {
 function childDirectory(launch, projectDirectory) {
   return isBatch(launch) ? projectDirectory : launch.worktree;
 }
-var HOST_AGENT = {
-  applier: "oso-applier",
-  verifier: VERIFIER_AGENT
-};
 async function pinChildSession(launch, projectCommonDir, request) {
   const directory = childDirectory(launch, request.projectDirectory);
   const rejection = launchRejection(launch, projectCommonDir);
   if (rejection !== void 0) {
     return { state: "unpinnable", launch, reason: rejection };
   }
+  const hostAgent = isBatch(launch) ? VERIFIER_AGENT : launch.hostAgent;
   try {
     const session = await withinBound(
       () => request.transport.create({
         directory,
-        title: `${HOST_AGENT[launch.agent]} in ${directory}`,
+        title: `${hostAgent} in ${directory}`,
         parentSessionID: request.parentSessionID,
-        hostAgent: HOST_AGENT[launch.agent]
+        hostAgent
       }),
       request.timeoutMs
     );
@@ -6421,6 +6554,10 @@ function waveTool(host) {
                 type: "string",
                 description: "The applier's proof, scan, and decisions_used report blocks for the slice this child verifies, verbatim and alone \u2014 a verifier child's field, which an applier child offered it comes back blocked for."
               },
+              slice: {
+                type: "string",
+                description: "The slice an applier child builds. Its risk in the armed wave picks the applier's tier, and so its variant agent; without it the child runs on the default tier."
+              },
               packets: {
                 type: "array",
                 description: "A verifier child's batch: up to 3 slice packets, in place of worktree and applier_proof. The child runs pinned to the project directory and each packet's worktree and applier_proof reach it.",
@@ -6453,7 +6590,7 @@ function waveTool(host) {
         throw new Error(`oso_wave must run inside a git repository, and ${projectDirectory} is not one`);
       }
       const results = await runWave({
-        launches: parseLaunches(input),
+        launches: parseLaunches(input, projectDirectory),
         transport: pinnedSessionTransport(host.session),
         projectDirectory,
         parentSessionID: call.sessionID,
@@ -6466,7 +6603,7 @@ function waveTool(host) {
     }
   };
 }
-function parseLaunches(args) {
+function parseLaunches(args, projectDirectory) {
   const children = args?.children;
   if (!Array.isArray(children) || children.length === 0) {
     throw new Error("oso_wave needs a children array carrying at least one child");
@@ -6474,11 +6611,28 @@ function parseLaunches(args) {
   if (children.length > MAX_WAVE_CHILDREN) {
     throw new Error(`oso_wave runs at most ${MAX_WAVE_CHILDREN} children per call, and this call carries ${children.length}`);
   }
-  return children.map(parseLaunch);
+  return children.map((child, index) => parseLaunch(child, index, projectDirectory));
 }
-function parseLaunch(child, index) {
+function applierAgentFor(projectDirectory, slice) {
+  const reading = readProfile(projectDirectory);
+  if (reading.kind === "unmirrored") {
+    return APPLIER_AGENT_BY_TIER.default;
+  }
+  return APPLIER_AGENT_BY_TIER[launchTiersFor(reading, recordedRiskOf(projectDirectory, slice)).applier];
+}
+function recordedRiskOf(projectDirectory, slice) {
+  if (slice === void 0) {
+    return void 0;
+  }
+  const wave = readWaveLog(wavesFileFor(stateFileFor(projectDirectory))).waves.filter((record) => record.slices.some((member) => member.slice === slice)).at(-1);
+  return wave?.slices.find((member) => member.slice === slice)?.risk;
+}
+function parseLaunch(child, index, projectDirectory) {
   const record = typeof child === "object" && child !== null ? child : {};
-  const { worktree, agent, prompt, applier_proof: applierProof, packets } = record;
+  const { worktree, agent, prompt, applier_proof: applierProof, packets, slice } = record;
+  if (slice !== void 0 && agent !== "applier") {
+    throw new Error(`oso_wave child ${index} names a slice, which only an applier child may`);
+  }
   if (packets !== void 0) {
     return parseBatchLaunch(record, index);
   }
@@ -6494,7 +6648,11 @@ function parseLaunch(child, index) {
   if (applierProof !== void 0 && (typeof applierProof !== "string" || applierProof === "")) {
     throw new Error(`oso_wave child ${index} needs applier_proof as the applier's three report blocks, not ${JSON.stringify(applierProof)}`);
   }
-  return { worktree, agent, prompt, applierProof };
+  if (slice !== void 0 && (typeof slice !== "string" || !isSliceId(slice))) {
+    throw new Error(`oso_wave child ${index} needs a slice id matching the slice id rule, not ${JSON.stringify(slice)}`);
+  }
+  const hostAgent = agent === "applier" ? applierAgentFor(projectDirectory, slice) : VERIFIER_AGENT;
+  return { worktree, agent, hostAgent, prompt, applierProof };
 }
 function parseBatchLaunch(record, index) {
   const { worktree, agent, prompt, applier_proof: applierProof, packets } = record;

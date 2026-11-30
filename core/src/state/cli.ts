@@ -57,7 +57,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
-       oso-state applier-launch <slice> <model> <effort> <risk>
+       oso-state --session <id> applier-launch <slice> <model> <effort> <risk>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -67,8 +67,9 @@ two use sites reach.
 
 applier-launch records one applier launch of a slice with its model, its effort
 (low, medium, high, xhigh, max or default) and its risk (low, high or none), so
-report can cross each slice's first verdict with the model that built it. Any
-other argument list is refused with this usage.
+report can cross each slice's first verdict with the model that built it. The
+launch records the session --session names. Any other argument list is refused
+with this usage.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
@@ -169,7 +170,7 @@ function dispatch(argv: readonly string[]): number {
   if (first === "journal") return runJournal(argv.slice(1));
   if (first === "scan") return dispatchScan(argv.slice(1));
   if (first === "report") return runReport(argv.slice(1));
-  if (first === "applier-launch") return runApplierLaunch(argv.slice(1));
+  if (first === "applier-launch") return runApplierLaunch(null, argv.slice(1));
   if (first !== "--session") throw new UsageError();
 
   const sessionId = sanitizeSession(argv[1] ?? "");
@@ -216,6 +217,8 @@ function dispatch(argv: readonly string[]): number {
       return runGate(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
+    case "applier-launch":
+      return runApplierLaunch(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -421,7 +424,7 @@ const GATE_VERDICTS = ["pass", "fail"] as const;
 
 const NO_FAILING_CHECK = "none";
 
-function runApplierLaunch(remaining: readonly string[]): number {
+function runApplierLaunch(session: string | null, remaining: readonly string[]): number {
   const [slice, model, effort, risk, ...rest] = remaining;
   if (rest.length > 0 || slice === undefined || model === undefined || effort === undefined || risk === undefined) {
     throw new UsageError();
@@ -433,7 +436,7 @@ function runApplierLaunch(remaining: readonly string[]): number {
   }
   const stateFile = store.stateFileFor(process.cwd());
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change })) {
+  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change, session })) {
     throw new RefusedError("applier-launch", "the launch could not be written");
   }
   return 0;

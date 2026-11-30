@@ -31,13 +31,14 @@ const WATCH_PARAGRAPH =
   "without notice; each is named once across watches.\n";
 const SCAN_LINES =
   "       oso-state scan comments <ref>\n" + "       oso-state scan abstractions <ref>\n";
-const APPLIER_LAUNCH_LINE = "       oso-state applier-launch <slice> <model> <effort> <risk>\n";
+const APPLIER_LAUNCH_LINE = "       oso-state --session <id> applier-launch <slice> <model> <effort> <risk>\n";
 const REPORT_LINE = "       oso-state report [--json]\n";
 const APPLIER_PARAGRAPH =
   "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
   "(low, medium, high, xhigh, max or default) and its risk (low, high or none), so\n" +
-  "report can cross each slice's first verdict with the model that built it. Any\n" +
-  "other argument list is refused with this usage.\n";
+  "report can cross each slice's first verdict with the model that built it. The\n" +
+  "launch records the session --session names. Any other argument list is refused\n" +
+  "with this usage.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
