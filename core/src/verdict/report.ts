@@ -154,7 +154,7 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     .join("");
 }
 
-const INTEGRATION_RED = "integration-red";
+export const INTEGRATION_RED = "integration-red";
 
 const MIN_BATCHED_SLICES = 20;
 

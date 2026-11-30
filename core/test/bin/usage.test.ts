@@ -41,7 +41,8 @@ const APPLIER_PARAGRAPH =
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
-  "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n";
+  "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
+  "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
@@ -55,7 +56,9 @@ const MARK_PARAGRAPH =
   "\nwave start records a wave's slices with their risk and arms each of them, so its\n" +
   "rounds are counted per slice. launch-token registers the slices one verifier\n" +
   "launch covers and is refused for an id outside the wave, a batch of more than 3\n" +
-  "slices or a batch holding a high-risk slice.\n";
+  "slices or a batch holding a high-risk slice. gate records the verdict of a\n" +
+  "started wave's scripted integration gate with the check that failed, or none\n" +
+  "when it passed, and logs a failing one as an integration red.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +
   "and exits 0 whether or not it found any. comments flags the inline comments the\n" +

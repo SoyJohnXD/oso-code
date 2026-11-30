@@ -2421,6 +2421,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
        oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
+       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -2451,7 +2452,9 @@ takes the id of one of the wave's slices instead.
 wave start records a wave's slices with their risk and arms each of them, so its
 rounds are counted per slice. launch-token registers the slices one verifier
 launch covers and is refused for an id outside the wave, a batch of more than 3
-slices or a batch holding a high-risk slice.
+slices or a batch holding a high-risk slice. gate records the verdict of a
+started wave's scripted integration gate with the check that failed, or none
+when it passed, and logs a failing one as an integration red.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -2574,6 +2577,8 @@ function dispatch(argv) {
       return runWave(sessionId, remaining);
     case "launch-token":
       return runLaunchToken(sessionId, remaining);
+    case "gate":
+      return runGate(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -2700,6 +2705,40 @@ function runLaunchToken(sessionId, remaining) {
     return 0;
   });
 }
+function runGate(sessionId, remaining) {
+  if (remaining.length !== 3) throw new UsageError();
+  const [wave, word, check] = remaining;
+  const verdict = GATE_VERDICTS.find((value) => value === word);
+  if (verdict === void 0) throw new RefusedError("gate", `${word} is not pass or fail`);
+  if (verdict === "pass" && check !== NO_FAILING_CHECK) {
+    throw new RefusedError("gate", `a passing gate names no failing check, only ${NO_FAILING_CHECK}`);
+  }
+  if (verdict === "fail" && (check === NO_FAILING_CHECK || check === "")) {
+    throw new RefusedError("gate", "a failing gate names the check that failed");
+  }
+  const failingCheck = verdict === "fail" ? check : null;
+  const stateFile = stateFileFor(process.cwd());
+  mkdirSync5(stateRootDirectory(), { recursive: true });
+  return withLock(stateFile, sessionId, () => {
+    const wavesFile = wavesFileFor(stateFile);
+    if (newestWaveNamed(readWaveLog(wavesFile), wave) === void 0) throw new RefusedError("gate", `no ${wave} was started`);
+    const written = appendJsonLine(wavesFile, sessionId, () => ({
+      kind: "gate",
+      wave,
+      verdict,
+      check: failingCheck,
+      session: sessionId,
+      time: isoTimestamp()
+    }));
+    if (!written) {
+      throw new RefusedError("gate", "the gate verdict could not be written");
+    }
+    if (failingCheck !== null) logEvent({ event: INTEGRATION_RED, session: sessionId, command: failingCheck });
+    return 0;
+  });
+}
+var GATE_VERDICTS = ["pass", "fail"];
+var NO_FAILING_CHECK = "none";
 function runApplierLaunch(remaining) {
   const [slice, model, effort, risk, ...rest] = remaining;
   if (rest.length > 0 || slice === void 0 || model === void 0 || effort === void 0 || risk === void 0) {
