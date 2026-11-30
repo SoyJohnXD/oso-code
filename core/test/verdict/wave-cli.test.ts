@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, test } from "node:test";
 import {
+  EVENTS_LOG,
   REPOSITORY_RUNS_DIR,
   repositoryRoot,
   STATE_FILE,
@@ -152,6 +153,52 @@ describe("oso-state launch-token", () => {
       );
       assert.equal(oso(sandbox, "launch-token", "wave-1", "tok-b").exit, 1);
       assert.equal(linesOf(sandbox, WAVES_LOG).filter((entry) => entry["kind"] === "token").length, 1);
+    });
+  });
+});
+
+describe("oso-state gate", () => {
+  const gates = (sandbox: StateSandbox) =>
+    linesOf(sandbox, WAVES_LOG)
+      .filter((entry) => entry["kind"] === "gate")
+      .map(({ time, ...named }) => named);
+
+  test("records a passing and a failing verdict of a started wave, and logs the failing check as an integration red", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      startWave(sandbox, "s1=low", "s2=high");
+      assert.equal(oso(sandbox, "gate", "wave-1", "fail", "npm test -- s2").exit, 0);
+      assert.equal(oso(sandbox, "gate", "wave-1", "pass", "none").exit, 0);
+      assert.deepEqual(gates(sandbox), [
+        { kind: "gate", wave: "wave-1", verdict: "fail", check: "npm test -- s2", session: SESSION },
+        { kind: "gate", wave: "wave-1", verdict: "pass", check: null, session: SESSION },
+      ]);
+      const reds = linesOf(sandbox, EVENTS_LOG).filter((entry) => entry["event"] === "integration-red");
+      assert.deepEqual(
+        reds.map(({ command, session }) => ({ command, session })),
+        [{ command: "npm test -- s2", session: SESSION }],
+      );
+    });
+  });
+
+  test("refuses any verdict but pass or fail, an unstarted wave and a check that contradicts the verdict, and writes nothing", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      startWave(sandbox, "s1=low");
+      const refusals = [
+        [["wave-1", "green", "none"], "oso-state: gate refused: green is not pass or fail\n"],
+        [["wave-1", "PASS", "none"], "oso-state: gate refused: PASS is not pass or fail\n"],
+        [["wave-7", "pass", "none"], "oso-state: gate refused: no wave-7 was started\n"],
+        [["wave-1", "pass", "npm test"], "oso-state: gate refused: a passing gate names no failing check, only none\n"],
+        [["wave-1", "fail", "none"], "oso-state: gate refused: a failing gate names the check that failed\n"],
+        [["wave-1", "fail", ""], "oso-state: gate refused: a failing gate names the check that failed\n"],
+      ] as const;
+      for (const [args, stderr] of refusals) {
+        const refused = oso(sandbox, "gate", ...args);
+        assert.equal(refused.exit, 1);
+        assert.equal(refused.stderr, stderr);
+      }
+      assert.equal(oso(sandbox, "gate", "wave-1", "pass").exit, 1);
+      assert.deepEqual(gates(sandbox), []);
+      assert.equal(linesOf(sandbox, EVENTS_LOG).filter((entry) => entry["event"] === "integration-red").length, 0);
     });
   });
 });

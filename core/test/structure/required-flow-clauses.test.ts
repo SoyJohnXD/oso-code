@@ -30,6 +30,7 @@ const PARALLEL = "plugin/skills/_shared/parallel.md";
 const RUBRIC = "plugin/skills/_shared/rubric.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
+const TRIAGE_FLOWS = ["plugin/skills/triage/SKILL.md", "opencode/skills/oso-triage/SKILL.md"];
 const VERIFIER_CONTRACTS = [VERIFIER_BODY, "plugin/agents/oso-verifier.md", "opencode/agents/oso-verifier.md"];
 
 function contractFiles(roleId: string): string[] {
@@ -146,6 +147,41 @@ const ROWS: readonly Row[] = [
   {
     contract: "the one-slice-at-a-time rule is scoped to sequential execution",
     targets: [{ files: PLAN_FLOWS, tokens: ["Under SEQUENTIAL, never run two slices at once"] }],
+  },
+  {
+    contract: "after the merge the orchestrator runs the full bar and every slice's regression check by script and records their exit codes as the gate's verdict",
+    targets: [
+      {
+        files: [PARALLEL],
+        tokens: [
+          "YOU run the gate by script on the merged main checkout",
+          "the project's full bar and every wave slice's regression check, none omitted",
+          "their exit codes are the gate's verdict",
+          '`oso-state gate wave-<n> <pass|fail> "<the failing check, or none>"`',
+        ],
+      },
+      { files: contractFiles("oso-integrator"), tokens: ["the orchestrator's scripted gate"] },
+    ],
+  },
+  {
+    contract: "a fresh verifier integration gate runs only when the wave held a high-risk slice",
+    targets: [{ files: [PARALLEL], tokens: ["a fresh `oso-verifier` INTEGRATION gate runs only when the wave held a high-risk slice"] }],
+  },
+  {
+    contract: "a wave touching a front surface adds the orchestrator's visual gate over states and viewports, the operator's own among them",
+    targets: [
+      {
+        files: [PARALLEL],
+        tokens: ["the VISUAL GATE", "the states × viewports matrix", "the operator's own viewports from `oso/preferences`"],
+      },
+    ],
+  },
+  {
+    contract: "triage receives the failing check of the orchestrator's scripted gate",
+    targets: [
+      { files: [PARALLEL], tokens: ["the scripted gate's failing check with its exit code and output verbatim"] },
+      { files: TRIAGE_FLOWS, tokens: ["the orchestrator's scripted gate", "not only from a verifier verdict"] },
+    ],
   },
 ];
 
