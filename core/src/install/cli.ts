@@ -71,7 +71,7 @@ const EVERY_DECLARED_FLAG: ReadonlySet<string> = new Set(
 const PROFILE_VERB = "profile";
 
 const USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <default|strong>[:<model>]]
+       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>]]
 
 arguments, per host and verb:
 ${HOSTS.flatMap((host) => VERBS.map((verb) => `  ${host.padEnd(9)} ${verb.padEnd(8)} ${argumentSummary(FLAGS_PER_HOST_AND_VERB[host][verb])}`)).join("\n")}

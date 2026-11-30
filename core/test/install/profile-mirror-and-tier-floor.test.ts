@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, test } from "node:test";
-import { mergeOpenCodeConfig, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "../../src/install/opencode-config.ts";
-import { profileRolesOf, readProfile } from "../../src/install/profile.ts";
+import { mergeOpenCodeConfig, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "../../src/install/opencode-config.ts";
+import { launchTiersFor, profileRolesOf, readProfile, type ProfileReading } from "../../src/install/profile.ts";
 import { isModelToken, isNameToken, MODEL_TOKEN_SHAPE, sha256Hex } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 
@@ -52,9 +52,19 @@ const JUDGES_OVERRIDE_LINE = `judges: strong declared — model ${OPERATOR_MODEL
 
 const REFUSED_MIRRORS = [
   {
+    label: "a mirror naming no profile at all",
+    content: "applier.tier=default\nverifier.tier=default\njudges.tier=strong\n",
+    reason: "model_profile names no record — exactly one model_profile= record would have passed",
+  },
+  {
+    label: "a profile name no preset or custom spells",
+    content: "model_profile=fast\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\n",
+    reason: "model_profile=fast names no profile — the names are normal, strong, custom",
+  },
+  {
     label: "a judges tier no tier vocabulary spells",
     content: "model_profile=custom\napplier.tier=default\nverifier.tier=default\njudges.tier=formidable\n",
-    reason: "judges.tier=formidable names no tier — the tiers are default, strong",
+    reason: "judges.tier=formidable names no tier — the tiers are light, default, strong",
   },
   {
     label: "a mirror naming no verifier tier at all",
@@ -95,6 +105,22 @@ judges.tier=strong
 unattended.doom_loop=ask
 `;
 
+const NORMAL_MIRROR = `model_profile=normal
+applier.tier=default
+verifier.tier=default
+judges.tier=strong
+unattended.doom_loop=ask
+`;
+
+const CUSTOM_LIGHT_APPLIER_MIRROR = `model_profile=custom
+applier.tier=light
+verifier.tier=default
+judges.tier=strong
+unattended.doom_loop=ask
+`;
+
+const LIGHT_APPLIER_MODEL = "ollama/a-light-model-the-profile-names";
+
 function runProfileFrom(workingDirectory: string, home: string, ...profileArguments: readonly string[]) {
   return spawnSync(process.execPath, ["--experimental-strip-types", cliSource, "profile", ...profileArguments], {
     cwd: workingDirectory,
@@ -115,6 +141,13 @@ function runProfileIn(home: string, ...profileArguments: readonly string[]) {
 
 function runProfile(...profileArguments: readonly string[]) {
   return runProfileIn(sandbox, ...profileArguments);
+}
+
+function mirroredReadingOf(content: string): Extract<ProfileReading, { kind: "mirrored" }> {
+  writeFileSync(mirror, content);
+  const reading = withHookEnvironment({ OSO_STATE_DIR: stateDirectory }, () => readProfile(project));
+  assert.equal(reading.kind, "mirrored");
+  return reading as Extract<ProfileReading, { kind: "mirrored" }>;
 }
 
 function gitRepositoryAt(name: string): string {
@@ -421,5 +454,86 @@ describe("the profile is per repository: its subject is the repository of the di
     const repository = gitRepositoryAt("set-reports");
     const report = runProfileFrom(repository, sandbox, "set", "normal").stdout;
     assert.ok(report.endsWith(`${keyedToLineOf(repository)}\n`), report);
+  });
+});
+
+describe("the light tier ranks below default, so a custom may name it wherever the floor still holds", () => {
+  test("a custom naming a light applier is written with that tier and read back whole", () => {
+    const set = runProfile("set", "custom", "--applier", "light", "--verifier", "default", "--judges", "strong");
+    assert.equal(set.status, 0, set.stderr);
+    assert.equal(readFileSync(mirror, "utf8"), CUSTOM_LIGHT_APPLIER_MIRROR);
+    assert.equal(mirroredReadingOf(CUSTOM_LIGHT_APPLIER_MIRROR).roles.applier.tier, "light");
+  });
+
+  test("a custom whose verifier is light under a default applier is refused, naming the tier that would have passed", () => {
+    const refused = runProfile("set", "custom", "--applier", "default", "--verifier", "light", "--judges", "strong");
+    assert.equal(refused.status, 1);
+    assert.equal(
+      refused.stderr,
+      "oso: profile set refused: the verifier tier light is below the applier tier default — --verifier default would have passed\n",
+    );
+  });
+
+  test("forked judges on the light tier are refused, since they hold the strong tier", () => {
+    const refused = runProfile("set", "custom", "--applier", "light", "--verifier", "light", "--judges", "light");
+    assert.equal(refused.status, 1);
+    assert.equal(
+      refused.stderr,
+      "oso: profile set refused: the judges tier light is below the strong tier the forked judges hold — --judges strong would have passed\n",
+    );
+  });
+
+  test("a custom mirror written before the light tier existed still loads with the tiers it names", () => {
+    const reading = mirroredReadingOf(`${CUSTOM_STRONG_JUDGES}unattended.doom_loop=ask\n`);
+    assert.deepEqual(reading.roles, {
+      applier: { tier: "default", model: undefined },
+      verifier: { tier: "default", model: undefined },
+      judges: { tier: "strong", model: undefined },
+    });
+  });
+
+  test("on OpenCode a light role reads the session small_model, and a model the custom names overrides it", () => {
+    const session = { model: SESSION_STRONG_MODEL, small_model: SESSION_DEFAULT_MODEL };
+    const light = { tier: "light", model: undefined } as const;
+    assert.equal(openCodeAgentModels(session, { applier: light })["oso-applier"], SESSION_DEFAULT_MODEL);
+    assert.equal(openCodeAgentModels(session, { applier: { ...light, model: LIGHT_APPLIER_MODEL } })["oso-applier"], LIGHT_APPLIER_MODEL);
+  });
+});
+
+describe("the normal preset routes its applier by slice risk, and the verifier never launches below the applier it checks", () => {
+  test("low risk launches a light applier, high risk a strong one with a strong verifier, and a slice with no risk the preset's default", () => {
+    const normal = mirroredReadingOf(NORMAL_MIRROR);
+    assert.deepEqual(launchTiersFor(normal, "low"), { applier: "light", verifier: "default" });
+    assert.deepEqual(launchTiersFor(normal, "high"), { applier: "strong", verifier: "strong" });
+    assert.deepEqual(launchTiersFor(normal, undefined), { applier: "default", verifier: "default" });
+  });
+
+  test("an applier a custom pins launches on its own tier whatever the slice risk", () => {
+    const custom = mirroredReadingOf(CUSTOM_LIGHT_APPLIER_MIRROR);
+    for (const risk of ["low", "high", undefined] as const) {
+      assert.deepEqual(launchTiersFor(custom, risk), { applier: "light", verifier: "default" });
+    }
+  });
+
+  test("the strong preset launches every applier and verifier strong whatever the slice risk", () => {
+    const strong = mirroredReadingOf(STRONG_MIRROR);
+    for (const risk of ["low", "high", undefined] as const) {
+      assert.deepEqual(launchTiersFor(strong, risk), { applier: "strong", verifier: "strong" });
+    }
+  });
+
+  test("show prints the applier and verifier tier each slice risk launches", () => {
+    writeFileSync(mirror, NORMAL_MIRROR);
+    const shown = runProfile("show");
+    assert.equal(shown.status, 0);
+    assert.ok(
+      shown.stdout.includes(
+        "launch tiers by slice risk:\n" +
+          "  low — applier light, verifier default\n" +
+          "  high — applier strong, verifier strong\n" +
+          "  missing — applier default, verifier default\n",
+      ),
+      shown.stdout,
+    );
   });
 });

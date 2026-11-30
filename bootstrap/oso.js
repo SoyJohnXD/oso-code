@@ -1968,7 +1968,7 @@ var READS_THE_HARNESS_GRANTS_LEAVE_ASKING = [
   { named: "~/.local/state/oso-code/**", probedAt: "~/.local/state/oso-code" }
 ];
 var NEVER_PRESERVED_KEYS = [PERMISSION_KEY, MCP_KEY, PLUGIN_KEY];
-var OPENCODE_SESSION_MODEL_FIELDS = { default: "small_model", strong: "model" };
+var OPENCODE_SESSION_MODEL_FIELDS = { light: "small_model", default: "small_model", strong: "model" };
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: ["oso-applier"],
   verifier: [VERIFIER_AGENT],
@@ -2625,17 +2625,20 @@ function trustDivergenceLine(divergence) {
 // core/src/install/profile.ts
 import path11 from "node:path";
 var ROLES = ["applier", "verifier", "judges"];
-var TIERS = ["default", "strong"];
+var TIERS = ["light", "default", "strong"];
 var PROFILE_NAMES = ["normal", "strong", "custom"];
 var BLOCK_INDENT = "  ";
+var PROFILE_NAME_RECORD = "model_profile";
 var ON_DEFAULT = { tier: "default", model: void 0 };
 var ON_STRONG = { tier: "strong", model: void 0 };
 var PRESETS = {
   normal: { applier: ON_DEFAULT, verifier: ON_DEFAULT, judges: ON_STRONG },
   strong: { applier: ON_STRONG, verifier: ON_STRONG, judges: ON_STRONG }
 };
-var TIER_RANK = { default: 0, strong: 1 };
+var TIER_RANK = { light: 0, default: 1, strong: 2 };
 var FORKED_JUDGES_FLOOR = "strong";
+var NORMAL_APPLIER_TIER_BY_RISK = { low: "light", high: "strong" };
+var RISKS_A_LAUNCH_READS = ["low", "high", void 0];
 var ProfileRefusedError = class extends Error {
   constructor(reason) {
     super(`profile set refused: ${reason}`);
@@ -2655,6 +2658,7 @@ function showProfile(workingDirectory, openCodeConfigFile) {
     mirrorSection(profile),
     keyedToLine(profile.mirror),
     unrankableModelSection(profileRolesOf(profile)),
+    launchTierSection(profile),
     openCodeAgentModelSection(openCodeConfigFile, config, profile),
     openCodePromptSection(openCodeConfigFile, config)
   ];
@@ -2675,7 +2679,19 @@ function readProfile(workingDirectory) {
   const read = readStateFile(mirror.file);
   if (read.kind === "unreadable") throw new StateFileUnreadableError(mirror.file, read.cause);
   if (read.kind === "absent") return { kind: "unmirrored", mirror };
-  return { kind: "mirrored", mirror, content: read.content, roles: roleChoicesOfMirror(mirror.file, read.content) };
+  const name = profileNameOfMirror(mirror.file, read.content);
+  return { kind: "mirrored", mirror, content: read.content, name, roles: roleChoicesOfMirror(mirror.file, read.content) };
+}
+function launchTiersFor(profile, risk) {
+  const applier = applierTierFor(profile, risk);
+  return { applier, verifier: higherTier(profile.roles.verifier.tier, applier) };
+}
+function applierTierFor(profile, risk) {
+  if (profile.name !== "normal" || risk === void 0) return profile.roles.applier.tier;
+  return NORMAL_APPLIER_TIER_BY_RISK[risk];
+}
+function higherTier(first, second) {
+  return TIER_RANK[first] < TIER_RANK[second] ? second : first;
 }
 function profileRolesOf(reading) {
   return reading.kind === "mirrored" ? reading.roles : {};
@@ -2703,6 +2719,16 @@ function modelOverridesTheTierCannotRank(roles) {
 function unrankableModelSection(roles) {
   return modelOverridesTheTierCannotRank(roles).map((declared) => `${declared}
 `).join("");
+}
+function launchTierSection(profile) {
+  if (profile.kind === "unmirrored") return "";
+  const lines = RISKS_A_LAUNCH_READS.map((risk) => {
+    const { applier, verifier } = launchTiersFor(profile, risk);
+    return `${BLOCK_INDENT}${risk ?? "missing"} \u2014 applier ${applier}, verifier ${verifier}
+`;
+  });
+  return `launch tiers by slice risk:
+${lines.join("")}`;
 }
 function openCodeAgentModelSection(configFile, config, profile) {
   const heading = `agent model keys the installed OpenCode config carries, read from ${configFile}:
@@ -2748,11 +2774,22 @@ function openCodeConfigReading(configFile) {
     return { kind: "unread", cause: error.message };
   }
 }
-function roleChoicesOfMirror(mirror, content) {
-  const chosen = {};
-  for (const role of ROLES) {
-    chosen[role] = { tier: tierOfMirror(mirror, content, role), model: modelOfMirror(mirror, content, role) };
+function profileNameOfMirror(mirror, content) {
+  const records = stateRecords(content, PROFILE_NAME_RECORD);
+  if (records.length !== 1) throw soleRecordRefusal(mirror, PROFILE_NAME_RECORD, records.length);
+  const declared = records[0];
+  if (!isProfileName(declared)) {
+    const names = PROFILE_NAMES.join(", ");
+    throw new ProfileMirrorRefusedError(mirror, `${PROFILE_NAME_RECORD}=${declared} names no profile \u2014 the names are ${names}`);
   }
+  return declared;
+}
+function roleChoicesOfMirror(mirror, content) {
+  const choiceOf = (role) => ({
+    tier: tierOfMirror(mirror, content, role),
+    model: modelOfMirror(mirror, content, role)
+  });
+  const chosen = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
   const breach = tierFloorBreachOf(chosen);
   if (breach !== void 0) {
     throw new ProfileMirrorRefusedError(mirror, `${breach.reason} \u2014 ${tierRecord(breach.role)}=${breach.floor} would have passed`);
@@ -2855,7 +2892,7 @@ function roleFlag(role) {
 }
 function mirrorContentOf(profile) {
   const lines = [
-    `model_profile=${profile.name}`,
+    `${PROFILE_NAME_RECORD}=${profile.name}`,
     ...ROLES.flatMap((role) => roleLines(role, profile.roles[role])),
     "unattended.doom_loop=ask"
   ];
@@ -4131,7 +4168,7 @@ var EVERY_DECLARED_FLAG = new Set(
 );
 var PROFILE_VERB = "profile";
 var USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <default|strong>[:<model>]]
+       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>]]
 
 arguments, per host and verb:
 ${HOSTS.flatMap((host) => VERBS.map((verb) => `  ${host.padEnd(9)} ${verb.padEnd(8)} ${argumentSummary(FLAGS_PER_HOST_AND_VERB[host][verb])}`)).join("\n")}

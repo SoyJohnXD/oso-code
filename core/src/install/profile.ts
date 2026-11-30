@@ -12,12 +12,13 @@ import {
   stateRecords,
   writeFileAtomically,
 } from "../state/store.ts";
+import type { SliceRisk } from "../verdict/wave.ts";
 import { JsonParseError, readJsonFile } from "./json.ts";
 import { installedAgentModels, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "./opencode-config.ts";
 import type { CommandOutcome } from "./report.ts";
 
 const ROLES = ["applier", "verifier", "judges"] as const;
-const TIERS = ["default", "strong"] as const;
+const TIERS = ["light", "default", "strong"] as const;
 const PROFILE_NAMES = ["normal", "strong", "custom"] as const;
 
 export type Role = (typeof ROLES)[number];
@@ -29,16 +30,19 @@ export type RoleChoice = Readonly<{ tier: Tier; model: string | undefined }>;
 type RolesOfProfile = Readonly<Record<Role, RoleChoice>>;
 export type RoleChoices = Partial<Record<Role, RoleChoice>>;
 type Profile = Readonly<{ name: ProfileName; roles: RolesOfProfile }>;
+type LaunchTiers = Readonly<{ applier: Tier; verifier: Tier }>;
 type TierFloorBreach = Readonly<{ reason: string; role: Role; floor: Tier }>;
 
 const BLOCK_INDENT = "  ";
+const PROFILE_NAME_RECORD = "model_profile";
 
 type ConfigReading = Readonly<{ kind: "read"; document: unknown } | { kind: "unread"; cause: string }>;
 
 export type ProfileMirror = Readonly<{ file: string; repository: string; digest: string }>;
 
 export type ProfileReading = Readonly<
-  { kind: "mirrored"; mirror: ProfileMirror; content: string; roles: RoleChoices } | { kind: "unmirrored"; mirror: ProfileMirror }
+  | { kind: "mirrored"; mirror: ProfileMirror; content: string; name: ProfileName; roles: RolesOfProfile }
+  | { kind: "unmirrored"; mirror: ProfileMirror }
 >;
 
 const ON_DEFAULT: RoleChoice = { tier: "default", model: undefined };
@@ -49,8 +53,11 @@ const PRESETS: Readonly<Record<PresetName, RolesOfProfile>> = {
   strong: { applier: ON_STRONG, verifier: ON_STRONG, judges: ON_STRONG },
 };
 
-const TIER_RANK: Readonly<Record<Tier, number>> = { default: 0, strong: 1 };
+const TIER_RANK: Readonly<Record<Tier, number>> = { light: 0, default: 1, strong: 2 };
 const FORKED_JUDGES_FLOOR: Tier = "strong";
+
+const NORMAL_APPLIER_TIER_BY_RISK: Readonly<Record<SliceRisk, Tier>> = { low: "light", high: "strong" };
+const RISKS_A_LAUNCH_READS: readonly (SliceRisk | undefined)[] = ["low", "high", undefined];
 
 class ProfileRefusedError extends Error {
   constructor(reason: string) {
@@ -73,6 +80,7 @@ export function showProfile(workingDirectory: string, openCodeConfigFile: string
     mirrorSection(profile),
     keyedToLine(profile.mirror),
     unrankableModelSection(profileRolesOf(profile)),
+    launchTierSection(profile),
     openCodeAgentModelSection(openCodeConfigFile, config, profile),
     openCodePromptSection(openCodeConfigFile, config),
   ];
@@ -92,7 +100,22 @@ export function readProfile(workingDirectory: string): ProfileReading {
   const read = readStateFile(mirror.file);
   if (read.kind === "unreadable") throw new StateFileUnreadableError(mirror.file, read.cause);
   if (read.kind === "absent") return { kind: "unmirrored", mirror };
-  return { kind: "mirrored", mirror, content: read.content, roles: roleChoicesOfMirror(mirror.file, read.content) };
+  const name = profileNameOfMirror(mirror.file, read.content);
+  return { kind: "mirrored", mirror, content: read.content, name, roles: roleChoicesOfMirror(mirror.file, read.content) };
+}
+
+export function launchTiersFor(profile: Profile, risk: SliceRisk | undefined): LaunchTiers {
+  const applier = applierTierFor(profile, risk);
+  return { applier, verifier: higherTier(profile.roles.verifier.tier, applier) };
+}
+
+function applierTierFor(profile: Profile, risk: SliceRisk | undefined): Tier {
+  if (profile.name !== "normal" || risk === undefined) return profile.roles.applier.tier;
+  return NORMAL_APPLIER_TIER_BY_RISK[risk];
+}
+
+function higherTier(first: Tier, second: Tier): Tier {
+  return TIER_RANK[first] < TIER_RANK[second] ? second : first;
 }
 
 export function profileRolesOf(reading: ProfileReading): RoleChoices {
@@ -126,6 +149,15 @@ function unrankableModelSection(roles: RoleChoices): string {
   return modelOverridesTheTierCannotRank(roles)
     .map((declared) => `${declared}\n`)
     .join("");
+}
+
+function launchTierSection(profile: ProfileReading): string {
+  if (profile.kind === "unmirrored") return "";
+  const lines = RISKS_A_LAUNCH_READS.map((risk) => {
+    const { applier, verifier } = launchTiersFor(profile, risk);
+    return `${BLOCK_INDENT}${risk ?? "missing"} — applier ${applier}, verifier ${verifier}\n`;
+  });
+  return `launch tiers by slice risk:\n${lines.join("")}`;
 }
 
 function openCodeAgentModelSection(configFile: string, config: ConfigReading, profile: ProfileReading): string {
@@ -171,11 +203,23 @@ function openCodeConfigReading(configFile: string): ConfigReading {
   }
 }
 
-function roleChoicesOfMirror(mirror: string, content: string): RoleChoices {
-  const chosen: RoleChoices = {};
-  for (const role of ROLES) {
-    chosen[role] = { tier: tierOfMirror(mirror, content, role), model: modelOfMirror(mirror, content, role) };
+function profileNameOfMirror(mirror: string, content: string): ProfileName {
+  const records = stateRecords(content, PROFILE_NAME_RECORD);
+  if (records.length !== 1) throw soleRecordRefusal(mirror, PROFILE_NAME_RECORD, records.length);
+  const declared = records[0] as string;
+  if (!isProfileName(declared)) {
+    const names = PROFILE_NAMES.join(", ");
+    throw new ProfileMirrorRefusedError(mirror, `${PROFILE_NAME_RECORD}=${declared} names no profile — the names are ${names}`);
   }
+  return declared;
+}
+
+function roleChoicesOfMirror(mirror: string, content: string): RolesOfProfile {
+  const choiceOf = (role: Role): RoleChoice => ({
+    tier: tierOfMirror(mirror, content, role),
+    model: modelOfMirror(mirror, content, role),
+  });
+  const chosen: RolesOfProfile = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
   const breach = tierFloorBreachOf(chosen);
   if (breach !== undefined) {
     throw new ProfileMirrorRefusedError(mirror, `${breach.reason} — ${tierRecord(breach.role)}=${breach.floor} would have passed`);
@@ -291,7 +335,7 @@ function roleFlag(role: Role): string {
 
 function mirrorContentOf(profile: Profile): string {
   const lines = [
-    `model_profile=${profile.name}`,
+    `${PROFILE_NAME_RECORD}=${profile.name}`,
     ...ROLES.flatMap((role) => roleLines(role, profile.roles[role])),
     "unattended.doom_loop=ask",
   ];

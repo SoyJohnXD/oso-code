@@ -91,7 +91,7 @@ const READS_THE_HARNESS_GRANTS_LEAVE_ASKING: readonly Readonly<{ named: string; 
 ];
 const NEVER_PRESERVED_KEYS: readonly string[] = [PERMISSION_KEY, MCP_KEY, PLUGIN_KEY];
 
-const OPENCODE_SESSION_MODEL_FIELDS: Readonly<Record<Tier, string>> = { default: "small_model", strong: "model" };
+const OPENCODE_SESSION_MODEL_FIELDS: Readonly<Record<Tier, string>> = { light: "small_model", default: "small_model", strong: "model" };
 
 const OPENCODE_AGENTS_PER_PROFILE_ROLE: Readonly<Record<Role, readonly string[]>> = {
   applier: ["oso-applier"],
