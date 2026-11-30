@@ -10,6 +10,10 @@ One exception stands, stated whole in `${CLAUDE_SKILL_DIR}/../_shared/references
 
 The tool is `AskUserQuestion`, and one round holds 4 questions maximum. A question carries only a genuine enumerable decision, each option one or two lines, never its context.
 
+## The mock
+
+The mock is an Artifact.
+
 ## The approval gate
 
 `ExitPlanMode` is the single approval gate, and the plan document §5 builds is its `plan` argument — repaso-first, full-detail-after. The operator's approval there starts execution; on approval, exit Plan Mode.
