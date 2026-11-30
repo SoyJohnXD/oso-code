@@ -1,39 +1,23 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { describe, test } from "node:test";
 import {
   REPOSITORY_RUNS_DIR,
-  repositoryRoot,
   type StateSandbox,
-  type StateSubject,
   withStateSandbox,
 } from "../support/state-sandbox.ts";
-
-const CLI_SUBJECT: StateSubject = {
-  name: "core/src/bin/oso-state.ts",
-  command: [process.execPath, "--experimental-strip-types", path.join(repositoryRoot, "core", "src", "bin", "oso-state.ts")],
-};
+import { CLI_SUBJECT, linesOf, osoInSession } from "../support/state-cli.ts";
 
 const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const LAUNCHES_LOG = `${REPOSITORY_RUNS_DIR}/launches.jsonl`;
 const SESSION = "ses-applier";
-const APPLIER_USAGE_LINE = "       oso-state --session <id> applier-launch <slice> <model> <effort> <risk>\n";
+const APPLIER_USAGE_LINE = "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>\n";
 
 function oso(sandbox: StateSandbox, ...args: string[]) {
-  return sandbox.run(CLI_SUBJECT, ["--session", SESSION, ...args]);
+  return osoInSession(sandbox, SESSION, ...args);
 }
 
 function applierLaunch(sandbox: StateSandbox, ...args: string[]) {
   return sandbox.run(CLI_SUBJECT, ["applier-launch", ...args]);
-}
-
-function linesOf(sandbox: StateSandbox, file: string): Record<string, unknown>[] {
-  const read = sandbox.read(file);
-  if (read.kind !== "file") return [];
-  return read.content
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 function verifierVerdict(slice: string, verdict: "pass" | "fail", time: string): Record<string, unknown> {

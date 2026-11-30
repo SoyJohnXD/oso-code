@@ -50,33 +50,43 @@ const SECTION_LINE = /^([A-Za-z_]+)\s*:/;
 const FINDING_LINE = /^\s*-\s+(.*?)\s*$/;
 const RECHECK_LINE = /^\s*(?:-\s+)?recheck\s*:(.*)$/i;
 
+type Section = "findings" | "rechecks" | undefined;
+type ReportLine =
+  | { kind: "section"; section: Section }
+  | { kind: "recheck"; command: string }
+  | { kind: "finding"; text: string }
+  | { kind: "malformed" }
+  | { kind: "other" };
+
 function readRechecks(text: string): Rechecks | undefined {
-  const findings: { finding: string; recheck?: string }[] = [];
+  const findings: { -readonly [K in keyof Finding]: Finding[K] }[] = [];
   const barRechecks: string[] = [];
-  let section: "findings" | "rechecks" | undefined;
-  for (const line of text.split(/\r?\n/)) {
-    const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
-    if (key !== undefined) {
-      section = key === "findings" || key === "rechecks" ? key : undefined;
-      continue;
+  let section: Section;
+  for (const line of text.split(/\r?\n/).map(classifyLine)) {
+    if (line.kind === "malformed") return undefined;
+    if (line.kind === "section") section = line.section;
+    else if (line.kind === "finding" && section === "findings") findings.push({ finding: line.text });
+    else if (line.kind === "recheck" && section === "rechecks") barRechecks.push(line.command);
+    else if (line.kind === "recheck" && section === "findings") {
+      const owner = findings.at(-1);
+      if (owner === undefined || owner.recheck !== undefined) return undefined;
+      owner.recheck = line.command;
     }
-    const recheck = line.match(RECHECK_LINE)?.[1]?.trim();
-    if (recheck === undefined) {
-      const finding = section === "findings" ? line.match(FINDING_LINE)?.[1] : undefined;
-      if (finding !== undefined) findings.push({ finding });
-      continue;
-    }
-    if (recheck === "") return undefined;
-    if (section === "rechecks") barRechecks.push(recheck);
-    if (section !== "findings") continue;
-    const owner = findings.at(-1);
-    if (owner === undefined || owner.recheck !== undefined) return undefined;
-    owner.recheck = recheck;
   }
   return {
     ...(findings.length === 0 ? {} : { findings }),
     ...(barRechecks.length === 0 ? {} : { bar_rechecks: barRechecks }),
   };
+}
+
+function classifyLine(line: string): ReportLine {
+  const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
+  if (key === "recheck") return { kind: "malformed" };
+  if (key !== undefined) return { kind: "section", section: key === "findings" || key === "rechecks" ? key : undefined };
+  const command = line.match(RECHECK_LINE)?.[1]?.trim();
+  if (command !== undefined) return command === "" ? { kind: "malformed" } : { kind: "recheck", command };
+  const finding = line.match(FINDING_LINE)?.[1];
+  return finding === undefined ? { kind: "other" } : { kind: "finding", text: finding };
 }
 
 export type SliceBlockReading =

@@ -79,7 +79,7 @@ export function verdictMetrics(
   log: VerdictLog,
   greensRead: GreensRead,
   armedSlice: string | null,
-  launches: readonly LaunchRecord[] = [],
+  launches: readonly LaunchRecord[],
 ): VerdictMetrics {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming

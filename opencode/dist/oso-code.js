@@ -1017,29 +1017,30 @@ function readRechecks(text) {
   const findings = [];
   const barRechecks = [];
   let section;
-  for (const line of text.split(/\r?\n/)) {
-    const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
-    if (key !== void 0) {
-      section = key === "findings" || key === "rechecks" ? key : void 0;
-      continue;
+  for (const line of text.split(/\r?\n/).map(classifyLine)) {
+    if (line.kind === "malformed") return void 0;
+    if (line.kind === "section") section = line.section;
+    else if (line.kind === "finding" && section === "findings") findings.push({ finding: line.text });
+    else if (line.kind === "recheck" && section === "rechecks") barRechecks.push(line.command);
+    else if (line.kind === "recheck" && section === "findings") {
+      const owner = findings.at(-1);
+      if (owner === void 0 || owner.recheck !== void 0) return void 0;
+      owner.recheck = line.command;
     }
-    const recheck = line.match(RECHECK_LINE)?.[1]?.trim();
-    if (recheck === void 0) {
-      const finding = section === "findings" ? line.match(FINDING_LINE)?.[1] : void 0;
-      if (finding !== void 0) findings.push({ finding });
-      continue;
-    }
-    if (recheck === "") return void 0;
-    if (section === "rechecks") barRechecks.push(recheck);
-    if (section !== "findings") continue;
-    const owner = findings.at(-1);
-    if (owner === void 0 || owner.recheck !== void 0) return void 0;
-    owner.recheck = recheck;
   }
   return {
     ...findings.length === 0 ? {} : { findings },
     ...barRechecks.length === 0 ? {} : { bar_rechecks: barRechecks }
   };
+}
+function classifyLine(line) {
+  const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
+  if (key === "recheck") return { kind: "malformed" };
+  if (key !== void 0) return { kind: "section", section: key === "findings" || key === "rechecks" ? key : void 0 };
+  const command = line.match(RECHECK_LINE)?.[1]?.trim();
+  if (command !== void 0) return command === "" ? { kind: "malformed" } : { kind: "recheck", command };
+  const finding = line.match(FINDING_LINE)?.[1];
+  return finding === void 0 ? { kind: "other" } : { kind: "finding", text: finding };
 }
 var SLICE_LINE = /^\s*slice\s*:\s*(.*?)\s*$/i;
 var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
@@ -4804,9 +4805,7 @@ function mirrorFor(workingDirectory) {
   return { file: profileFileFor(stateFile), repository: repositoryIdentityFor(workingDirectory), digest: repositoryIdFor(stateFile) };
 }
 function profileNameOfMirror(mirror, content) {
-  const records = stateRecords(content, PROFILE_NAME_RECORD);
-  if (records.length !== 1) throw soleRecordRefusal(mirror, PROFILE_NAME_RECORD, records.length);
-  const declared = records[0];
+  const declared = requiredRecordOf(mirror, content, PROFILE_NAME_RECORD);
   if (!isProfileName(declared)) {
     const names = PROFILE_NAMES.join(", ");
     throw new ProfileMirrorRefusedError(mirror, `${PROFILE_NAME_RECORD}=${declared} names no profile \u2014 the names are ${names}`);
@@ -4828,18 +4827,14 @@ function roleChoicesOfMirror(mirror, content) {
 }
 function tierOfMirror(mirror, content, role) {
   const key = tierRecord(role);
-  const records = stateRecords(content, key);
-  if (records.length !== 1) throw soleRecordRefusal(mirror, key, records.length);
-  const declared = records[0];
+  const declared = requiredRecordOf(mirror, content, key);
   if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier \u2014 the tiers are ${TIERS.join(", ")}`);
   return declared;
 }
 function modelOfMirror(mirror, content, role) {
   const key = modelRecord(role);
-  const records = stateRecords(content, key);
-  if (records.length === 0) return void 0;
-  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
-  const declared = records[0];
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === void 0) return void 0;
   if (!isModelToken(declared)) {
     throw new ProfileMirrorRefusedError(mirror, `${key}=${JSON.stringify(declared)} names no model \u2014 ${MODEL_TOKEN_SHAPE} would have passed`);
   }
@@ -4847,11 +4842,19 @@ function modelOfMirror(mirror, content, role) {
 }
 function effortOfMirror(mirror, content, role) {
   const key = effortRecord(role);
-  const records = stateRecords(content, key);
-  if (records.length === 0) return void 0;
-  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
-  const declared = records[0];
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === void 0) return void 0;
   if (!isEffort(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} ${NAMES_NO_EFFORT}`);
+  return declared;
+}
+function soleRecordOf(mirror, content, key) {
+  const records = stateRecords(content, key);
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  return records[0];
+}
+function requiredRecordOf(mirror, content, key) {
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === void 0) throw soleRecordRefusal(mirror, key, 0);
   return declared;
 }
 function soleRecordRefusal(mirror, key, records) {

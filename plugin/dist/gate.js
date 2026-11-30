@@ -992,29 +992,30 @@ function readRechecks(text) {
   const findings = [];
   const barRechecks = [];
   let section;
-  for (const line of text.split(/\r?\n/)) {
-    const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
-    if (key !== void 0) {
-      section = key === "findings" || key === "rechecks" ? key : void 0;
-      continue;
+  for (const line of text.split(/\r?\n/).map(classifyLine)) {
+    if (line.kind === "malformed") return void 0;
+    if (line.kind === "section") section = line.section;
+    else if (line.kind === "finding" && section === "findings") findings.push({ finding: line.text });
+    else if (line.kind === "recheck" && section === "rechecks") barRechecks.push(line.command);
+    else if (line.kind === "recheck" && section === "findings") {
+      const owner = findings.at(-1);
+      if (owner === void 0 || owner.recheck !== void 0) return void 0;
+      owner.recheck = line.command;
     }
-    const recheck = line.match(RECHECK_LINE)?.[1]?.trim();
-    if (recheck === void 0) {
-      const finding = section === "findings" ? line.match(FINDING_LINE)?.[1] : void 0;
-      if (finding !== void 0) findings.push({ finding });
-      continue;
-    }
-    if (recheck === "") return void 0;
-    if (section === "rechecks") barRechecks.push(recheck);
-    if (section !== "findings") continue;
-    const owner = findings.at(-1);
-    if (owner === void 0 || owner.recheck !== void 0) return void 0;
-    owner.recheck = recheck;
   }
   return {
     ...findings.length === 0 ? {} : { findings },
     ...barRechecks.length === 0 ? {} : { bar_rechecks: barRechecks }
   };
+}
+function classifyLine(line) {
+  const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
+  if (key === "recheck") return { kind: "malformed" };
+  if (key !== void 0) return { kind: "section", section: key === "findings" || key === "rechecks" ? key : void 0 };
+  const command = line.match(RECHECK_LINE)?.[1]?.trim();
+  if (command !== void 0) return command === "" ? { kind: "malformed" } : { kind: "recheck", command };
+  const finding = line.match(FINDING_LINE)?.[1];
+  return finding === void 0 ? { kind: "other" } : { kind: "finding", text: finding };
 }
 var SLICE_LINE = /^\s*slice\s*:\s*(.*?)\s*$/i;
 var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";

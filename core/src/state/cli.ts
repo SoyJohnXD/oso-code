@@ -57,7 +57,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
-       oso-state --session <id> applier-launch <slice> <model> <effort> <risk>
+       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -68,8 +68,8 @@ two use sites reach.
 applier-launch records one applier launch of a slice with its model, its effort
 (low, medium, high, xhigh, max or default) and its risk (low, high or none), so
 report can cross each slice's first verdict with the model that built it. The
-launch records the session --session names. Any other argument list is refused
-with this usage.
+launch records the session --session names, or none without it. Any other
+argument list is refused with this usage.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail

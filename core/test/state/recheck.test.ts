@@ -4,26 +4,15 @@ import { createHash } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
-import {
-  repositoryRoot,
-  STATE_ROOT_THESE_TESTS_SPELL,
-  type StateSandbox,
-  type StateSubject,
-  withStateSandbox,
-} from "../support/state-sandbox.ts";
-
-const CLI_SUBJECT: StateSubject = {
-  name: "core/src/bin/oso-state.ts",
-  command: [process.execPath, "--experimental-strip-types", path.join(repositoryRoot, "core", "src", "bin", "oso-state.ts")],
-};
+import type { Finding } from "../../src/verdict/grammar.ts";
+import { CLI_SUBJECT, linesOf } from "../support/state-cli.ts";
+import { STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox, withStateSandbox } from "../support/state-sandbox.ts";
 
 const SESSION = "ses-recheck";
 const SEQUENTIAL_STATE = `mode=plan\nactive_slice=1\nverify_green=false\nsession=${SESSION}\n`;
 const WAVE_STATE = `mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=${SESSION}\n`;
 const SEQUENTIAL_GREEN = ["--session", SESSION, "set", "mode=plan", "active_slice=none", "verify_green=true"];
 const WAVE_WINDOW = ["--session", SESSION, "set", "mode=plan", "active_slice=wave-1", "verify_green=true", "green_slice=s1"];
-
-type Finding = Readonly<{ finding: string; recheck?: string }>;
 
 type Repository = Readonly<{ directory: string; stateFile: string; verdictsFile: string; wavesFile: string }>;
 
@@ -72,13 +61,7 @@ function seedSequential(sandbox: StateSandbox, repository: Repository, records: 
 }
 
 function recheckPassesIn(sandbox: StateSandbox, repository: Repository): Record<string, unknown>[] {
-  const log = sandbox.read(repository.verdictsFile);
-  if (log.kind !== "file") return [];
-  return log.content
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as Record<string, unknown>)
-    .filter((entry) => entry["kind"] === "recheck-pass");
+  return linesOf(sandbox, repository.verdictsFile).filter((entry) => entry["kind"] === "recheck-pass");
 }
 
 function stateOf(sandbox: StateSandbox, repository: Repository): string {

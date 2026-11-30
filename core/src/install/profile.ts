@@ -207,9 +207,7 @@ function openCodeConfigReading(configFile: string): ConfigReading {
 }
 
 function profileNameOfMirror(mirror: string, content: string): ProfileName {
-  const records = stateRecords(content, PROFILE_NAME_RECORD);
-  if (records.length !== 1) throw soleRecordRefusal(mirror, PROFILE_NAME_RECORD, records.length);
-  const declared = records[0] as string;
+  const declared = requiredRecordOf(mirror, content, PROFILE_NAME_RECORD);
   if (!isProfileName(declared)) {
     const names = PROFILE_NAMES.join(", ");
     throw new ProfileMirrorRefusedError(mirror, `${PROFILE_NAME_RECORD}=${declared} names no profile — the names are ${names}`);
@@ -233,19 +231,15 @@ function roleChoicesOfMirror(mirror: string, content: string): RolesOfProfile {
 
 function tierOfMirror(mirror: string, content: string, role: Role): Tier {
   const key = tierRecord(role);
-  const records = stateRecords(content, key);
-  if (records.length !== 1) throw soleRecordRefusal(mirror, key, records.length);
-  const declared = records[0] as string;
+  const declared = requiredRecordOf(mirror, content, key);
   if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier — the tiers are ${TIERS.join(", ")}`);
   return declared;
 }
 
 function modelOfMirror(mirror: string, content: string, role: Role): string | undefined {
   const key = modelRecord(role);
-  const records = stateRecords(content, key);
-  if (records.length === 0) return undefined;
-  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
-  const declared = records[0] as string;
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === undefined) return undefined;
   if (!isModelToken(declared)) {
     throw new ProfileMirrorRefusedError(mirror, `${key}=${JSON.stringify(declared)} names no model — ${MODEL_TOKEN_SHAPE} would have passed`);
   }
@@ -254,11 +248,21 @@ function modelOfMirror(mirror: string, content: string, role: Role): string | un
 
 function effortOfMirror(mirror: string, content: string, role: Role): Effort | undefined {
   const key = effortRecord(role);
-  const records = stateRecords(content, key);
-  if (records.length === 0) return undefined;
-  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
-  const declared = records[0] as string;
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === undefined) return undefined;
   if (!isEffort(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} ${NAMES_NO_EFFORT}`);
+  return declared;
+}
+
+function soleRecordOf(mirror: string, content: string, key: string): string | undefined {
+  const records = stateRecords(content, key);
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  return records[0];
+}
+
+function requiredRecordOf(mirror: string, content: string, key: string): string {
+  const declared = soleRecordOf(mirror, content, key);
+  if (declared === undefined) throw soleRecordRefusal(mirror, key, 0);
   return declared;
 }
 

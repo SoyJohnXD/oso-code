@@ -1,36 +1,20 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { describe, test } from "node:test";
 import {
   EVENTS_LOG,
   REPOSITORY_RUNS_DIR,
-  repositoryRoot,
   STATE_FILE,
-  type StateSubject,
   type StateSandbox,
   withStateSandbox,
 } from "../support/state-sandbox.ts";
-
-const CLI_SUBJECT: StateSubject = {
-  name: "core/src/bin/oso-state.ts",
-  command: [process.execPath, "--experimental-strip-types", path.join(repositoryRoot, "core", "src", "bin", "oso-state.ts")],
-};
+import { linesOf, osoInSession } from "../support/state-cli.ts";
 
 const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const WAVES_LOG = `${REPOSITORY_RUNS_DIR}/waves.jsonl`;
 const SESSION = "ses-wave";
 
-function linesOf(sandbox: StateSandbox, file: string): Record<string, unknown>[] {
-  const read = sandbox.read(file);
-  if (read.kind !== "file") return [];
-  return read.content
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
-
 function oso(sandbox: StateSandbox, ...args: string[]) {
-  return sandbox.run(CLI_SUBJECT, ["--session", SESSION, ...args]);
+  return osoInSession(sandbox, SESSION, ...args);
 }
 
 function startWave(sandbox: StateSandbox, ...slices: string[]) {

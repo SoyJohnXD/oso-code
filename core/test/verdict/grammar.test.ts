@@ -154,6 +154,12 @@ test("a finding carrying two recheck lines makes the report malformed", () => {
   assert.deepEqual(readVerdictShape(report), { verdict: "none", verdict_shape: "malformed" });
 });
 
+test("an unindented recheck line inside the findings makes the report malformed instead of ending the findings", () => {
+  const report =
+    "verdict: fail\nfindings:\n- a.ts:1 — x\nrecheck: ! rg -n foo a.ts\n- b.ts:2 — y\n  recheck: true\nrechecks:\n- recheck: npm test\n";
+  assert.deepEqual(readVerdictShape(report), { verdict: "none", verdict_shape: "malformed" });
+});
+
 test("a batch block keeps its own findings and rechecks", () => {
   const [, failed] = readSliceBlocks(`slice: s1\nverdict: pass\nslice: s2\n${FAIL_WITH_RECHECKS}\n`);
   assert.deepEqual(failed, {
