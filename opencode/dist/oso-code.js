@@ -315,6 +315,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -608,6 +609,13 @@ function homeDirectoryFrom(platform, environment) {
   const home = environment["HOME"];
   if (home === void 0 || home === "") throw new Error("HOME is not set");
   return home;
+}
+function claudeConfigDirFrom(homeDirectory2, environment) {
+  return configuredClaudeConfigDir(environment) ?? path.join(homeDirectory2, ".claude");
+}
+function configuredClaudeConfigDir(environment) {
+  const configured = environment["CLAUDE_CONFIG_DIR"];
+  return configured === void 0 || configured === "" ? void 0 : configured;
 }
 function homeDirectory() {
   return homeDirectoryFrom(process.platform, process.env);
@@ -4618,8 +4626,8 @@ function repositorySlugOf(repositoryUrl) {
   return slug.endsWith(".git") ? slug.slice(0, -4) : slug;
 }
 function marketplaceServesRepository(repositorySlug) {
-  const home = homeDirectoryFrom(process.platform, process.env);
-  const marketplacesFile = path18.join(home, ".claude", "plugins", "known_marketplaces.json");
+  const claudeDir = claudeConfigDirFrom(homeDirectoryFrom(process.platform, process.env), process.env);
+  const marketplacesFile = path18.join(claudeDir, "plugins", "known_marketplaces.json");
   const registrations = readFileOrEmpty(marketplacesFile).replace(/\s/g, "");
   return registrations.includes(`"repo":"${repositorySlug}"`);
 }

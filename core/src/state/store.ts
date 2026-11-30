@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   type Stats,
@@ -405,6 +406,31 @@ export function homeDirectoryFrom(platform: NodeJS.Platform, environment: NodeJS
   const home = environment["HOME"];
   if (home === undefined || home === "") throw new Error("HOME is not set");
   return home;
+}
+
+export function claudeConfigDirFrom(homeDirectory: string, environment: NodeJS.ProcessEnv): string {
+  return configuredClaudeConfigDir(environment) ?? path.join(homeDirectory, ".claude");
+}
+
+export function claudeGlobalConfigFileFrom(homeDirectory: string, environment: NodeJS.ProcessEnv): string {
+  return path.join(configuredClaudeConfigDir(environment) ?? homeDirectory, ".claude.json");
+}
+
+function configuredClaudeConfigDir(environment: NodeJS.ProcessEnv): string | undefined {
+  const configured = environment["CLAUDE_CONFIG_DIR"];
+  return configured === undefined || configured === "" ? undefined : configured;
+}
+
+export function resolvedClientConfigFile(file: string): string {
+  if (!lstatOrUndefined(file)?.isSymbolicLink()) return file;
+  let target: string;
+  try {
+    target = realpathSync(file);
+  } catch (cause) {
+    throw new Error(`${file} is a symbolic link whose target is missing or unreachable`, { cause });
+  }
+  if (!statSync(target).isFile()) throw new Error(`${file} is a symbolic link to ${target}, which is not a regular file`);
+  return target;
 }
 
 function homeDirectory(): string {

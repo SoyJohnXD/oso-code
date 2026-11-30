@@ -13,6 +13,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -129,6 +130,27 @@ function homeDirectoryFrom(platform, environment) {
   const home = environment["HOME"];
   if (home === void 0 || home === "") throw new Error("HOME is not set");
   return home;
+}
+function claudeConfigDirFrom(homeDirectory2, environment) {
+  return configuredClaudeConfigDir(environment) ?? path.join(homeDirectory2, ".claude");
+}
+function claudeGlobalConfigFileFrom(homeDirectory2, environment) {
+  return path.join(configuredClaudeConfigDir(environment) ?? homeDirectory2, ".claude.json");
+}
+function configuredClaudeConfigDir(environment) {
+  const configured = environment["CLAUDE_CONFIG_DIR"];
+  return configured === void 0 || configured === "" ? void 0 : configured;
+}
+function resolvedClientConfigFile(file) {
+  if (!lstatOrUndefined(file)?.isSymbolicLink()) return file;
+  let target;
+  try {
+    target = realpathSync(file);
+  } catch (cause) {
+    throw new Error(`${file} is a symbolic link whose target is missing or unreachable`, { cause });
+  }
+  if (!statSync(target).isFile()) throw new Error(`${file} is a symbolic link to ${target}, which is not a regular file`);
+  return target;
 }
 function homeDirectory() {
   return homeDirectoryFrom(process.platform, process.env);
@@ -489,7 +511,7 @@ var HOME_DIR_FIX = 'export HOME="$USERPROFILE" in Git Bash and re-run bootstrap/
 var ENGRAM_BINARY_FIX = "bash bootstrap/install.sh downloads the pinned engram release into ~/.local/bin and reports it only once it answers; where one is already installed elsewhere, the verdict above says which half is missing \u2014 a directory not on the persisted PATH, which that run's wiring summary names the command to add (a new terminal plus a Claude Code restart is what picks it up), or a copy that does not run, which an antivirus may have quarantined and which that run tells you how to replace";
 function verifyClaude(input) {
   const { homeDirectory: homeDirectory2, repositoryRoot: repositoryRoot2, environment, platform } = input;
-  const claudeDir = path4.join(homeDirectory2, ".claude");
+  const claudeDir = claudeConfigDirFrom(homeDirectory2, environment);
   const report2 = new VerifyReport();
   const pluginListing = spawnClaudeStdout(environment, ["plugin", "list"]);
   const mcpListing = spawnClaudeStdout(environment, ["mcp", "list"]);
@@ -497,19 +519,35 @@ function verifyClaude(input) {
   checkPluginCacheMatchesHead(report2, claudeDir, repositoryRoot2, environment);
   checkMcpConnectivity(report2, mcpListing);
   checkLegacyArtifactsRemoved(report2, repositoryRoot2, claudeDir);
-  checkSettingsFreeOfGentleHooks(report2, claudeDir);
-  checkClaudeMdBudget(report2, claudeDir);
   checkInstalledHookDeniesRedCommit(report2, claudeDir, environment);
-  checkOsoStateBinRoundTrips(report2, claudeDir, environment);
+  checkClientConfigFiles(report2, claudeDir, environment);
   checkImpeccablePluginInstalled(report2, homeDirectory2, pluginListing);
   checkImpeccableCliRunnable(report2, environment);
   checkGitCommitHook(report2, repositoryRoot2, environment);
   checkNoCarriageReturnBytes(report2, repositoryRoot2);
   checkWindowsHomeDirectory(report2, environment);
   checkEngramBinaryResolves(report2, environment, platform);
-  checkGitBashPath(report2, claudeDir);
   noteClaudeDesktop(report2, homeDirectory2, environment);
   return { report: report2.render(), exitCode: report2.exitCode };
+}
+function clientConfigFilesIn(claudeDir) {
+  return {
+    settingsFile: resolvedClientConfigFile(path4.join(claudeDir, "settings.json")),
+    claudeMdFile: resolvedClientConfigFile(path4.join(claudeDir, "CLAUDE.md"))
+  };
+}
+function checkClientConfigFiles(report2, claudeDir, environment) {
+  let files;
+  try {
+    files = clientConfigFilesIn(claudeDir);
+  } catch (error) {
+    report2.check("client config files resolve", "1", errorMessageOf(error));
+    return;
+  }
+  checkSettingsFreeOfGentleHooks(report2, files.settingsFile);
+  checkClaudeMdBudget(report2, files.claudeMdFile);
+  checkOsoStateBinRoundTrips(report2, files.settingsFile, environment);
+  checkGitBashPath(report2, files.settingsFile);
 }
 function checkPluginInstalled(report2, pluginListing) {
   report2.check("oso-code plugin installed", "1", countMatchingLines(pluginListing, "oso-code") >= 1 ? "1" : "0");
@@ -549,17 +587,15 @@ function checkLegacyArtifactsRemoved(report2, repositoryRoot2, claudeDir) {
   }
   report2.check("legacy artifacts removed", "0", String(left));
 }
-function checkSettingsFreeOfGentleHooks(report2, claudeDir) {
-  const settings = path4.join(claudeDir, "settings.json");
-  report2.check("settings.json free of gentle hooks", "0", grepCountOrErrorMessage(settings, LEGACY_HOOK_COMMAND_PATTERNS));
+function checkSettingsFreeOfGentleHooks(report2, settingsFile) {
+  report2.check("settings.json free of gentle hooks", "0", grepCountOrErrorMessage(settingsFile, LEGACY_HOOK_COMMAND_PATTERNS));
 }
-function checkClaudeMdBudget(report2, claudeDir) {
-  const claudeMd = path4.join(claudeDir, "CLAUDE.md");
-  if (!isReadableRegularFile(claudeMd)) {
-    report2.check("CLAUDE.md under budget", "1", `unreadable ${claudeMd}`);
+function checkClaudeMdBudget(report2, claudeMdFile) {
+  if (!isReadableRegularFile(claudeMdFile)) {
+    report2.check("CLAUDE.md under budget", "1", `unreadable ${claudeMdFile}`);
     return;
   }
-  const byteSize = statSync3(claudeMd).size;
+  const byteSize = statSync3(claudeMdFile).size;
   report2.check("CLAUDE.md under budget", "1", byteSize < CLAUDE_MD_BUDGET_BYTES ? "1" : "0");
   report2.detail(`CLAUDE.md size: ${byteSize} bytes`);
 }
@@ -581,8 +617,7 @@ function checkInstalledHookDeniesRedCommit(report2, claudeDir, environment) {
   }
   report2.check("installed hook denies red commit (e2e)", "deny", outcome === "" ? "empty" : outcome);
 }
-function checkOsoStateBinRoundTrips(report2, claudeDir, environment) {
-  const settingsFile = path4.join(claudeDir, "settings.json");
+function checkOsoStateBinRoundTrips(report2, settingsFile, environment) {
   const storedStateBin = clientEnvValue(settingsFile, "OSO_STATE_BIN");
   if (storedStateBin === "") {
     report2.check("OSO_STATE_BIN round-trips oso-state (e2e)", "probe", `no OSO_STATE_BIN in ${settingsFile}`, STATE_BIN_FIX);
@@ -664,8 +699,7 @@ function checkEngramBinaryResolves(report2, environment, platform) {
   report2.check("engram binary the client resolves and runs", "1", state, ENGRAM_BINARY_FIX);
   if (resolved !== void 0) report2.detail(`engram binary: ${resolved}`);
 }
-function checkGitBashPath(report2, claudeDir) {
-  const settingsFile = path4.join(claudeDir, "settings.json");
+function checkGitBashPath(report2, settingsFile) {
   const storedGitBash = clientEnvValue(settingsFile, "CLAUDE_CODE_GIT_BASH_PATH");
   if (storedGitBash === "") {
     report2.note(
@@ -686,8 +720,9 @@ function noteClaudeDesktop(report2, homeDirectory2, environment) {
     );
     return;
   }
+  const claudeDir = claudeConfigDirFrom(homeDirectory2, environment);
   report2.note(
-    `Claude Desktop \u2014 ${installed}; its Code tab runs the CLI's engine and shares this ~/.claude \u2014 CLAUDE.md, MCP servers, hooks, skills and settings \u2014 so every check above answers for it too; what no shell can see is whether a running Desktop has loaded them, and the chat tab is a separate surface nothing here writes`
+    `Claude Desktop \u2014 ${installed}; its Code tab runs the CLI's engine and shares this ${claudeDir} \u2014 CLAUDE.md, MCP servers, hooks, skills and settings \u2014 so every check above answers for it too; what no shell can see is whether a running Desktop has loaded them, and the chat tab is a separate surface nothing here writes`
   );
 }
 function spawnClaudeStdout(environment, args) {
@@ -1268,14 +1303,16 @@ var ClaudePluginInstallError = class extends Error {
 };
 function installClaude(input) {
   if (!input.assumeYes) return requiresYes("install");
-  const claudeDir = path6.join(input.homeDirectory, ".claude");
-  const settingsFile = path6.join(claudeDir, "settings.json");
-  const claudeMdFile = path6.join(claudeDir, "CLAUDE.md");
+  const claudeDir = claudeConfigDirFrom(input.homeDirectory, input.environment);
+  const resolution = resolveClientConfigFiles("install", claudeDir);
+  if (resolution.kind === "fatal") return resolution.outcome;
+  const { settingsFile, claudeMdFile } = resolution.files;
   const legacyTargets = legacyArtifactTargets(input.repositoryRoot, claudeDir);
   let tx;
   try {
+    const globalConfigFile = resolvedClientConfigFile(claudeGlobalConfigFileFrom(input.homeDirectory, input.environment));
     tx = beginTransaction(backupsRootOf(input.homeDirectory), CLAUDE_INSTALL_BACKUP_FORMAT);
-    for (const { label, target } of backupClientConfigTargets(input.homeDirectory, claudeDir)) backupTarget(tx, label, target);
+    for (const { label, target } of backupClientConfigTargets(globalConfigFile, claudeDir)) backupTarget(tx, label, target);
     backupTarget(tx, "settings", settingsFile);
     backupTarget(tx, "claude-md", claudeMdFile);
     for (const { label, target } of legacyTargets) backupTarget(tx, label, target);
@@ -1334,9 +1371,10 @@ function installClaude(input) {
 }
 function repairClaude(input) {
   if (!input.assumeYes) return requiresYes("repair");
-  const claudeDir = path6.join(input.homeDirectory, ".claude");
-  const settingsFile = path6.join(claudeDir, "settings.json");
-  const claudeMdFile = path6.join(claudeDir, "CLAUDE.md");
+  const claudeDir = claudeConfigDirFrom(input.homeDirectory, input.environment);
+  const resolution = resolveClientConfigFiles("repair", claudeDir);
+  if (resolution.kind === "fatal") return resolution.outcome;
+  const { settingsFile, claudeMdFile } = resolution.files;
   let tx;
   try {
     tx = beginTransaction(backupsRootOf(input.homeDirectory), CLAUDE_REPAIR_BACKUP_FORMAT);
@@ -1365,9 +1403,10 @@ function repairClaude(input) {
 }
 function purgeClaude(input) {
   if (!input.assumeYes) return requiresYes("purge");
-  const claudeDir = path6.join(input.homeDirectory, ".claude");
-  const settingsFile = path6.join(claudeDir, "settings.json");
-  const claudeMdFile = path6.join(claudeDir, "CLAUDE.md");
+  const claudeDir = claudeConfigDirFrom(input.homeDirectory, input.environment);
+  const resolution = resolveClientConfigFiles("purge", claudeDir);
+  if (resolution.kind === "fatal") return resolution.outcome;
+  const { settingsFile, claudeMdFile } = resolution.files;
   let tx;
   try {
     tx = beginTransaction(backupsRootOf(input.homeDirectory), CLAUDE_PURGE_BACKUP_FORMAT);
@@ -1396,11 +1435,18 @@ function purgeClaude(input) {
   );
   return { report: claudeReport("purge", infoLines, wiring), exitCode: 0 };
 }
+function resolveClientConfigFiles(verb, claudeDir) {
+  try {
+    return { kind: "resolved", files: clientConfigFilesIn(claudeDir) };
+  } catch (error) {
+    return { kind: "fatal", outcome: claudeFatal(verb, "a client config file cannot be written through", error) };
+  }
+}
 function backupsRootOf(homeDirectory2) {
   return path6.join(homeDirectory2, ".local", "state", "oso-code", "claude-backups");
 }
-function backupClientConfigTargets(homeDirectory2, claudeDir) {
-  const targets = [{ label: "claude-json", target: path6.join(homeDirectory2, ".claude.json") }];
+function backupClientConfigTargets(globalConfigFile, claudeDir) {
+  const targets = [{ label: "claude-json", target: globalConfigFile }];
   const pluginsDir = path6.join(claudeDir, "plugins");
   if (!isDirectory(pluginsDir)) return targets;
   for (const name of readdirSync4(pluginsDir).filter((entry) => entry.endsWith(".json"))) {
@@ -3387,7 +3433,7 @@ function directoryEntryNames(directory) {
 }
 
 // core/src/install/opencode-purge.ts
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync11, realpathSync, rmSync as rmSync8 } from "node:fs";
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync11, realpathSync as realpathSync2, rmSync as rmSync8 } from "node:fs";
 import path13 from "node:path";
 var OPENCODE_PURGE_BACKUP_FORMAT = "oso-code-opencode-purge-v1";
 var PROJECT_CONFIGS_KEY = "OSO_OPENCODE_PROJECT_CONFIGS";
@@ -3576,7 +3622,7 @@ function isBelow(candidate, ancestor) {
 }
 function physicalPathOf(target) {
   try {
-    return realpathSync(target);
+    return realpathSync2(target);
   } catch {
     return void 0;
   }
