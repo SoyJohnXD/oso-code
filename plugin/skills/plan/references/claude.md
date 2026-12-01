@@ -58,7 +58,7 @@ The marker is the flow's to write, never a gate's.
 
 The QUICK and DEBUG modes are `oso-code:quick` and `oso-code:debug`, which the operator invokes — a mode is never model-invoked. The doubt-pass, debt-sweep, triage and security-pass judges are `oso-code:doubt-pass`, `oso-code:debt-sweep`, `oso-code:triage` and `oso-code:security-pass`, reached with the Skill tool; each one's frontmatter is what forks it.
 
-The three delegates the flow names — `oso-applier`, `oso-verifier`, `oso-integrator` — are agents, reached with the Agent tool, each launch carrying its own `model` parameter. An applier has no Skill tool of its own, so a front-surface slice hands it Impeccable's files as PATHS to read rather than a skill to invoke.
+The two delegates the flow names — `oso-applier` and `oso-verifier` — are agents, reached with the Agent tool, each launch carrying its own `model` parameter. An applier has no Skill tool of its own, so a front-surface slice hands it Impeccable's files as PATHS to read rather than a skill to invoke.
 
 ## The shared host file
 

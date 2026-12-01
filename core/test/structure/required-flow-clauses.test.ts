@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
 import { APPLIER_PROOF_HEADER } from "../../src/prose/applier-proof.ts";
 import { AGENT_ROLES, agentHosts, agentOutputPath, agentSharedBodyPath } from "../../src/prose/render.ts";
 import { provedSomething } from "../support/proved.ts";
+import { repositoryRoot } from "../support/state-sandbox.ts";
 import { readTrackedText } from "../support/tracked-files.ts";
 
 type Target = Readonly<{ files: readonly string[]; tokens: readonly string[] }>;
@@ -217,7 +220,15 @@ const ROWS: readonly Row[] = [
           '`oso-state gate wave-<n> <pass|fail> "<the failing check, or none>"`',
         ],
       },
-      { files: contractFiles("oso-integrator"), tokens: ["the orchestrator's scripted gate"] },
+    ],
+  },
+  {
+    contract: "the wave merge runs the integrate verb and routes by its exit code",
+    targets: [
+      {
+        files: [PARALLEL],
+        tokens: ["`oso-state integrate <change> wave-<n>`", "exit 0", "exit 1", "exit 2", "exit 3"],
+      },
     ],
   },
   {
@@ -279,6 +290,27 @@ describe("the row matcher reports what it cannot find", () => {
     assert.deepEqual(problemsOf(targets, synthetic("alpha only")), ['synthetic.md lacks "beta"']);
     assert.deepEqual(problemsOf(targets, synthetic("alpha and beta")), []);
   });
+});
+
+describe("no integrator agent ships on any host", () => {
+  const INTEGRATOR_FILES = [
+    "core/src/prose/agents/oso-integrator/body.md",
+    "plugin/agents/oso-integrator.md",
+    "opencode/agents/oso-integrator.md",
+  ];
+
+  test("AGENT_ROLES names no oso-integrator role", () => {
+    assert.deepEqual(
+      AGENT_ROLES.filter((role) => role.id === "oso-integrator").map((role) => role.id),
+      [],
+    );
+  });
+
+  for (const file of INTEGRATOR_FILES) {
+    test(`${file} is absent`, () => {
+      assert.equal(existsSync(path.join(repositoryRoot, file)), false);
+    });
+  }
 });
 
 describe("the verifier contract never calls a batch independent", () => {
