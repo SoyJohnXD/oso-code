@@ -44,7 +44,8 @@ const MARK_LINE =
   "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
-  "       oso-state --session <id> recheck [slice]\n";
+  "       oso-state --session <id> recheck [slice]\n" +
+  "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
@@ -64,7 +65,14 @@ const MARK_PARAGRAPH =
   "\nrecheck runs the recheck commands of the armed slice's newest fail verdict in\n" +
   "that slice's worktree and records a recheck-pass only when every one exits 0;\n" +
   "it is refused when a finding carries no recheck, and inside a started wave it\n" +
-  "takes the id of one of the wave's slices.\n";
+  "takes the id of one of the wave's slices.\n" +
+  "\nintegrate merges each branch oso/<change>/<slice> of a started wave into the\n" +
+  "main checkout in the recorded order, then removes their worktrees and deletes\n" +
+  "their branches without forcing either. It refuses before merging anything when\n" +
+  "git does not hold what the wave recorded, exits 2 on a conflict and 3 on any\n" +
+  "other failed merge. --generated, --regenerate and --check come together:\n" +
+  "conflicts confined to the generated files keep this side, the regenerate\n" +
+  "command rebuilds them once every branch is in and the check must then pass.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +
   "and exits 0 whether or not it found any. comments flags the inline comments the\n" +
@@ -86,7 +94,7 @@ const TS_USAGE = BASH_USAGE.replace(
 
 test(
   "the CLI's usage text names the set, get, show, clear, event, plan and journal verbs " +
-    "plus close-slice, deny-pattern add, scan, close, watch, report, mark and recheck",
+    "plus close-slice, deny-pattern add, scan, close, watch, report, mark, recheck and integrate",
   () => {
     const result = spawnSync(
       process.execPath,

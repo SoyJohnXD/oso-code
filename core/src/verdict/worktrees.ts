@@ -6,11 +6,17 @@ export type WorktreeListing = Readonly<{ worktrees: readonly ListedWorktree[] }>
 
 export type MainCheckoutState = Readonly<{ start: string | null; branch: string | null }>;
 
+export type GitRun = Readonly<{ succeeded: boolean; stdout: string; message: string }>;
+
+export function gitIn(directory: string, argv: readonly string[]): GitRun {
+  const run = spawnSync("git", ["-C", directory, ...argv], { encoding: "utf8" });
+  if (run.error !== undefined) return { succeeded: false, stdout: "", message: run.error.message };
+  return { succeeded: run.status === 0, stdout: run.stdout, message: `${run.stdout}\n${run.stderr}`.trim() };
+}
+
 export function worktreeListingIn(cwd: string): WorktreeListing {
-  const listing = spawnSync("git", ["-C", cwd, "worktree", "list", "--porcelain"], { encoding: "utf8" });
-  if (listing.error !== undefined || listing.status !== 0) {
-    return { failure: listing.error?.message ?? listing.stderr.trim() };
-  }
+  const listing = gitIn(cwd, ["worktree", "list", "--porcelain"]);
+  if (!listing.succeeded) return { failure: listing.message };
   return { worktrees: listedWorktreesOf(listing.stdout) };
 }
 
@@ -24,6 +30,13 @@ export function mainCheckoutStateOf(cwd: string): MainCheckoutState {
   };
 }
 
+export function gitOutputIn(directory: string, argv: readonly string[]): string | null {
+  const run = gitIn(directory, argv);
+  if (!run.succeeded) return null;
+  const output = run.stdout.trim();
+  return output === "" ? null : output;
+}
+
 function listedWorktreesOf(porcelain: string): ListedWorktree[] {
   return porcelain
     .split(/\n\n+/)
@@ -33,11 +46,4 @@ function listedWorktreesOf(porcelain: string): ListedWorktree[] {
       const branch = lines.find((line) => line.startsWith("branch "));
       return worktree === undefined ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
     });
-}
-
-function gitOutputIn(directory: string, argv: readonly string[]): string | null {
-  const run = spawnSync("git", ["-C", directory, ...argv], { encoding: "utf8" });
-  if (run.error !== undefined || run.status !== 0) return null;
-  const output = run.stdout.trim();
-  return output === "" ? null : output;
 }

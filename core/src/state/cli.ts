@@ -6,6 +6,7 @@ import { commentScanReport } from "../scan/comment-scan.ts";
 import { ereReads } from "../shell/ere.ts";
 import { isSliceId } from "../verdict/grammar.ts";
 import { appendLaunch, LAUNCH_EFFORTS, LAUNCH_RISKS, launchesFileFor, readLaunches } from "../verdict/launch.ts";
+import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
 import { greenReceiptOf, type GreenReceipt } from "../verdict/receipt.ts";
 import { recheckSlice } from "../verdict/recheck.ts";
 import {
@@ -54,6 +55,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> recheck [slice]
+       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -93,6 +95,14 @@ recheck runs the recheck commands of the armed slice's newest fail verdict in
 that slice's worktree and records a recheck-pass only when every one exits 0;
 it is refused when a finding carries no recheck, and inside a started wave it
 takes the id of one of the wave's slices.
+
+integrate merges each branch oso/<change>/<slice> of a started wave into the
+main checkout in the recorded order, then removes their worktrees and deletes
+their branches without forcing either. It refuses before merging anything when
+git does not hold what the wave recorded, exits 2 on a conflict and 3 on any
+other failed merge. --generated, --regenerate and --check come together:
+conflicts confined to the generated files keep this side, the regenerate
+command rebuilds them once every branch is in and the check must then pass.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -218,6 +228,8 @@ function dispatch(argv: readonly string[]): number {
       return runGate(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
+    case "integrate":
+      return runIntegrate(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
     case "scan":
@@ -328,6 +340,43 @@ function runRecheck(sessionId: string, remaining: readonly string[]): number {
   }
   process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded\n`);
   return 0;
+}
+
+function runIntegrate(sessionId: string, remaining: readonly string[]): number {
+  const outcome = integrateWave(integrateRequestOf(remaining));
+  if (outcome.kind === "refused") throw new RefusedError("integrate", outcome.reason);
+  if (outcome.kind === "conflict") store.logEvent({ event: MERGE_CONFLICT, session: sessionId, command: outcome.at.branch });
+  process.stdout.write(integrationReportOf(outcome));
+  return INTEGRATE_EXIT_CODES[outcome.kind];
+}
+
+const MERGE_CONFLICT = "merge-conflict";
+
+const INTEGRATE_EXIT_CODES: Readonly<Record<IntegrateReport["kind"], number>> = { done: 0, conflict: 2, failed: 3 };
+
+function integrateRequestOf(remaining: readonly string[]): IntegrateRequest {
+  const [change, wave, ...flags] = remaining;
+  if (change === undefined || wave === undefined || change.startsWith("--") || wave.startsWith("--")) throw new UsageError();
+  const generated: string[] = [];
+  let regenerate: string | undefined;
+  let check: string | undefined;
+  for (let index = 0; index < flags.length; index += 2) {
+    const [flag, value] = [flags[index], flags[index + 1]];
+    if (value === undefined) throw new UsageError();
+    if (flag === "--generated") generated.push(value);
+    else if (flag === "--regenerate" && regenerate === undefined) regenerate = value;
+    else if (flag === "--check" && check === undefined) check = value;
+    else throw new UsageError();
+  }
+  const cwd = process.cwd();
+  const request = { cwd, wavesFile: wavesFileFor(store.stateFileFor(cwd)), change, wave };
+  if (generated.length > 0 && regenerate !== undefined && check !== undefined) {
+    return { ...request, regeneration: { generated, regenerate, check } };
+  }
+  if (generated.length > 0 || regenerate !== undefined || check !== undefined) {
+    throw new RefusedError("integrate", "--generated, --regenerate and --check come together, or none of them");
+  }
+  return { ...request, regeneration: null };
 }
 
 function runWave(sessionId: string, remaining: readonly string[]): number {

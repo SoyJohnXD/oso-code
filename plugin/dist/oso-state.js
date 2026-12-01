@@ -1564,6 +1564,123 @@ function launchOf(fields) {
   return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: typeof session === "string" ? session : null, time };
 }
 
+// core/src/verdict/integrate.ts
+import { spawnSync as spawnSync3 } from "node:child_process";
+
+// core/src/verdict/worktrees.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+function gitIn(directory, argv) {
+  const run = spawnSync2("git", ["-C", directory, ...argv], { encoding: "utf8" });
+  if (run.error !== void 0) return { succeeded: false, stdout: "", message: run.error.message };
+  return { succeeded: run.status === 0, stdout: run.stdout, message: `${run.stdout}
+${run.stderr}`.trim() };
+}
+function worktreeListingIn(cwd) {
+  const listing = gitIn(cwd, ["worktree", "list", "--porcelain"]);
+  if (!listing.succeeded) return { failure: listing.message };
+  return { worktrees: listedWorktreesOf(listing.stdout) };
+}
+function mainCheckoutStateOf(cwd) {
+  const listing = worktreeListingIn(cwd);
+  const main2 = "failure" in listing ? void 0 : listing.worktrees[0];
+  if (main2 === void 0) return { start: null, branch: null };
+  return {
+    start: gitOutputIn(main2.path, ["rev-parse", "HEAD"]),
+    branch: gitOutputIn(main2.path, ["symbolic-ref", "--short", "-q", "HEAD"])
+  };
+}
+function gitOutputIn(directory, argv) {
+  const run = gitIn(directory, argv);
+  if (!run.succeeded) return null;
+  const output = run.stdout.trim();
+  return output === "" ? null : output;
+}
+function listedWorktreesOf(porcelain) {
+  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
+    const worktree = lines.find((line) => line.startsWith("worktree "));
+    const branch = lines.find((line) => line.startsWith("branch "));
+    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
+  });
+}
+
+// core/src/verdict/integration-plan.ts
+function integrationPlanOf(target, record) {
+  const recorded = recordedStartOf(target, record);
+  if ("refusal" in recorded) return recorded;
+  const checkout = mainCheckoutOf(target.cwd, recorded);
+  if ("refusal" in checkout) return checkout;
+  const { main: main2, worktrees } = checkout;
+  const { start, members } = recorded;
+  const pending = [];
+  const alreadyIn = [];
+  for (const member of members) {
+    const placement = memberPlacementOf(main2, start, member, worktrees);
+    if ("refusal" in placement) return placement;
+    (placement.alreadyIn ? alreadyIn : pending).push(member);
+  }
+  const foreign = foreignBranchRefusalOf(main2, target, members);
+  if (foreign !== void 0) return foreign;
+  const standing = members.flatMap(
+    ({ slice, branch }) => worktreesHolding(worktrees, branch).map((worktree) => ({ slice, path: worktree.path }))
+  );
+  return { main: main2, start, members, pending, alreadyIn, standing };
+}
+function recordedStartOf({ change, wave }, record) {
+  if (record === void 0) return { refusal: `no ${wave} was started` };
+  if (record.change !== null && record.change !== change) {
+    return { refusal: `${wave} was started for change ${record.change}, not ${change}` };
+  }
+  if (record.start === null || record.branch === null) return { refusal: `${wave} records no start commit or branch` };
+  const members = record.slices.map(({ slice }) => ({ slice, branch: `oso/${change}/${slice}` }));
+  return { start: record.start, branch: record.branch, members };
+}
+function mainCheckoutOf(cwd, { start, branch }) {
+  const listing = worktreeListingIn(cwd);
+  if ("failure" in listing) return { refusal: `git worktree list failed in ${cwd}: ${listing.failure}` };
+  const main2 = listing.worktrees[0]?.path;
+  if (main2 === void 0) return { refusal: `git lists no worktree in ${cwd}` };
+  if (gitOutputIn(cwd, ["rev-parse", "--show-toplevel"]) !== main2) return { refusal: `${cwd} is not the main checkout ${main2}` };
+  const head = gitOutputIn(main2, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (head === null) return { refusal: "the main checkout's HEAD is detached" };
+  if (head !== branch) return { refusal: `the main checkout is on ${head}, not ${branch}` };
+  if (!isAncestor(main2, start, "HEAD")) return { refusal: `the main checkout's HEAD does not descend from the wave start ${start}` };
+  if (gitIn(main2, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).succeeded) {
+    return { refusal: "a merge is in progress in the main checkout" };
+  }
+  return uncommittedRefusalOf(main2, "the main checkout") ?? { main: main2, worktrees: listing.worktrees };
+}
+function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
+  const tip = gitOutputIn(main2, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`]);
+  if (tip === null) return { refusal: `slice ${slice} has no branch ${branch}` };
+  if (!isAncestor(main2, start, tip)) return { refusal: `${branch} does not descend from the wave start ${start}` };
+  if (tip === start) return { refusal: `${branch} holds no commit past the wave start` };
+  if (isAncestor(main2, tip, "HEAD")) return { alreadyIn: true };
+  const holding = worktreesHolding(worktrees, branch);
+  const [worktree] = holding;
+  if (holding.length !== 1 || worktree === void 0) {
+    return { refusal: `${holding.length} worktrees hold ${branch}, and exactly one must` };
+  }
+  return uncommittedRefusalOf(worktree.path, `the worktree of slice ${slice}`) ?? { alreadyIn: false };
+}
+function foreignBranchRefusalOf(main2, { change, wave }, members) {
+  const prefix = `refs/heads/oso/${change}/`;
+  const listed = gitIn(main2, ["for-each-ref", "--format=%(refname)", prefix]);
+  if (!listed.succeeded) return { refusal: `git for-each-ref failed in the main checkout: ${listed.message}` };
+  const foreign = listed.stdout.split("\n").filter((ref) => ref.startsWith(prefix) && !ref.slice(prefix.length).includes("/")).map((ref) => ref.slice("refs/heads/".length)).find((branch) => !members.some((member) => member.branch === branch) && !isAncestor(main2, branch, "HEAD"));
+  return foreign === void 0 ? void 0 : { refusal: `${foreign} is not merged and is not a slice of ${wave}` };
+}
+function worktreesHolding(worktrees, branch) {
+  return worktrees.filter((worktree) => worktree.branch === `refs/heads/${branch}`);
+}
+function uncommittedRefusalOf(directory, owner) {
+  const status = gitIn(directory, ["status", "--porcelain"]);
+  if (!status.succeeded) return { refusal: `git status failed in ${owner}: ${status.message}` };
+  return status.stdout === "" ? void 0 : { refusal: `${owner} has uncommitted changes` };
+}
+function isAncestor(main2, ancestor, descendant) {
+  return gitIn(main2, ["merge-base", "--is-ancestor", ancestor, descendant]).succeeded;
+}
+
 // core/src/verdict/wave.ts
 import path6 from "node:path";
 var SLICE_RISKS = ["low", "high"];
@@ -1636,6 +1753,144 @@ function tokenOf(fields) {
   return { kind, wave, token, slices, session, time };
 }
 
+// core/src/verdict/integrate.ts
+function integrateWave(request) {
+  const record = newestWaveNamed(readWaveLog(request.wavesFile), request.wave);
+  const plan = integrationPlanOf(request, record);
+  if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
+  const landing = landPendingMembers(plan, request.regeneration);
+  if (landing.kind !== "landed") return landing;
+  const { merged } = landing;
+  if (request.regeneration !== null) {
+    const failure = regenerationFailureOf(plan.main, request.wave, request.regeneration, merged);
+    if (failure !== void 0) return failure;
+  }
+  return { kind: "done", merged, alreadyIn: plan.alreadyIn, nextWaveStart: headOf(plan.main), teardown: teardownOf(plan) };
+}
+function integrationReportOf(report2) {
+  return [`status: ${report2.kind}`, ...reportBodyOf(report2)].map((line) => `${line}
+`).join("");
+}
+function reportBodyOf(report2) {
+  const merged = report2.merged.map(({ slice, branch, commit }) => `merged: ${slice} ${branch} ${commit}`);
+  if (report2.kind === "failed") return [`at: ${report2.at}`, ...merged, ...report2.causes];
+  if (report2.kind === "conflict") {
+    return [
+      `at: ${report2.at.slice} ${report2.at.branch}`,
+      ...merged,
+      ...report2.files.map((file) => `files: ${file}`),
+      ...report2.slices.map((slice) => `slices: ${slice}`)
+    ];
+  }
+  return [
+    ...merged,
+    ...report2.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
+    `next_wave_start: ${report2.nextWaveStart}`,
+    ...report2.teardown
+  ];
+}
+function landPendingMembers(plan, regeneration) {
+  const merged = [];
+  for (const member of plan.pending) {
+    const merge = gitIn(plan.main, ["merge", "--no-edit", member.branch]);
+    const unmerged = unmergedPathsIn(plan.main, []);
+    const at = `${member.slice} ${member.branch}`;
+    if (unmerged.length > 0) {
+      const concluded = regeneration === null ? void 0 : generatedConclusionOf(plan.main, unmerged, regeneration.generated);
+      if (concluded === void 0) return conflictOf(plan, member, merged, unmerged);
+      if (!concluded.succeeded) return { kind: "failed", at, merged, causes: gitLinesOf(concluded) };
+    } else if (!merge.succeeded) {
+      return { kind: "failed", at, merged, causes: gitLinesOf(merge) };
+    }
+    merged.push({ ...member, commit: headOf(plan.main) });
+  }
+  return { kind: "landed", merged };
+}
+function generatedConclusionOf(main2, unmerged, generated) {
+  if (unmergedPathsIn(main2, generated).length !== unmerged.length) return void 0;
+  const steps = [
+    ["--literal-pathspecs", "checkout", "--ours", "--", ...unmerged],
+    ["--literal-pathspecs", "add", "--", ...unmerged],
+    ["commit", "--no-edit"]
+  ];
+  for (const step of steps) {
+    const run = gitIn(main2, step);
+    if (!run.succeeded) return run;
+  }
+  return { succeeded: true, stdout: "", message: "" };
+}
+function conflictOf(plan, at, merged, files) {
+  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path11) => files.includes(path11));
+  const slices = plan.members.filter(touchesAConflict).map(({ slice }) => slice);
+  return { kind: "conflict", at, merged, files, slices };
+}
+function regenerationFailureOf(main2, wave, { generated, regenerate, check }, merged) {
+  const failed = (at, reasons) => ({
+    kind: "failed",
+    at,
+    merged,
+    causes: reasons.map((reason) => `reason: ${reason}`)
+  });
+  const regenerateFailure = commandFailureOf(regenerate, main2);
+  if (regenerateFailure !== void 0) return failed("regenerate", [regenerateFailure]);
+  const declared = changedPathsIn(main2, generated);
+  const outside = changedPathsIn(main2, []).filter((path11) => !declared.includes(path11));
+  if (outside.length > 0) return failed("regenerate", outside.map((path11) => `${path11} changed outside the declared generated files`));
+  if (declared.length > 0) {
+    const committed = commitRegenerated(main2, declared, wave);
+    if (!committed.succeeded) return { kind: "failed", at: "regenerate", merged, causes: gitLinesOf(committed) };
+  }
+  const checkFailure = commandFailureOf(check, main2);
+  return checkFailure === void 0 ? void 0 : failed("check", [checkFailure]);
+}
+function commitRegenerated(main2, paths, wave) {
+  const added = gitIn(main2, ["--literal-pathspecs", "add", "-A", "--", ...paths]);
+  if (!added.succeeded) return added;
+  return gitIn(main2, ["commit", "-q", "-m", `chore(build): regenerate generated outputs after ${wave}`]);
+}
+function commandFailureOf(command, directory) {
+  const run = spawnSync3(command, { cwd: directory, shell: true, stdio: ["ignore", 2, 2] });
+  if (run.error !== void 0) return `${command} could not run: ${run.error.message}`;
+  if (run.status === 0) return void 0;
+  return run.status === null ? `${command} was killed by ${run.signal}` : `${command} exited ${run.status}`;
+}
+function teardownOf({ main: main2, members, standing }) {
+  const removals = standing.map(({ slice, path: path11 }) => teardownLineOf(slice, path11, gitIn(main2, ["worktree", "remove", path11])));
+  const deletions = members.map(({ slice, branch }) => teardownLineOf(slice, branch, gitIn(main2, ["branch", "-d", branch])));
+  return [...removals, ...deletions];
+}
+function teardownLineOf(slice, target, run) {
+  if (run.succeeded) return `torn_down: ${slice} ${target}`;
+  return `left_standing: ${slice} ${target} ${run.message.split("\n")[0] ?? ""}`;
+}
+function unmergedPathsIn(main2, pathspecs) {
+  return pathsOf(gitStdoutIn(main2, ["diff", "--name-only", "-z", "--diff-filter=U", "--", ...pathspecs]));
+}
+function changedPathsIn(main2, pathspecs) {
+  const entries = gitStdoutIn(main2, ["status", "--porcelain", "-z", "--untracked-files=all", "--", ...pathspecs]).split("\0");
+  const paths = [];
+  let renameSource = false;
+  for (const entry of entries) {
+    if (entry !== "" && !renameSource) paths.push(entry.slice(3));
+    renameSource = !renameSource && (entry.startsWith("R") || entry.startsWith("C"));
+  }
+  return paths;
+}
+function pathsOf(nulSeparated) {
+  return nulSeparated.split("\0").filter((path11) => path11 !== "");
+}
+function gitLinesOf(run) {
+  return run.message.split("\n").map((line) => `git: ${line}`);
+}
+function headOf(main2) {
+  return gitStdoutIn(main2, ["rev-parse", "HEAD"]).trim();
+}
+function gitStdoutIn(main2, argv) {
+  const run = gitIn(main2, argv);
+  if (!run.succeeded) throw new Error(`git ${argv.join(" ")} failed in ${main2}: ${run.message}`);
+  return run.stdout;
+}
+
 // core/src/verdict/receipt.ts
 var WAVE_SLICE_PREFIX = "wave-";
 function greenReceiptOf(files, preWriteSlice, written) {
@@ -1688,41 +1943,7 @@ function refusalReason(slice, record) {
 }
 
 // core/src/verdict/recheck.ts
-import { spawnSync as spawnSync3 } from "node:child_process";
-
-// core/src/verdict/worktrees.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
-function worktreeListingIn(cwd) {
-  const listing = spawnSync2("git", ["-C", cwd, "worktree", "list", "--porcelain"], { encoding: "utf8" });
-  if (listing.error !== void 0 || listing.status !== 0) {
-    return { failure: listing.error?.message ?? listing.stderr.trim() };
-  }
-  return { worktrees: listedWorktreesOf(listing.stdout) };
-}
-function mainCheckoutStateOf(cwd) {
-  const listing = worktreeListingIn(cwd);
-  const main2 = "failure" in listing ? void 0 : listing.worktrees[0];
-  if (main2 === void 0) return { start: null, branch: null };
-  return {
-    start: gitOutputIn(main2.path, ["rev-parse", "HEAD"]),
-    branch: gitOutputIn(main2.path, ["symbolic-ref", "--short", "-q", "HEAD"])
-  };
-}
-function listedWorktreesOf(porcelain) {
-  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
-    const worktree = lines.find((line) => line.startsWith("worktree "));
-    const branch = lines.find((line) => line.startsWith("branch "));
-    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
-  });
-}
-function gitOutputIn(directory, argv) {
-  const run = spawnSync2("git", ["-C", directory, ...argv], { encoding: "utf8" });
-  if (run.error !== void 0 || run.status !== 0) return null;
-  const output = run.stdout.trim();
-  return output === "" ? null : output;
-}
-
-// core/src/verdict/recheck.ts
+import { spawnSync as spawnSync4 } from "node:child_process";
 function recheckSlice(request) {
   const { verdictsFile, session, change, slice } = request;
   const plan = recheckPlanOf(slice, verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, slice).at(-1));
@@ -1765,7 +1986,7 @@ function holdsTheSliceBranch({ branch }, slice) {
   return refs === "refs" && heads === "heads" && oso === "oso" && change !== void 0 && branchSlice === slice && rest.length === 0;
 }
 function failureOf(command, directory) {
-  const run = spawnSync3(command, { cwd: directory, shell: true, stdio: "ignore" });
+  const run = spawnSync4(command, { cwd: directory, shell: true, stdio: "ignore" });
   if (run.error !== void 0) return `${command} \u2014 could not run: ${run.error.message}`;
   if (run.status === 0) return void 0;
   return `${command} \u2014 ${run.status === null ? `killed by ${run.signal}` : `exit ${run.status}`}`;
@@ -2550,6 +2771,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> recheck [slice]
+       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -2589,6 +2811,14 @@ recheck runs the recheck commands of the armed slice's newest fail verdict in
 that slice's worktree and records a recheck-pass only when every one exits 0;
 it is refused when a finding carries no recheck, and inside a started wave it
 takes the id of one of the wave's slices.
+
+integrate merges each branch oso/<change>/<slice> of a started wave into the
+main checkout in the recorded order, then removes their worktrees and deletes
+their branches without forcing either. It refuses before merging anything when
+git does not hold what the wave recorded, exits 2 on a conflict and 3 on any
+other failed merge. --generated, --regenerate and --check come together:
+conflicts confined to the generated files keep this side, the regenerate
+command rebuilds them once every branch is in and the check must then pass.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -2715,6 +2945,8 @@ function dispatch(argv) {
       return runGate(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
+    case "integrate":
+      return runIntegrate(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
     case "scan":
@@ -2813,6 +3045,39 @@ function runRecheck(sessionId, remaining) {
   process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded
 `);
   return 0;
+}
+function runIntegrate(sessionId, remaining) {
+  const outcome = integrateWave(integrateRequestOf(remaining));
+  if (outcome.kind === "refused") throw new RefusedError("integrate", outcome.reason);
+  if (outcome.kind === "conflict") logEvent({ event: MERGE_CONFLICT, session: sessionId, command: outcome.at.branch });
+  process.stdout.write(integrationReportOf(outcome));
+  return INTEGRATE_EXIT_CODES[outcome.kind];
+}
+var MERGE_CONFLICT = "merge-conflict";
+var INTEGRATE_EXIT_CODES = { done: 0, conflict: 2, failed: 3 };
+function integrateRequestOf(remaining) {
+  const [change, wave, ...flags] = remaining;
+  if (change === void 0 || wave === void 0 || change.startsWith("--") || wave.startsWith("--")) throw new UsageError();
+  const generated = [];
+  let regenerate;
+  let check;
+  for (let index = 0; index < flags.length; index += 2) {
+    const [flag, value] = [flags[index], flags[index + 1]];
+    if (value === void 0) throw new UsageError();
+    if (flag === "--generated") generated.push(value);
+    else if (flag === "--regenerate" && regenerate === void 0) regenerate = value;
+    else if (flag === "--check" && check === void 0) check = value;
+    else throw new UsageError();
+  }
+  const cwd = process.cwd();
+  const request = { cwd, wavesFile: wavesFileFor(stateFileFor(cwd)), change, wave };
+  if (generated.length > 0 && regenerate !== void 0 && check !== void 0) {
+    return { ...request, regeneration: { generated, regenerate, check } };
+  }
+  if (generated.length > 0 || regenerate !== void 0 || check !== void 0) {
+    throw new RefusedError("integrate", "--generated, --regenerate and --check come together, or none of them");
+  }
+  return { ...request, regeneration: null };
 }
 function runWave(sessionId, remaining) {
   const [subverb, wave, ...pairs] = remaining;
