@@ -1268,12 +1268,16 @@ function readWaveLog(wavesFile) {
   };
 }
 function waveOf(fields) {
-  const { kind, wave, slices, session, change, time } = fields;
+  const { kind, wave, slices, session, change, start, branch, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
+  if (!isNullableText(start) || !isNullableText(branch)) return void 0;
   if (!Array.isArray(slices)) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, session, change, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+}
+function isNullableText(value) {
+  return value === void 0 || value === null || typeof value === "string";
 }
 function recordedWaveSliceOf(member) {
   if (typeof member !== "object" || member === null) return void 0;

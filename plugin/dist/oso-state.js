@@ -1611,12 +1611,16 @@ function launchTokenRefusal(log, wave, token, slices) {
   return high === void 0 ? void 0 : `slice ${high.slice} is high risk and is verified solo`;
 }
 function waveOf(fields) {
-  const { kind, wave, slices, session, change, time } = fields;
+  const { kind, wave, slices, session, change, start, branch, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
+  if (!isNullableText(start) || !isNullableText(branch)) return void 0;
   if (!Array.isArray(slices)) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, session, change, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+}
+function isNullableText(value) {
+  return value === void 0 || value === null || typeof value === "string";
 }
 function recordedWaveSliceOf(member) {
   if (typeof member !== "object" || member === null) return void 0;
@@ -1684,7 +1688,41 @@ function refusalReason(slice, record) {
 }
 
 // core/src/verdict/recheck.ts
+import { spawnSync as spawnSync3 } from "node:child_process";
+
+// core/src/verdict/worktrees.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
+function worktreeListingIn(cwd) {
+  const listing = spawnSync2("git", ["-C", cwd, "worktree", "list", "--porcelain"], { encoding: "utf8" });
+  if (listing.error !== void 0 || listing.status !== 0) {
+    return { failure: listing.error?.message ?? listing.stderr.trim() };
+  }
+  return { worktrees: listedWorktreesOf(listing.stdout) };
+}
+function mainCheckoutStateOf(cwd) {
+  const listing = worktreeListingIn(cwd);
+  const main2 = "failure" in listing ? void 0 : listing.worktrees[0];
+  if (main2 === void 0) return { start: null, branch: null };
+  return {
+    start: gitOutputIn(main2.path, ["rev-parse", "HEAD"]),
+    branch: gitOutputIn(main2.path, ["symbolic-ref", "--short", "-q", "HEAD"])
+  };
+}
+function listedWorktreesOf(porcelain) {
+  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
+    const worktree = lines.find((line) => line.startsWith("worktree "));
+    const branch = lines.find((line) => line.startsWith("branch "));
+    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
+  });
+}
+function gitOutputIn(directory, argv) {
+  const run = spawnSync2("git", ["-C", directory, ...argv], { encoding: "utf8" });
+  if (run.error !== void 0 || run.status !== 0) return null;
+  const output = run.stdout.trim();
+  return output === "" ? null : output;
+}
+
+// core/src/verdict/recheck.ts
 function recheckSlice(request) {
   const { verdictsFile, session, change, slice } = request;
   const plan = recheckPlanOf(slice, verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, slice).at(-1));
@@ -1714,29 +1752,20 @@ function recheckPlanOf(slice, newest) {
   return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
 }
 function worktreeOf({ cwd, slice, inWave }) {
-  const listing = spawnSync2("git", ["-C", cwd, "worktree", "list", "--porcelain"], { encoding: "utf8" });
-  if (listing.error !== void 0 || listing.status !== 0) {
-    return { refusal: `git worktree list failed in ${cwd}: ${listing.error?.message ?? listing.stderr.trim()}` };
-  }
-  const worktrees = listedWorktreesOf(listing.stdout);
+  const listing = worktreeListingIn(cwd);
+  if ("failure" in listing) return { refusal: `git worktree list failed in ${cwd}: ${listing.failure}` };
+  const { worktrees } = listing;
   if (!inWave) return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
   const holding = worktrees.filter((worktree) => holdsTheSliceBranch(worktree, slice));
   if (holding.length === 1) return holding[0].path;
   return { refusal: `${holding.length} worktrees of this repository hold a branch oso/<change>/${slice}, and exactly one must` };
-}
-function listedWorktreesOf(porcelain) {
-  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
-    const worktree = lines.find((line) => line.startsWith("worktree "));
-    const branch = lines.find((line) => line.startsWith("branch "));
-    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
-  });
 }
 function holdsTheSliceBranch({ branch }, slice) {
   const [refs, heads, oso, change, branchSlice, ...rest] = branch?.split("/") ?? [];
   return refs === "refs" && heads === "heads" && oso === "oso" && change !== void 0 && branchSlice === slice && rest.length === 0;
 }
 function failureOf(command, directory) {
-  const run = spawnSync2(command, { cwd: directory, shell: true, stdio: "ignore" });
+  const run = spawnSync3(command, { cwd: directory, shell: true, stdio: "ignore" });
   if (run.error !== void 0) return `${command} \u2014 could not run: ${run.error.message}`;
   if (run.status === 0) return void 0;
   return `${command} \u2014 ${run.status === null ? `killed by ${run.signal}` : `exit ${run.status}`}`;
@@ -2795,7 +2824,8 @@ function runWave(sessionId, remaining) {
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, session: sessionId, change })) {
+    const checkout = mainCheckoutStateOf(process.cwd());
+    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, session: sessionId, change, ...checkout })) {
       throw new RefusedError("wave start", "the wave record could not be written");
     }
     for (const { slice } of members) {

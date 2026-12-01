@@ -8,6 +8,7 @@ import {
   type VerdictRecord,
   verifierRecordsSinceArm,
 } from "./record.ts";
+import { type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
 
 export type RecheckRequest = Readonly<{
   cwd: string;
@@ -57,29 +58,14 @@ function recheckPlanOf(slice: string, newest: VerdictRecord | undefined): Rechec
   return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
 }
 
-type ListedWorktree = Readonly<{ path: string; branch: string | undefined }>;
-
 function worktreeOf({ cwd, slice, inWave }: RecheckRequest): string | Refusal {
-  const listing = spawnSync("git", ["-C", cwd, "worktree", "list", "--porcelain"], { encoding: "utf8" });
-  if (listing.error !== undefined || listing.status !== 0) {
-    return { refusal: `git worktree list failed in ${cwd}: ${listing.error?.message ?? listing.stderr.trim()}` };
-  }
-  const worktrees = listedWorktreesOf(listing.stdout);
+  const listing = worktreeListingIn(cwd);
+  if ("failure" in listing) return { refusal: `git worktree list failed in ${cwd}: ${listing.failure}` };
+  const { worktrees } = listing;
   if (!inWave) return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
   const holding = worktrees.filter((worktree) => holdsTheSliceBranch(worktree, slice));
   if (holding.length === 1) return holding[0]!.path;
   return { refusal: `${holding.length} worktrees of this repository hold a branch oso/<change>/${slice}, and exactly one must` };
-}
-
-function listedWorktreesOf(porcelain: string): ListedWorktree[] {
-  return porcelain
-    .split(/\n\n+/)
-    .map((block) => block.split("\n"))
-    .flatMap((lines) => {
-      const worktree = lines.find((line) => line.startsWith("worktree "));
-      const branch = lines.find((line) => line.startsWith("branch "));
-      return worktree === undefined ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
-    });
 }
 
 function holdsTheSliceBranch({ branch }: ListedWorktree, slice: string): boolean {

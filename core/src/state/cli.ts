@@ -29,6 +29,7 @@ import {
   wavesFileFor,
 } from "../verdict/wave.ts";
 import { type GreensRead, INTEGRATION_RED, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
+import { mainCheckoutStateOf } from "../verdict/worktrees.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
 import * as store from "./store.ts";
@@ -339,7 +340,8 @@ function runWave(sessionId: string, remaining: readonly string[]): number {
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, session: sessionId, change })) {
+    const checkout = mainCheckoutStateOf(process.cwd());
+    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, session: sessionId, change, ...checkout })) {
       throw new RefusedError("wave start", "the wave record could not be written");
     }
     for (const { slice } of members) {

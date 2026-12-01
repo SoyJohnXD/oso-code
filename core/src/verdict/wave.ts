@@ -14,6 +14,8 @@ export type WaveRecord = Readonly<{
   slices: readonly WaveSlice[];
   session: string;
   change: string | null;
+  start: string | null;
+  branch: string | null;
   time: string;
 }>;
 
@@ -84,12 +86,19 @@ export function launchTokenRefusal(log: WaveLog, wave: WaveRecord, token: string
 }
 
 function waveOf(fields: Record<string, unknown>): WaveRecord | undefined {
-  const { kind, wave, slices, session, change, time } = fields;
+  const { kind, wave, slices, session, change, start, branch, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return undefined;
   if (change !== null && typeof change !== "string") return undefined;
+  if (!isNullableText(start) || !isNullableText(branch)) return undefined;
   if (!Array.isArray(slices)) return undefined;
   const members = slices.flatMap((member: unknown) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, session, change, time } : undefined;
+  return members.length === slices.length
+    ? { kind, wave, slices: members, session, change, start: start ?? null, branch: branch ?? null, time }
+    : undefined;
+}
+
+function isNullableText(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === "string";
 }
 
 function recordedWaveSliceOf(member: unknown): WaveSlice | undefined {

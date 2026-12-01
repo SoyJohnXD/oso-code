@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
+import { readWaveLog } from "../../src/verdict/wave.ts";
 import {
   EVENTS_LOG,
   REPOSITORY_RUNS_DIR,
   STATE_FILE,
+  STATE_ROOT_THESE_TESTS_SPELL,
   type StateSandbox,
   withStateSandbox,
 } from "../support/state-sandbox.ts";
-import { linesOf, osoInSession } from "../support/state-cli.ts";
+import { CLI_SUBJECT, linesOf, osoInSession } from "../support/state-cli.ts";
 
 const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const WAVES_LOG = `${REPOSITORY_RUNS_DIR}/waves.jsonl`;
@@ -19,6 +25,16 @@ function oso(sandbox: StateSandbox, ...args: string[]) {
 
 function startWave(sandbox: StateSandbox, ...slices: string[]) {
   return oso(sandbox, "wave", "start", "wave-1", ...slices);
+}
+
+function gitIn(directory: string, ...argv: string[]): string {
+  return spawnSync("git", ["-C", directory, ...argv], { encoding: "utf8" }).stdout.trim();
+}
+
+function repositoryWavesFile(repository: string): string {
+  const commonDirectory = gitIn(repository, "rev-parse", "--path-format=absolute", "--git-common-dir");
+  const key = createHash("sha256").update(commonDirectory).digest("hex");
+  return `${STATE_ROOT_THESE_TESTS_SPELL}/runs/${key}/waves.jsonl`;
 }
 
 describe("oso-state wave start", () => {
@@ -40,12 +56,49 @@ describe("oso-state wave start", () => {
         ],
         session: SESSION,
         change: "alpha",
+        start: null,
+        branch: null,
       });
       const markers = linesOf(sandbox, VERDICTS_LOG).map(({ time: _time, ...marker }) => marker);
       assert.deepEqual(
         markers,
         ["s1", "s2", "s3"].map((slice) => ({ kind: "arm", slice, session: SESSION, change: "alpha", wave: "wave-1" })),
       );
+    });
+  });
+
+  test("records the main checkout's HEAD sha and its branch as the wave's start and branch", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const repository = sandbox.seedGitRepository("project");
+      const started = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "wave", "start", "wave-1", "s1=low"], { cwd: repository });
+      assert.equal(started.exit, 0, started.stderr);
+      const [wave] = linesOf(sandbox, repositoryWavesFile(repository));
+      assert.equal(wave?.["start"], gitIn(repository, "rev-parse", "HEAD"));
+      assert.equal(wave?.["branch"], gitIn(repository, "symbolic-ref", "--short", "HEAD"));
+    });
+  });
+
+  test("records the HEAD sha as start and a null branch when the main checkout is detached, and never refuses", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const repository = sandbox.seedGitRepository("project");
+      gitIn(repository, "checkout", "--detach", "-q");
+      const started = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "wave", "start", "wave-1", "s1=low"], { cwd: repository });
+      assert.equal(started.exit, 0, started.stderr);
+      const [wave] = linesOf(sandbox, repositoryWavesFile(repository));
+      assert.equal(wave?.["start"], gitIn(repository, "rev-parse", "HEAD"));
+      assert.equal(wave?.["branch"], null);
+    });
+  });
+
+  test("reads a wave record written before start and branch were recorded as null", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const legacy = path.join(sandbox.root, "waves.jsonl");
+      const record = { kind: "wave", wave: "wave-1", slices: [{ slice: "s1", risk: "low" }], session: SESSION, change: "alpha", time: "2026-09-01T10:00:00Z" };
+      writeFileSync(legacy, `${JSON.stringify(record)}\n`);
+      const [wave] = readWaveLog(legacy).waves;
+      assert.equal(wave?.wave, "wave-1");
+      assert.equal(wave?.start, null);
+      assert.equal(wave?.branch, null);
     });
   });
 
