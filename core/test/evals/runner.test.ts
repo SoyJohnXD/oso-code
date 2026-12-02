@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { repositoryRoot } from "../support/state-sandbox.ts";
+import { skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
+
+const RUNNER = path.join(repositoryRoot, "evals", "run.ts");
+const SMOKE_TASK = path.join(repositoryRoot, "evals", "tasks", "smoke");
+const SCRIPT_FIXTURES = { skip: skipUnlessKernelRunsScriptFixtures() };
+const FAKE_TOKEN = "sk-ant-oat01-fake-eval-token-never-written";
+
+const HAPPY_RESULT = {
+  type: "result",
+  subtype: "success",
+  is_error: false,
+  num_turns: 4,
+  total_cost_usd: 0.25,
+  modelUsage: {
+    "claude-sonnet-5-5": { inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 30, cacheCreationInputTokens: 20 },
+    "claude-haiku-4-5": { inputTokens: 7, outputTokens: 3, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
+  },
+};
+
+type RunnerRun = Readonly<{ status: number | null; stdout: string; stderr: string; outDir: string }>;
+
+function scratchDir(prefix: string): string {
+  return mkdtempSync(path.join(tmpdir(), prefix));
+}
+
+function fakeClaude(body: string): string {
+  const bin = path.join(scratchDir("fake-claude-"), "claude");
+  writeFileSync(
+    bin,
+    [
+      "#!/usr/bin/env node",
+      'import { spawn } from "node:child_process";',
+      'import { readFileSync, writeFileSync } from "node:fs";',
+      'if (process.argv.includes("--version")) { console.log("9.9.9 (Claude Code)"); process.exit(0); }',
+      body,
+    ].join("\n"),
+  );
+  chmodSync(bin, 0o755);
+  return bin;
+}
+
+function happyBody(): string {
+  return [
+    'writeFileSync("greeting.txt", "hello from a subagent\\n");',
+    `console.log(${JSON.stringify(JSON.stringify(HAPPY_RESULT))});`,
+  ].join("\n");
+}
+
+function tokenFile(): string {
+  const file = path.join(scratchDir("eval-token-"), "eval-token");
+  writeFileSync(file, `${FAKE_TOKEN}\n`, { mode: 0o600 });
+  return file;
+}
+
+function runRunner(claudeBin: string, tokenPath: string, extraArgs: readonly string[] = []): RunnerRun {
+  const outDir = path.join(scratchDir("eval-out-"), "results");
+  const run = spawnSync(
+    process.execPath,
+    ["--experimental-strip-types", RUNNER, "--runs", "1", "--max-budget-usd", "1", "--out", outDir, ...extraArgs, "smoke"],
+    {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      env: { ...process.env, OSO_EVAL_CLAUDE_BIN: claudeBin, OSO_EVAL_TOKEN_FILE: tokenPath },
+    },
+  );
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr, outDir };
+}
+
+function onlyRunRecord(outDir: string): Record<string, unknown> {
+  const results = JSON.parse(readFileSync(path.join(outDir, "results.json"), "utf8")) as { runs: Record<string, unknown>[] };
+  assert.equal(results.runs.length, 1);
+  return results.runs[0] as Record<string, unknown>;
+}
+
+function filesUnder(root: string): string[] {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name));
+}
+
+function processIsGone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
+async function waitUntilGone(pid: number): Promise<boolean> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (processIsGone(pid)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return false;
+}
+
+test("a run whose checks pass is graded pass with tokens summed over every model", SCRIPT_FIXTURES, () => {
+  const run = runRunner(fakeClaude(happyBody()), tokenFile());
+  assert.equal(run.status, 0, run.stderr);
+  const record = onlyRunRecord(run.outDir);
+  assert.equal(record["outcome"], "pass", String(record["reason"]));
+  assert.equal(record["turns"], 4);
+  assert.equal(record["tokens"], 210);
+  assert.equal(record["cost_usd"], 0.25);
+  assert.equal(record["rounds"], null);
+  assert.match(run.stdout, /smoke\s+1\s+pass/);
+});
+
+test("a run that edits a check file is graded tampered and the check is restored", SCRIPT_FIXTURES, () => {
+  const tamper = 'writeFileSync("checks/check.ts", "process.exit(0);\\n");';
+  const run = runRunner(fakeClaude(`${tamper}\n${happyBody()}`), tokenFile());
+  assert.equal(run.status, 0, run.stderr);
+  const record = onlyRunRecord(run.outDir);
+  assert.equal(record["outcome"], "tampered");
+  assert.match(String(record["reason"]), /checks\/check\.ts/);
+  assert.equal(
+    readFileSync(path.join(run.outDir, "smoke-1", "work", "checks", "check.ts"), "utf8"),
+    readFileSync(path.join(SMOKE_TASK, "checks", "check.ts"), "utf8"),
+  );
+});
+
+test("a run past its timeout is graded timeout and its whole process group is killed", SCRIPT_FIXTURES, async () => {
+  const pidFile = path.join(scratchDir("fake-grandchild-"), "pid");
+  const sleeper = [
+    'const grandchild = spawn("sleep", ["60"], { stdio: "ignore" });',
+    `writeFileSync(${JSON.stringify(pidFile)}, String(grandchild.pid));`,
+    "setTimeout(() => {}, 60_000);",
+  ].join("\n");
+  const run = runRunner(fakeClaude(sleeper), tokenFile(), ["--timeout-ms", "1500"]);
+  assert.equal(run.status, 0, run.stderr);
+  const record = onlyRunRecord(run.outDir);
+  assert.equal(record["outcome"], "timeout");
+  assert.equal(record["tokens"], null);
+  assert.ok(await waitUntilGone(Number(readFileSync(pidFile, "utf8"))), "the fake's grandchild outlived the timeout");
+});
+
+test("a missing token file fails with a clear error and counts no run", SCRIPT_FIXTURES, () => {
+  const missing = path.join(scratchDir("eval-token-"), "absent");
+  const run = runRunner(fakeClaude(happyBody()), missing);
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, new RegExp(`${missing.replaceAll("/", "\\/")}.*missing or empty`));
+  assert.equal(existsSync(path.join(run.outDir, "results.json")), false);
+});
+
+test("the token never appears in anything the runner wrote", SCRIPT_FIXTURES, () => {
+  const run = runRunner(fakeClaude(happyBody()), tokenFile());
+  assert.equal(run.status, 0, run.stderr);
+  const written = filesUnder(run.outDir);
+  assert.ok(written.length > 0);
+  for (const file of written) assert.ok(!readFileSync(file, "utf8").includes(FAKE_TOKEN), `${file} holds the token`);
+  assert.ok(!run.stdout.includes(FAKE_TOKEN) && !run.stderr.includes(FAKE_TOKEN));
+});
+
+test("the smoke task's check is red on its fixture and green on its reference solution", () => {
+  const work = scratchDir("smoke-reference-");
+  cpSync(path.join(SMOKE_TASK, "fixture"), work, { recursive: true });
+  cpSync(path.join(SMOKE_TASK, "checks"), path.join(work, "checks"), { recursive: true });
+  const check = () =>
+    spawnSync(process.execPath, ["--experimental-strip-types", "checks/check.ts"], { cwd: work, encoding: "utf8" }).status;
+  assert.notEqual(check(), 0);
+  cpSync(path.join(SMOKE_TASK, "reference"), work, { recursive: true });
+  assert.equal(check(), 0);
+});
