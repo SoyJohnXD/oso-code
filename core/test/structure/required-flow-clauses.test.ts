@@ -33,7 +33,8 @@ const PARALLEL = "plugin/skills/_shared/parallel.md";
 const RUBRIC = "plugin/skills/_shared/rubric.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
-const TRIAGE_FLOWS = ["plugin/skills/triage/SKILL.md", "opencode/skills/oso-triage/SKILL.md"];
+const TRIAGE_SKILL = "plugin/skills/triage/SKILL.md";
+const TRIAGE_FLOWS = [TRIAGE_SKILL, "opencode/skills/oso-triage/SKILL.md"];
 const VERIFIER_CONTRACTS = [VERIFIER_BODY, "plugin/agents/oso-verifier.md", "opencode/agents/oso-verifier.md"];
 
 function contractFiles(roleId: string): string[] {
@@ -86,6 +87,15 @@ const ROWS: readonly Row[] = [
   {
     contract: "the verifier contract gives each batched slice its own verdict",
     targets: [{ files: VERIFIER_CONTRACTS, tokens: ["verify a BATCH of up to 3 implemented slices and give each slice its own verdict"] }],
+  },
+  {
+    contract: "the applier takes a fix continuation as its fifth kind and a shared-checkout member writes only its planned files",
+    targets: [
+      {
+        files: contractFiles("oso-applier"),
+        tokens: ["A fix continuation", "the verifier's findings verbatim", "## Shared checkout", "Write ONLY your planned files", "`deferred: wave-member`", "`skipped: wave-member`"],
+      },
+    ],
   },
   {
     contract: "every launch carries the model the profile names and the milestone names it",
@@ -309,6 +319,15 @@ describe("no integrator agent ships on any host", () => {
   for (const file of INTEGRATOR_FILES) {
     test(`${file} is absent`, () => {
       assert.equal(existsSync(path.join(repositoryRoot, file)), false);
+    });
+  }
+});
+
+describe("the verifier and triage prose name no execution mode", () => {
+  const bodyAfterFrontMatter = (text: string): string => text.replace(/^---\n[\s\S]*?\n---\n/, "");
+  for (const file of [...VERIFIER_CONTRACTS, ...contractFiles("oso-triage"), TRIAGE_SKILL]) {
+    test(file, () => {
+      assert.doesNotMatch(bodyAfterFrontMatter(readFromTree(file)), /\b(sequential|parallel|modes?)\b/i);
     });
   }
 });
