@@ -47,4 +47,5 @@ A file is removed by a change whose verification shows zero live references: not
 - Substantial changes go through `/oso-code:plan`, small ones through `/oso-code:quick`, breakage through `/oso-code:debug`.
 - Commits are conventional (`feat`, `fix`, `test`, `docs`, `chore`, `ci`), one slice per commit, and carry no AI attribution trailer.
 - Nothing is pushed, merged, released or version-bumped by automation unless the operator asks for it.
+- A change to `/plan` is measured by the task evals against a committed baseline; see [evals/README.md](evals/README.md).
 - A change to the design edits `docs/blueprint.md` in the same change.

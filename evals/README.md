@@ -1,0 +1,35 @@
+# Task evals
+
+The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, tokens, cost and rounds, beside the outcome.
+
+The suite is four tasks (`a`, `b`, `c`, `d`) at two runs each, sequential. The `smoke` task is a runner smoke check and is left out of the baseline.
+
+## Token
+
+Create the token once with `claude setup-token` and save it as `~/.config/oso-code/eval-token`, mode 600. To use another file, set `OSO_EVAL_TOKEN_FILE`. The token is never written to a results file or to the output.
+
+## Measure a baseline
+
+The baseline is written to `evals/baselines/<date>-<short sha>.json` and records the model, the CLI version, the sha, the runs and the spend. Transcripts stay local in `evals/results-local/` and are git-ignored.
+
+```bash
+node --experimental-strip-types evals/run.ts --baseline
+```
+
+The runner refuses to start on a dirty git tree, so the sha names exactly what was measured. Commit first.
+
+## Compare a later change
+
+Commit the change, then run the same four tasks with the default two runs and compare the `results.json` it writes against the committed baseline:
+
+```bash
+node --experimental-strip-types evals/run.ts a b c d
+```
+
+A change is set aside if any task that passed 2/2 at baseline falls to 0/2, or if the total falls by more than 2 runs. Tokens and time are reported beside that verdict, never folded into it.
+
+A change of the session model ID or of the CLI version invalidates the baseline: measure a fresh one before comparing.
+
+## Budget
+
+Each run is capped at `--max-budget-usd` (3.5 USD by default). A measurement has a 30 USD ceiling; the runner projects the spend before each run and launches none that would exceed it. A measurement cut short by the ceiling is marked `partial` and does not count.

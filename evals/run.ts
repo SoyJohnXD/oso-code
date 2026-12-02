@@ -7,8 +7,11 @@ import { parseArgs } from "node:util";
 import { runTask, SESSION_MODEL, type RunRecord, type RunSettings } from "./lib/run-task.ts";
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.dirname(EVALS_DIR);
+const CHECKOUT_ROOT = path.dirname(EVALS_DIR);
+const REPO_ROOT = process.env["OSO_EVAL_REPO_ROOT"] ?? CHECKOUT_ROOT;
 const TASKS_DIR = path.join(EVALS_DIR, "tasks");
+const BASELINES_DIR = path.join(REPO_ROOT, "evals", "baselines");
+const SMOKE_TASK = "smoke";
 const SPEND_CEILING_USD = 30;
 
 type Measurement = Readonly<{
@@ -27,25 +30,51 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       runs: { type: "string", default: "2" },
-      "max-budget-usd": { type: "string", default: "5" },
+      "max-budget-usd": { type: "string", default: "3.5" },
       "timeout-ms": { type: "string", default: String(45 * 60_000) },
       out: { type: "string", default: path.join(EVALS_DIR, "results-local", new Date().toISOString().replace(/[:.]/g, "-")) },
+      baseline: { type: "boolean", default: false },
     },
   });
-  const tasks = positionals.length > 0 ? positionals : readdirSync(TASKS_DIR);
+  if (values.baseline) refuseDirtyTree();
+  const tasks = positionals.length > 0 ? positionals : defaultTasks(values.baseline);
   const missingTask = tasks.find((task) => !existsSync(path.join(TASKS_DIR, task, "prompt.md")));
   if (missingTask !== undefined) throw new EvalSetupError(`no eval task named ${missingTask} under ${TASKS_DIR}`);
   const claudeBin = process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude";
   const settings: RunSettings = {
-    repoRoot: REPO_ROOT,
+    repoRoot: CHECKOUT_ROOT,
     claudeBin,
     token: readToken(),
     maxBudgetUsd: positiveNumber("--max-budget-usd", values["max-budget-usd"]),
     timeoutMs: positiveNumber("--timeout-ms", values["timeout-ms"]),
   };
   const measurement = await measure(tasks, positiveNumber("--runs", values.runs), settings, values.out);
-  writeFileSync(path.join(values.out, "results.json"), `${JSON.stringify(measurement, null, 2)}\n`);
+  writeMeasurement(path.join(values.out, "results.json"), measurement);
+  if (values.baseline) {
+    const baselineFile = path.join(BASELINES_DIR, `${new Date().toISOString().slice(0, 10)}-${measurement.sha.slice(0, 7)}.json`);
+    mkdirSync(BASELINES_DIR, { recursive: true });
+    writeMeasurement(baselineFile, measurement);
+    process.stdout.write(`baseline written to ${baselineFile}\n`);
+  }
   process.stdout.write(summaryTable(measurement));
+}
+
+function refuseDirtyTree(): void {
+  const status = commandOutput("git", ["-C", REPO_ROOT, "status", "--porcelain"]);
+  if (status !== "") {
+    throw new EvalSetupError(
+      `git tree ${REPO_ROOT} is dirty; --baseline needs a clean tree so the sha names what was measured: commit or stash first; no run was launched`,
+    );
+  }
+}
+
+function defaultTasks(baseline: boolean): string[] {
+  const all = readdirSync(TASKS_DIR);
+  return baseline ? all.filter((task) => task !== SMOKE_TASK) : all;
+}
+
+function writeMeasurement(file: string, measurement: Measurement): void {
+  writeFileSync(file, `${JSON.stringify(measurement, null, 2)}\n`);
 }
 
 function readToken(): string {

@@ -55,6 +55,8 @@ Tokens are an estimate, bytes divided by 4 and rounded up. SessionStart hook out
 
 A skill's flow is authored once, in `plugin/skills/<skill>/SKILL.md`, and rendered into the OpenCode wrappers from there by `npm run build`.
 
+Whether the `/plan` flow still works is measured by the task evals; see [evals/README.md](../evals/README.md).
+
 ## Changing this design
 
 A change to this design is a decision in the change's own plan ledger (engram) and an edit to this file in the same change. History lives in git.

@@ -4,12 +4,19 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { SESSION_MODEL } from "../../../evals/lib/run-task.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
 import { gradeTask } from "./task-harness.ts";
 
 const RUNNER = path.join(repositoryRoot, "evals", "run.ts");
 const SMOKE_TASK = path.join(repositoryRoot, "evals", "tasks", "smoke");
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "oso eval",
+  GIT_AUTHOR_EMAIL: "eval@oso.invalid",
+  GIT_COMMITTER_NAME: "oso eval",
+  GIT_COMMITTER_EMAIL: "eval@oso.invalid",
+};
 const SCRIPT_FIXTURES = { skip: skipUnlessKernelRunsScriptFixtures() };
 const FAKE_TOKEN = "sk-ant-oat01-fake-eval-token-never-written";
 
@@ -72,6 +79,36 @@ function runRunner(claudeBin: string, tokenPath: string, extraArgs: readonly str
     },
   );
   return { status: run.status, stdout: run.stdout, stderr: run.stderr, outDir };
+}
+
+function runBaseline(repo: string, claudeBin: string, tokenPath: string): RunnerRun {
+  const outDir = path.join(scratchDir("eval-out-"), "results");
+  const run = spawnSync(process.execPath, ["--experimental-strip-types", RUNNER, "--baseline", "--max-budget-usd", "1", "--out", outDir], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      OSO_EVAL_CLAUDE_BIN: claudeBin,
+      OSO_EVAL_TOKEN_FILE: tokenPath,
+      OSO_EVAL_REPO_ROOT: repo,
+    },
+  });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr, outDir };
+}
+
+function throwawayRepo(dirty: boolean): string {
+  const repo = scratchDir("eval-repo-");
+  const git = (...args: string[]) => {
+    const run = spawnSync("git", args, { cwd: repo, encoding: "utf8", env: { ...process.env, ...GIT_IDENTITY } });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+  git("init", "--quiet", "-b", "main");
+  writeFileSync(path.join(repo, "README.md"), "throwaway eval repo\n");
+  git("add", "-A");
+  git("commit", "--quiet", "-m", "chore: fixture");
+  if (dirty) writeFileSync(path.join(repo, "untracked.txt"), "uncommitted\n");
+  return repo;
 }
 
 function onlyRunRecord(outDir: string): Record<string, unknown> {
@@ -158,6 +195,36 @@ test("the token never appears in anything the runner wrote", SCRIPT_FIXTURES, ()
   assert.ok(written.length > 0);
   for (const file of written) assert.ok(!readFileSync(file, "utf8").includes(FAKE_TOKEN), `${file} holds the token`);
   assert.ok(!run.stdout.includes(FAKE_TOKEN) && !run.stderr.includes(FAKE_TOKEN));
+});
+
+test("--baseline on a dirty tree is refused before any run is launched", SCRIPT_FIXTURES, () => {
+  const sentinel = path.join(scratchDir("fake-launch-"), "launched");
+  const repo = throwawayRepo(true);
+  const run = runBaseline(repo, fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`), tokenFile());
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /is dirty/);
+  assert.equal(existsSync(sentinel), false, "a run was launched on a dirty tree");
+  assert.equal(existsSync(path.join(repo, "evals", "baselines")), false);
+});
+
+test("--baseline on a clean tree writes a baseline file for every task but smoke, two runs each", SCRIPT_FIXTURES, () => {
+  const repo = throwawayRepo(false);
+  const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
+  const run = runBaseline(repo, fakeClaude(happyBody()), tokenFile());
+  assert.equal(run.status, 0, run.stderr);
+  const baselineDir = path.join(repo, "evals", "baselines");
+  const files = readdirSync(baselineDir);
+  assert.equal(files.length, 1);
+  assert.match(files[0]!, new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${sha.slice(0, 7)}\\.json$`));
+  const baseline = JSON.parse(readFileSync(path.join(baselineDir, files[0]!), "utf8")) as Record<string, unknown>;
+  assert.equal(baseline["model"], SESSION_MODEL);
+  assert.equal(baseline["cli_version"], "9.9.9 (Claude Code)");
+  assert.equal(baseline["sha"], sha);
+  assert.equal(baseline["partial"], false);
+  const runs = baseline["runs"] as { task: string }[];
+  assert.equal(runs.length, 8);
+  assert.deepEqual([...new Set(runs.map((record) => record.task))].sort(), ["a", "b", "c", "d"]);
+  assert.ok(!readFileSync(path.join(baselineDir, files[0]!), "utf8").includes(FAKE_TOKEN));
 });
 
 test("the smoke task's check is red on its fixture and green on its reference solution", () => {
