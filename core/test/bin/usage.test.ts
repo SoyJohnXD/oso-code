@@ -31,14 +31,19 @@ const WATCH_PARAGRAPH =
   "without notice; each is named once across watches.\n";
 const SCAN_LINES =
   "       oso-state scan comments <ref>\n" + "       oso-state scan abstractions <ref>\n";
-const APPLIER_LAUNCH_LINE = "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>\n";
+const APPLIER_LAUNCH_LINE =
+  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n" +
+  "       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>\n";
 const REPORT_LINE = "       oso-state report [--json]\n";
 const APPLIER_PARAGRAPH =
   "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
   "(low, medium, high, xhigh, max or default) and its risk (low, high or none), so\n" +
-  "report can cross each slice's first verdict with the model that built it. The\n" +
-  "launch records the session --session names, or none without it. Any other\n" +
-  "argument list is refused with this usage.\n";
+  "report can cross each slice's first verdict with the model that built it. Its\n" +
+  "route is inline when the orchestrator writes the slice itself, fresh (the\n" +
+  "default) for a new child and continued for a child resumed by its id, which a\n" +
+  "continued launch must name. applier-done records the outcome of a child's\n" +
+  "report once it was read. Both record the session --session names, or none\n" +
+  "without it. Any other argument list is refused with this usage.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]\n" +
@@ -51,8 +56,10 @@ const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
   "rate, rounds per slice, escalated slices, verdicts by model, applier models by\n" +
-  "risk band, malformed reports, unreceipted greens and the slices a recheck-pass\n" +
-  "closed; --json prints the same fields as one JSON object.\n";
+  "risk band, launches and first-fail rate by route, the launches since the\n" +
+  "newest wave start that no applier-done answers, malformed reports, unreceipted\n" +
+  "greens and the slices a recheck-pass closed; --json prints the same fields as\n" +
+  "one JSON object.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +

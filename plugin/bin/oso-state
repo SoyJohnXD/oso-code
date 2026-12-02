@@ -1542,27 +1542,56 @@ function isTextOrNull(value) {
 // core/src/verdict/launch.ts
 var LAUNCH_RISKS = ["low", "high", "none"];
 var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
+var LAUNCH_ROUTES = ["inline", "fresh", "continued"];
+var DEFAULT_LAUNCH_ROUTE = "fresh";
+var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
   return path5.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+function launchPathOf(route, child) {
+  const knownRoute = LAUNCH_ROUTES.find((value) => value === route);
+  if (knownRoute === void 0 || child !== void 0 && !isSliceId(child)) return void 0;
+  if (knownRoute === "continued") return child === void 0 ? void 0 : { route: knownRoute, child };
+  return { route: knownRoute, child: child ?? null };
 }
 function appendLaunch(launchesFile, launch) {
   return appendJsonLine(launchesFile, launch.session ?? "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
 }
-function readLaunches(launchesFile) {
+function appendApplierDone(launchesFile, done) {
+  return appendJsonLine(launchesFile, done.session ?? "", () => ({
+    kind: "applier-done",
+    ...done,
+    time: isoTimestamp()
+  }));
+}
+function readLaunchLog(launchesFile) {
   return (readFileIfPresent(launchesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const entry = jsonObjectOf(line);
-    const launch = entry === void 0 ? void 0 : launchOf(entry);
-    return launch === void 0 ? [] : [launch];
+    const fields = jsonObjectOf(line);
+    const entry = fields === void 0 ? void 0 : launchOf(fields) ?? applierDoneOf(fields);
+    return entry === void 0 ? [] : [entry];
   });
 }
 function launchOf(fields) {
-  const { kind, slice, model, effort, risk, change, session, time } = fields;
+  const { kind, slice, model, effort, risk, change, session, route, child, time } = fields;
   if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
   const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
   const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
-  if (knownEffort === void 0 || knownRisk === void 0) return void 0;
-  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: typeof session === "string" ? session : null, time };
+  const launchPath = launchPathOf(
+    typeof route === "string" ? route : DEFAULT_LAUNCH_ROUTE,
+    typeof child === "string" ? child : void 0
+  );
+  if (knownEffort === void 0 || knownRisk === void 0 || launchPath === void 0) return void 0;
+  const recordedSession = typeof session === "string" ? session : null;
+  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: recordedSession, ...launchPath, time };
+}
+function applierDoneOf(fields) {
+  const { kind, slice, child, outcome, change, session, time } = fields;
+  if (kind !== "applier-done" || typeof slice !== "string" || typeof child !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
+  if (knownOutcome === void 0) return void 0;
+  return { kind, slice, child, outcome: knownOutcome, change, session: typeof session === "string" ? session : null, time };
 }
 
 // core/src/verdict/command.ts
@@ -2111,7 +2140,7 @@ function holdsTheSliceBranch({ branch }, slice) {
 }
 
 // core/src/verdict/report.ts
-function verdictMetrics(log, greensRead, armedSlice, launches) {
+function verdictMetrics(log, greensRead, armedSlice, launchesRead) {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming.map((arming) => arming.filter(isVerifierRecord)).filter((rounds) => rounds.length > 0);
   const verifierRecords = roundsOfEachSlice.flat();
@@ -2121,6 +2150,8 @@ function verdictMetrics(log, greensRead, armedSlice, launches) {
   const batched = classMetrics(armed.filter((outcome) => outcome.batched));
   const solo = classMetrics(armed.filter((outcome) => !outcome.batched));
   const escapes = escapesOf(armed, greensRead);
+  const launches = launchesRead.log.filter((entry) => entry.kind === "launch");
+  const applierOutcomes = applierOutcomesOf(everyArming, armMarkers, launches);
   return {
     active_slice: activeSliceOf(log.entries, armedSlice),
     wave_slices: waveSlicesOf(log.entries, armMarkers, armedSlice),
@@ -2135,7 +2166,9 @@ function verdictMetrics(log, greensRead, armedSlice, launches) {
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
     recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
-    applier_models: applierRowsOf(applierOutcomesOf(everyArming, armMarkers, launches)),
+    applier_models: applierRowsOf(applierOutcomes),
+    launches_by_route: routeRowsOf(launches, applierOutcomes),
+    pending_launches: pendingLaunchesOf(launchesRead),
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens: greensRead.kind === "omitted" ? { omitted: greensRead.reason } : { count: unreceiptedGreenCount(log.entries, greensRead.greens) }
@@ -2164,6 +2197,8 @@ function renderReportTable(metrics) {
     ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
+    ["launches by route", metrics.launches_by_route.map(routeRowText)],
+    ["pending launches", pendingLaunchesText(metrics.pending_launches)],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
@@ -2304,7 +2339,15 @@ function applierOutcomesOf(everyArming, armMarkers, launches) {
     const first = rounds[0];
     if (first === void 0) return [];
     const launch = launchOfFirstVerdict(launches, armMarkers[index], first);
-    return [{ risk: launch?.risk ?? null, model: launch?.model ?? null, verdict: first.verdict, rounds: rounds.length }];
+    return [
+      {
+        risk: launch?.risk ?? null,
+        model: launch?.model ?? null,
+        route: launch?.route ?? null,
+        verdict: first.verdict,
+        rounds: rounds.length
+      }
+    ];
   });
 }
 function launchOfFirstVerdict(launches, armed, first) {
@@ -2333,6 +2376,39 @@ function applierRowOf({ risk, model, verdicts, rounds }) {
     first_fail_rate_percent: oneDecimal(firstFails * 100 / verdicts.length),
     rounds_per_slice: roundsSummary(rounds)
   };
+}
+function routeRowsOf(launches, outcomes) {
+  return LAUNCH_ROUTES.map((route) => {
+    const verdicts = outcomes.filter((outcome) => outcome.route === route).map((outcome) => outcome.verdict);
+    const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
+    return {
+      route,
+      launches: launches.filter((launch) => launch.route === route).length,
+      slices: verdicts.length,
+      first_fail_slices: firstFails,
+      first_fail_rate_percent: verdicts.length === 0 ? null : oneDecimal(firstFails * 100 / verdicts.length)
+    };
+  });
+}
+function pendingLaunchesOf({ log, pendingSince }) {
+  const sinceTime = pendingSince === null ? Number.NEGATIVE_INFINITY : Date.parse(pendingSince);
+  const unread2 = [];
+  for (const entry of log) {
+    if (entry.kind === "launch") {
+      if (entry.route !== "inline" && Date.parse(entry.time) >= sinceTime) unread2.push(entry);
+      continue;
+    }
+    const closed = launchClosedBy(unread2, entry);
+    if (closed !== void 0) unread2.splice(unread2.indexOf(closed), 1);
+  }
+  return unread2.map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
+}
+function launchClosedBy(unread2, read) {
+  const readable = unread2.filter(
+    (launch) => launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change)
+  );
+  const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
+  return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
 }
 function bandRank(risk) {
   return risk === null ? LAUNCH_RISKS.length : LAUNCH_RISKS.indexOf(risk);
@@ -2384,6 +2460,18 @@ function applierRowsText(rows) {
     const rate = `${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices})`;
     const rounds = row.rounds_per_slice;
     return `${applier}: ${rate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
+  });
+}
+function routeRowText(row) {
+  const launches = `${row.route}: ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`;
+  if (row.first_fail_rate_percent === null) return `${launches}, no first verdict`;
+  return `${launches}, ${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices} slices)`;
+}
+function pendingLaunchesText(pending) {
+  if (pending.length === 0) return ["none"];
+  return pending.map(({ slice, route, child, model, time }) => {
+    const childText = child === null ? "no child id" : `child ${child}`;
+    return `${slice}: ${route}, ${childText}, ${model}, launched ${time}`;
   });
 }
 function unreceiptedGreensText({ unreceipted_greens: greens }) {
@@ -2895,7 +2983,8 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
-       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>
+       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]
+       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -2905,15 +2994,20 @@ two use sites reach.
 
 applier-launch records one applier launch of a slice with its model, its effort
 (low, medium, high, xhigh, max or default) and its risk (low, high or none), so
-report can cross each slice's first verdict with the model that built it. The
-launch records the session --session names, or none without it. Any other
-argument list is refused with this usage.
+report can cross each slice's first verdict with the model that built it. Its
+route is inline when the orchestrator writes the slice itself, fresh (the
+default) for a new child and continued for a child resumed by its id, which a
+continued launch must name. applier-done records the outcome of a child's
+report once it was read. Both record the session --session names, or none
+without it. Any other argument list is refused with this usage.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
 rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, malformed reports, unreceipted greens and the slices a recheck-pass
-closed; --json prints the same fields as one JSON object.
+risk band, launches and first-fail rate by route, the launches since the
+newest wave start that no applier-done answers, malformed reports, unreceipted
+greens and the slices a recheck-pass closed; --json prints the same fields as
+one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
@@ -2970,7 +3064,7 @@ function main(argv) {
 }
 function verbOf(argv) {
   const first = argv[0];
-  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch") return first;
+  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
   return argv[2] ?? "";
 }
 function report(error, verb) {
@@ -3029,6 +3123,7 @@ function dispatch(argv) {
   if (first === "scan") return dispatchScan(argv.slice(1));
   if (first === "report") return runReport(argv.slice(1));
   if (first === "applier-launch") return runApplierLaunch(null, argv.slice(1));
+  if (first === "applier-done") return runApplierDone(null, argv.slice(1));
   if (first !== "--session") throw new UsageError();
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
@@ -3077,6 +3172,8 @@ function dispatch(argv) {
       return runIntegrate(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
+    case "applier-done":
+      return runApplierDone(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -3353,19 +3450,36 @@ function runGate(sessionId, remaining) {
 var GATE_VERDICTS = ["pass", "fail"];
 var NO_FAILING_CHECK = "none";
 function runApplierLaunch(session, remaining) {
-  const [slice, model, effort, risk, ...rest] = remaining;
+  const [slice, model, effort, risk, route = DEFAULT_LAUNCH_ROUTE, child, ...rest] = remaining;
   if (rest.length > 0 || slice === void 0 || model === void 0 || effort === void 0 || risk === void 0) {
     throw new UsageError();
   }
   const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
   const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
-  if (!isSliceId(slice) || !isModelToken(model) || knownEffort === void 0 || knownRisk === void 0) {
+  const launchPath = launchPathOf(route, child);
+  if (!isSliceId(slice) || !isModelToken(model) || knownEffort === void 0 || knownRisk === void 0 || launchPath === void 0) {
     throw new UsageError();
   }
   const stateFile = stateFileFor(process.cwd());
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change, session })) {
+  const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
+  if (!appendLaunch(launchesFileFor(stateFile), launch)) {
     throw new RefusedError("applier-launch", "the launch could not be written");
+  }
+  return 0;
+}
+function runApplierDone(session, remaining) {
+  const [slice, child, outcome, ...rest] = remaining;
+  if (rest.length > 0 || slice === void 0 || child === void 0 || !isSliceId(slice) || !isSliceId(child)) {
+    throw new UsageError();
+  }
+  const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
+  if (knownOutcome === void 0) throw new UsageError();
+  const stateFile = stateFileFor(process.cwd());
+  const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  const done = { slice, child, outcome: knownOutcome, change, session };
+  if (!appendApplierDone(launchesFileFor(stateFile), done)) {
+    throw new RefusedError("applier-done", "the report outcome could not be written");
   }
   return 0;
 }
@@ -3373,11 +3487,15 @@ function runReport(remaining) {
   const [flag, ...rest] = remaining;
   if (rest.length > 0 || flag !== void 0 && flag !== "--json") throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
+  const launchesRead = {
+    log: readLaunchLog(launchesFileFor(stateFile)),
+    pendingSince: newestWave(readWaveLog(wavesFileFor(stateFile)))?.time ?? null
+  };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),
     readGreens(),
     activeSliceIn(stateFile),
-    readLaunches(launchesFileFor(stateFile))
+    launchesRead
   );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}
 ` : renderReportTable(metrics));

@@ -5,7 +5,17 @@ import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
 import { ereReads } from "../shell/ere.ts";
 import { isSliceId } from "../verdict/grammar.ts";
-import { appendLaunch, LAUNCH_EFFORTS, LAUNCH_RISKS, launchesFileFor, readLaunches } from "../verdict/launch.ts";
+import {
+  APPLIER_OUTCOMES,
+  appendApplierDone,
+  appendLaunch,
+  DEFAULT_LAUNCH_ROUTE,
+  LAUNCH_EFFORTS,
+  LAUNCH_RISKS,
+  launchesFileFor,
+  launchPathOf,
+  readLaunchLog,
+} from "../verdict/launch.ts";
 import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
 import { greenReceiptOf, type GreenReceipt, openWindowSliceOf, type PreWriteState } from "../verdict/receipt.ts";
 import { recheckSlice } from "../verdict/recheck.ts";
@@ -65,7 +75,8 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
-       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>
+       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]
+       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -75,15 +86,20 @@ two use sites reach.
 
 applier-launch records one applier launch of a slice with its model, its effort
 (low, medium, high, xhigh, max or default) and its risk (low, high or none), so
-report can cross each slice's first verdict with the model that built it. The
-launch records the session --session names, or none without it. Any other
-argument list is refused with this usage.
+report can cross each slice's first verdict with the model that built it. Its
+route is inline when the orchestrator writes the slice itself, fresh (the
+default) for a new child and continued for a child resumed by its id, which a
+continued launch must name. applier-done records the outcome of a child's
+report once it was read. Both record the session --session names, or none
+without it. Any other argument list is refused with this usage.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
 rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, malformed reports, unreceipted greens and the slices a recheck-pass
-closed; --json prints the same fields as one JSON object.
+risk band, launches and first-fail rate by route, the launches since the
+newest wave start that no applier-done answers, malformed reports, unreceipted
+greens and the slices a recheck-pass closed; --json prints the same fields as
+one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
@@ -144,7 +160,7 @@ export function main(argv: readonly string[]): number {
 
 function verbOf(argv: readonly string[]): string {
   const first = argv[0];
-  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch") return first;
+  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
   return argv[2] ?? "";
 }
 
@@ -196,6 +212,7 @@ function dispatch(argv: readonly string[]): number {
   if (first === "scan") return dispatchScan(argv.slice(1));
   if (first === "report") return runReport(argv.slice(1));
   if (first === "applier-launch") return runApplierLaunch(null, argv.slice(1));
+  if (first === "applier-done") return runApplierDone(null, argv.slice(1));
   if (first !== "--session") throw new UsageError();
 
   const sessionId = sanitizeSession(argv[1] ?? "");
@@ -246,6 +263,8 @@ function dispatch(argv: readonly string[]): number {
       return runIntegrate(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
+    case "applier-done":
+      return runApplierDone(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -552,19 +571,37 @@ const GATE_VERDICTS = ["pass", "fail"] as const;
 const NO_FAILING_CHECK = "none";
 
 function runApplierLaunch(session: string | null, remaining: readonly string[]): number {
-  const [slice, model, effort, risk, ...rest] = remaining;
+  const [slice, model, effort, risk, route = DEFAULT_LAUNCH_ROUTE, child, ...rest] = remaining;
   if (rest.length > 0 || slice === undefined || model === undefined || effort === undefined || risk === undefined) {
     throw new UsageError();
   }
   const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
   const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
-  if (!isSliceId(slice) || !store.isModelToken(model) || knownEffort === undefined || knownRisk === undefined) {
+  const launchPath = launchPathOf(route, child);
+  if (!isSliceId(slice) || !store.isModelToken(model) || knownEffort === undefined || knownRisk === undefined || launchPath === undefined) {
     throw new UsageError();
   }
   const stateFile = store.stateFileFor(process.cwd());
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change, session })) {
+  const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
+  if (!appendLaunch(launchesFileFor(stateFile), launch)) {
     throw new RefusedError("applier-launch", "the launch could not be written");
+  }
+  return 0;
+}
+
+function runApplierDone(session: string | null, remaining: readonly string[]): number {
+  const [slice, child, outcome, ...rest] = remaining;
+  if (rest.length > 0 || slice === undefined || child === undefined || !isSliceId(slice) || !isSliceId(child)) {
+    throw new UsageError();
+  }
+  const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
+  if (knownOutcome === undefined) throw new UsageError();
+  const stateFile = store.stateFileFor(process.cwd());
+  const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  const done = { slice, child, outcome: knownOutcome, change, session };
+  if (!appendApplierDone(launchesFileFor(stateFile), done)) {
+    throw new RefusedError("applier-done", "the report outcome could not be written");
   }
   return 0;
 }
@@ -573,11 +610,15 @@ function runReport(remaining: readonly string[]): number {
   const [flag, ...rest] = remaining;
   if (rest.length > 0 || (flag !== undefined && flag !== "--json")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
+  const launchesRead = {
+    log: readLaunchLog(launchesFileFor(stateFile)),
+    pendingSince: newestWave(readWaveLog(wavesFileFor(stateFile)))?.time ?? null,
+  };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),
     readGreens(),
     activeSliceIn(stateFile),
-    readLaunches(launchesFileFor(stateFile)),
+    launchesRead,
   );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}\n` : renderReportTable(metrics));
   return 0;
