@@ -21,7 +21,18 @@
             "NEXT:",
             "oso-state show",
             "runs/{repo}/run.log",
-            "oso-state journal"
+            "oso-state journal",
+            "the Arming milestone",
+            "oso/<change>/plan",
+            "git log <WAVE START>..HEAD",
+            "runs/{repo}/waves.jsonl",
+            "oso-state report",
+            "pending launches",
+            "git diff <SLICE START>",
+            "do not re-run a red check",
+            "re-requested from that child",
+            "a re-request is not a launch",
+            "A file read before the compaction does not count as read"
           ]
         }
       }
