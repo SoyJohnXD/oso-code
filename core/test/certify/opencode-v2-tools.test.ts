@@ -8,7 +8,9 @@ import {
   createSpikeFixture,
   disposeSpikeFixture,
   driveScenario,
+  driveSequence,
   installAdapterBundle,
+  messageTextOf,
   notesOfKind,
   resolveV2Lane,
   scenarioOutcomeOf,
@@ -23,6 +25,7 @@ const PLAN_DOCUMENT = "# Repaso de cambios\n\nThe whole phase-5 document.\n";
 const OSO_TOOLS = ["oso_wave", "oso_plan_approve", "oso_plan_cancel"];
 const CHILD_WORKING_DIRECTORY_CALL = scriptedPrompt("shell", { command: "pwd", description: "where am i" });
 const CHILD_APPROVAL_CALL = scriptedPrompt("oso_plan_approve", { plan: PLAN_DOCUMENT });
+const PARENT_KEEPS_WORKING_CALL = { toolName: "shell", input: { command: "sleep 5", description: "keep the parent busy while the child works" } };
 
 const { probe, laneCause, laneNotRun } = resolveV2Lane();
 
@@ -67,7 +70,8 @@ describe("the built OpenCode adapter bundle's tools are callable directly on an 
     await drive("cancel", cancelled, "oso_plan_cancel", {});
     const waved = seed("wave");
     worktree = host.sandbox.seedWaveWorktree(waved, probeRootSessionId(waved));
-    await drive("wave", waved, "oso_wave", { children: [{ worktree, agent: "applier", prompt: CHILD_WORKING_DIRECTORY_CALL }] });
+    const waveCall = { toolName: "oso_wave", input: { children: [{ worktree, agent: "applier", prompt: CHILD_WORKING_DIRECTORY_CALL }] } };
+    outcomes.set("wave", await driveSequence(resolved, { ...host, project: waved }, "wave", [waveCall, PARENT_KEEPS_WORKING_CALL]));
     const setupRepository = seed("setup-repository");
     await drive("foreign", setupRepository, "spike_foreign_session", { directory: seed("session-repository"), text: CHILD_APPROVAL_CALL });
   });
@@ -103,12 +107,25 @@ describe("the built OpenCode adapter bundle's tools are callable directly on an 
     assert.match(stateFileOf(stateFilesAfter(cancel, "oso_plan_cancel"), projects.get("cancel") ?? ""), /^plan_approval=cancelled$/m);
   });
 
-  test("oso_wave pins its child session to the worktree, the child works there, and its reply comes back in band", CERTIFY_GUARD, (t) => {
+  test("oso_wave returns the child's session id at once, the child works in its worktree, and its report arrives afterwards in the calling session", CERTIFY_GUARD, (t) => {
     if (laneNotRun(t)) return;
     const wave = outcomeOf("wave");
-    assert.equal(wave.toolResults.join("\n"), `=== ${worktree} (applier) — no verdict line ===\nfinished`);
-    const childShell = notesOfKind(wave, "execute.after").find((note) => note["tool"] === "shell");
-    assert.ok(JSON.stringify(childShell?.["result"]).includes(worktree), JSON.stringify(childShell));
+    const messages = wave.requests.flatMap((request) => request.messages);
+    const opening = `=== ${worktree} (applier, session `;
+    const closing = ") — launched; its report arrives as a message in this session ===";
+    const launchedLine = messages
+      .filter((message) => message.role === "tool")
+      .map((message) => messageTextOf(message.content))
+      .find((text) => text.startsWith(opening) && text.endsWith(closing));
+    assert.ok(launchedLine, `no launched line among the tool results: ${wave.toolResults.join(" | ")}`);
+    const childSession = launchedLine.slice(opening.length, -closing.length);
+    assert.match(childSession, /^\S+$/);
+    const reportHeading = `=== ${worktree} (applier, session ${childSession}) — no verdict line ===`;
+    const delivered = messages.filter((message) => message.role === "user" && messageTextOf(message.content).includes(reportHeading));
+    assert.equal(delivered.length > 0, true, `the child's report never reached the calling session: ${wave.run.stderr}`);
+    assert.match(messageTextOf(delivered[0]?.content), /no verdict line ===(\n|\\n)finished/);
+    const shellCalls = notesOfKind(wave, "execute.after").filter((note) => note["tool"] === "shell");
+    assert.ok(shellCalls.some((note) => JSON.stringify(note["result"]).includes(worktree)), JSON.stringify(shellCalls));
   });
 
   test("a tool called in a session of another directory acts on that session's directory and leaves the process directory's state alone", CERTIFY_GUARD, (t) => {

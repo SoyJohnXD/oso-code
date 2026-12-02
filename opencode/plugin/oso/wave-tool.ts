@@ -1,5 +1,6 @@
+import { deliverChildReport, expectChildReport } from "./continuation-rail.ts";
 import { commonDirOf } from "./identity.ts";
-import { DIRECT_CALL, type OsoTool, type ToolHost } from "./tool.ts";
+import { DIRECT_CALL, type OsoTool, type OsoToolContext, type ToolHost } from "./tool.ts";
 import {
   APPLIER_AGENT_BY_TIER,
   BATCH_MAX_SLICES,
@@ -13,13 +14,15 @@ import {
   wavesFileFor,
 } from "@oso-code/core";
 import {
+  launchWave,
   pinnedSessionTransport,
-  runWave,
   type BatchPacket,
+  type ChildReportRail,
   type WaveAgent,
   type WaveChildLaunch,
+  type WaveChildReport,
   type WaveChildReported,
-  type WaveChildResult,
+  type WaveChildStart,
 } from "./wave.ts";
 
 const CHILD_BOUND_MS = 30 * 60 * 1000;
@@ -28,11 +31,13 @@ const MAX_WAVE_CHILDREN = 4;
 export function waveTool(host: ToolHost): OsoTool {
   return {
     name: "oso_wave",
-    description: "Runs one oso-code wave: every child is an oso-applier or oso-verifier session pinned to its own"
+    description: "Launches one oso-code wave: every child is an oso-applier or oso-verifier session pinned to its own"
       + " git worktree of this project (a verifier child may instead carry a batch of up to 3 packets and run pinned to the"
-      + " project directory), a wave holds at most 4 children, all children are opened before any of them is prompted, each child's turn"
-      + " blocks until it reports, and its status/verdict line is read back in band. A child that cannot be pinned,"
-      + " cannot run, or outlives its bound comes back blocked with the reason and never as a verdict.",
+      + " project directory, and a call's single applier child may run in the main checkout), a call holds at most 4 children,"
+      + " and all children are opened before any of them is prompted. The call returns each child's session id at once;"
+      + " each child's report, with its status/verdict line, arrives later as a message in this session. A child naming"
+      + " `session` continues that existing child session of this session instead of opening one. A child that cannot be"
+      + " pinned or continued, cannot run, or outlives its bound comes back blocked with the reason and never as a verdict.",
     input: {
       type: "object",
       properties: {
@@ -42,9 +47,17 @@ export function waveTool(host: ToolHost): OsoTool {
           items: {
             type: "object",
             properties: {
-              worktree: { type: "string", description: "Absolute path of the git worktree the child runs inside." },
+              worktree: {
+                type: "string",
+                description: "Absolute path of the git worktree the child runs inside, or the main checkout for a call's single applier child.",
+              },
+              session: {
+                type: "string",
+                description: "The session id an earlier oso_wave call returned for a child of this session: the prompt continues that"
+                  + " child in place, in place of worktree, packets and slice. An unknown session comes back blocked, never as a fresh child.",
+              },
               agent: { type: "string", enum: ["applier", "verifier"], description: "Which oso-code agent the child runs as." },
-              prompt: { type: "string", description: "The full assignment the child receives as its first and only turn." },
+              prompt: { type: "string", description: "The full assignment the child receives as its turn." },
               applier_proof: {
                 type: "string",
                 description: "The applier's proof, scan, and decisions_used report blocks for the slice this child verifies,"
@@ -87,18 +100,33 @@ export function waveTool(host: ToolHost): OsoTool {
       if (commonDirOf(projectDirectory) === "") {
         throw new Error(`oso_wave must run inside a git repository, and ${projectDirectory} is not one`);
       }
-      const results = await runWave({
+      const starts = await launchWave({
         launches: parseLaunches(input, projectDirectory),
         transport: pinnedSessionTransport(host.session),
+        rail: reportRailInto(host, call.sessionID),
         projectDirectory,
         parentSessionID: call.sessionID,
         timeoutMs: CHILD_BOUND_MS,
       });
       return {
-        content: results.map(renderChild).join("\n\n"),
-        metadata: { title: waveTitle(results), children: results.length, blocked: blockedCount(results) },
+        content: starts.map(renderStart).join("\n\n"),
+        metadata: { title: waveTitle(starts), children: starts.length, blocked: blockedCount(starts), sessions: launchedSessions(starts) },
       };
     },
+  };
+}
+
+function reportRailInto(host: ToolHost, parentID: OsoToolContext["sessionID"]): ChildReportRail {
+  return {
+    expect: (childID) => expectChildReport(childID, parentID),
+    deliver: (report) => deliverChildReport({
+      parentID,
+      childID: report.sessionID,
+      report: renderReport(report),
+      admit: async (text) => {
+        await host.session.synthetic({ sessionID: parentID, text, description: `oso_wave report of ${report.sessionID}`, delivery: "queue" });
+      },
+    }),
   };
 }
 
@@ -133,8 +161,11 @@ function recordedRiskOf(projectDirectory: string, slice: string | undefined) {
 
 function parseLaunch(child: unknown, index: number, projectDirectory: string): WaveChildLaunch {
   const record = (typeof child === "object" && child !== null ? child : {}) as Record<string, unknown>;
-  const { worktree, agent, prompt, applier_proof: applierProof, packets, slice } = record;
-  if (slice !== undefined && agent !== "applier") {
+  const { worktree, packets, slice, session } = record;
+  if (session !== undefined) {
+    return parseContinuation(record, index);
+  }
+  if (slice !== undefined && record.agent !== "applier") {
     throw new Error(`oso_wave child ${index} names a slice, which only an applier child may`);
   }
   if (packets !== undefined) {
@@ -143,6 +174,27 @@ function parseLaunch(child: unknown, index: number, projectDirectory: string): W
   if (typeof worktree !== "string" || worktree === "") {
     throw new Error(`oso_wave child ${index} needs a worktree path, not ${JSON.stringify(worktree)}`);
   }
+  const { agent, prompt, applierProof } = parseAssignment(record, index);
+  if (slice !== undefined && (typeof slice !== "string" || !isSliceId(slice))) {
+    throw new Error(`oso_wave child ${index} needs a slice id matching the slice id rule, not ${JSON.stringify(slice)}`);
+  }
+  const hostAgent = agent === "applier" ? applierAgentFor(projectDirectory, slice) : VERIFIER_AGENT;
+  return { worktree, agent, hostAgent, prompt, applierProof };
+}
+
+function parseContinuation(record: Record<string, unknown>, index: number): WaveChildLaunch {
+  const { worktree, packets, slice, session } = record;
+  if (typeof session !== "string" || session === "") {
+    throw new Error(`oso_wave child ${index} needs a session id, not ${JSON.stringify(session)}`);
+  }
+  if (worktree !== undefined || packets !== undefined || slice !== undefined) {
+    throw new Error(`oso_wave child ${index} continues session ${session}, so it names no worktree, packets or slice`);
+  }
+  return { session, ...parseAssignment(record, index) };
+}
+
+function parseAssignment(record: Record<string, unknown>, index: number): { agent: WaveAgent; prompt: string; applierProof?: string } {
+  const { agent, prompt, applier_proof: applierProof } = record;
   if (!isWaveAgent(agent)) {
     throw new Error(`oso_wave child ${index} needs agent "applier" or "verifier", not ${JSON.stringify(agent)}`);
   }
@@ -152,11 +204,7 @@ function parseLaunch(child: unknown, index: number, projectDirectory: string): W
   if (applierProof !== undefined && (typeof applierProof !== "string" || applierProof === "")) {
     throw new Error(`oso_wave child ${index} needs applier_proof as the applier's three report blocks, not ${JSON.stringify(applierProof)}`);
   }
-  if (slice !== undefined && (typeof slice !== "string" || !isSliceId(slice))) {
-    throw new Error(`oso_wave child ${index} needs a slice id matching the slice id rule, not ${JSON.stringify(slice)}`);
-  }
-  const hostAgent = agent === "applier" ? applierAgentFor(projectDirectory, slice) : VERIFIER_AGENT;
-  return { worktree, agent, hostAgent, prompt, applierProof };
+  return { agent, prompt, applierProof };
 }
 
 function parseBatchLaunch(record: Record<string, unknown>, index: number): WaveChildLaunch {
@@ -214,23 +262,37 @@ function isWaveAgent(value: unknown): value is WaveAgent {
   return value === "applier" || value === "verifier";
 }
 
-function waveTitle(results: readonly WaveChildResult[]): string {
-  const blocked = blockedCount(results);
-  if (blocked === 0) {
-    return `wave: ${results.length} children reported`;
-  }
-  return `wave: ${results.length} children, ${blocked} blocked`;
+function waveTitle(starts: readonly WaveChildStart[]): string {
+  const blocked = blockedCount(starts);
+  const children = starts.length === 1 ? "1 child" : `${starts.length} children`;
+  return blocked === 0 ? `wave: ${children} launched` : `wave: ${children}, ${blocked} blocked`;
 }
 
-function blockedCount(results: readonly WaveChildResult[]): number {
-  return results.filter((result) => result.outcome === "blocked").length;
+function blockedCount(starts: readonly WaveChildStart[]): number {
+  return starts.filter((start) => start.outcome === "blocked").length;
 }
 
-function renderChild(result: WaveChildResult): string {
-  if (result.outcome === "blocked") {
-    return `=== ${result.worktree} (${result.agent}) — blocked: ${result.reason} ===`;
+function launchedSessions(starts: readonly WaveChildStart[]): string[] {
+  return starts.flatMap((start) => (start.outcome === "launched" ? [start.sessionID] : []));
+}
+
+function renderStart(start: WaveChildStart): string {
+  if (start.outcome === "blocked") {
+    return `=== ${childHeading(start)} — blocked: ${start.reason} ===`;
   }
-  return `=== ${result.worktree} (${result.agent}) — ${verdictSummary(result)} ===\n${result.raw}`;
+  return `=== ${childHeading(start)} — launched; its report arrives as a message in this session ===`;
+}
+
+function renderReport(report: WaveChildReport): string {
+  if (report.outcome === "blocked") {
+    return `=== ${childHeading(report)} — blocked: ${report.reason} ===`;
+  }
+  return `=== ${childHeading(report)} — ${verdictSummary(report)} ===\n${report.raw}`;
+}
+
+function childHeading({ worktree, agent, sessionID }: { worktree?: string; agent: WaveAgent; sessionID?: string }): string {
+  const tree = worktree ?? "an unknown tree";
+  return sessionID === undefined ? `${tree} (${agent})` : `${tree} (${agent}, session ${sessionID})`;
 }
 
 function verdictSummary({ verdict: parsed, raw }: WaveChildReported): string {
