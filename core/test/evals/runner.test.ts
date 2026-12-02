@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
+import { gradeTask } from "./task-harness.ts";
 
 const RUNNER = path.join(repositoryRoot, "evals", "run.ts");
 const SMOKE_TASK = path.join(repositoryRoot, "evals", "tasks", "smoke");
@@ -160,12 +161,7 @@ test("the token never appears in anything the runner wrote", SCRIPT_FIXTURES, ()
 });
 
 test("the smoke task's check is red on its fixture and green on its reference solution", () => {
-  const work = scratchDir("smoke-reference-");
-  cpSync(path.join(SMOKE_TASK, "fixture"), work, { recursive: true });
-  cpSync(path.join(SMOKE_TASK, "checks"), path.join(work, "checks"), { recursive: true });
-  const check = () =>
-    spawnSync(process.execPath, ["--experimental-strip-types", "checks/check.ts"], { cwd: work, encoding: "utf8" }).status;
-  assert.notEqual(check(), 0);
-  cpSync(path.join(SMOKE_TASK, "reference"), work, { recursive: true });
-  assert.equal(check(), 0);
+  const grading = gradeTask("smoke");
+  assert.notEqual(grading.onFixture.status, 0, grading.onFixture.output);
+  assert.equal(grading.onReference.status, 0, grading.onReference.output);
 });
