@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,9 +8,9 @@ import { runTask, SESSION_MODEL, type RunRecord, type RunSettings } from "./lib/
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CHECKOUT_ROOT = path.dirname(EVALS_DIR);
-const REPO_ROOT = process.env["OSO_EVAL_REPO_ROOT"] ?? CHECKOUT_ROOT;
+const MEASURED_REPO_ROOT = process.env["OSO_EVAL_REPO_ROOT"] ?? CHECKOUT_ROOT;
 const TASKS_DIR = path.join(EVALS_DIR, "tasks");
-const BASELINES_DIR = path.join(REPO_ROOT, "evals", "baselines");
+const BASELINES_DIR = path.join(MEASURED_REPO_ROOT, "evals", "baselines");
 const SMOKE_TASK = "smoke";
 const SPEND_CEILING_USD = 30;
 
@@ -60,10 +60,10 @@ async function main(): Promise<void> {
 }
 
 function refuseDirtyTree(): void {
-  const status = commandOutput("git", ["-C", REPO_ROOT, "status", "--porcelain"]);
+  const status = commandOutput("git", ["-C", MEASURED_REPO_ROOT, "status", "--porcelain"]);
   if (status !== "") {
     throw new EvalSetupError(
-      `git tree ${REPO_ROOT} is dirty; --baseline needs a clean tree so the sha names what was measured: commit or stash first; no run was launched`,
+      `git tree ${MEASURED_REPO_ROOT} is dirty; --baseline needs a clean tree so the sha names what was measured: commit or stash first; no run was launched`,
     );
   }
 }
@@ -79,6 +79,9 @@ function writeMeasurement(file: string, measurement: Measurement): void {
 
 function readToken(): string {
   const tokenFile = process.env["OSO_EVAL_TOKEN_FILE"] ?? path.join(homedir(), ".config", "oso-code", "eval-token");
+  if (process.platform !== "win32" && existsSync(tokenFile) && (statSync(tokenFile).mode & 0o077) !== 0) {
+    throw new EvalSetupError(`eval token file ${tokenFile} is readable by group or others: run \`chmod 600 ${tokenFile}\`; no run was launched or counted`);
+  }
   const token = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : "";
   if (token === "") {
     throw new EvalSetupError(
@@ -99,12 +102,12 @@ async function measure(tasks: readonly string[], runsPerTask: number, settings: 
   const runs: RunRecord[] = [];
   let spentUsd = 0;
   let partial = false;
-  for (const task of tasks) {
-    for (let run = 1; run <= runsPerTask && !partial; run += 1) {
+  measuring: for (const task of tasks) {
+    for (let run = 1; run <= runsPerTask; run += 1) {
       if (spentUsd + settings.maxBudgetUsd > SPEND_CEILING_USD) {
         partial = true;
         process.stderr.write(`spend ceiling ${SPEND_CEILING_USD} USD would be exceeded; measurement aborted as partial\n`);
-        break;
+        break measuring;
       }
       const taskRun = { task, run, taskDir: path.join(TASKS_DIR, task), outDir: path.join(outDir, `${task}-${run}`) };
       const record = await runTask(taskRun, settings);
@@ -115,7 +118,7 @@ async function measure(tasks: readonly string[], runsPerTask: number, settings: 
   return {
     model: SESSION_MODEL,
     cli_version: commandOutput(settings.claudeBin, ["--version"]),
-    sha: commandOutput("git", ["-C", REPO_ROOT, "rev-parse", "HEAD"]),
+    sha: commandOutput("git", ["-C", MEASURED_REPO_ROOT, "rev-parse", "HEAD"]),
     partial,
     spent_usd: spentUsd,
     runs,

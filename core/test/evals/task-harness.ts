@@ -6,12 +6,14 @@ import { repositoryRoot } from "../support/state-sandbox.ts";
 
 const TASKS_DIR = path.join(repositoryRoot, "evals", "tasks");
 
-const GIT_IDENTITY = {
+export const GIT_IDENTITY = {
   GIT_AUTHOR_NAME: "oso eval",
   GIT_AUTHOR_EMAIL: "eval@oso.invalid",
   GIT_COMMITTER_NAME: "oso eval",
   GIT_COMMITTER_EMAIL: "eval@oso.invalid",
 };
+
+export const EVAL_TASKS = ["a", "b", "c", "d"];
 
 export type CheckRun = Readonly<{ status: number | null; output: string }>;
 

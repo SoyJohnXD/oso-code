@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { SESSION_MODEL } from "../../../evals/lib/run-task.ts";
+import { OUTCOMES, SESSION_MODEL } from "../../../evals/lib/run-task.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
+import { EVAL_TASKS } from "./task-harness.ts";
 
 const BASELINES = path.join(repositoryRoot, "evals", "baselines");
-const TASKS = ["a", "b", "c", "d"];
 const RUNS_PER_TASK = 2;
-const OUTCOMES = ["pass", "fail", "timeout", "budget", "tampered", "error"];
 
 type Baseline = Readonly<{
   sha: string;
@@ -35,11 +34,11 @@ test("the newest committed baseline is a complete 4x2 measurement named by its s
   assert.equal(baseline.model, SESSION_MODEL);
   assert.match(baseline.cli_version, /\d+\.\d+\.\d+/);
   assert.equal(baseline.partial, false);
-  assert.equal(baseline.runs.length, TASKS.length * RUNS_PER_TASK);
-  for (const task of TASKS) {
+  assert.equal(baseline.runs.length, EVAL_TASKS.length * RUNS_PER_TASK);
+  for (const task of EVAL_TASKS) {
     assert.equal(baseline.runs.filter((run) => run.task === task).length, RUNS_PER_TASK, `task ${task}`);
   }
-  for (const run of baseline.runs) assert.ok(OUTCOMES.includes(run.outcome), `${run.task}-${run.run}: ${run.outcome}`);
+  for (const run of baseline.runs) assert.ok((OUTCOMES as readonly string[]).includes(run.outcome), `${run.task}-${run.run}: ${run.outcome}`);
 });
 
 test("the newest committed baseline carries no OAuth token", () => {

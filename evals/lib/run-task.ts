@@ -5,7 +5,9 @@ import path from "node:path";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
 
-type Outcome = "pass" | "fail" | "timeout" | "budget" | "tampered" | "error";
+export const OUTCOMES = ["pass", "fail", "timeout", "budget", "tampered", "error"] as const;
+
+type Outcome = (typeof OUTCOMES)[number];
 
 type Rounds = Readonly<{ max: number; median: number }>;
 

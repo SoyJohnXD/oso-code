@@ -6,17 +6,11 @@ import path from "node:path";
 import { test } from "node:test";
 import { SESSION_MODEL } from "../../../evals/lib/run-task.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
-import { skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
-import { gradeTask } from "./task-harness.ts";
+import { skipUnlessChmodChangesFileMode, skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
+import { EVAL_TASKS, GIT_IDENTITY, gradeTask } from "./task-harness.ts";
 
 const RUNNER = path.join(repositoryRoot, "evals", "run.ts");
 const SMOKE_TASK = path.join(repositoryRoot, "evals", "tasks", "smoke");
-const GIT_IDENTITY = {
-  GIT_AUTHOR_NAME: "oso eval",
-  GIT_AUTHOR_EMAIL: "eval@oso.invalid",
-  GIT_COMMITTER_NAME: "oso eval",
-  GIT_COMMITTER_EMAIL: "eval@oso.invalid",
-};
 const SCRIPT_FIXTURES = { skip: skipUnlessKernelRunsScriptFixtures() };
 const FAKE_TOKEN = "sk-ant-oat01-fake-eval-token-never-written";
 
@@ -67,33 +61,22 @@ function tokenFile(): string {
   return file;
 }
 
-function runRunner(claudeBin: string, tokenPath: string, extraArgs: readonly string[] = []): RunnerRun {
+function launchRunner(args: readonly string[], extraEnv: Readonly<Record<string, string>>): RunnerRun {
   const outDir = path.join(scratchDir("eval-out-"), "results");
-  const run = spawnSync(
-    process.execPath,
-    ["--experimental-strip-types", RUNNER, "--runs", "1", "--max-budget-usd", "1", "--out", outDir, ...extraArgs, "smoke"],
-    {
-      cwd: repositoryRoot,
-      encoding: "utf8",
-      env: { ...process.env, OSO_EVAL_CLAUDE_BIN: claudeBin, OSO_EVAL_TOKEN_FILE: tokenPath },
-    },
-  );
+  const run = spawnSync(process.execPath, ["--experimental-strip-types", RUNNER, "--max-budget-usd", "1", "--out", outDir, ...args], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+    env: { ...process.env, ...extraEnv },
+  });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr, outDir };
 }
 
+function runRunner(claudeBin: string, tokenPath: string, extraArgs: readonly string[] = []): RunnerRun {
+  return launchRunner(["--runs", "1", ...extraArgs, "smoke"], { OSO_EVAL_CLAUDE_BIN: claudeBin, OSO_EVAL_TOKEN_FILE: tokenPath });
+}
+
 function runBaseline(repo: string, claudeBin: string, tokenPath: string): RunnerRun {
-  const outDir = path.join(scratchDir("eval-out-"), "results");
-  const run = spawnSync(process.execPath, ["--experimental-strip-types", RUNNER, "--baseline", "--max-budget-usd", "1", "--out", outDir], {
-    cwd: repositoryRoot,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      OSO_EVAL_CLAUDE_BIN: claudeBin,
-      OSO_EVAL_TOKEN_FILE: tokenPath,
-      OSO_EVAL_REPO_ROOT: repo,
-    },
-  });
-  return { status: run.status, stdout: run.stdout, stderr: run.stderr, outDir };
+  return launchRunner(["--baseline"], { OSO_EVAL_CLAUDE_BIN: claudeBin, OSO_EVAL_TOKEN_FILE: tokenPath, OSO_EVAL_REPO_ROOT: repo });
 }
 
 function throwawayRepo(dirty: boolean): string {
@@ -115,6 +98,13 @@ function onlyRunRecord(outDir: string): Record<string, unknown> {
   const results = JSON.parse(readFileSync(path.join(outDir, "results.json"), "utf8")) as { runs: Record<string, unknown>[] };
   assert.equal(results.runs.length, 1);
   return results.runs[0] as Record<string, unknown>;
+}
+
+function passingRecord(run: RunnerRun): Record<string, unknown> {
+  assert.equal(run.status, 0, run.stderr);
+  const record = onlyRunRecord(run.outDir);
+  assert.equal(record["outcome"], "pass", String(record["reason"]));
+  return record;
 }
 
 function filesUnder(root: string): string[] {
@@ -142,9 +132,7 @@ async function waitUntilGone(pid: number): Promise<boolean> {
 
 test("a run whose checks pass is graded pass with tokens summed over every model", SCRIPT_FIXTURES, () => {
   const run = runRunner(fakeClaude(happyBody()), tokenFile());
-  assert.equal(run.status, 0, run.stderr);
-  const record = onlyRunRecord(run.outDir);
-  assert.equal(record["outcome"], "pass", String(record["reason"]));
+  const record = passingRecord(run);
   assert.equal(record["turns"], 4);
   assert.equal(record["tokens"], 210);
   assert.equal(record["cost_usd"], 0.25);
@@ -165,9 +153,7 @@ test("turns are counted from the main session transcript, not the last segment's
     `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, num_turns: 1, session_id: sessionId }))});`,
   ].join("\n");
   const run = runRunner(fakeClaude(transcriptBody), tokenFile());
-  assert.equal(run.status, 0, run.stderr);
-  const record = onlyRunRecord(run.outDir);
-  assert.equal(record["outcome"], "pass", String(record["reason"]));
+  const record = passingRecord(run);
   assert.equal(record["turns"], 3);
 });
 
@@ -207,6 +193,18 @@ test("a missing token file fails with a clear error and counts no run", SCRIPT_F
   assert.equal(existsSync(path.join(run.outDir, "results.json")), false);
 });
 
+test("a token file readable by group or others is refused and counts no run", { skip: skipUnlessChmodChangesFileMode() }, () => {
+  const sentinel = path.join(scratchDir("fake-launch-"), "launched");
+  const loose = tokenFile();
+  chmodSync(loose, 0o644);
+  const run = runRunner(fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`), loose);
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, new RegExp(`${loose.replaceAll("/", "\\/")}.*chmod 600`));
+  assert.ok(!run.stderr.includes(FAKE_TOKEN));
+  assert.equal(existsSync(sentinel), false, "a run was launched with a loose token file");
+  assert.equal(existsSync(path.join(run.outDir, "results.json")), false);
+});
+
 test("the token never appears in anything the runner wrote", SCRIPT_FIXTURES, () => {
   const run = runRunner(fakeClaude(happyBody()), tokenFile());
   assert.equal(run.status, 0, run.stderr);
@@ -241,8 +239,8 @@ test("--baseline on a clean tree writes a baseline file for every task but smoke
   assert.equal(baseline["sha"], sha);
   assert.equal(baseline["partial"], false);
   const runs = baseline["runs"] as { task: string }[];
-  assert.equal(runs.length, 8);
-  assert.deepEqual([...new Set(runs.map((record) => record.task))].sort(), ["a", "b", "c", "d"]);
+  assert.equal(runs.length, EVAL_TASKS.length * 2);
+  assert.deepEqual([...new Set(runs.map((record) => record.task))].sort(), [...EVAL_TASKS].sort());
   assert.ok(!readFileSync(path.join(baselineDir, files[0]!), "utf8").includes(FAKE_TOKEN));
 });
 
