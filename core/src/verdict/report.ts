@@ -1,6 +1,6 @@
 import { RECORDED_VERDICTS, type RecordedVerdict } from "./grammar.ts";
 import { jsonObjectOf } from "../state/store.ts";
-import { LAUNCH_RISKS, type LaunchRecord, type LaunchRisk } from "./launch.ts";
+import { type ApplierDoneRecord, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
@@ -33,6 +33,24 @@ export type ApplierRow = Readonly<{
   first_fail_rate_percent: number;
   rounds_per_slice: RoundsSummary | null;
 }>;
+
+export type RouteRow = Readonly<{
+  route: LaunchRoute;
+  launches: number;
+  slices: number;
+  first_fail_slices: number;
+  first_fail_rate_percent: number | null;
+}>;
+
+export type PendingLaunch = Readonly<{
+  slice: string;
+  route: LaunchRoute;
+  child: string | null;
+  model: string;
+  time: string;
+}>;
+
+export type LaunchesRead = Readonly<{ log: LaunchLog; pendingSince: string | null }>;
 
 export type ActiveSlice = Readonly<{
   slice: string;
@@ -70,6 +88,8 @@ export type VerdictMetrics = Readonly<{
   recheck_closed_slices: number;
   verdicts_by_model: readonly ModelVerdicts[];
   applier_models: readonly ApplierRow[];
+  launches_by_route: readonly RouteRow[];
+  pending_launches: readonly PendingLaunch[];
   malformed: number;
   skipped_lines: number;
   unreceipted_greens: Readonly<{ count: number }> | Readonly<{ omitted: string }>;
@@ -79,7 +99,7 @@ export function verdictMetrics(
   log: VerdictLog,
   greensRead: GreensRead,
   armedSlice: string | null,
-  launches: readonly LaunchRecord[],
+  launchesRead: LaunchesRead,
 ): VerdictMetrics {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming
@@ -92,6 +112,8 @@ export function verdictMetrics(
   const batched = classMetrics(armed.filter((outcome) => outcome.batched));
   const solo = classMetrics(armed.filter((outcome) => !outcome.batched));
   const escapes = escapesOf(armed, greensRead);
+  const launches = launchesRead.log.filter((entry) => entry.kind === "launch");
+  const applierOutcomes = applierOutcomesOf(everyArming, armMarkers, launches);
   return {
     active_slice: activeSliceOf(log.entries, armedSlice),
     wave_slices: waveSlicesOf(log.entries, armMarkers, armedSlice),
@@ -107,7 +129,9 @@ export function verdictMetrics(
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
     recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
-    applier_models: applierRowsOf(applierOutcomesOf(everyArming, armMarkers, launches)),
+    applier_models: applierRowsOf(applierOutcomes),
+    launches_by_route: routeRowsOf(launches, applierOutcomes),
+    pending_launches: pendingLaunchesOf(launchesRead),
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens:
@@ -142,6 +166,8 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
+    ["launches by route", metrics.launches_by_route.map(routeRowText)],
+    ["pending launches", pendingLaunchesText(metrics.pending_launches)],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
@@ -319,6 +345,7 @@ function zeroCounts(): Record<RecordedVerdict, number> {
 type ApplierOutcome = Readonly<{
   risk: LaunchRisk | null;
   model: string | null;
+  route: LaunchRoute | null;
   verdict: RecordedVerdict;
   rounds: number;
 }>;
@@ -333,7 +360,15 @@ function applierOutcomesOf(
     const first = rounds[0];
     if (first === undefined) return [];
     const launch = launchOfFirstVerdict(launches, armMarkers[index]!, first);
-    return [{ risk: launch?.risk ?? null, model: launch?.model ?? null, verdict: first.verdict, rounds: rounds.length }];
+    return [
+      {
+        risk: launch?.risk ?? null,
+        model: launch?.model ?? null,
+        route: launch?.route ?? null,
+        verdict: first.verdict,
+        rounds: rounds.length,
+      },
+    ];
   });
 }
 
@@ -374,6 +409,43 @@ function applierRowOf({ risk, model, verdicts, rounds }: ApplierGroup): ApplierR
     first_fail_rate_percent: oneDecimal((firstFails * 100) / verdicts.length),
     rounds_per_slice: roundsSummary(rounds),
   };
+}
+
+function routeRowsOf(launches: readonly LaunchRecord[], outcomes: readonly ApplierOutcome[]): RouteRow[] {
+  return LAUNCH_ROUTES.map((route) => {
+    const verdicts = outcomes.filter((outcome) => outcome.route === route).map((outcome) => outcome.verdict);
+    const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
+    return {
+      route,
+      launches: launches.filter((launch) => launch.route === route).length,
+      slices: verdicts.length,
+      first_fail_slices: firstFails,
+      first_fail_rate_percent: verdicts.length === 0 ? null : oneDecimal((firstFails * 100) / verdicts.length),
+    };
+  });
+}
+
+function pendingLaunchesOf({ log, pendingSince }: LaunchesRead): PendingLaunch[] {
+  const sinceTime = pendingSince === null ? Number.NEGATIVE_INFINITY : Date.parse(pendingSince);
+  const unread: LaunchRecord[] = [];
+  for (const entry of log) {
+    if (entry.kind === "launch") {
+      if (entry.route !== "inline" && Date.parse(entry.time) >= sinceTime) unread.push(entry);
+      continue;
+    }
+    const closed = launchClosedBy(unread, entry);
+    if (closed !== undefined) unread.splice(unread.indexOf(closed), 1);
+  }
+  return unread.map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
+}
+
+function launchClosedBy(unread: readonly LaunchRecord[], read: ApplierDoneRecord): LaunchRecord | undefined {
+  const readable = unread.filter(
+    (launch) =>
+      launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change),
+  );
+  const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
+  return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
 }
 
 function bandRank(risk: LaunchRisk | null): number {
@@ -437,6 +509,20 @@ function applierRowsText(rows: readonly ApplierRow[]): string[] {
     const rate = `${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices})`;
     const rounds = row.rounds_per_slice;
     return `${applier}: ${rate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
+  });
+}
+
+function routeRowText(row: RouteRow): string {
+  const launches = `${row.route}: ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`;
+  if (row.first_fail_rate_percent === null) return `${launches}, no first verdict`;
+  return `${launches}, ${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices} slices)`;
+}
+
+function pendingLaunchesText(pending: readonly PendingLaunch[]): string[] {
+  if (pending.length === 0) return ["none"];
+  return pending.map(({ slice, route, child, model, time }) => {
+    const childText = child === null ? "no child id" : `child ${child}`;
+    return `${slice}: ${route}, ${childText}, ${model}, launched ${time}`;
   });
 }
 

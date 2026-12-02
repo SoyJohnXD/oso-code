@@ -10,7 +10,8 @@ import { CLI_SUBJECT, linesOf, osoInSession } from "../support/state-cli.ts";
 const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const LAUNCHES_LOG = `${REPOSITORY_RUNS_DIR}/launches.jsonl`;
 const SESSION = "ses-applier";
-const APPLIER_USAGE_LINE = "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>\n";
+const APPLIER_USAGE_LINE =
+  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n";
 
 function oso(sandbox: StateSandbox, ...args: string[]) {
   return osoInSession(sandbox, SESSION, ...args);
@@ -55,8 +56,8 @@ describe("oso-state applier-launch", () => {
       assert.equal(applierLaunch(sandbox, "s2", "sonnet", "default", "none").exit, 0);
       const launches = linesOf(sandbox, LAUNCHES_LOG).map(({ time, ...named }) => named);
       assert.deepEqual(launches, [
-        { kind: "launch", slice: "s1", model: "haiku", effort: "low", risk: "low", change: "alpha", session: null },
-        { kind: "launch", slice: "s2", model: "sonnet", effort: "default", risk: "none", change: "alpha", session: null },
+        { kind: "launch", slice: "s1", model: "haiku", effort: "low", risk: "low", change: "alpha", session: null, route: "fresh", child: null },
+        { kind: "launch", slice: "s2", model: "sonnet", effort: "default", risk: "none", change: "alpha", session: null, route: "fresh", child: null },
       ]);
     });
   });
@@ -67,7 +68,7 @@ describe("oso-state applier-launch", () => {
       assert.equal(oso(sandbox, "applier-launch", "s1", "haiku", "low", "low").exit, 0);
       const launches = linesOf(sandbox, LAUNCHES_LOG).map(({ time, ...named }) => named);
       assert.deepEqual(launches, [
-        { kind: "launch", slice: "s1", model: "haiku", effort: "low", risk: "low", change: "alpha", session: SESSION },
+        { kind: "launch", slice: "s1", model: "haiku", effort: "low", risk: "low", change: "alpha", session: SESSION, route: "fresh", child: null },
       ]);
     });
   });
@@ -80,7 +81,7 @@ describe("oso-state applier-launch", () => {
         ["s1", "haiku", "low", "medium"],
         ["s1", "haiku", "huge", "low"],
         ["s:1", "haiku", "low", "low"],
-        ["s1", "haiku", "low", "low", "extra"],
+        ["s1", "haiku", "low", "low", "fresh", "agent-1", "extra"],
       ];
       for (const args of malformed) {
         const refused = applierLaunch(sandbox, ...args);
