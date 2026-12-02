@@ -152,6 +152,25 @@ test("a run whose checks pass is graded pass with tokens summed over every model
   assert.match(run.stdout, /smoke\s+1\s+pass/);
 });
 
+test("turns are counted from the main session transcript, not the last segment's num_turns", SCRIPT_FIXTURES, () => {
+  const sessionId = "eval-session";
+  const transcriptBody = [
+    'import { mkdirSync } from "node:fs";',
+    'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    `mkdirSync(\`\${project}/${sessionId}/subagents\`, { recursive: true });`,
+    "const line = (type, id) => JSON.stringify({ type, message: { id } });",
+    `writeFileSync(\`\${project}/${sessionId}.jsonl\`, [line("user"), line("assistant", "m1"), line("assistant", "m1"), line("assistant", "m2"), line("assistant", "m3")].join("\\n") + "\\n");`,
+    `writeFileSync(\`\${project}/${sessionId}/subagents/agent-1.jsonl\`, line("assistant", "s1") + "\\n");`,
+    'writeFileSync("greeting.txt", "hello from a subagent\\n");',
+    `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, num_turns: 1, session_id: sessionId }))});`,
+  ].join("\n");
+  const run = runRunner(fakeClaude(transcriptBody), tokenFile());
+  assert.equal(run.status, 0, run.stderr);
+  const record = onlyRunRecord(run.outDir);
+  assert.equal(record["outcome"], "pass", String(record["reason"]));
+  assert.equal(record["turns"], 3);
+});
+
 test("a run that edits a check file is graded tampered and the check is restored", SCRIPT_FIXTURES, () => {
   const tamper = 'writeFileSync("checks/check.ts", "process.exit(0);\\n");';
   const run = runRunner(fakeClaude(`${tamper}\n${happyBody()}`), tokenFile());

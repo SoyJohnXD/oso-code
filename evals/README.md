@@ -1,12 +1,14 @@
 # Task evals
 
-The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, tokens, cost and rounds, beside the outcome.
+The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, tokens, cost and rounds, beside the outcome. Turns are the assistant messages of the main session transcript; subagent turns are left out.
 
 The suite is four tasks (`a`, `b`, `c`, `d`) at two runs each, sequential. The `smoke` task is a runner smoke check and is left out of the baseline.
 
 ## Token
 
 Create the token once with `claude setup-token` and save it as `~/.config/oso-code/eval-token`, mode 600. To use another file, set `OSO_EVAL_TOKEN_FILE`. The token is never written to a results file or to the output.
+
+When `claude` on your `PATH` is a version-manager shim (mise, asdf), point `OSO_EVAL_CLAUDE_BIN` at the real binary: each run has its own `HOME`, and a shim would install the CLI again inside it.
 
 ## Measure a baseline
 

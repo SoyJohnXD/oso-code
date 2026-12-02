@@ -45,6 +45,7 @@ type ClaudeResult = Readonly<{
   is_error?: boolean;
   result?: string;
   num_turns?: number;
+  session_id?: string;
   total_cost_usd?: number;
   modelUsage?: Record<string, ModelUsage>;
 }>;
@@ -71,7 +72,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       run: taskRun.run,
       ...grade,
       wall_ms: wallMs,
-      turns: result?.num_turns ?? null,
+      turns: turnsFromTranscript(sandbox.configDir, result),
       tokens: tokensOverEveryModel(result),
       cost_usd: result?.total_cost_usd ?? null,
       rounds: roundsFromStateReport(sandbox, settings.repoRoot),
@@ -251,6 +252,27 @@ function tokensOverEveryModel(result: ClaudeResult | null): number | null {
       (usage.cacheCreationInputTokens ?? 0),
     0,
   );
+}
+
+function turnsFromTranscript(configDir: string, result: ClaudeResult | null): number | null {
+  const projects = path.join(configDir, "projects");
+  if (result?.session_id !== undefined && existsSync(projects)) {
+    for (const project of readdirSync(projects)) {
+      const transcript = path.join(projects, project, `${result.session_id}.jsonl`);
+      if (existsSync(transcript)) return countAssistantMessages(readFileSync(transcript, "utf8"));
+    }
+  }
+  return result?.num_turns ?? null;
+}
+
+function countAssistantMessages(transcript: string): number {
+  const ids = new Set<string>();
+  for (const line of transcript.split("\n")) {
+    if (line.trim() === "") continue;
+    const entry = JSON.parse(line) as { type?: string; message?: { id?: string } };
+    if (entry.type === "assistant" && entry.message?.id !== undefined) ids.add(entry.message.id);
+  }
+  return ids.size;
 }
 
 function roundsFromStateReport(sandbox: Sandbox, repoRoot: string): Rounds | null {
