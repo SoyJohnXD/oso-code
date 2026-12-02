@@ -22,8 +22,10 @@ import {
   appendLaunchToken,
   appendWave,
   launchTokenRefusal,
+  MEMBER_PLACES,
   newestWave,
   newestWaveNamed,
+  placementRefusal,
   readWaveLog,
   SLICE_RISKS,
   type WaveSlice,
@@ -51,7 +53,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
-       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]
+       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> recheck [slice]
@@ -84,17 +86,23 @@ mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
 takes the id of one of the wave's slices instead.
 
-wave start records a wave's slices with their risk and arms each of them, so its
-rounds are counted per slice. launch-token registers the slices one verifier
-launch covers and is refused for an id outside the wave, a batch of more than 3
-slices or a batch holding a high-risk slice. gate records the verdict of a
-started wave's scripted integration gate with the check that failed, or none
-when it passed, and logs a failing one as an integration red.
+wave start records a wave's slices with their risk, place and planned files,
+and the main checkout's HEAD as the wave start, and arms each slice, so its
+rounds are counted per slice. A member is <slice>=<low|high>, a worktree member
+with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is
+refused when two main members plan the same file outside the --generated
+pathspecs, or a main member plans a package.json or a lockfile. launch-token
+registers the slices one verifier launch covers and is refused for an id outside
+the wave, a batch of more than 3 slices or a batch holding a high-risk slice.
+gate records the verdict of a started wave's scripted integration gate with the
+check that failed, or none when it passed, and logs a failing one as an
+integration red.
 
 recheck runs the recheck commands of the armed slice's newest fail verdict in
-that slice's worktree and records a recheck-pass only when every one exits 0;
-it is refused when a finding carries no recheck, and inside a started wave it
-takes the id of one of the wave's slices.
+the main checkout, or in its worktree for a worktree member of a started wave,
+and records a recheck-pass only when every one exits 0; it is refused when a
+finding carries no recheck, and inside a started wave it takes the id of one of
+the wave's slices.
 
 integrate merges each branch oso/<change>/<slice> of a started wave into the
 main checkout in the recorded order, then removes their worktrees and deletes
@@ -303,26 +311,25 @@ function runMark(sessionId: string, remaining: readonly string[]): number {
   const mark = SLICE_MARKS.find((value) => value === word);
   if (mark === undefined) throw new RefusedError("mark", `${word} is not one of ${SLICE_MARKS.join(", ")}`);
   const stateFile = store.stateFileFor(process.cwd());
-  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, `mark ${mark}`, waveSlice);
+  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : memberOfArmedWave(stateFile, `mark ${mark}`, waveSlice).slice;
   if (slice === null) throw new RefusedError(`mark ${mark}`, "no slice is armed");
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   appendMarker(verdictsFileFor(stateFile), { kind: mark, slice, session: sessionId, change });
   return 0;
 }
 
-function sliceOfArmedWave(stateFile: string, verb: string, slice: string): string {
-  const wave = newestWave(readWaveLog(wavesFileFor(stateFile)));
-  if (wave === undefined || !wave.slices.some((member) => member.slice === slice)) {
-    throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
-  }
-  return slice;
+function memberOfArmedWave(stateFile: string, verb: string, slice: string): WaveSlice {
+  const member = newestWave(readWaveLog(wavesFileFor(stateFile)))?.slices.find((candidate) => candidate.slice === slice);
+  if (member === undefined) throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
+  return member;
 }
 
 function runRecheck(sessionId: string, remaining: readonly string[]): number {
   if (remaining.length > 1) throw new UsageError();
   const [waveSlice] = remaining;
   const stateFile = store.stateFileFor(process.cwd());
-  const slice = waveSlice === undefined ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, "recheck", waveSlice);
+  const member = waveSlice === undefined ? undefined : memberOfArmedWave(stateFile, "recheck", waveSlice);
+  const slice = member?.slice ?? activeSliceIn(stateFile);
   if (slice === null) throw new RefusedError("recheck", "no slice is armed");
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   const outcome = recheckSlice({
@@ -331,7 +338,7 @@ function runRecheck(sessionId: string, remaining: readonly string[]): number {
     session: sessionId,
     change,
     slice,
-    inWave: waveSlice !== undefined,
+    place: member?.place ?? "main",
   });
   if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
   if (outcome.kind === "failed") {
@@ -383,9 +390,9 @@ function integrateFlagsOf(flags: readonly string[]): Readonly<{ generated: reado
 }
 
 function runWave(sessionId: string, remaining: readonly string[]): number {
-  const [subverb, wave, ...pairs] = remaining;
+  const [subverb, wave, ...rest] = remaining;
   if (subverb !== "start" || wave === undefined) throw new UsageError();
-  const start = waveStartOf(wave, pairs);
+  const start = waveStartOf(wave, waveStartArgumentsOf(rest));
   if ("refusal" in start) throw new RefusedError("wave start", start.refusal);
   const { members } = start;
   const stateFile = store.stateFileFor(process.cwd());
@@ -403,22 +410,58 @@ function runWave(sessionId: string, remaining: readonly string[]): number {
   });
 }
 
-function slicePairOf(pair: string): WaveSlice | undefined {
-  const eq = pair.lastIndexOf("=");
-  const slice = pair.slice(0, eq);
-  const risk = SLICE_RISKS.find((value) => value === pair.slice(eq + 1));
-  return eq < 1 || risk === undefined || !isSliceId(slice) ? undefined : { slice, risk };
+type WaveStartArguments = Readonly<{ generated: readonly string[]; pairs: readonly string[] }>;
+
+function waveStartArgumentsOf(rest: readonly string[]): WaveStartArguments {
+  const generated: string[] = [];
+  const pairs: string[] = [];
+  for (let index = 0; index < rest.length; index += 1) {
+    const argument = rest[index]!;
+    if (!argument.startsWith("--")) {
+      pairs.push(argument);
+      continue;
+    }
+    const pathspec = rest[index + 1];
+    if (argument !== "--generated" || pathspec === undefined) throw new UsageError();
+    generated.push(pathspec);
+    index += 1;
+  }
+  return { generated, pairs };
 }
 
-function waveStartOf(wave: string, pairs: readonly string[]): Readonly<{ members: readonly WaveSlice[] }> | Readonly<{ refusal: string }> {
+const WAVE_MEMBER_SHAPE = "<slice>=<low|high>[@<main|worktree>[:<file>,...]]";
+
+function waveStartOf(wave: string, { generated, pairs }: WaveStartArguments): Readonly<{ members: readonly WaveSlice[] }> | Readonly<{ refusal: string }> {
   if (!store.isNameToken(wave)) return { refusal: `${wave} is not a wave name` };
-  if (pairs.length === 0) return { refusal: "a wave lists at least one <slice>=<low|high>" };
-  const parsed = pairs.map(slicePairOf);
+  if (pairs.length === 0) return { refusal: `a wave lists at least one ${WAVE_MEMBER_SHAPE}` };
+  const parsed = pairs.map(waveMemberOf);
   const malformed = pairs[parsed.indexOf(undefined)];
-  if (malformed !== undefined) return { refusal: `${malformed} is not <slice>=<low|high>` };
+  if (malformed !== undefined) return { refusal: `${malformed} is not ${WAVE_MEMBER_SHAPE}` };
   const members = parsed.flatMap((member) => member ?? []);
   const repeated = members.find(({ slice }, index) => members.findIndex((other) => other.slice === slice) !== index);
-  return repeated === undefined ? { members } : { refusal: `slice ${repeated.slice} is listed twice` };
+  if (repeated !== undefined) return { refusal: `slice ${repeated.slice} is listed twice` };
+  const refusal = placementRefusal(members, generated);
+  return refusal === undefined ? { members } : { refusal };
+}
+
+function waveMemberOf(pair: string): WaveSlice | undefined {
+  const [riskPair = "", placement] = pair.split(/@(.*)/s);
+  const eq = riskPair.lastIndexOf("=");
+  const slice = riskPair.slice(0, eq);
+  const risk = SLICE_RISKS.find((value) => value === riskPair.slice(eq + 1));
+  if (eq < 1 || risk === undefined || !isSliceId(slice)) return undefined;
+  if (placement === undefined) return { slice, risk, place: "worktree", files: [] };
+  const placed = memberPlacementOf(placement);
+  return placed === undefined ? undefined : { slice, risk, ...placed };
+}
+
+function memberPlacementOf(placement: string): Pick<WaveSlice, "place" | "files"> | undefined {
+  const [word, fileList] = placement.split(/:(.*)/s);
+  const place = MEMBER_PLACES.find((value) => value === word);
+  if (place === undefined) return undefined;
+  if (fileList === undefined) return { place, files: [] };
+  const files = fileList.split(",");
+  return files.includes("") ? undefined : { place, files: files.map((file) => path.posix.normalize(file)) };
 }
 
 function runLaunchToken(sessionId: string, remaining: readonly string[]): number {

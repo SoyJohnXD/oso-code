@@ -6,7 +6,11 @@ export const SLICE_RISKS = ["low", "high"] as const;
 
 export type SliceRisk = (typeof SLICE_RISKS)[number];
 
-export type WaveSlice = Readonly<{ slice: string; risk: SliceRisk }>;
+export const MEMBER_PLACES = ["main", "worktree"] as const;
+
+export type MemberPlace = (typeof MEMBER_PLACES)[number];
+
+export type WaveSlice = Readonly<{ slice: string; risk: SliceRisk; place: MemberPlace; files: readonly string[] }>;
 
 export type WaveRecord = Readonly<{
   kind: "wave";
@@ -70,6 +74,43 @@ export function newestWave(log: WaveLog): WaveRecord | undefined {
   return log.waves.at(-1);
 }
 
+export function placementRefusal(members: readonly WaveSlice[], generated: readonly string[]): string | undefined {
+  const mainMembers = members.filter((member) => member.place === "main");
+  for (const { slice, files } of mainMembers) {
+    const manifest = files.find((file) => WORKTREE_ONLY_FILES.includes(path.posix.basename(file)));
+    if (manifest !== undefined) return `slice ${slice} is placed main and plans ${manifest}, which only a worktree member may touch`;
+  }
+  const sources = mainMembers.map(({ slice, files }) => ({ slice, files: files.filter((file) => !isGeneratedOutput(file, generated)) }));
+  for (const [index, first] of sources.entries()) {
+    for (const second of sources.slice(index + 1)) {
+      const shared = first.files.find((file) => second.files.includes(file));
+      if (shared !== undefined) return `slices ${first.slice} and ${second.slice} are both placed main and both plan ${shared}`;
+    }
+  }
+  return undefined;
+}
+
+const WORKTREE_ONLY_FILES: readonly string[] = [
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb",
+];
+
+function isGeneratedOutput(file: string, generated: readonly string[]): boolean {
+  return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
+}
+
+function wildcardPatternOf(pathspec: string): RegExp {
+  const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
+  return new RegExp(`^${source}$`);
+}
+
+const WILDCARDS: Readonly<Record<string, string>> = { "*": ".*", "?": "." };
+
 export function launchTokenRefusal(log: WaveLog, wave: WaveRecord, token: string, slices: readonly string[]): string | undefined {
   if (slices.length === 0) return "a token lists at least one slice";
   if (log.tokens.some((registered) => registered.wave === wave.wave && registered.token === token)) {
@@ -103,9 +144,12 @@ function isNullableText(value: unknown): value is string | null | undefined {
 
 function recordedWaveSliceOf(member: unknown): WaveSlice | undefined {
   if (typeof member !== "object" || member === null) return undefined;
-  const { slice, risk } = member as Record<string, unknown>;
-  const known = SLICE_RISKS.find((value) => value === risk);
-  return typeof slice === "string" && known !== undefined ? { slice, risk: known } : undefined;
+  const { slice, risk, place = "worktree", files = [] } = member as Record<string, unknown>;
+  const knownRisk = SLICE_RISKS.find((value) => value === risk);
+  const knownPlace = MEMBER_PLACES.find((value) => value === place);
+  if (typeof slice !== "string" || knownRisk === undefined || knownPlace === undefined) return undefined;
+  if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) return undefined;
+  return { slice, risk: knownRisk, place: knownPlace, files };
 }
 
 function tokenOf(fields: Record<string, unknown>): LaunchToken | undefined {

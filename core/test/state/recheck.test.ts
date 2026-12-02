@@ -174,6 +174,32 @@ describe("oso-state recheck closes a fail only by running the judge's own rechec
     });
   });
 
+  test("a main wave member's rechecks run in the main checkout, where no worktree holds its branch", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const repository = repositoryIn(sandbox);
+      writeFileSync(path.join(repository.directory, "fixed.txt"), "");
+      const wave = JSON.stringify({
+        kind: "wave",
+        wave: "wave-1",
+        slices: [{ slice: "s1", risk: "low", place: "main", files: ["a.ts"] }],
+        session: SESSION,
+        change: "alpha",
+        time: "2026-09-01T09:59:00Z",
+      });
+      sandbox.seed({
+        [repository.stateFile]: WAVE_STATE,
+        [repository.wavesFile]: `${wave}\n`,
+        [repository.verdictsFile]: jsonLines([armMarker("s1", "wave-1"), failRecord("s1", 1, [FIXED], ["true"])]),
+      });
+      const rechecked = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "recheck", "s1"], { cwd: repository.directory });
+      assert.equal(rechecked.exit, 0, rechecked.stderr);
+      assert.deepEqual(
+        recheckPassesIn(sandbox, repository).map(({ slice, verdict_attempt }) => ({ slice, verdict_attempt })),
+        [{ slice: "s1", verdict_attempt: 1 }],
+      );
+    });
+  });
+
   test("report counts the slice a recheck-pass closed", () => {
     withStateSandbox("workspace", (sandbox) => {
       const repository = repositoryIn(sandbox);

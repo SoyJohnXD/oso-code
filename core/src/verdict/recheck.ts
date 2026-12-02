@@ -8,6 +8,7 @@ import {
   type VerdictRecord,
   verifierRecordsSinceArm,
 } from "./record.ts";
+import type { MemberPlace } from "./wave.ts";
 import { type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
 
 export type RecheckRequest = Readonly<{
@@ -16,7 +17,7 @@ export type RecheckRequest = Readonly<{
   session: string;
   change: string | null;
   slice: string;
-  inWave: boolean;
+  place: MemberPlace;
 }>;
 
 export type RecheckOutcome =
@@ -32,9 +33,9 @@ export function recheckSlice(request: RecheckRequest): RecheckOutcome {
   const { verdictsFile, session, change, slice } = request;
   const plan = recheckPlanOf(slice, verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, slice).at(-1));
   if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
-  const worktree = worktreeOf(request);
-  if (typeof worktree !== "string") return { kind: "refused", reason: worktree.refusal };
-  const failures = plan.commands.flatMap((command) => commandFailureOf(command, worktree, "discarded") ?? []);
+  const checkout = checkoutOf(request);
+  if (typeof checkout !== "string") return { kind: "refused", reason: checkout.refusal };
+  const failures = plan.commands.flatMap((command) => commandFailureOf(command, checkout, "discarded") ?? []);
   if (failures.length > 0) return { kind: "failed", failures };
   const pass = (): RecheckPass => ({ kind: RECHECK_PASS, slice, session, change, verdict_attempt: plan.attempt, time: isoTimestamp() });
   if (!appendJsonLine(verdictsFile, session, pass)) {
@@ -58,11 +59,11 @@ function recheckPlanOf(slice: string, newest: VerdictRecord | undefined): Rechec
   return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
 }
 
-function worktreeOf({ cwd, slice, inWave }: RecheckRequest): string | Refusal {
+function checkoutOf({ cwd, slice, place }: RecheckRequest): string | Refusal {
   const listing = worktreeListingIn(cwd);
   if ("failure" in listing) return { refusal: listing.failure };
   const { worktrees } = listing;
-  if (!inWave) return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
+  if (place === "main") return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
   const holding = worktrees.filter((worktree) => holdsTheSliceBranch(worktree, slice));
   if (holding.length === 1) return holding[0]!.path;
   return { refusal: `${holding.length} worktrees of this repository hold a branch oso/<change>/${slice}, and exactly one must` };

@@ -41,7 +41,7 @@ const APPLIER_PARAGRAPH =
   "argument list is refused with this usage.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
-  "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
+  "       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
   "       oso-state --session <id> recheck [slice]\n" +
@@ -56,16 +56,22 @@ const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +
   "takes the id of one of the wave's slices instead.\n" +
-  "\nwave start records a wave's slices with their risk and arms each of them, so its\n" +
-  "rounds are counted per slice. launch-token registers the slices one verifier\n" +
-  "launch covers and is refused for an id outside the wave, a batch of more than 3\n" +
-  "slices or a batch holding a high-risk slice. gate records the verdict of a\n" +
-  "started wave's scripted integration gate with the check that failed, or none\n" +
-  "when it passed, and logs a failing one as an integration red.\n" +
+  "\nwave start records a wave's slices with their risk, place and planned files,\n" +
+  "and the main checkout's HEAD as the wave start, and arms each slice, so its\n" +
+  "rounds are counted per slice. A member is <slice>=<low|high>, a worktree member\n" +
+  "with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is\n" +
+  "refused when two main members plan the same file outside the --generated\n" +
+  "pathspecs, or a main member plans a package.json or a lockfile. launch-token\n" +
+  "registers the slices one verifier launch covers and is refused for an id outside\n" +
+  "the wave, a batch of more than 3 slices or a batch holding a high-risk slice.\n" +
+  "gate records the verdict of a started wave's scripted integration gate with the\n" +
+  "check that failed, or none when it passed, and logs a failing one as an\n" +
+  "integration red.\n" +
   "\nrecheck runs the recheck commands of the armed slice's newest fail verdict in\n" +
-  "that slice's worktree and records a recheck-pass only when every one exits 0;\n" +
-  "it is refused when a finding carries no recheck, and inside a started wave it\n" +
-  "takes the id of one of the wave's slices.\n" +
+  "the main checkout, or in its worktree for a worktree member of a started wave,\n" +
+  "and records a recheck-pass only when every one exits 0; it is refused when a\n" +
+  "finding carries no recheck, and inside a started wave it takes the id of one of\n" +
+  "the wave's slices.\n" +
   "\nintegrate merges each branch oso/<change>/<slice> of a started wave into the\n" +
   "main checkout in the recorded order, then removes their worktrees and deletes\n" +
   "their branches without forcing either. It refuses before merging anything when\n" +

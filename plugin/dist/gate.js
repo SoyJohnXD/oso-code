@@ -1220,6 +1220,7 @@ function isTextOrNull(value) {
 // core/src/verdict/wave.ts
 import path5 from "node:path";
 var SLICE_RISKS = ["low", "high"];
+var MEMBER_PLACES = ["main", "worktree"];
 function isBatchSize(sliceCount) {
   return sliceCount >= 2;
 }
@@ -1250,9 +1251,12 @@ function isNullableText(value) {
 }
 function recordedWaveSliceOf(member) {
   if (typeof member !== "object" || member === null) return void 0;
-  const { slice, risk } = member;
-  const known = SLICE_RISKS.find((value) => value === risk);
-  return typeof slice === "string" && known !== void 0 ? { slice, risk: known } : void 0;
+  const { slice, risk, place = "worktree", files = [] } = member;
+  const knownRisk = SLICE_RISKS.find((value) => value === risk);
+  const knownPlace = MEMBER_PLACES.find((value) => value === place);
+  if (typeof slice !== "string" || knownRisk === void 0 || knownPlace === void 0) return void 0;
+  if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) return void 0;
+  return { slice, risk: knownRisk, place: knownPlace, files };
 }
 function tokenOf(fields) {
   const { kind, wave, token, slices, session, time } = fields;

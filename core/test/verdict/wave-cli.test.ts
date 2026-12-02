@@ -50,9 +50,9 @@ describe("oso-state wave start", () => {
         kind: "wave",
         wave: "wave-1",
         slices: [
-          { slice: "s1", risk: "low" },
-          { slice: "s2", risk: "high" },
-          { slice: "s3", risk: "low" },
+          { slice: "s1", risk: "low", place: "worktree", files: [] },
+          { slice: "s2", risk: "high", place: "worktree", files: [] },
+          { slice: "s3", risk: "low", place: "worktree", files: [] },
         ],
         session: SESSION,
         change: "alpha",
@@ -109,15 +109,117 @@ describe("oso-state wave start", () => {
       assert.match(none.stderr, /wave start refused: /);
       const badRisk = startWave(sandbox, "s1=medium");
       assert.equal(badRisk.exit, 1);
-      assert.equal(badRisk.stderr, "oso-state: wave start refused: s1=medium is not <slice>=<low|high>\n");
+      assert.equal(badRisk.stderr, "oso-state: wave start refused: s1=medium is not <slice>=<low|high>[@<main|worktree>[:<file>,...]]\n");
       const colon = startWave(sandbox, "s:1=low");
       assert.equal(colon.exit, 1);
-      assert.equal(colon.stderr, "oso-state: wave start refused: s:1=low is not <slice>=<low|high>\n");
+      assert.equal(colon.stderr, "oso-state: wave start refused: s:1=low is not <slice>=<low|high>[@<main|worktree>[:<file>,...]]\n");
       const repeated = startWave(sandbox, "s1=low", "s1=high");
       assert.equal(repeated.exit, 1);
       assert.equal(repeated.stderr, "oso-state: wave start refused: slice s1 is listed twice\n");
       assert.deepEqual(sandbox.read(WAVES_LOG), { kind: "absent" });
       assert.deepEqual(sandbox.read(VERDICTS_LOG), { kind: "absent" });
+    });
+  });
+});
+
+describe("oso-state wave start places each member in the main checkout or a worktree", () => {
+  test("records each member's place and planned files with the main checkout's HEAD as the wave start, and reads them back", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const repository = sandbox.seedGitRepository("project");
+      const started = sandbox.run(
+        CLI_SUBJECT,
+        ["--session", SESSION, "wave", "start", "wave-1", "s1=high@main:core/src/a.ts,core/src/b.ts", "s2=low@worktree:core/src/c.ts"],
+        { cwd: repository },
+      );
+      assert.equal(started.exit, 0, started.stderr);
+      const [wave] = readWaveLog(path.join(sandbox.home, repositoryWavesFile(repository))).waves;
+      assert.deepEqual(wave?.slices, [
+        { slice: "s1", risk: "high", place: "main", files: ["core/src/a.ts", "core/src/b.ts"] },
+        { slice: "s2", risk: "low", place: "worktree", files: ["core/src/c.ts"] },
+      ]);
+      assert.equal(wave?.start, gitIn(repository, "rev-parse", "HEAD"));
+    });
+  });
+
+  test("arms a width-1 wave of one main member as a wave", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [STATE_FILE]: "mode=plan\nactive_slice=wave-1\nverify_green=false\nauto_change=alpha\n" });
+      const started = startWave(sandbox, "s1=low@main:core/src/a.ts");
+      assert.equal(started.exit, 0, started.stderr);
+      assert.deepEqual(
+        linesOf(sandbox, WAVES_LOG).map((entry) => entry["slices"]),
+        [[{ slice: "s1", risk: "low", place: "main", files: ["core/src/a.ts"] }]],
+      );
+      assert.deepEqual(
+        linesOf(sandbox, VERDICTS_LOG).map(({ kind, slice, wave }) => ({ kind, slice, wave })),
+        [{ kind: "arm", slice: "s1", wave: "wave-1" }],
+      );
+    });
+  });
+
+  test("refuses two main members planning the same source file, and records nothing", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const refused = startWave(sandbox, "s1=low@main:core/src/a.ts", "s2=high@main:core/src/b.ts,./core/src/a.ts");
+      assert.equal(refused.exit, 1);
+      assert.equal(
+        refused.stderr,
+        "oso-state: wave start refused: slices s1 and s2 are both placed main and both plan core/src/a.ts\n",
+      );
+      assert.deepEqual(sandbox.read(WAVES_LOG), { kind: "absent" });
+      assert.deepEqual(sandbox.read(VERDICTS_LOG), { kind: "absent" });
+    });
+  });
+
+  test("counts no declared generated output as an overlap, and no overlap between a main and a worktree member", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const started = startWave(
+        sandbox,
+        "--generated",
+        "plugin/dist/**",
+        "--generated",
+        "bootstrap/oso.js",
+        "s1=low@main:core/src/a.ts,plugin/dist/oso-state.js,bootstrap/oso.js",
+        "s2=low@main:core/src/b.ts,plugin/dist/oso-state.js,bootstrap/oso.js",
+        "s3=low@worktree:core/src/a.ts",
+      );
+      assert.equal(started.exit, 0, started.stderr);
+    });
+  });
+
+  test("refuses a main member planning package.json or a lockfile, and records nothing", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      for (const file of ["package.json", "package-lock.json", "core/package.json"]) {
+        const refused = startWave(sandbox, `s1=low@main:core/src/a.ts,${file}`);
+        assert.equal(refused.exit, 1);
+        assert.equal(
+          refused.stderr,
+          `oso-state: wave start refused: slice s1 is placed main and plans ${file}, which only a worktree member may touch\n`,
+        );
+      }
+      assert.deepEqual(sandbox.read(WAVES_LOG), { kind: "absent" });
+      assert.equal(startWave(sandbox, "s1=low@worktree:package.json,package-lock.json").exit, 0);
+    });
+  });
+
+  test("refuses a malformed placement", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      for (const pair of ["s1=low@shared:a.ts", "s1=low@main:a.ts,,b.ts", "s1=low@main:"]) {
+        const refused = startWave(sandbox, pair);
+        assert.equal(refused.exit, 1);
+        assert.equal(refused.stderr, `oso-state: wave start refused: ${pair} is not <slice>=<low|high>[@<main|worktree>[:<file>,...]]\n`);
+      }
+      assert.equal(startWave(sandbox, "s1=low", "--generated").exit, 1);
+      assert.deepEqual(sandbox.read(WAVES_LOG), { kind: "absent" });
+    });
+  });
+
+  test("reads an old-format member as a worktree member with no planned files", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const legacy = path.join(sandbox.root, "waves.jsonl");
+      const record = { kind: "wave", wave: "wave-1", slices: [{ slice: "S1", risk: "high" }], session: SESSION, change: "alpha", start: null, branch: null, time: "2026-09-01T10:00:00Z" };
+      writeFileSync(legacy, `${JSON.stringify(record)}\n`);
+      const [wave] = readWaveLog(legacy).waves;
+      assert.deepEqual(wave?.slices, [{ slice: "S1", risk: "high", place: "worktree", files: [] }]);
     });
   });
 });
