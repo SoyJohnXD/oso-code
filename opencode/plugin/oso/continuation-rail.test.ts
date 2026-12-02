@@ -12,6 +12,8 @@ import entry from "../oso-code.ts";
 import { fakeHostContext, type FakeHostContext } from "../../test-support/host-context.ts";
 import {
   continueUnattendedRun,
+  deliverChildReport,
+  expectChildReport,
   trackSessionEvent,
   type ContinuationOutcome,
   type ContinuationRequest,
@@ -209,6 +211,67 @@ test("a child completing re-drives the held run, and a later child completing re
     });
     await idle(fixture, host, "ses-done-root");
     assert.equal(host.orders.length, 2 * PUSHES_WITHOUT_PROGRESS_CAP, "the completed child is progress past the cap");
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("an oso_wave child keeps holding the run past its own idle until its report is delivered, and the delivery itself wakes the run", async () => {
+  const fixture = makeFixture();
+  try {
+    armRun(fixture, ["auto=running"]);
+    const host = postedTurns();
+    expectChildReport("ses-report-child", "ses-report-root");
+    await idle(fixture, host, "ses-report-root");
+    await underRailFixtureHome(fixture, async () => {
+      trackSessionEvent({ type: "session.idle", data: { sessionID: "ses-report-child" } });
+      await yieldUntilRailReachesItsCap();
+    });
+    assert.deepEqual(host.orders, [], "the child's idle is not its report");
+
+    const admitted: string[] = [];
+    await underRailFixtureHome(fixture, () => deliverChildReport({
+      parentID: "ses-report-root",
+      childID: "ses-report-child",
+      report: "status: done",
+      admit: async (report) => {
+        admitted.push(report);
+      },
+    }));
+    assert.deepEqual(admitted, ["status: done"]);
+    assert.deepEqual(host.orders, [], "the delivered report is the run's next turn, so the rail posts no order beside it");
+
+    await idle(fixture, host, "ses-report-root");
+    assert.equal(host.orders[0], CONTINUATION_ORDER, "once the report landed, the child holds the run no longer");
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("a report that cannot reach the run is traced with its cause and re-drives the held run", async () => {
+  const fixture = makeFixture();
+  try {
+    armRun(fixture, ["auto=running"]);
+    const host = postedTurns();
+    const advisories = streamedAdvisories();
+    expectChildReport("ses-lost-child", "ses-lost-root");
+    await idle(fixture, host, "ses-lost-root");
+    await underRailFixtureHome(fixture, async () => {
+      await deliverChildReport({
+        parentID: "ses-lost-root",
+        childID: "ses-lost-child",
+        report: "status: done",
+        admit: async () => {
+          throw new Error("the session is gone");
+        },
+      });
+      await yieldUntilRailReachesItsCap();
+    });
+    assert.ok(
+      advisories.messages.some((line) => line.includes("the report of child session ses-lost-child did not reach session ses-lost-root: the session is gone")),
+      advisories.messages.join("\n"),
+    );
+    assert.equal(host.orders[0], CONTINUATION_ORDER);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }

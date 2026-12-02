@@ -5596,7 +5596,7 @@ function stateKeyOf(directory, key) {
 var DIRECT_CALL = { codemode: false };
 
 // opencode/plugin/oso/wave.ts
-import { isAbsolute as isAbsolute2 } from "node:path";
+import { dirname as dirname2, isAbsolute as isAbsolute2, resolve as resolve2 } from "node:path";
 
 // opencode/plugin/oso/verdict-capture.ts
 var SUBAGENT_TOOL = "subagent";
@@ -5626,25 +5626,37 @@ function subagentReportOf(call) {
 }
 
 // opencode/plugin/oso/wave.ts
-async function runWave(request) {
+async function launchWave(request) {
   const pinned = await pinEveryChildSession(request);
-  return Promise.all(pinned.map((child) => collectChildReport(child, request)));
+  return Promise.all(pinned.map((child) => startChild(child, request)));
 }
 function pinEveryChildSession(request) {
-  const projectCommonDir = commonDirOf(request.projectDirectory);
-  return Promise.all(request.launches.map((launch) => pinChildSession(launch, projectCommonDir, request)));
+  const scope = {
+    projectCommonDir: commonDirOf(request.projectDirectory),
+    mainCheckoutAllowed: isSingleApplierCall(request.launches)
+  };
+  return Promise.all(request.launches.map((launch) => pinChildSession(launch, scope, request)));
+}
+function isSingleApplierCall(launches) {
+  return launches.length === 1 && launches[0]?.agent === "applier";
 }
 function isBatch(launch) {
   return "packets" in launch;
 }
+function isContinuation(launch) {
+  return "session" in launch;
+}
 function childDirectory(launch, projectDirectory) {
   return isBatch(launch) ? projectDirectory : launch.worktree;
 }
-async function pinChildSession(launch, projectCommonDir, request) {
+async function pinChildSession(launch, scope, request) {
+  if (isContinuation(launch)) {
+    return findChildSession(launch, scope, request);
+  }
   const directory = childDirectory(launch, request.projectDirectory);
-  const rejection = launchRejection(launch, projectCommonDir);
+  const rejection = launchRejection(launch, scope);
   if (rejection !== void 0) {
-    return { state: "unpinnable", launch, reason: rejection };
+    return { state: "unpinnable", launch, directory, reason: rejection };
   }
   const hostAgent = isBatch(launch) ? VERIFIER_AGENT : launch.hostAgent;
   try {
@@ -5661,19 +5673,52 @@ async function pinChildSession(launch, projectCommonDir, request) {
       return {
         state: "unpinnable",
         launch,
+        directory,
         reason: `the host pinned the child session to ${session.directory}, not to ${directory}`
       };
     }
-    return { state: "pinned", launch, sessionID: session.id };
+    return { state: "pinned", launch, sessionID: session.id, directory };
   } catch (error) {
-    return { state: "unpinnable", launch, reason: `the child session could not be created: ${messageOf2(error)}` };
+    return { state: "unpinnable", launch, directory, reason: `the child session could not be created: ${messageOf2(error)}` };
   }
 }
-function launchRejection(launch, projectCommonDir) {
-  if (isBatch(launch)) {
-    return launch.packets.map((packet) => worktreeRejection(packet.worktree, projectCommonDir)).find((rejection) => rejection !== void 0);
+async function findChildSession(launch, scope, request) {
+  let record;
+  try {
+    record = await withinBound(() => request.transport.find({ sessionID: launch.session }), request.timeoutMs);
+  } catch (error) {
+    return { state: "unpinnable", launch, reason: `session ${launch.session} cannot be continued: ${messageOf2(error)}` };
   }
-  return proofRejection(launch) ?? worktreeRejection(launch.worktree, projectCommonDir);
+  const rejection = continuationRejection(launch, record, scope, request);
+  if (rejection !== void 0) {
+    return { state: "unpinnable", launch, directory: record.directory, reason: rejection };
+  }
+  return { state: "pinned", launch, sessionID: record.id, directory: record.directory };
+}
+function continuationRejection(launch, record, scope, request) {
+  if (record.parentSessionID !== request.parentSessionID) {
+    return `session ${launch.session} is not a child of this session`;
+  }
+  if (agentKindOf(record.hostAgent) !== launch.agent) {
+    return `session ${launch.session} runs ${record.hostAgent === "" ? "no named agent" : record.hostAgent}, not a ${launch.agent}`;
+  }
+  if (launch.agent === "verifier" && record.directory === request.projectDirectory) {
+    return void 0;
+  }
+  return proofRejection(launch) ?? treeRejection(record.directory, scope);
+}
+function agentKindOf(hostAgent) {
+  if (hostAgent === VERIFIER_AGENT) {
+    return "verifier";
+  }
+  return Object.values(APPLIER_AGENT_BY_TIER).includes(hostAgent) ? "applier" : void 0;
+}
+function launchRejection(launch, scope) {
+  if (isBatch(launch)) {
+    const packetScope = { ...scope, mainCheckoutAllowed: false };
+    return launch.packets.map((packet) => treeRejection(packet.worktree, packetScope)).find((rejection) => rejection !== void 0);
+  }
+  return proofRejection(launch) ?? treeRejection(launch.worktree, scope);
 }
 function proofRejection({ agent, applierProof }) {
   if (agent === "verifier" || applierProof === void 0) {
@@ -5681,56 +5726,60 @@ function proofRejection({ agent, applierProof }) {
   }
   return "applier_proof reaches a verifier child only, and this child runs as an applier";
 }
-function worktreeRejection(worktree, projectCommonDir) {
-  if (!isAbsolute2(worktree)) {
-    return `${worktree} is not an absolute path`;
+function treeRejection(tree, scope) {
+  if (!isAbsolute2(tree)) {
+    return `${tree} is not an absolute path`;
   }
-  const role = roleOf(worktree);
+  const role = roleOf(tree);
+  if (role === "root" && resolve2(tree) === mainCheckoutOf(scope.projectCommonDir)) {
+    return scope.mainCheckoutAllowed ? void 0 : `${tree} is the main checkout, which only the single applier child of a call may run in`;
+  }
   if (role !== "child") {
-    return `${worktree} is not a git worktree, it is ${role}`;
+    return `${tree} is not a git worktree, it is ${role}`;
   }
-  const worktreeCommonDir = commonDirOf(worktree);
-  if (worktreeCommonDir !== projectCommonDir) {
-    return `${worktree} belongs to ${worktreeCommonDir}, not to this project at ${projectCommonDir}`;
+  const worktreeCommonDir = commonDirOf(tree);
+  if (worktreeCommonDir !== scope.projectCommonDir) {
+    return `${tree} belongs to ${worktreeCommonDir}, not to this project at ${scope.projectCommonDir}`;
   }
   return void 0;
 }
-async function collectChildReport(child, request) {
+function mainCheckoutOf(commonDir) {
+  return dirname2(commonDir);
+}
+async function startChild(child, request) {
+  const { agent } = child.launch;
   if (child.state === "unpinnable") {
-    return {
-      outcome: "blocked",
-      worktree: childDirectory(child.launch, request.projectDirectory),
-      agent: child.launch.agent,
-      reason: child.reason
-    };
+    return { outcome: "blocked", worktree: child.directory, agent, sessionID: continuedSessionOf(child.launch), reason: child.reason };
   }
+  const { sessionID, directory } = child;
   try {
-    const raw = await withinBound(
-      () => request.transport.prompt({
-        sessionID: child.sessionID,
-        prompt: promptOf(child.launch)
-      }),
-      request.timeoutMs
-    );
-    if (child.launch.agent === "verifier") {
+    await withinBound(() => request.transport.send({ sessionID, prompt: promptOf(child.launch) }), request.timeoutMs);
+  } catch (error) {
+    return { outcome: "blocked", worktree: directory, agent, sessionID, reason: `the child prompt was not admitted: ${messageOf2(error)}` };
+  }
+  request.rail.expect(sessionID);
+  void collectChildReport(child, request).then((report) => request.rail.deliver(report));
+  return { outcome: "launched", worktree: directory, agent, sessionID };
+}
+function continuedSessionOf(launch) {
+  return isContinuation(launch) ? launch.session : void 0;
+}
+async function collectChildReport(child, request) {
+  const { launch, sessionID, directory } = child;
+  try {
+    const raw = await withinBound(() => request.transport.awaitReply({ sessionID }), request.timeoutMs);
+    if (launch.agent === "verifier") {
       captureOpenCodeVerifierReport({ directory: request.projectDirectory, model: null, report: raw });
     }
-    return {
-      outcome: "reported",
-      worktree: childDirectory(child.launch, request.projectDirectory),
-      agent: child.launch.agent,
-      sessionID: child.sessionID,
-      verdict: parseAgentVerdict(raw),
-      raw
-    };
+    return { outcome: "reported", worktree: directory, agent: launch.agent, sessionID, verdict: parseAgentVerdict(raw), raw };
   } catch (error) {
-    const unstopped = await interruptChild(child.sessionID, request.transport);
+    const unstopped = await interruptChild(sessionID, request.transport);
     const failure = `the child turn did not complete: ${messageOf2(error)}`;
     return {
       outcome: "blocked",
-      worktree: childDirectory(child.launch, request.projectDirectory),
-      agent: child.launch.agent,
-      sessionID: child.sessionID,
+      worktree: directory,
+      agent: launch.agent,
+      sessionID,
       reason: unstopped === void 0 ? failure : `${failure}; ${unstopped}`
     };
   }
@@ -5789,8 +5838,14 @@ function pinnedSessionTransport(session) {
       const pinned = await session.get({ sessionID: id });
       return { id, directory: pinned.location.directory };
     },
-    prompt: async ({ sessionID, prompt }) => {
+    find: async ({ sessionID }) => {
+      const found = await session.get({ sessionID });
+      return { id: found.id, directory: found.location.directory, parentSessionID: found.parentID ?? "", hostAgent: found.agent ?? "" };
+    },
+    send: async ({ sessionID, prompt }) => {
       await session.prompt({ sessionID, text: prompt });
+    },
+    awaitReply: async ({ sessionID }) => {
       await session.wait({ sessionID });
       return finalReplyText(await session.context({ sessionID }));
     },
@@ -5829,12 +5884,12 @@ function nonEmptyText(value) {
   return typeof value === "string" && value !== "" ? value : void 0;
 }
 function withinBound(run, timeoutMs) {
-  return new Promise((resolve3, reject) => {
+  return new Promise((resolve4, reject) => {
     const timer = setTimeout(() => reject(new Error(`the ${timeoutMs}ms bound expired`)), timeoutMs);
     run().then(
       (value) => {
         clearTimeout(timer);
-        resolve3(value);
+        resolve4(value);
       },
       (error) => {
         clearTimeout(timer);
@@ -6051,14 +6106,14 @@ function planDocumentOf(args) {
 }
 
 // opencode/plugin/oso/installed-tree.ts
-import { dirname as dirname2, resolve as resolve2 } from "node:path";
+import { dirname as dirname3, resolve as resolve3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 function stateBinPath2() {
   const explicit = process.env.OSO_STATE_BIN;
   if (explicit !== void 0 && explicit !== "") {
     return explicit;
   }
-  return resolve2(dirname2(fileURLToPath2(import.meta.url)), "..", "bin", "oso-state");
+  return resolve3(dirname3(fileURLToPath2(import.meta.url)), "..", "bin", "oso-state");
 }
 
 // opencode/plugin/oso/gates.ts
@@ -6227,6 +6282,7 @@ var ENDING_EVENTS = /* @__PURE__ */ new Set([
 var childSessions = /* @__PURE__ */ new Map();
 var driving = /* @__PURE__ */ new Set();
 var heldRuns = /* @__PURE__ */ new Map();
+var reportsInFlight = /* @__PURE__ */ new Set();
 function trackSessionEvent(event, nowMs = Date.now()) {
   const { sessionID = "", parentID = "" } = event.data ?? {};
   if (event.type === "session.created") {
@@ -6237,7 +6293,7 @@ function trackSessionEvent(event, nowMs = Date.now()) {
   if (child === void 0 || child.phase === "completed") {
     return;
   }
-  if (endsTheSession(event)) {
+  if (endsTheSession(event) && !reportsInFlight.has(sessionID)) {
     child.phase = "completed";
     redriveHeldRun(child.parentID);
     return;
@@ -6245,8 +6301,30 @@ function trackSessionEvent(event, nowMs = Date.now()) {
   child.lastActivityMs = nowMs;
 }
 function recordLaunchedChild(sessionID, parentID, nowMs) {
-  if (sessionID !== "" && parentID !== "") {
+  if (sessionID !== "" && parentID !== "" && !childSessions.has(sessionID)) {
     childSessions.set(sessionID, { parentID, startedMs: nowMs, lastActivityMs: nowMs, phase: "running" });
+  }
+}
+function expectChildReport(childID, parentID, nowMs = Date.now()) {
+  reportsInFlight.add(childID);
+  childSessions.set(childID, { parentID, startedMs: nowMs, lastActivityMs: nowMs, phase: "running" });
+}
+async function deliverChildReport({ parentID, childID, report, admit }) {
+  reportsInFlight.delete(childID);
+  const child = childSessions.get(childID);
+  if (child !== void 0) {
+    child.phase = "completed";
+  }
+  try {
+    await admit(report);
+  } catch (error) {
+    recordTrace({
+      origin: "wave-report",
+      detail: `the report of child session ${childID} did not reach session ${parentID}: ${messageOf2(error)}`,
+      severity: "advisory",
+      sessionID: parentID
+    });
+    redriveHeldRun(parentID);
   }
 }
 function endsTheSession(event) {
@@ -6382,7 +6460,7 @@ function nowOf(request) {
 // opencode/plugin/oso/lifecycle.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { readdirSync as readdirSync3, readFileSync as readFileSync6, rmSync as rmSync7, writeFileSync as writeFileSync3 } from "node:fs";
-import { dirname as dirname3, join as join2 } from "node:path";
+import { dirname as dirname4, join as join2 } from "node:path";
 var MARKER_PREFIX = "oso-live-";
 var MARKER_SUFFIX = ".json";
 function markerPath(commonDir, sessionId) {
@@ -6523,7 +6601,7 @@ function sweepStale(commonDir, options = {}) {
   return { reaped, left };
 }
 function removeWorktree(commonDir, path20, git) {
-  const cwd = dirname3(commonDir);
+  const cwd = dirname4(commonDir);
   if (!runGit(git, ["worktree", "remove", path20], cwd)) {
     return false;
   }
@@ -6551,7 +6629,7 @@ var MAX_WAVE_CHILDREN = 4;
 function waveTool(host) {
   return {
     name: "oso_wave",
-    description: "Runs one oso-code wave: every child is an oso-applier or oso-verifier session pinned to its own git worktree of this project (a verifier child may instead carry a batch of up to 3 packets and run pinned to the project directory), a wave holds at most 4 children, all children are opened before any of them is prompted, each child's turn blocks until it reports, and its status/verdict line is read back in band. A child that cannot be pinned, cannot run, or outlives its bound comes back blocked with the reason and never as a verdict.",
+    description: "Launches one oso-code wave: every child is an oso-applier or oso-verifier session pinned to its own git worktree of this project (a verifier child may instead carry a batch of up to 3 packets and run pinned to the project directory, and a call's single applier child may run in the main checkout), a call holds at most 4 children, and all children are opened before any of them is prompted. The call returns each child's session id at once; each child's report, with its status/verdict line, arrives later as a message in this session. A child naming `session` continues that existing child session of this session instead of opening one. A child that cannot be pinned or continued, cannot run, or outlives its bound comes back blocked with the reason and never as a verdict.",
     input: {
       type: "object",
       properties: {
@@ -6561,9 +6639,16 @@ function waveTool(host) {
           items: {
             type: "object",
             properties: {
-              worktree: { type: "string", description: "Absolute path of the git worktree the child runs inside." },
+              worktree: {
+                type: "string",
+                description: "Absolute path of the git worktree the child runs inside, or the main checkout for a call's single applier child."
+              },
+              session: {
+                type: "string",
+                description: "The session id an earlier oso_wave call returned for a child of this session: the prompt continues that child in place, in place of worktree, packets and slice. An unknown session comes back blocked, never as a fresh child."
+              },
               agent: { type: "string", enum: ["applier", "verifier"], description: "Which oso-code agent the child runs as." },
-              prompt: { type: "string", description: "The full assignment the child receives as its first and only turn." },
+              prompt: { type: "string", description: "The full assignment the child receives as its turn." },
               applier_proof: {
                 type: "string",
                 description: "The applier's proof, scan, and decisions_used report blocks for the slice this child verifies, verbatim and alone \u2014 a verifier child's field, which an applier child offered it comes back blocked for."
@@ -6603,18 +6688,32 @@ function waveTool(host) {
       if (commonDirOf(projectDirectory) === "") {
         throw new Error(`oso_wave must run inside a git repository, and ${projectDirectory} is not one`);
       }
-      const results = await runWave({
+      const starts = await launchWave({
         launches: parseLaunches(input, projectDirectory),
         transport: pinnedSessionTransport(host.session),
+        rail: reportRailInto(host, call.sessionID),
         projectDirectory,
         parentSessionID: call.sessionID,
         timeoutMs: CHILD_BOUND_MS
       });
       return {
-        content: results.map(renderChild).join("\n\n"),
-        metadata: { title: waveTitle(results), children: results.length, blocked: blockedCount(results) }
+        content: starts.map(renderStart).join("\n\n"),
+        metadata: { title: waveTitle(starts), children: starts.length, blocked: blockedCount(starts), sessions: launchedSessions(starts) }
       };
     }
+  };
+}
+function reportRailInto(host, parentID) {
+  return {
+    expect: (childID) => expectChildReport(childID, parentID),
+    deliver: (report) => deliverChildReport({
+      parentID,
+      childID: report.sessionID,
+      report: renderReport(report),
+      admit: async (text) => {
+        await host.session.synthetic({ sessionID: parentID, text, description: `oso_wave report of ${report.sessionID}`, delivery: "queue" });
+      }
+    })
   };
 }
 function parseLaunches(args, projectDirectory) {
@@ -6643,8 +6742,11 @@ function recordedRiskOf(projectDirectory, slice) {
 }
 function parseLaunch(child, index, projectDirectory) {
   const record = typeof child === "object" && child !== null ? child : {};
-  const { worktree, agent, prompt, applier_proof: applierProof, packets, slice } = record;
-  if (slice !== void 0 && agent !== "applier") {
+  const { worktree, packets, slice, session } = record;
+  if (session !== void 0) {
+    return parseContinuation(record, index);
+  }
+  if (slice !== void 0 && record.agent !== "applier") {
     throw new Error(`oso_wave child ${index} names a slice, which only an applier child may`);
   }
   if (packets !== void 0) {
@@ -6653,6 +6755,25 @@ function parseLaunch(child, index, projectDirectory) {
   if (typeof worktree !== "string" || worktree === "") {
     throw new Error(`oso_wave child ${index} needs a worktree path, not ${JSON.stringify(worktree)}`);
   }
+  const { agent, prompt, applierProof } = parseAssignment(record, index);
+  if (slice !== void 0 && (typeof slice !== "string" || !isSliceId(slice))) {
+    throw new Error(`oso_wave child ${index} needs a slice id matching the slice id rule, not ${JSON.stringify(slice)}`);
+  }
+  const hostAgent = agent === "applier" ? applierAgentFor(projectDirectory, slice) : VERIFIER_AGENT;
+  return { worktree, agent, hostAgent, prompt, applierProof };
+}
+function parseContinuation(record, index) {
+  const { worktree, packets, slice, session } = record;
+  if (typeof session !== "string" || session === "") {
+    throw new Error(`oso_wave child ${index} needs a session id, not ${JSON.stringify(session)}`);
+  }
+  if (worktree !== void 0 || packets !== void 0 || slice !== void 0) {
+    throw new Error(`oso_wave child ${index} continues session ${session}, so it names no worktree, packets or slice`);
+  }
+  return { session, ...parseAssignment(record, index) };
+}
+function parseAssignment(record, index) {
+  const { agent, prompt, applier_proof: applierProof } = record;
   if (!isWaveAgent(agent)) {
     throw new Error(`oso_wave child ${index} needs agent "applier" or "verifier", not ${JSON.stringify(agent)}`);
   }
@@ -6662,11 +6783,7 @@ function parseLaunch(child, index, projectDirectory) {
   if (applierProof !== void 0 && (typeof applierProof !== "string" || applierProof === "")) {
     throw new Error(`oso_wave child ${index} needs applier_proof as the applier's three report blocks, not ${JSON.stringify(applierProof)}`);
   }
-  if (slice !== void 0 && (typeof slice !== "string" || !isSliceId(slice))) {
-    throw new Error(`oso_wave child ${index} needs a slice id matching the slice id rule, not ${JSON.stringify(slice)}`);
-  }
-  const hostAgent = agent === "applier" ? applierAgentFor(projectDirectory, slice) : VERIFIER_AGENT;
-  return { worktree, agent, hostAgent, prompt, applierProof };
+  return { agent, prompt, applierProof };
 }
 function parseBatchLaunch(record, index) {
   const { worktree, agent, prompt, applier_proof: applierProof, packets } = record;
@@ -6719,22 +6836,33 @@ function requiredText(value, need, where) {
 function isWaveAgent(value) {
   return value === "applier" || value === "verifier";
 }
-function waveTitle(results) {
-  const blocked = blockedCount(results);
-  if (blocked === 0) {
-    return `wave: ${results.length} children reported`;
-  }
-  return `wave: ${results.length} children, ${blocked} blocked`;
+function waveTitle(starts) {
+  const blocked = blockedCount(starts);
+  const children = starts.length === 1 ? "1 child" : `${starts.length} children`;
+  return blocked === 0 ? `wave: ${children} launched` : `wave: ${children}, ${blocked} blocked`;
 }
-function blockedCount(results) {
-  return results.filter((result) => result.outcome === "blocked").length;
+function blockedCount(starts) {
+  return starts.filter((start) => start.outcome === "blocked").length;
 }
-function renderChild(result) {
-  if (result.outcome === "blocked") {
-    return `=== ${result.worktree} (${result.agent}) \u2014 blocked: ${result.reason} ===`;
+function launchedSessions(starts) {
+  return starts.flatMap((start) => start.outcome === "launched" ? [start.sessionID] : []);
+}
+function renderStart(start) {
+  if (start.outcome === "blocked") {
+    return `=== ${childHeading(start)} \u2014 blocked: ${start.reason} ===`;
   }
-  return `=== ${result.worktree} (${result.agent}) \u2014 ${verdictSummary(result)} ===
-${result.raw}`;
+  return `=== ${childHeading(start)} \u2014 launched; its report arrives as a message in this session ===`;
+}
+function renderReport(report) {
+  if (report.outcome === "blocked") {
+    return `=== ${childHeading(report)} \u2014 blocked: ${report.reason} ===`;
+  }
+  return `=== ${childHeading(report)} \u2014 ${verdictSummary(report)} ===
+${report.raw}`;
+}
+function childHeading({ worktree, agent, sessionID }) {
+  const tree = worktree ?? "an unknown tree";
+  return sessionID === void 0 ? `${tree} (${agent})` : `${tree} (${agent}, session ${sessionID})`;
 }
 function verdictSummary({ verdict: parsed, raw }) {
   const lines = [];

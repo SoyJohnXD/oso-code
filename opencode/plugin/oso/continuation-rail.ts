@@ -48,6 +48,13 @@ type ContinuationStep =
   | { kind: "held"; children: readonly string[] }
   | { kind: "stop" };
 
+export interface ChildReportDelivery {
+  parentID: string;
+  childID: string;
+  report: string;
+  admit: (report: string) => Promise<void>;
+}
+
 interface HeldRun {
   request: ContinuationRequest;
   wake: ReturnType<typeof setTimeout>;
@@ -63,6 +70,7 @@ const ENDING_EVENTS: ReadonlySet<string> = new Set([
 const childSessions = new Map<string, ChildSession>();
 const driving = new Set<string>();
 const heldRuns = new Map<string, HeldRun>();
+const reportsInFlight = new Set<string>();
 
 export function trackSessionEvent(event: SessionEvent, nowMs: number = Date.now()): void {
   const { sessionID = "", parentID = "" } = event.data ?? {};
@@ -74,7 +82,7 @@ export function trackSessionEvent(event: SessionEvent, nowMs: number = Date.now(
   if (child === undefined || child.phase === "completed") {
     return;
   }
-  if (endsTheSession(event)) {
+  if (endsTheSession(event) && !reportsInFlight.has(sessionID)) {
     child.phase = "completed";
     redriveHeldRun(child.parentID);
     return;
@@ -83,8 +91,32 @@ export function trackSessionEvent(event: SessionEvent, nowMs: number = Date.now(
 }
 
 function recordLaunchedChild(sessionID: string, parentID: string, nowMs: number): void {
-  if (sessionID !== "" && parentID !== "") {
+  if (sessionID !== "" && parentID !== "" && !childSessions.has(sessionID)) {
     childSessions.set(sessionID, { parentID, startedMs: nowMs, lastActivityMs: nowMs, phase: "running" });
+  }
+}
+
+export function expectChildReport(childID: string, parentID: string, nowMs: number = Date.now()): void {
+  reportsInFlight.add(childID);
+  childSessions.set(childID, { parentID, startedMs: nowMs, lastActivityMs: nowMs, phase: "running" });
+}
+
+export async function deliverChildReport({ parentID, childID, report, admit }: ChildReportDelivery): Promise<void> {
+  reportsInFlight.delete(childID);
+  const child = childSessions.get(childID);
+  if (child !== undefined) {
+    child.phase = "completed";
+  }
+  try {
+    await admit(report);
+  } catch (error) {
+    recordTrace({
+      origin: "wave-report",
+      detail: `the report of child session ${childID} did not reach session ${parentID}: ${messageOf(error)}`,
+      severity: "advisory",
+      sessionID: parentID,
+    });
+    redriveHeldRun(parentID);
   }
 }
 

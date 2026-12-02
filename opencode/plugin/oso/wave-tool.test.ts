@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fakeChildSessions } from "../../test-support/child-sessions.ts";
+import { fakeChildSessions, noticesOnceDelivered } from "../../test-support/child-sessions.ts";
 import type { OsoToolContext, ToolHost } from "./tool.ts";
 import { appendWave, setProfile, stateFileFor, wavesFileFor } from "@oso-code/core";
 import { waveTool } from "./wave-tool.ts";
@@ -78,7 +78,7 @@ test("oso_wave declares the children the model must name and the two agents it a
 });
 
 function recordWave(repoDir: string, slices: Array<{ slice: string; risk: "low" | "high" }>): void {
-  appendWave(wavesFileFor(stateFileFor(repoDir)), { wave: "wave-1", slices, session: "ses-root", change: null });
+  appendWave(wavesFileFor(stateFileFor(repoDir)), { wave: "wave-1", slices, session: "ses-root", change: null, start: null, branch: null });
 }
 
 async function appliersOpenedFor(fixture: ToolFixture, slice: string): Promise<string[]> {
@@ -148,7 +148,7 @@ test("oso_wave hands the three applier_proof blocks to a verifier child under on
   });
 });
 
-test("oso_wave runs both children in their own worktrees and reads each verdict in band", async () => {
+test("oso_wave runs both children in their own worktrees and delivers each verdict into the calling session", async () => {
   await withToolFixture(async (fixture) => {
     const children = replyingSessions((directory) =>
       directory === fixture.applierWorktree
@@ -170,10 +170,11 @@ test("oso_wave runs both children in their own worktrees and reads each verdict 
     assert.deepEqual(children.turns.map((turn) => turn.directory).sort(), worktrees);
     assert.deepEqual(children.created.map((child) => child.agent).sort(), ["oso-applier", "oso-verifier"]);
     assert.deepEqual(children.created.map((child) => child.parentID), ["ses-root", "ses-root"]);
-    assert.deepEqual(result.metadata, { title: "wave: 2 children reported", children: 2, blocked: 0 });
-    assert.match(contentOf(result), /\(applier\) — status: done ===/);
-    assert.match(contentOf(result), /files: a\.ts — the slice/);
-    assert.match(contentOf(result), /\(verifier\) — verdict: pass ===/);
+    assert.deepEqual(result.metadata, { title: "wave: 2 children launched", children: 2, blocked: 0, sessions: ["ses-child-1", "ses-child-2"] });
+    const reports = (await noticesOnceDelivered(children, 2)).map((notice) => notice.text).join("\n");
+    assert.match(reports, /\(applier, session ses-child-\d\) — status: done ===/);
+    assert.match(reports, /files: a\.ts — the slice/);
+    assert.match(reports, /\(verifier, session ses-child-\d\) — verdict: pass ===/);
   });
 });
 
@@ -190,8 +191,8 @@ test("oso_wave reports a child it could not pin as blocked and never as a verdic
       CALL,
     );
     assert.deepEqual(children.created.map((child) => child.directory), [fixture.applierWorktree]);
-    assert.deepEqual(result.metadata, { title: "wave: 2 children, 1 blocked", children: 2, blocked: 1 });
-    assert.match(contentOf(result), /blocked: .*is not a git worktree, it is root ===/);
+    assert.deepEqual(result.metadata, { title: "wave: 2 children, 1 blocked", children: 2, blocked: 1, sessions: ["ses-child-1"] });
+    assert.match(contentOf(result), /\(verifier\) — blocked: .*is the main checkout, which only the single applier child of a call may run in ===/);
   });
 });
 
@@ -267,7 +268,7 @@ test("oso_wave refuses a batch of four packets, a repeated slice id and a bad pa
     }
     const invalid = await tool.execute(batch([packet("s1"), { ...packet("s2"), worktree: fixture.repoDir }]), CALL);
     assert.equal(invalid.metadata?.blocked, 1);
-    assert.match(contentOf(invalid), /is not a git worktree, it is root/);
+    assert.match(contentOf(invalid), /is the main checkout, which only the single applier child of a call may run in/);
     assert.deepEqual(children.created, []);
   });
 });
@@ -315,6 +316,119 @@ test("oso_wave heads a batch child with one verdict per slice, so a failed slice
       { children: [{ agent: "verifier", prompt: "verify\nTOKEN: t", packets: [packet("s1"), packet("s3")] }] },
       CALL,
     );
-    assert.match(contentOf(result), /verdict: s1 fail, s3 pass ===/);
+    assert.equal(result.metadata?.blocked, 0);
+    const [report] = await noticesOnceDelivered(children, 1);
+    assert.match(report?.text ?? "", /verdict: s1 fail, s3 pass ===/);
+  });
+});
+
+function heldHost(directory: string, children: ReturnType<typeof fakeChildSessions>): { host: ToolHost; finish: () => void } {
+  let finish = (): void => {};
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let opened = 0;
+  const wait = async () => {
+    opened += 1;
+    if (opened > children.created.length) {
+      await finished;
+    }
+  };
+  return { host: { session: { ...children.api, wait }, directoryOf: async () => directory } as unknown as ToolHost, finish };
+}
+
+test("oso_wave returns each child's session id before the child finishes, and the rail delivers its report into the calling session", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "files: a.ts — the slice\nstatus: done\n");
+    const { host, finish } = heldHost(fixture.repoDir, children);
+    const result = await waveTool(host).execute(
+      { children: [{ worktree: fixture.applierWorktree, agent: "applier", prompt: "build the slice" }] },
+      CALL,
+    );
+    assert.match(contentOf(result), /\(applier, session ses-child-1\) — launched/);
+    assert.deepEqual(result.metadata, { title: "wave: 1 child launched", children: 1, blocked: 0, sessions: ["ses-child-1"] });
+    assert.deepEqual(children.notices, []);
+
+    finish();
+    const [notice] = await noticesOnceDelivered(children, 1);
+    assert.equal(notice?.sessionID, "ses-root");
+    assert.equal(notice?.delivery, "queue");
+    assert.match(notice?.text ?? "", /\(applier, session ses-child-1\) — status: done ===\nfiles: a\.ts — the slice/);
+  });
+});
+
+test("a session child continues that child session in place, and an unknown session comes back blocked without opening one", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "status: done\n");
+    const tool = waveTool(hostIn(fixture.repoDir, children));
+    await tool.execute({ children: [{ worktree: fixture.applierWorktree, agent: "applier", prompt: "build the slice" }] }, CALL);
+    await noticesOnceDelivered(children, 1);
+
+    const continued = await tool.execute({ children: [{ session: "ses-child-1", agent: "applier", prompt: "fix the finding" }] }, CALL);
+    assert.match(contentOf(continued), /\(applier, session ses-child-1\) — launched/);
+    assert.deepEqual(children.turns, [
+      { directory: fixture.applierWorktree, text: "build the slice" },
+      { directory: fixture.applierWorktree, text: "fix the finding" },
+    ]);
+    await noticesOnceDelivered(children, 2);
+
+    const unknown = await tool.execute({ children: [{ session: "ses-gone", agent: "applier", prompt: "fix the finding" }] }, CALL);
+    assert.equal(unknown.metadata?.blocked, 1);
+    assert.match(contentOf(unknown), /\(applier, session ses-gone\) — blocked: session ses-gone cannot be continued: no session record for ses-gone/);
+    assert.equal(children.created.length, 1);
+    assert.equal(children.turns.length, 2);
+  });
+});
+
+test("a session child of another parent or another agent is blocked and never prompted", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "status: done\n");
+    const tool = waveTool(hostIn(fixture.repoDir, children));
+    await tool.execute({ children: [{ worktree: fixture.applierWorktree, agent: "applier", prompt: "build" }] }, CALL);
+    const foreign = await tool.execute(
+      { children: [{ session: "ses-child-1", agent: "applier", prompt: "p" }] },
+      { sessionID: "ses-other-root" } as unknown as OsoToolContext,
+    );
+    assert.match(contentOf(foreign), /blocked: session ses-child-1 is not a child of this session/);
+    const misnamed = await tool.execute({ children: [{ session: "ses-child-1", agent: "verifier", prompt: "p" }] }, CALL);
+    assert.match(contentOf(misnamed), /blocked: session ses-child-1 runs oso-applier, not a verifier/);
+    assert.equal(children.turns.length, 1);
+  });
+});
+
+test("oso_wave refuses a session child that also names a worktree, packets or a slice", async () => {
+  const tool = waveTool(hostIn(process.cwd(), replyingSessions(() => "status: done\n")));
+  await assert.rejects(
+    () => tool.execute({ children: [{ session: "ses-a", worktree: "/wt/a", agent: "applier", prompt: "p" }] }, CALL),
+    /oso_wave child 0 continues session ses-a, so it names no worktree, packets or slice/,
+  );
+  await assert.rejects(
+    () => tool.execute({ children: [{ session: "", agent: "applier", prompt: "p" }] }, CALL),
+    /oso_wave child 0 needs a session id/,
+  );
+});
+
+test("a single applier child runs in the main checkout, while a call of two children or a verifier refuses it", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "status: done\n");
+    const tool = waveTool(hostIn(fixture.repoDir, children));
+    const single = await tool.execute({ children: [{ worktree: fixture.repoDir, agent: "applier", prompt: "integration fix" }] }, CALL);
+    assert.equal(single.metadata?.blocked, 0);
+    assert.deepEqual(children.created.map((child) => child.directory), [fixture.repoDir]);
+
+    const pair = await tool.execute(
+      {
+        children: [
+          { worktree: fixture.repoDir, agent: "applier", prompt: "one" },
+          { worktree: fixture.repoDir, agent: "applier", prompt: "two" },
+        ],
+      },
+      CALL,
+    );
+    assert.equal(pair.metadata?.blocked, 2);
+    assert.match(contentOf(pair), /is the main checkout, which only the single applier child of a call may run in/);
+    const verifier = await tool.execute({ children: [{ worktree: fixture.repoDir, agent: "verifier", prompt: "verify" }] }, CALL);
+    assert.equal(verifier.metadata?.blocked, 1);
+    assert.equal(children.created.length, 1);
   });
 });

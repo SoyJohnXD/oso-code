@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { repositoryIdFor, stateFileFor } from "@oso-code/core";
 import entry from "../oso-code.ts";
-import { fakeChildSessions } from "../../test-support/child-sessions.ts";
+import { fakeChildSessions, noticesOnceDelivered } from "../../test-support/child-sessions.ts";
 import { fakeHostContext } from "../../test-support/host-context.ts";
 import { seedRailFixture, underRailFixtureHome, type RailFixture } from "../../test-support/rail-fixture.ts";
 import { armStateUnder, underFixtureHome } from "../../test-support/state-fixture.ts";
@@ -48,7 +48,7 @@ function capturedFields(record: Record<string, unknown> | undefined): Record<str
   return { host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated };
 }
 
-test("a verifier child of oso_wave, run through the plugin's own tool, lands one record on the active slice", async () => {
+test("a verifier child of oso_wave, run through the plugin's own tool, lands one record on the active slice when the child closes", async () => {
   const fixture = armedSliceThree("oso-wave-verdict");
   try {
     writeFileSync(join(fixture.repo, "marker.txt"), "fixture\n");
@@ -59,9 +59,11 @@ test("a verifier child of oso_wave, run through the plugin's own tool, lands one
     const children = fakeChildSessions(() => ({ outcome: "succeeded", reply: VERIFIER_REPORT }));
     const host = fakeHostContext({ directory: fixture.repo, sessionDirectories: { "ses-root": fixture.repo }, children });
     await entry.setup(host.context);
-    const result = await underRailFixtureHome(fixture, () =>
-      host.callTool("oso_wave", "ses-root", { children: [{ worktree, agent: "verifier", prompt: "verify slice 3" }] }));
-    assert.match(String(result.content), /verdict: fail/);
+    const notices = await underRailFixtureHome(fixture, async () => {
+      await host.callTool("oso_wave", "ses-root", { children: [{ worktree, agent: "verifier", prompt: "verify slice 3" }] });
+      return noticesOnceDelivered(children, 1);
+    });
+    assert.match(notices[0]?.text ?? "", /verdict: fail/);
     assert.deepEqual(recordsOf(fixture).filter((entry) => entry["kind"] !== "arm").map(capturedFields), [{
       host: "opencode",
       session: fixture.owner,
