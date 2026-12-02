@@ -16,6 +16,7 @@ export type WaveRecord = Readonly<{
   kind: "wave";
   wave: string;
   slices: readonly WaveSlice[];
+  generated: readonly string[];
   session: string;
   change: string | null;
   start: string | null;
@@ -32,6 +33,15 @@ export type LaunchToken = Readonly<{
   time: string;
 }>;
 
+export type PlannedFilesWidening = Readonly<{
+  kind: "files";
+  wave: string;
+  slice: string;
+  files: readonly string[];
+  session: string;
+  time: string;
+}>;
+
 export type WaveLog = Readonly<{ waves: readonly WaveRecord[]; tokens: readonly LaunchToken[] }>;
 
 export const BATCH_MAX_SLICES = 3;
@@ -44,8 +54,14 @@ export function wavesFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 
-export function appendWave(wavesFile: string, wave: Omit<WaveRecord, "kind" | "time">): boolean {
-  return appendJsonLine<WaveRecord>(wavesFile, wave.session, () => ({ kind: "wave", ...wave, time: isoTimestamp() }));
+type WaveStart = Omit<WaveRecord, "kind" | "time" | "generated"> & Partial<Pick<WaveRecord, "generated">>;
+
+export function appendWave(wavesFile: string, wave: WaveStart): boolean {
+  return appendJsonLine<WaveRecord>(wavesFile, wave.session, () => ({ kind: "wave", generated: [], ...wave, time: isoTimestamp() }));
+}
+
+export function appendPlannedFilesWidening(wavesFile: string, widening: Omit<PlannedFilesWidening, "kind" | "time">): boolean {
+  return appendJsonLine<PlannedFilesWidening>(wavesFile, widening.session, () => ({ kind: "files", ...widening, time: isoTimestamp() }));
 }
 
 export function appendLaunchToken(wavesFile: string, token: Omit<LaunchToken, "kind" | "time">): boolean {
@@ -60,10 +76,33 @@ export function readWaveLog(wavesFile: string): WaveLog {
       const entry = jsonObjectOf(line);
       return entry === undefined ? [] : [entry];
     });
-  return {
-    waves: entries.flatMap((entry) => waveOf(entry) ?? []),
-    tokens: entries.flatMap((entry) => tokenOf(entry) ?? []),
-  };
+  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
+}
+
+function wavesWidenedIn(entries: readonly Record<string, unknown>[]): readonly WaveRecord[] {
+  return entries.reduce<readonly WaveRecord[]>((waves, entry) => {
+    const wave = waveOf(entry);
+    if (wave !== undefined) return [...waves, wave];
+    const widening = wideningOf(entry);
+    if (widening === undefined) return waves;
+    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
+    return waves.map((record) => (record === widened ? widenedWave(record, widening.slice, widening.files) : record));
+  }, []);
+}
+
+function widenedWave(wave: WaveRecord, slice: string, files: readonly string[]): WaveRecord {
+  return { ...wave, slices: wave.slices.map((member) => (member.slice === slice ? withPlannedFiles(member, files) : member)) };
+}
+
+function withPlannedFiles(member: WaveSlice, files: readonly string[]): WaveSlice {
+  return { ...member, files: [...new Set([...member.files, ...files])] };
+}
+
+export function plannedFilesWideningRefusal(wave: WaveRecord, slice: string, files: readonly string[]): string | undefined {
+  const member = wave.slices.find((candidate) => candidate.slice === slice);
+  if (member === undefined) return `slice ${slice} is not in ${wave.wave}`;
+  if (member.place !== "main") return `slice ${slice} is placed in a worktree, and only a main member's planned files are widened`;
+  return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated);
 }
 
 export function newestWaveNamed(log: WaveLog, wave: string): WaveRecord | undefined {
@@ -100,7 +139,7 @@ const WORKTREE_ONLY_FILES: readonly string[] = [
   "bun.lockb",
 ];
 
-function isGeneratedOutput(file: string, generated: readonly string[]): boolean {
+export function isGeneratedOutput(file: string, generated: readonly string[]): boolean {
   return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
 }
 
@@ -127,15 +166,26 @@ export function launchTokenRefusal(log: WaveLog, wave: WaveRecord, token: string
 }
 
 function waveOf(fields: Record<string, unknown>): WaveRecord | undefined {
-  const { kind, wave, slices, session, change, start, branch, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return undefined;
   if (change !== null && typeof change !== "string") return undefined;
   if (!isNullableText(start) || !isNullableText(branch)) return undefined;
-  if (!Array.isArray(slices)) return undefined;
+  if (!Array.isArray(slices) || !isTextList(generated)) return undefined;
   const members = slices.flatMap((member: unknown) => recordedWaveSliceOf(member) ?? []);
   return members.length === slices.length
-    ? { kind, wave, slices: members, session, change, start: start ?? null, branch: branch ?? null, time }
+    ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, time }
     : undefined;
+}
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function wideningOf(fields: Record<string, unknown>): PlannedFilesWidening | undefined {
+  const { kind, wave, slice, files, session, time } = fields;
+  if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return undefined;
+  if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return undefined;
+  return { kind, wave, slice, files, session, time };
 }
 
 function isNullableText(value: unknown): value is string | null | undefined {
@@ -148,7 +198,7 @@ function recordedWaveSliceOf(member: unknown): WaveSlice | undefined {
   const knownRisk = SLICE_RISKS.find((value) => value === risk);
   const knownPlace = MEMBER_PLACES.find((value) => value === place);
   if (typeof slice !== "string" || knownRisk === undefined || knownPlace === undefined) return undefined;
-  if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) return undefined;
+  if (!isTextList(files)) return undefined;
   return { slice, risk: knownRisk, place: knownPlace, files };
 }
 

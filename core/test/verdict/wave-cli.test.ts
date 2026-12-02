@@ -54,6 +54,7 @@ describe("oso-state wave start", () => {
           { slice: "s2", risk: "high", place: "worktree", files: [] },
           { slice: "s3", risk: "low", place: "worktree", files: [] },
         ],
+        generated: [],
         session: SESSION,
         change: "alpha",
         start: null,
@@ -220,6 +221,51 @@ describe("oso-state wave start places each member in the main checkout or a work
       writeFileSync(legacy, `${JSON.stringify(record)}\n`);
       const [wave] = readWaveLog(legacy).waves;
       assert.deepEqual(wave?.slices, [{ slice: "S1", risk: "high", place: "worktree", files: [] }]);
+    });
+  });
+});
+
+describe("oso-state wave files widens a main member's planned files", () => {
+  const MEMBERS = ["--generated", "plugin/dist/**", "s1=low@main:core/src/a.ts", "s2=low@main:core/src/b.ts", "s3=low@worktree:core/src/c.ts"];
+
+  function membersOf(sandbox: StateSandbox) {
+    return readWaveLog(path.join(sandbox.home, WAVES_LOG.replace("{repo}", sandbox.repositoryKey))).waves.at(-1)?.slices;
+  }
+
+  test("records the declared generated outputs on the wave", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(startWave(sandbox, ...MEMBERS).exit, 0);
+      assert.deepEqual(linesOf(sandbox, WAVES_LOG)[0]?.["generated"], ["plugin/dist/**"]);
+    });
+  });
+
+  test("appends a file no other main member plans, and the wave reads back the widened set", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(startWave(sandbox, ...MEMBERS).exit, 0);
+      const widened = oso(sandbox, "wave", "files", "wave-1", "s1", "core/src/d.ts", "./core/src/a.ts", "plugin/dist/gate.js");
+      assert.equal(widened.exit, 0, widened.stderr);
+      assert.deepEqual(membersOf(sandbox)?.[0], { slice: "s1", risk: "low", place: "main", files: ["core/src/a.ts", "core/src/d.ts", "plugin/dist/gate.js"] });
+    });
+  });
+
+  test("refuses a file another main member plans, and records nothing", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(startWave(sandbox, ...MEMBERS).exit, 0);
+      const refused = oso(sandbox, "wave", "files", "wave-1", "s1", "core/src/b.ts");
+      assert.equal(refused.exit, 1);
+      assert.equal(refused.stderr, "oso-state: wave files refused: slices s1 and s2 are both placed main and both plan core/src/b.ts\n");
+      assert.equal(linesOf(sandbox, WAVES_LOG).length, 1);
+    });
+  });
+
+  test("refuses a worktree member, a slice outside the wave, an unstarted wave and an empty file list", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(startWave(sandbox, ...MEMBERS).exit, 0);
+      assert.match(oso(sandbox, "wave", "files", "wave-1", "s3", "core/src/e.ts").stderr, /slice s3 is placed in a worktree/);
+      assert.match(oso(sandbox, "wave", "files", "wave-1", "s9", "core/src/e.ts").stderr, /slice s9 is not in wave-1/);
+      assert.match(oso(sandbox, "wave", "files", "wave-2", "s1", "core/src/e.ts").stderr, /no wave-2 was started/);
+      assert.equal(oso(sandbox, "wave", "files", "wave-1", "s1").exit, 1);
+      assert.equal(linesOf(sandbox, WAVES_LOG).length, 1);
     });
   });
 });

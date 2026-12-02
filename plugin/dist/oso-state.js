@@ -1593,8 +1593,8 @@ function gitOutputIn(directory, argv) {
 }
 
 // core/src/verdict/worktrees.ts
-function worktreeListingIn(cwd) {
-  const listing = gitIn(cwd, ["worktree", "list", "--porcelain"]);
+function worktreeListingIn(cwd, repositoryOptions = []) {
+  const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
   if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
   return { worktrees: listedWorktreesOf(listing.stdout) };
 }
@@ -1727,7 +1727,10 @@ function wavesFileFor(stateFile) {
   return path6.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 function appendWave(wavesFile, wave) {
-  return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", ...wave, time: isoTimestamp() }));
+  return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", generated: [], ...wave, time: isoTimestamp() }));
+}
+function appendPlannedFilesWidening(wavesFile, widening) {
+  return appendJsonLine(wavesFile, widening.session, () => ({ kind: "files", ...widening, time: isoTimestamp() }));
 }
 function appendLaunchToken(wavesFile, token) {
   return appendJsonLine(wavesFile, token.session, () => ({ kind: "token", ...token, time: isoTimestamp() }));
@@ -1737,10 +1740,29 @@ function readWaveLog(wavesFile) {
     const entry = jsonObjectOf(line);
     return entry === void 0 ? [] : [entry];
   });
-  return {
-    waves: entries.flatMap((entry) => waveOf(entry) ?? []),
-    tokens: entries.flatMap((entry) => tokenOf(entry) ?? [])
-  };
+  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
+}
+function wavesWidenedIn(entries) {
+  return entries.reduce((waves, entry) => {
+    const wave = waveOf(entry);
+    if (wave !== void 0) return [...waves, wave];
+    const widening = wideningOf(entry);
+    if (widening === void 0) return waves;
+    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
+    return waves.map((record) => record === widened ? widenedWave(record, widening.slice, widening.files) : record);
+  }, []);
+}
+function widenedWave(wave, slice, files) {
+  return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? withPlannedFiles(member, files) : member) };
+}
+function withPlannedFiles(member, files) {
+  return { ...member, files: [.../* @__PURE__ */ new Set([...member.files, ...files])] };
+}
+function plannedFilesWideningRefusal(wave, slice, files) {
+  const member = wave.slices.find((candidate) => candidate.slice === slice);
+  if (member === void 0) return `slice ${slice} is not in ${wave.wave}`;
+  if (member.place !== "main") return `slice ${slice} is placed in a worktree, and only a main member's planned files are widened`;
+  return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated);
 }
 function newestWaveNamed(log, wave) {
   return log.waves.filter((record) => record.wave === wave).at(-1);
@@ -1795,13 +1817,22 @@ function launchTokenRefusal(log, wave, token, slices) {
   return high === void 0 ? void 0 : `slice ${high.slice} is high risk and is verified solo`;
 }
 function waveOf(fields) {
-  const { kind, wave, slices, session, change, start, branch, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
   if (!isNullableText(start) || !isNullableText(branch)) return void 0;
-  if (!Array.isArray(slices)) return void 0;
+  if (!Array.isArray(slices) || !isTextList(generated)) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+}
+function isTextList(value) {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+function wideningOf(fields) {
+  const { kind, wave, slice, files, session, time } = fields;
+  if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return void 0;
+  if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return void 0;
+  return { kind, wave, slice, files, session, time };
 }
 function isNullableText(value) {
   return value === void 0 || value === null || typeof value === "string";
@@ -1812,7 +1843,7 @@ function recordedWaveSliceOf(member) {
   const knownRisk = SLICE_RISKS.find((value) => value === risk);
   const knownPlace = MEMBER_PLACES.find((value) => value === place);
   if (typeof slice !== "string" || knownRisk === void 0 || knownPlace === void 0) return void 0;
-  if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) return void 0;
+  if (!isTextList(files)) return void 0;
   return { slice, risk: knownRisk, place: knownPlace, files };
 }
 function tokenOf(fields) {
@@ -1971,10 +2002,25 @@ var GitReadFailure = class extends Error {
 
 // core/src/verdict/receipt.ts
 var WAVE_SLICE_PREFIX = "wave-";
-function greenReceiptOf(files, preWriteSlice, written) {
+function armedWaveNameOf(stateContent) {
+  const slice = stateValue(stateContent, "active_slice");
+  return slice.startsWith(WAVE_SLICE_PREFIX) ? slice : void 0;
+}
+function openWindowSliceOf(stateContent) {
+  if (stateValue(stateContent, "verify_green") !== "true" || armedWaveNameOf(stateContent) === void 0) return void 0;
+  const named = stateValue(stateContent, "green_slice");
+  return named === "" ? void 0 : named;
+}
+function greenReceiptOf(files, preWrite, written) {
+  const preWriteSlice = preWrite.slice;
   if (written.get("verify_green") !== "true" || preWriteSlice === "none") return { kind: "unguarded" };
   const named = written.get("green_slice");
-  if (named !== void 0 && namesAWindowOf(preWriteSlice, written)) return namedWindowReceipt(files, preWriteSlice, named);
+  if (named !== void 0 && namesAWindowOf(preWriteSlice, written)) {
+    if (preWrite.openWindow !== void 0 && preWrite.openWindow !== named) {
+      return { kind: "refused", reason: `the green window of slice ${preWrite.openWindow} is open; close it with verify_green=false before opening slice ${named}'s` };
+    }
+    return memberGreenReceipt(files, preWriteSlice, named);
+  }
   if (keepsTheWaveArmed(preWriteSlice, written)) return { kind: "unreceipted", slice: preWriteSlice };
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, preWriteSlice);
   const newest = arming.filter(isVerifierRecord).at(-1);
@@ -1982,7 +2028,7 @@ function greenReceiptOf(files, preWriteSlice, written) {
   if (greensTheSlice(arming, newest)) return { kind: "receipted" };
   return { kind: "refused", reason: refusalReason(preWriteSlice, newest) };
 }
-function namedWindowReceipt(files, wave, slice) {
+function memberGreenReceipt(files, wave, slice) {
   const started = newestWaveNamed(readWaveLog(files.wavesFile), wave);
   if (started === void 0 || !started.slices.some((member) => member.slice === slice)) {
     return { kind: "refused", reason: `slice ${slice} is not in the started ${wave}` };
@@ -2839,6 +2885,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
        oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]
+       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> recheck [slice]
@@ -2876,7 +2923,10 @@ and the main checkout's HEAD as the wave start, and arms each slice, so its
 rounds are counted per slice. A member is <slice>=<low|high>, a worktree member
 with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is
 refused when two main members plan the same file outside the --generated
-pathspecs, or a main member plans a package.json or a lockfile. launch-token
+pathspecs, or a main member plans a package.json or a lockfile; the wave
+records those pathspecs as its generated outputs. wave files appends files to a
+main member's planned files, refused when one collides with another main
+member's planned files or is a package.json or a lockfile. launch-token
 registers the slices one verifier launch covers and is refused for an id outside
 the wave, a batch of more than 3 slices or a batch holding a high-risk slice.
 gate records the verdict of a started wave's scripted integration gate with the
@@ -3056,7 +3106,8 @@ function runSet(sessionId, pairs) {
     if (owner !== void 0 && pairsTouchAGateKey(pairs)) throw new GatesOwnedElsewhereError(owner);
     const written = new Map(pairs.map(splitPair));
     const preWriteSlice = readValue(stateFile, "active_slice") ?? "none";
-    const receipt = receiptOfGreen(stateFile, "set", preWriteSlice, written);
+    const openWindow = openWindowSliceOf(readFileIfPresent(stateFile, "skip") ?? "");
+    const receipt = receiptOfGreen(stateFile, "set", { slice: preWriteSlice, openWindow }, written);
     const content = writeStatePairs(stateFile, pairs, owner ?? sessionId);
     logSet(sessionId, pairs);
     logUnreceiptedGreen(sessionId, receipt);
@@ -3065,8 +3116,8 @@ function runSet(sessionId, pairs) {
     return 0;
   });
 }
-function receiptOfGreen(stateFile, verb, preWriteSlice, written) {
-  const receipt = greenReceiptOf({ verdictsFile: verdictsFileFor(stateFile), wavesFile: wavesFileFor(stateFile) }, preWriteSlice, written);
+function receiptOfGreen(stateFile, verb, preWrite, written) {
+  const receipt = greenReceiptOf({ verdictsFile: verdictsFileFor(stateFile), wavesFile: wavesFileFor(stateFile) }, preWrite, written);
   if (receipt.kind === "refused") throw new RefusedError(verb, receipt.reason);
   return receipt;
 }
@@ -3160,8 +3211,11 @@ function integrateFlagsOf(flags) {
 }
 function runWave(sessionId, remaining) {
   const [subverb, wave, ...rest] = remaining;
-  if (subverb !== "start" || wave === void 0) throw new UsageError();
-  const start = waveStartOf(wave, waveStartArgumentsOf(rest));
+  if (wave === void 0) throw new UsageError();
+  if (subverb === "files") return runWaveFiles(sessionId, wave, rest);
+  if (subverb !== "start") throw new UsageError();
+  const startArguments = waveStartArgumentsOf(rest);
+  const start = waveStartOf(wave, startArguments);
   if ("refusal" in start) throw new RefusedError("wave start", start.refusal);
   const { members } = start;
   const stateFile = stateFileFor(process.cwd());
@@ -3169,11 +3223,30 @@ function runWave(sessionId, remaining) {
   return withLock(stateFile, sessionId, () => {
     const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
     const checkout = mainCheckoutStateOf(process.cwd());
-    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, session: sessionId, change, ...checkout })) {
+    const generated = startArguments.generated;
+    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, generated, session: sessionId, change, ...checkout })) {
       throw new RefusedError("wave start", "the wave record could not be written");
     }
     for (const { slice } of members) {
       appendMarker(verdictsFileFor(stateFile), { kind: "arm", slice, session: sessionId, change, wave });
+    }
+    return 0;
+  });
+}
+function runWaveFiles(sessionId, wave, remaining) {
+  const [slice, ...listed] = remaining;
+  if (slice === void 0 || listed.length === 0 || listed.includes("")) throw new UsageError();
+  const files = listed.map((file) => path10.posix.normalize(file));
+  const stateFile = stateFileFor(process.cwd());
+  mkdirSync5(stateRootDirectory(), { recursive: true });
+  return withLock(stateFile, sessionId, () => {
+    const wavesFile = wavesFileFor(stateFile);
+    const started = newestWaveNamed(readWaveLog(wavesFile), wave);
+    if (started === void 0) throw new RefusedError("wave files", `no ${wave} was started`);
+    const refusal = plannedFilesWideningRefusal(started, slice, files);
+    if (refusal !== void 0) throw new RefusedError("wave files", refusal);
+    if (!appendPlannedFilesWidening(wavesFile, { wave, slice, files, session: sessionId })) {
+      throw new RefusedError("wave files", "the widened planned files could not be written");
     }
     return 0;
   });
@@ -3383,7 +3456,7 @@ function runCloseSlice(sessionId, remaining) {
     }
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const patch = closeSlice();
-    const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, sliceId, new Map(Object.entries(patch)));
+    const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, { slice: sliceId, openWindow: void 0 }, new Map(Object.entries(patch)));
     writeStatePairs(
       stateFile,
       Object.entries(patch).map(([key, value]) => `${key}=${value}`),

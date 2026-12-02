@@ -8,6 +8,7 @@ import {
   type VerdictLogEntry,
   type VerdictRecord,
 } from "./record.ts";
+import { stateValue } from "../state/store.ts";
 import { newestWaveNamed, readWaveLog } from "./wave.ts";
 
 export type GreenReceipt =
@@ -18,16 +19,31 @@ export type GreenReceipt =
 
 export type ReceiptFiles = Readonly<{ verdictsFile: string; wavesFile: string }>;
 
+export type PreWriteState = Readonly<{ slice: string; openWindow: string | undefined }>;
+
 const WAVE_SLICE_PREFIX = "wave-";
 
-export function greenReceiptOf(
-  files: ReceiptFiles,
-  preWriteSlice: string,
-  written: ReadonlyMap<string, string>,
-): GreenReceipt {
+export function armedWaveNameOf(stateContent: string): string | undefined {
+  const slice = stateValue(stateContent, "active_slice");
+  return slice.startsWith(WAVE_SLICE_PREFIX) ? slice : undefined;
+}
+
+export function openWindowSliceOf(stateContent: string): string | undefined {
+  if (stateValue(stateContent, "verify_green") !== "true" || armedWaveNameOf(stateContent) === undefined) return undefined;
+  const named = stateValue(stateContent, "green_slice");
+  return named === "" ? undefined : named;
+}
+
+export function greenReceiptOf(files: ReceiptFiles, preWrite: PreWriteState, written: ReadonlyMap<string, string>): GreenReceipt {
+  const preWriteSlice = preWrite.slice;
   if (written.get("verify_green") !== "true" || preWriteSlice === "none") return { kind: "unguarded" };
   const named = written.get("green_slice");
-  if (named !== undefined && namesAWindowOf(preWriteSlice, written)) return namedWindowReceipt(files, preWriteSlice, named);
+  if (named !== undefined && namesAWindowOf(preWriteSlice, written)) {
+    if (preWrite.openWindow !== undefined && preWrite.openWindow !== named) {
+      return { kind: "refused", reason: `the green window of slice ${preWrite.openWindow} is open; close it with verify_green=false before opening slice ${named}'s` };
+    }
+    return memberGreenReceipt(files, preWriteSlice, named);
+  }
   if (keepsTheWaveArmed(preWriteSlice, written)) return { kind: "unreceipted", slice: preWriteSlice };
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, preWriteSlice);
   const newest = arming.filter(isVerifierRecord).at(-1);
@@ -36,7 +52,7 @@ export function greenReceiptOf(
   return { kind: "refused", reason: refusalReason(preWriteSlice, newest) };
 }
 
-function namedWindowReceipt(files: ReceiptFiles, wave: string, slice: string): GreenReceipt {
+export function memberGreenReceipt(files: ReceiptFiles, wave: string, slice: string): GreenReceipt {
   const started = newestWaveNamed(readWaveLog(files.wavesFile), wave);
   if (started === undefined || !started.slices.some((member) => member.slice === slice)) {
     return { kind: "refused", reason: `slice ${slice} is not in the started ${wave}` };

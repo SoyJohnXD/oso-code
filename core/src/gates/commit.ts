@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
 import { gitVerb, gitVerbAt, isFedByXargs, isGitCall, isResidueCall, type LexedCommand } from "../shell/lexed-command.ts";
@@ -16,7 +15,8 @@ import {
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
-import { causeOf, stateFileFor } from "../state/store.ts";
+import { stateFileFor } from "../state/store.ts";
+import { type CommitPlace, integrationCommitVerdict, windowMembershipRefusal } from "./wave-commit.ts";
 
 type CommitJudgement = "gated" | "residue";
 
@@ -40,9 +40,10 @@ export const COMMIT_GATE: GateDefinition = {
   judge: judgeCommit,
 };
 
-export function untilGreenMessage(stateContent: string): string {
+export function untilGreenMessage(stateContent: string, integrationRefusal?: string): string {
   const remedy = REMEDY_BY_MODE[stateValue(stateContent, "mode")] ?? REMEDY_FOR_ANY_MODE;
-  return `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
+  const message = `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
+  return integrationRefusal === undefined ? message : `${message}\noso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`;
 }
 
 export function verifyIsGreen(stateContent: string): boolean {
@@ -53,53 +54,7 @@ export function commitGateArmedFor(stateContent: string, session: string): boole
   return holdsMode(stateContent) && foreignOwner(stateContent, session) === undefined;
 }
 
-const WAVE_WINDOW_PREFIX = "wave-";
-const SLICE_BRANCH_FAMILY = "oso";
-const SLICE_BRANCH_SEGMENTS = 3;
 const REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
-const DETACHED_HEAD_EXIT = 1;
-
-export type BranchReading =
-  | Readonly<{ kind: "branch"; name: string }>
-  | Readonly<{ kind: "detached" }>
-  | Readonly<{ kind: "failed"; cause: string }>;
-
-function windowSliceOf(stateContent: string): string | undefined {
-  if (!verifyIsGreen(stateContent)) return undefined;
-  if (!stateValue(stateContent, "active_slice").startsWith(WAVE_WINDOW_PREFIX)) return undefined;
-  const named = stateValue(stateContent, "green_slice");
-  return named === "" ? undefined : named;
-}
-
-export function otherSliceBranchRefusal(stateContent: string, readBranch: () => BranchReading): string | undefined {
-  const window = windowSliceOf(stateContent);
-  if (window === undefined) return undefined;
-  const reading = readBranch();
-  if (reading.kind === "detached") return undefined;
-  if (reading.kind === "failed") {
-    return `oso-code: the green window names slice ${window}, but the committing branch could not be read (${reading.cause}), so the commit is refused.`;
-  }
-  const segments = reading.name.split("/");
-  if (segments.length !== SLICE_BRANCH_SEGMENTS || segments[0] !== SLICE_BRANCH_FAMILY) return undefined;
-  if (segments[2] === window) return undefined;
-  return `oso-code: the green window names slice ${window}, so a commit from branch ${reading.name} is refused. Commit from the branch of slice ${window}, or wait for that window to close.`;
-}
-
-export function currentBranchOf(workingDirectory: string, repositoryOptions: readonly string[] = []): BranchReading {
-  try {
-    const name = execFileSync("git", [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"], {
-      cwd: workingDirectory,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
-    return name === "" ? { kind: "detached" } : { kind: "branch", name };
-  } catch (error) {
-    if ((error as { status?: unknown }).status === DETACHED_HEAD_EXIT) return { kind: "detached" };
-    const stderr = (error as { stderr?: unknown }).stderr;
-    const reported = typeof stderr === "string" ? stderr.trim().replace(/\s+/g, " ") : "";
-    return { kind: "failed", cause: reported === "" ? causeOf(error) : reported };
-  }
-}
 
 function judgeCommit({ envelope }: GateRequest): GateOutcome {
   const session = hookSessionId(envelope);
@@ -117,27 +72,29 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
-  if (verifyIsGreen(state.content)) return windowBindingOutcome(state.content, { repositoryOptions, cwd: envelope.cwd }, session, envelope.commandLine);
+  const judged = { stateFile, stateContent: state.content, session, commandLine: envelope.commandLine };
+  const places = repositoryOptions.map((options) => ({ cwd: envelope.cwd, repositoryOptions: options }));
+  if (verifyIsGreen(state.content)) return windowBindingOutcome(judged, places);
+  const integration = places.map((place) => integrationCommitVerdict(stateFile, state.content, place, "pending"));
+  if (places.length > 0 && integration.every((verdict) => verdict.kind === "admitted")) return ALLOWED;
   if (verdict === "residue" || verdict === "unread") {
     return allowedWithResidueCounted(session, envelope.commandLine);
   }
+  const reason = integration.flatMap((verdict) => (verdict.kind === "unadmitted" && verdict.reason !== undefined ? [verdict.reason] : []))[0];
   return denied({
     gate: "commit",
-    message: untilGreenMessage(state.content),
+    message: untilGreenMessage(state.content, reason),
     event: "commit-denied",
     session,
     detail: envelope.commandLine,
   });
 }
 
-function windowBindingOutcome(
-  stateContent: string,
-  invocations: Readonly<{ repositoryOptions: readonly (readonly string[])[]; cwd: string }>,
-  session: string,
-  commandLine: string,
-): GateOutcome {
-  for (const options of invocations.repositoryOptions) {
-    const message = otherSliceBranchRefusal(stateContent, () => currentBranchOf(invocations.cwd, options));
+type JudgedCommit = Readonly<{ stateFile: string; stateContent: string; session: string; commandLine: string }>;
+
+function windowBindingOutcome({ stateFile, stateContent, session, commandLine }: JudgedCommit, places: readonly CommitPlace[]): GateOutcome {
+  for (const place of places) {
+    const message = windowMembershipRefusal(stateFile, stateContent, place);
     if (message !== undefined) return denied({ gate: "commit", message, event: "commit-denied", session, detail: commandLine });
   }
   return ALLOWED;

@@ -6,8 +6,8 @@ export type WorktreeListing = Readonly<{ worktrees: readonly ListedWorktree[] }>
 
 export type MainCheckoutState = Readonly<{ start: string | null; branch: string | null }>;
 
-export function worktreeListingIn(cwd: string): WorktreeListing {
-  const listing = gitIn(cwd, ["worktree", "list", "--porcelain"]);
+export function worktreeListingIn(cwd: string, repositoryOptions: readonly string[] = []): WorktreeListing {
+  const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
   if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
   return { worktrees: listedWorktreesOf(listing.stdout) };
 }

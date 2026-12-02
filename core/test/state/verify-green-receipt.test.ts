@@ -300,6 +300,27 @@ describe("a named wave window is receipted per slice", () => {
     });
   });
 
+  test("a second slice's window is refused while the first is open, and opens once the first closes", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      seedWave(sandbox, [
+        armMarker("s1", "2026-09-01T10:00:00Z"),
+        armMarker("s2", "2026-09-01T10:00:00Z"),
+        verifierRecord("s1", "2026-09-01T10:05:00Z", "pass"),
+        verifierRecord("s2", "2026-09-01T10:06:00Z", "pass"),
+      ]);
+      const secondWindow = ["mode=plan", "active_slice=wave-1", "verify_green=true", "green_slice=s2"];
+      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]).exit, 0);
+      const refused = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...secondWindow]);
+      assert.equal(refused.exit, 1);
+      assert.match(refused.stderr, /the green window of slice s1 is open/);
+      assert.match(stateContent(sandbox), /^green_slice=s1$/m);
+      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]).exit, 0);
+      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "verify_green=false"]).exit, 0);
+      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...secondWindow]).exit, 0);
+      assert.match(stateContent(sandbox), /^green_slice=s2$/m);
+    });
+  });
+
   test("the next verify_green=false clears the name", () => {
     withStateSandbox("workspace", (sandbox) => {
       seedWave(sandbox, [armMarker("s1", "2026-09-01T10:00:00Z"), verifierRecord("s1", "2026-09-01T10:05:00Z", "pass")]);

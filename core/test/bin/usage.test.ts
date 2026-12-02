@@ -42,6 +42,7 @@ const APPLIER_PARAGRAPH =
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]\n" +
+  "       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
   "       oso-state --session <id> recheck [slice]\n" +
@@ -61,7 +62,10 @@ const MARK_PARAGRAPH =
   "rounds are counted per slice. A member is <slice>=<low|high>, a worktree member\n" +
   "with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is\n" +
   "refused when two main members plan the same file outside the --generated\n" +
-  "pathspecs, or a main member plans a package.json or a lockfile. launch-token\n" +
+  "pathspecs, or a main member plans a package.json or a lockfile; the wave\n" +
+  "records those pathspecs as its generated outputs. wave files appends files to a\n" +
+  "main member's planned files, refused when one collides with another main\n" +
+  "member's planned files or is a package.json or a lockfile. launch-token\n" +
   "registers the slices one verifier launch covers and is refused for an id outside\n" +
   "the wave, a batch of more than 3 slices or a batch holding a high-risk slice.\n" +
   "gate records the verdict of a started wave's scripted integration gate with the\n" +

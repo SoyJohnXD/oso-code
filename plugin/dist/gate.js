@@ -1113,6 +1113,9 @@ function newestArmingOf(entries, slice) {
 function isMarkerOf(kind, entry) {
   return "kind" in entry && entry.kind === kind;
 }
+function isRecheckPass(entry) {
+  return "kind" in entry && entry.kind === RECHECK_PASS;
+}
 function isVerifierRecord(entry) {
   return !("kind" in entry) && entry.role === VERIFIER_ROLE;
 }
@@ -1232,19 +1235,52 @@ function readWaveLog(wavesFile) {
     const entry = jsonObjectOf(line);
     return entry === void 0 ? [] : [entry];
   });
-  return {
-    waves: entries.flatMap((entry) => waveOf(entry) ?? []),
-    tokens: entries.flatMap((entry) => tokenOf(entry) ?? [])
-  };
+  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
 }
+function wavesWidenedIn(entries) {
+  return entries.reduce((waves, entry) => {
+    const wave = waveOf(entry);
+    if (wave !== void 0) return [...waves, wave];
+    const widening = wideningOf(entry);
+    if (widening === void 0) return waves;
+    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
+    return waves.map((record) => record === widened ? widenedWave(record, widening.slice, widening.files) : record);
+  }, []);
+}
+function widenedWave(wave, slice, files) {
+  return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? withPlannedFiles(member, files) : member) };
+}
+function withPlannedFiles(member, files) {
+  return { ...member, files: [.../* @__PURE__ */ new Set([...member.files, ...files])] };
+}
+function newestWaveNamed(log, wave) {
+  return log.waves.filter((record) => record.wave === wave).at(-1);
+}
+function isGeneratedOutput(file, generated) {
+  return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
+}
+function wildcardPatternOf(pathspec) {
+  const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
+  return new RegExp(`^${source}$`);
+}
+var WILDCARDS = { "*": ".*", "?": "." };
 function waveOf(fields) {
-  const { kind, wave, slices, session, change, start, branch, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
   if (!isNullableText(start) || !isNullableText(branch)) return void 0;
-  if (!Array.isArray(slices)) return void 0;
+  if (!Array.isArray(slices) || !isTextList(generated)) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+}
+function isTextList(value) {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+function wideningOf(fields) {
+  const { kind, wave, slice, files, session, time } = fields;
+  if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return void 0;
+  if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return void 0;
+  return { kind, wave, slice, files, session, time };
 }
 function isNullableText(value) {
   return value === void 0 || value === null || typeof value === "string";
@@ -1255,7 +1291,7 @@ function recordedWaveSliceOf(member) {
   const knownRisk = SLICE_RISKS.find((value) => value === risk);
   const knownPlace = MEMBER_PLACES.find((value) => value === place);
   if (typeof slice !== "string" || knownRisk === void 0 || knownPlace === void 0) return void 0;
-  if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) return void 0;
+  if (!isTextList(files)) return void 0;
   return { slice, risk: knownRisk, place: knownPlace, files };
 }
 function tokenOf(fields) {
@@ -1846,9 +1882,6 @@ function gateEvent(event, session, detail) {
 function tallyFileFor(journalFile) {
   return path8.join(path8.dirname(journalFile), `${path8.basename(journalFile, ".log")}.pushes`);
 }
-
-// core/src/gates/commit.ts
-import { execFileSync as execFileSync2 } from "node:child_process";
 
 // core/src/shell/lexed-word.ts
 var UNREAD_PAYLOAD_MARKER = "!unread-payload";
@@ -3140,6 +3173,221 @@ function lineVerdict(commandLine, judge) {
   return judge({ tokens, stdin }, verdict);
 }
 
+// core/src/gates/wave-commit.ts
+import path9 from "node:path";
+
+// core/src/verdict/git.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+function gitIn(directory, argv) {
+  const run2 = spawnSync2("git", ["-C", directory, ...argv], { encoding: "utf8" });
+  if (run2.error !== void 0) return { succeeded: false, stdout: "", message: run2.error.message };
+  return { succeeded: run2.status === 0, stdout: run2.stdout, message: `${run2.stdout}
+${run2.stderr}`.trim() };
+}
+function gitReadIn(directory, argv) {
+  const run2 = gitIn(directory, argv);
+  if (!run2.succeeded) return run2.message === "" ? { kind: "absent" } : { kind: "failed", message: run2.message };
+  const value = run2.stdout.trim();
+  return value === "" ? { kind: "absent" } : { kind: "value", value };
+}
+
+// core/src/verdict/receipt.ts
+var WAVE_SLICE_PREFIX = "wave-";
+function armedWaveNameOf(stateContent) {
+  const slice = stateValue(stateContent, "active_slice");
+  return slice.startsWith(WAVE_SLICE_PREFIX) ? slice : void 0;
+}
+function openWindowSliceOf(stateContent) {
+  if (stateValue(stateContent, "verify_green") !== "true" || armedWaveNameOf(stateContent) === void 0) return void 0;
+  const named2 = stateValue(stateContent, "green_slice");
+  return named2 === "" ? void 0 : named2;
+}
+function memberGreenReceipt(files, wave, slice) {
+  const started = newestWaveNamed(readWaveLog(files.wavesFile), wave);
+  if (started === void 0 || !started.slices.some((member) => member.slice === slice)) {
+    return { kind: "refused", reason: `slice ${slice} is not in the started ${wave}` };
+  }
+  const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, slice);
+  const newest = arming.filter(isVerifierRecord).at(-1);
+  if (newest === void 0) {
+    return { kind: "refused", reason: `slice ${slice} has no verifier record since its arm` };
+  }
+  if (!greensTheSlice(arming, newest)) {
+    return { kind: "refused", reason: refusalReason(slice, newest) };
+  }
+  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
+    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
+  }
+  return { kind: "receipted" };
+}
+function greensTheSlice(arming, newest) {
+  if (newest.verdict_shape !== "valid") return false;
+  if (newest.verdict === "pass") return true;
+  return newest.verdict === "fail" && entriesAfter(arming, newest).some((entry) => isRecheckPass(entry) && entry.verdict_attempt === newest.attempt);
+}
+function entriesAfter(arming, record) {
+  return arming.slice(arming.indexOf(record) + 1);
+}
+function refusalReason(slice, record) {
+  const verdict = record.verdict_shape === "malformed" ? "malformed" : record.verdict;
+  return `the newest verifier record of slice ${slice} is ${verdict}: ${JSON.stringify(record)}`;
+}
+
+// core/src/verdict/worktrees.ts
+function worktreeListingIn(cwd, repositoryOptions = []) {
+  const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
+  if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
+  return { worktrees: listedWorktreesOf(listing.stdout) };
+}
+function listedWorktreesOf(porcelain) {
+  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
+    const worktree = lines.find((line) => line.startsWith("worktree "));
+    const branch = lines.find((line) => line.startsWith("branch "));
+    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
+  });
+}
+
+// core/src/gates/wave-membership.ts
+var SLICE_BRANCH_FAMILY = "oso";
+var SLICE_BRANCH_SEGMENTS = 3;
+var LOCAL_BRANCH_PREFIX = "refs/heads/";
+function armedWaveIn(stateFile, stateContent) {
+  const name = armedWaveNameOf(stateContent);
+  if (name === void 0) return void 0;
+  return { name, record: newestWaveNamed(readWaveLog(wavesFileFor(stateFile)), name) };
+}
+function isMemberBranch(branch, change, slice) {
+  const local = branch.startsWith(LOCAL_BRANCH_PREFIX) ? branch.slice(LOCAL_BRANCH_PREFIX.length) : branch;
+  const segments = local.split("/");
+  if (segments.length !== SLICE_BRANCH_SEGMENTS || segments[0] !== SLICE_BRANCH_FAMILY) return false;
+  return segments[2] === slice && (change === null || segments[1] === change);
+}
+function memberBranchLabel(change, slice) {
+  return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
+}
+
+// core/src/gates/wave-commit.ts
+var ADMITTED = { kind: "admitted" };
+var NOT_AN_INTEGRATION_COMMIT = { kind: "unadmitted", reason: void 0 };
+function windowMembershipRefusal(stateFile, stateContent, place) {
+  const bound = boundWindowOf(stateFile, stateContent);
+  if (bound === void 0 || typeof bound === "string") return bound;
+  return sitePlacementRefusal(bound, place);
+}
+function integrationCommitVerdict(stateFile, stateContent, place, index) {
+  const wave = armedWaveIn(stateFile, stateContent)?.record;
+  if (wave === void 0) return NOT_AN_INTEGRATION_COMMIT;
+  const site = commitSiteOf(place);
+  if ("failure" in site) return { kind: "unadmitted", reason: `the committing tree could not be read (${site.failure})` };
+  if (!isSameTree(site.tree, site.main)) return NOT_AN_INTEGRATION_COMMIT;
+  const mergeHead = gitReadIn(place.cwd, [...place.repositoryOptions, "rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  if (mergeHead.kind === "failed") return { kind: "unadmitted", reason: `MERGE_HEAD could not be read (${oneLine2(mergeHead.message)})` };
+  const branches = memberBranchesOf(place, wave);
+  if ("failure" in branches) return { kind: "unadmitted", reason: branches.failure };
+  if (mergeHead.kind === "value") {
+    return mergeResolutionVerdict({ stateFile, wave, place, index }, branches, mergeHead.value);
+  }
+  return index === "final" ? regenerationVerdict(wave, place, branches) : NOT_AN_INTEGRATION_COMMIT;
+}
+function boundWindowOf(stateFile, stateContent) {
+  const window = openWindowSliceOf(stateContent);
+  if (window === void 0) return void 0;
+  const armed = armedWaveIn(stateFile, stateContent);
+  const member = armed?.record?.slices.find((candidate) => candidate.slice === window);
+  if (armed?.record === void 0 || member === void 0) {
+    return `oso-code: the green window names slice ${window}, and slice ${window} is not a member of the started ${armed?.name ?? "wave"}, so the commit is refused.`;
+  }
+  return { wave: armed.record, member };
+}
+function sitePlacementRefusal({ wave, member }, place) {
+  const site = commitSiteOf(place);
+  if ("failure" in site) {
+    return `oso-code: the green window names slice ${member.slice}, but the committing tree could not be read (${site.failure}), so the commit is refused.`;
+  }
+  const inMain = isSameTree(site.tree, site.main);
+  if (member.place === "main") {
+    if (inMain) return void 0;
+    return `oso-code: slice ${member.slice} is placed in the main checkout ${site.main}, so its green window refuses a commit from ${site.tree}. Commit it from the main checkout.`;
+  }
+  if (!inMain && site.branch !== void 0 && isMemberBranch(site.branch, wave.change, member.slice)) return void 0;
+  const label = memberBranchLabel(wave.change, member.slice);
+  return `oso-code: slice ${member.slice} is placed in a worktree on ${label}, so its green window refuses a commit from ${site.tree} on ${site.branch ?? "a detached HEAD"}. Commit it from its own worktree.`;
+}
+function mergeResolutionVerdict({ stateFile, wave, place, index }, branches, mergeHead) {
+  const merging = branches.find(({ tip }) => tip === mergeHead);
+  if (merging === void 0) return { kind: "unadmitted", reason: `MERGE_HEAD ${mergeHead} is the tip of no member branch of ${wave.wave}` };
+  const receipt = memberGreenReceipt({ verdictsFile: verdictsFileFor(stateFile), wavesFile: wavesFileFor(stateFile) }, wave.wave, merging.slice);
+  if (receipt.kind === "refused") return { kind: "unadmitted", reason: receipt.reason };
+  if (index === "pending") return ADMITTED;
+  const paths = pendingPathsIn(place);
+  if ("failure" in paths) return { kind: "unadmitted", reason: paths.failure };
+  const changed = gitPathsIn(place, ["diff", "--name-only", "-z", "--no-renames", "HEAD...MERGE_HEAD"]);
+  if ("failure" in changed) return { kind: "unadmitted", reason: changed.failure };
+  const stray = paths.staged.filter((file) => !changed.paths.includes(file) && !isGeneratedOutput(file, wave.generated));
+  if (stray.length === 0) return ADMITTED;
+  return { kind: "unadmitted", reason: `the merge of ${merging.branch} stages paths that branch never changed: ${stray.join(", ")}` };
+}
+function regenerationVerdict(wave, place, branches) {
+  const paths = pendingPathsIn(place);
+  if ("failure" in paths) return { kind: "unadmitted", reason: paths.failure };
+  const outside = paths.staged.filter((file) => !isGeneratedOutput(file, wave.generated));
+  if (paths.staged.length === 0 || outside.length > 0) {
+    return { kind: "unadmitted", reason: `a regenerate commit stages only ${wave.wave}'s declared generated outputs, not ${outside.join(", ") || "nothing"}` };
+  }
+  for (const { slice } of wave.slices.filter((member) => member.place === "worktree")) {
+    const landing = branches.filter((branch) => branch.slice === slice);
+    if (landing.length === 0) return { kind: "unadmitted", reason: `slice ${slice} has no branch ${memberBranchLabel(wave.change, slice)}` };
+    for (const { branch, tip } of landing) {
+      const landed = gitIn(place.cwd, [...place.repositoryOptions, "merge-base", "--is-ancestor", tip, "HEAD"]);
+      if (!landed.succeeded) return { kind: "unadmitted", reason: landed.message === "" ? `${branch} is not in HEAD` : oneLine2(landed.message) };
+    }
+  }
+  return ADMITTED;
+}
+function commitSiteOf({ cwd, repositoryOptions }) {
+  const tree = gitReadIn(cwd, [...repositoryOptions, "rev-parse", "--show-toplevel"]);
+  if (tree.kind !== "value") return { failure: tree.kind === "failed" ? oneLine2(tree.message) : `git names no work tree for ${cwd}` };
+  const listing = worktreeListingIn(cwd, repositoryOptions);
+  if ("failure" in listing) return { failure: oneLine2(listing.failure) };
+  const main = listing.worktrees[0]?.path;
+  if (main === void 0) return { failure: `git lists no worktree in ${cwd}` };
+  const branch = gitReadIn(cwd, [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"]);
+  if (branch.kind === "failed") return { failure: oneLine2(branch.message) };
+  return { tree: tree.value, main, branch: branch.kind === "value" ? branch.value : void 0 };
+}
+function memberBranchesOf(place, wave) {
+  const listed = gitIn(place.cwd, [...place.repositoryOptions, "for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads/oso/"]);
+  if (!listed.succeeded) return { failure: `git for-each-ref failed: ${oneLine2(listed.message)}` };
+  return listed.stdout.split("\n").filter((line) => line !== "").flatMap((line) => {
+    const [tip = "", branch = ""] = line.split(" ");
+    const member = wave.slices.find(({ slice, place: memberPlace }) => memberPlace === "worktree" && isMemberBranch(branch, wave.change, slice));
+    return member === void 0 ? [] : [{ slice: member.slice, branch, tip }];
+  });
+}
+function pendingPathsIn(place) {
+  const status = gitIn(place.cwd, [...place.repositoryOptions, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]);
+  if (!status.succeeded) return { failure: `git status failed: ${oneLine2(status.message)}` };
+  const entries = status.stdout.split("\0").filter((entry) => entry !== "");
+  return {
+    staged: entries.filter((entry) => !" ?".includes(entry[0] ?? " ")).map(pathOfStatusEntry),
+    pending: entries.filter((entry) => entry[1] !== " ").map(pathOfStatusEntry)
+  };
+}
+function pathOfStatusEntry(entry) {
+  return entry.slice(3);
+}
+function gitPathsIn(place, argv) {
+  const run2 = gitIn(place.cwd, [...place.repositoryOptions, ...argv]);
+  if (!run2.succeeded) return { failure: `git ${argv[0] ?? ""} failed: ${oneLine2(run2.message)}` };
+  return { paths: run2.stdout.split("\0").filter((file) => file !== "") };
+}
+function isSameTree(first, second) {
+  return path9.resolve(first) === path9.resolve(second);
+}
+function oneLine2(message) {
+  return message.trim().replace(/\s+/g, " ");
+}
+
 // core/src/gates/commit.ts
 var COMMIT_SUBJECTS = ["git"];
 var GATED_GIT_VERBS = /* @__PURE__ */ new Set([
@@ -3162,9 +3410,11 @@ var COMMIT_GATE = {
   errorSubject: "the commit gate",
   judge: judgeCommit
 };
-function untilGreenMessage(stateContent) {
+function untilGreenMessage(stateContent, integrationRefusal) {
   const remedy = REMEDY_BY_MODE[stateValue(stateContent, "mode")] ?? REMEDY_FOR_ANY_MODE;
-  return `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
+  const message = `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
+  return integrationRefusal === void 0 ? message : `${message}
+oso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`;
 }
 function verifyIsGreen(stateContent) {
   return stateValue(stateContent, "verify_green") === "true";
@@ -3172,45 +3422,7 @@ function verifyIsGreen(stateContent) {
 function commitGateArmedFor(stateContent, session) {
   return holdsMode(stateContent) && foreignOwner(stateContent, session) === void 0;
 }
-var WAVE_WINDOW_PREFIX = "wave-";
-var SLICE_BRANCH_FAMILY = "oso";
-var SLICE_BRANCH_SEGMENTS = 3;
 var REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
-var DETACHED_HEAD_EXIT = 1;
-function windowSliceOf(stateContent) {
-  if (!verifyIsGreen(stateContent)) return void 0;
-  if (!stateValue(stateContent, "active_slice").startsWith(WAVE_WINDOW_PREFIX)) return void 0;
-  const named2 = stateValue(stateContent, "green_slice");
-  return named2 === "" ? void 0 : named2;
-}
-function otherSliceBranchRefusal(stateContent, readBranch2) {
-  const window = windowSliceOf(stateContent);
-  if (window === void 0) return void 0;
-  const reading = readBranch2();
-  if (reading.kind === "detached") return void 0;
-  if (reading.kind === "failed") {
-    return `oso-code: the green window names slice ${window}, but the committing branch could not be read (${reading.cause}), so the commit is refused.`;
-  }
-  const segments = reading.name.split("/");
-  if (segments.length !== SLICE_BRANCH_SEGMENTS || segments[0] !== SLICE_BRANCH_FAMILY) return void 0;
-  if (segments[2] === window) return void 0;
-  return `oso-code: the green window names slice ${window}, so a commit from branch ${reading.name} is refused. Commit from the branch of slice ${window}, or wait for that window to close.`;
-}
-function currentBranchOf(workingDirectory, repositoryOptions = []) {
-  try {
-    const name = execFileSync2("git", [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"], {
-      cwd: workingDirectory,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"]
-    }).trim();
-    return name === "" ? { kind: "detached" } : { kind: "branch", name };
-  } catch (error) {
-    if (error.status === DETACHED_HEAD_EXIT) return { kind: "detached" };
-    const stderr = error.stderr;
-    const reported = typeof stderr === "string" ? stderr.trim().replace(/\s+/g, " ") : "";
-    return { kind: "failed", cause: reported === "" ? causeOf(error) : reported };
-  }
-}
 function judgeCommit({ envelope }) {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
@@ -3225,21 +3437,26 @@ function judgeCommit({ envelope }) {
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
-  if (verifyIsGreen(state.content)) return windowBindingOutcome(state.content, { repositoryOptions, cwd: envelope.cwd }, session, envelope.commandLine);
+  const judged = { stateFile, stateContent: state.content, session, commandLine: envelope.commandLine };
+  const places = repositoryOptions.map((options) => ({ cwd: envelope.cwd, repositoryOptions: options }));
+  if (verifyIsGreen(state.content)) return windowBindingOutcome(judged, places);
+  const integration = places.map((place) => integrationCommitVerdict(stateFile, state.content, place, "pending"));
+  if (places.length > 0 && integration.every((verdict2) => verdict2.kind === "admitted")) return ALLOWED;
   if (verdict === "residue" || verdict === "unread") {
     return allowedWithResidueCounted(session, envelope.commandLine);
   }
+  const reason = integration.flatMap((verdict2) => verdict2.kind === "unadmitted" && verdict2.reason !== void 0 ? [verdict2.reason] : [])[0];
   return denied({
     gate: "commit",
-    message: untilGreenMessage(state.content),
+    message: untilGreenMessage(state.content, reason),
     event: "commit-denied",
     session,
     detail: envelope.commandLine
   });
 }
-function windowBindingOutcome(stateContent, invocations, session, commandLine) {
-  for (const options of invocations.repositoryOptions) {
-    const message = otherSliceBranchRefusal(stateContent, () => currentBranchOf(invocations.cwd, options));
+function windowBindingOutcome({ stateFile, stateContent, session, commandLine }, places) {
+  for (const place of places) {
+    const message = windowMembershipRefusal(stateFile, stateContent, place);
     if (message !== void 0) return denied({ gate: "commit", message, event: "commit-denied", session, detail: commandLine });
   }
   return ALLOWED;
@@ -3276,6 +3493,7 @@ function gitCallOnlyReports(command, verb) {
 }
 
 // core/src/gates/edits.ts
+import path10 from "node:path";
 var EDITS_GATE = {
   gate: "edits",
   errorSubject: "the slice gate",
@@ -3288,7 +3506,12 @@ function judgeEdits({ envelope }) {
   const state = readArmedState(stateFile);
   if (state.kind === "absent") return ALLOWED;
   if (state.kind === "unusable") return deniedForUnusableState("edits", stateFile, session);
-  if (!planAwaitsItsSlice(state.content, session)) return ALLOWED;
+  if (!planAwaitsItsSlice(state.content, session)) {
+    if (foreignOwner(state.content, session) !== void 0) return ALLOWED;
+    const misplaced = waveCheckoutRefusal(stateFile, state.content, envelope);
+    if (misplaced === void 0) return ALLOWED;
+    return denied({ gate: "edits", message: misplaced, event: "edit-denied", session, detail: envelope.filePath });
+  }
   return denied({
     gate: "edits",
     message: `oso-code: plan mode is active but no slice is active. Activate it first (${sliceArmingRemedy(session)}), then retry the edit.`,
@@ -3296,6 +3519,26 @@ function judgeEdits({ envelope }) {
     session,
     detail: envelope.filePath
   });
+}
+function waveCheckoutRefusal(stateFile, stateContent, envelope) {
+  const armed = armedWaveIn(stateFile, stateContent);
+  if (armed === void 0) return void 0;
+  const edited = path10.resolve(envelope.cwd, envelope.filePath);
+  const listing = worktreeListingIn(envelope.cwd);
+  if ("failure" in listing) return `oso-code: ${armed.name} is armed, but the repository's trees could not be listed (${listing.failure}), so the edit is refused.`;
+  const main = listing.worktrees[0];
+  const owner = listing.worktrees.filter((worktree) => isWithin(worktree.path, edited)).sort((first, second) => second.path.length - first.path.length)[0];
+  if (owner === void 0 || owner === main) return void 0;
+  const record = armed.record;
+  const ownsIt = record !== void 0 && record.slices.some(
+    (member) => member.place === "worktree" && isMemberBranch(owner.branch ?? "", record.change, member.slice)
+  );
+  if (ownsIt) return void 0;
+  return `oso-code: ${armed.name} is armed, so edits land only in the main checkout ${main?.path ?? "(unlisted)"} or the worktree of one of its worktree members; ${edited} lies in the worktree ${owner.path}.`;
+}
+function isWithin(directory, location) {
+  const relative = path10.relative(path10.resolve(directory), path10.resolve(location));
+  return !path10.isAbsolute(relative) && relative.split(path10.sep)[0] !== "..";
 }
 function planAwaitsItsSlice(stateContent, session) {
   if (foreignOwner(stateContent, session) !== void 0) return false;
@@ -3844,7 +4087,7 @@ function reanchorContext(journalFile, unattendedRun) {
 }
 
 // core/src/gates/stale.ts
-import path9 from "node:path";
+import path11 from "node:path";
 var ROADMAP_DISARMED_SENTINEL = "none";
 var ROADMAP_PLACEHOLDER = "{roadmap}";
 var STALE_GATE = {
@@ -3876,7 +4119,7 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const skillPrefix = skillPrefixFor(caller.host);
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear`;
-  const leftByAnother = `oso-code: this repository's own runtime state (${path9.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
+  const leftByAnother = `oso-code: this repository's own runtime state (${path11.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
   const roadmapValue = stateValue(content, "roadmap");
   const roadmapInFlight = roadmapValue === ROADMAP_DISARMED_SENTINEL ? "" : roadmapValue;
   if (roadmapInFlight === "") {
@@ -3892,7 +4135,7 @@ function skillPrefixFor(host) {
 }
 function stateBinPath(caller) {
   if (caller.stateBin !== "") return caller.stateBin;
-  return path9.join(pluginRootDirectory(), "bin", "oso-state");
+  return path11.join(pluginRootDirectory(), "bin", "oso-state");
 }
 function quoted(value) {
   return `"${value}"`;
@@ -3900,7 +4143,7 @@ function quoted(value) {
 
 // core/src/gates/statebin.ts
 import { appendFileSync as appendFileSync4 } from "node:fs";
-import path10 from "node:path";
+import path12 from "node:path";
 var STATEBIN_GATE = {
   gate: "statebin",
   errorSubject: "the state-bin gate",
@@ -3909,16 +4152,16 @@ var STATEBIN_GATE = {
 function judgeStatebin(_request) {
   const envFile = process.env["CLAUDE_ENV_FILE"];
   if (envFile === void 0 || envFile === "") return NO_VERDICT;
-  const stateBin = path10.join(pluginRootDirectory(), "bin", "oso-state");
+  const stateBin = path12.join(pluginRootDirectory(), "bin", "oso-state");
   appendFileSync4(envFile, `export OSO_STATE_BIN=${stateBin}
 `);
   return NO_VERDICT;
 }
 
 // core/src/gates/teardown.ts
-import { execFileSync as execFileSync3 } from "node:child_process";
+import { execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync2, readdirSync as readdirSync2, renameSync as renameSync2, rmSync as rmSync4, rmdirSync, statSync as statSync2 } from "node:fs";
-import path11 from "node:path";
+import path13 from "node:path";
 var ABANDONED_STATE_DAYS = 7;
 var EVENTS_LOG_RETENTION_DAYS = 30;
 var SECONDS_PER_DAY = 86400;
@@ -3946,7 +4189,7 @@ function stateArmedBy(sessionId) {
 }
 function removeWorktreesOf(sessionId, stateFile) {
   if (sessionId === "") return;
-  const sessionWorktrees = path11.join(stateRootDirectory(), "worktrees", sessionId);
+  const sessionWorktrees = path13.join(stateRootDirectory(), "worktrees", sessionId);
   if (!isDirectory(sessionWorktrees)) return;
   if (stateFile === void 0) return;
   const repoPath = stateValueOf(stateFile, "repo_path");
@@ -3995,7 +4238,7 @@ function clearRoadmapInFlightOf(sessionId) {
   }
 }
 function rotateAgedEventsLog() {
-  const eventsLog = path11.join(stateRootDirectory(), "events.jsonl");
+  const eventsLog = path13.join(stateRootDirectory(), "events.jsonl");
   if (!olderThanDays(eventsLog, EVENTS_LOG_RETENTION_DAYS)) return;
   renameSync2(eventsLog, `${eventsLog}.1`);
 }
@@ -4019,10 +4262,10 @@ function stateValueOf(stateFile, key) {
   return read.kind === "ok" ? stateValue(read.content, key) : "";
 }
 function stateFilesSorted() {
-  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path11.join(stateRootDirectory(), name)).filter((target) => isFile(target));
+  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path13.join(stateRootDirectory(), name)).filter((target) => isFile(target));
 }
 function subdirectoriesSorted(directory) {
-  return directoryEntries(directory).sort().map((name) => path11.join(directory, name)).filter((target) => isDirectory(target));
+  return directoryEntries(directory).sort().map((name) => path13.join(directory, name)).filter((target) => isDirectory(target));
 }
 function directoryEntries(directory) {
   try {
@@ -4037,7 +4280,7 @@ function isFile(target) {
 }
 function gitWorktreeRemove(repoPath, worktreePath) {
   try {
-    execFileSync3("git", ["-C", repoPath, "worktree", "remove", worktreePath], { stdio: "ignore" });
+    execFileSync2("git", ["-C", repoPath, "worktree", "remove", worktreePath], { stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -4045,7 +4288,7 @@ function gitWorktreeRemove(repoPath, worktreePath) {
 }
 function gitWorktreePrune(repoPath) {
   try {
-    execFileSync3("git", ["-C", repoPath, "worktree", "prune"], { stdio: "ignore" });
+    execFileSync2("git", ["-C", repoPath, "worktree", "prune"], { stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -4053,10 +4296,10 @@ function gitWorktreePrune(repoPath) {
 }
 
 // core/src/gates/unknown.ts
-import path14 from "node:path";
+import path16 from "node:path";
 
 // core/src/install/opencode.ts
-import path12 from "node:path";
+import path14 from "node:path";
 
 // core/src/install/backup.ts
 var DISK_BLOCK_SIZE_BYTES = 512;
@@ -4129,37 +4372,37 @@ function messageOf(error) {
 
 // core/src/install/opencode.ts
 function opencodePathsFor(homeDirectory2, environment) {
-  const configHome = path12.join(environment["XDG_CONFIG_HOME"] ?? path12.join(homeDirectory2, ".config"), "opencode");
-  const stateRoot = path12.join(homeDirectory2, ".local", "state", "oso-code");
+  const configHome = path14.join(environment["XDG_CONFIG_HOME"] ?? path14.join(homeDirectory2, ".config"), "opencode");
+  const stateRoot = path14.join(homeDirectory2, ".local", "state", "oso-code");
   return {
     homeDirectory: homeDirectory2,
     configHome,
-    configFile: path12.join(configHome, "opencode.json"),
-    globalFile: path12.join(configHome, "AGENTS.md"),
+    configFile: path14.join(configHome, "opencode.json"),
+    globalFile: path14.join(configHome, "AGENTS.md"),
     stateRoot,
     backupsRoot: stateRoot
   };
 }
 
 // core/src/install/opencode-install-layout.ts
-import path13 from "node:path";
+import path15 from "node:path";
 function openCodeInstallTargets(paths) {
   return {
-    skills: path13.join(paths.configHome, "skill"),
-    agents: path13.join(paths.configHome, "agent"),
-    commands: path13.join(paths.configHome, "command"),
-    plugin: path13.join(paths.configHome, "plugin"),
-    hooks: path13.join(paths.configHome, "hooks"),
-    gitHooks: path13.join(paths.configHome, "git-hooks"),
-    stateBin: path13.join(paths.configHome, "bin"),
-    dist: path13.join(paths.configHome, "dist"),
-    engramPlugin: path13.join(paths.configHome, "plugins", "engram.ts"),
-    impeccableMount: path13.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
-    impeccableOptOut: path13.join(paths.stateRoot, "impeccable-opt-out"),
-    ownerRegistry: path13.join(paths.stateRoot, "opencode-install-registry"),
-    restoreExercisedMarker: path13.join(paths.stateRoot, ".install-restore-verified-opencode"),
-    planArtifactRoot: path13.join(paths.stateRoot, "plans"),
-    installRecord: path13.join(paths.configHome, "oso-code-install.json")
+    skills: path15.join(paths.configHome, "skill"),
+    agents: path15.join(paths.configHome, "agent"),
+    commands: path15.join(paths.configHome, "command"),
+    plugin: path15.join(paths.configHome, "plugin"),
+    hooks: path15.join(paths.configHome, "hooks"),
+    gitHooks: path15.join(paths.configHome, "git-hooks"),
+    stateBin: path15.join(paths.configHome, "bin"),
+    dist: path15.join(paths.configHome, "dist"),
+    engramPlugin: path15.join(paths.configHome, "plugins", "engram.ts"),
+    impeccableMount: path15.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
+    impeccableOptOut: path15.join(paths.stateRoot, "impeccable-opt-out"),
+    ownerRegistry: path15.join(paths.stateRoot, "opencode-install-registry"),
+    restoreExercisedMarker: path15.join(paths.stateRoot, ".install-restore-verified-opencode"),
+    planArtifactRoot: path15.join(paths.stateRoot, "plans"),
+    installRecord: path15.join(paths.configHome, "oso-code-install.json")
   };
 }
 function isOpenCodeInstallRecord(parsed) {
@@ -4221,7 +4464,7 @@ function deniedUntilASliceIsArmed(toolName, session) {
   });
 }
 function harnessTreeTargetOf(envelope) {
-  const targets = writeTargetsOf(envelope).map((target) => path14.resolve(envelope.cwd, target));
+  const targets = writeTargetsOf(envelope).map((target) => path16.resolve(envelope.cwd, target));
   if (targets.length === 0) return void 0;
   const harnessTree = installedHarnessTree();
   return targets.find((target) => harnessTree.some((directory) => liesWithin(directory, target)));
@@ -4238,8 +4481,8 @@ function installedHarnessTree() {
   return [targets.skills, targets.agents, targets.commands, targets.plugin, targets.hooks, paths.stateRoot];
 }
 function liesWithin(directory, target) {
-  const relative = path14.relative(directory, target);
-  const escapes = relative === ".." || relative.startsWith(`..${path14.sep}`) || path14.isAbsolute(relative);
+  const relative = path16.relative(directory, target);
+  const escapes = relative === ".." || relative.startsWith(`..${path16.sep}`) || path16.isAbsolute(relative);
   return !escapes;
 }
 function readAllowlist(argv) {
@@ -4264,17 +4507,17 @@ function allowlistCarries(allowlist, toolName) {
 }
 
 // core/src/gates/version.ts
-import { execFileSync as execFileSync4 } from "node:child_process";
-import path18 from "node:path";
+import { execFileSync as execFileSync3 } from "node:child_process";
+import path20 from "node:path";
 
 // core/src/install/opencode-host.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
+import { spawnSync as spawnSync3 } from "node:child_process";
 import { mkdtempSync, rmSync as rmSync5 } from "node:fs";
 import { tmpdir } from "node:os";
-import path16 from "node:path";
+import path18 from "node:path";
 
 // core/src/install/verify-claude.ts
-import path15 from "node:path";
+import path17 from "node:path";
 function compareVersionsAscending(a, b) {
   const segmentsOf = (value) => value.split(/(\d+)/).filter((segment) => segment !== "");
   const left = segmentsOf(a);
@@ -4293,9 +4536,9 @@ function collapsedNewlines(text) {
   return text.replace(/\n+$/, "").replace(/\n/g, " ");
 }
 function firstExecutableOnPath(environment, binaryName) {
-  const entries = (environment["PATH"] ?? "").split(path15.delimiter).filter((entry) => entry !== "");
+  const entries = (environment["PATH"] ?? "").split(path17.delimiter).filter((entry) => entry !== "");
   for (const entry of entries) {
-    const candidate = path15.join(entry, binaryName);
+    const candidate = path17.join(entry, binaryName);
     if (isExecutableRegularFile(candidate)) return candidate;
   }
   return void 0;
@@ -4354,9 +4597,9 @@ function versionFieldOf(probeOutput) {
   return versionLineReadingOf(strippedPerLine, OPENCODE_VERSION_LINE);
 }
 function probedVersion(environment, binaryPath) {
-  const probeHome = mkdtempSync(path16.join(environment["TMPDIR"] ?? tmpdir(), PROBE_HOME_PREFIX));
+  const probeHome = mkdtempSync(path18.join(environment["TMPDIR"] ?? tmpdir(), PROBE_HOME_PREFIX));
   try {
-    const run2 = spawnSync2(binaryPath, ["--version"], {
+    const run2 = spawnSync3(binaryPath, ["--version"], {
       env: probeEnvironment(environment, probeHome),
       encoding: "utf8",
       timeout: PROBE_TIMEOUT_MILLISECONDS
@@ -4372,15 +4615,15 @@ function probeEnvironment(environment, probeHome) {
     HOME: probeHome,
     USERPROFILE: probeHome,
     TMPDIR: probeHome,
-    XDG_CONFIG_HOME: path16.join(probeHome, ".config"),
-    XDG_STATE_HOME: path16.join(probeHome, ".local", "state"),
-    XDG_CACHE_HOME: path16.join(probeHome, ".cache"),
-    XDG_DATA_HOME: path16.join(probeHome, ".local", "share")
+    XDG_CONFIG_HOME: path18.join(probeHome, ".config"),
+    XDG_STATE_HOME: path18.join(probeHome, ".local", "state"),
+    XDG_CACHE_HOME: path18.join(probeHome, ".cache"),
+    XDG_DATA_HOME: path18.join(probeHome, ".local", "share")
   };
 }
 
 // core/src/install/opencode-trust.ts
-import path17 from "node:path";
+import path19 from "node:path";
 
 // core/src/install/trust.ts
 import { readFileSync as readFileSync3 } from "node:fs";
@@ -4406,11 +4649,11 @@ var INSTALLED_TREE_MAP = [
   { published: "plugin/bin/", installed: "bin/" }
 ];
 function openCodeTrustTargetUnder(rootKind, root, published) {
-  if (rootKind === "source") return path17.join(root, ...published.split("/"));
+  if (rootKind === "source") return path19.join(root, ...published.split("/"));
   const mapped = INSTALLED_TREE_MAP.find((row) => row.published === published || row.published.endsWith("/") && published.startsWith(row.published));
   if (mapped === void 0) return void 0;
   const relative = mapped.published.endsWith("/") ? `${mapped.installed}${published.slice(mapped.published.length)}` : mapped.installed;
-  return path17.join(root, ...relative.split("/"));
+  return path19.join(root, ...relative.split("/"));
 }
 
 // core/src/install/pins.ts
@@ -4506,10 +4749,10 @@ function judgeVersion({ envelope }) {
   return { verdict: { kind: "context", additionalContext: context }, events: [] };
 }
 function pluginManifestFile() {
-  return path18.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
+  return path20.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
 }
 function publishedReleaseCacheFile() {
-  return path18.join(stateRootDirectory(), "published-release");
+  return path20.join(stateRootDirectory(), "published-release");
 }
 function repositorySlugOf(repositoryUrl) {
   if (!repositoryUrl.startsWith(GITHUB_URL_PREFIX) || repositoryUrl.length === GITHUB_URL_PREFIX.length) {
@@ -4520,7 +4763,7 @@ function repositorySlugOf(repositoryUrl) {
 }
 function marketplaceServesRepository(repositorySlug) {
   const claudeDir = claudeConfigDirFrom(homeDirectoryFrom(process.platform, process.env), process.env);
-  const marketplacesFile = path18.join(claudeDir, "plugins", "known_marketplaces.json");
+  const marketplacesFile = path20.join(claudeDir, "plugins", "known_marketplaces.json");
   const registrations = readFileOrEmpty(marketplacesFile).replace(/\s/g, "");
   return registrations.includes(`"repo":"${repositorySlug}"`);
 }
@@ -4539,7 +4782,7 @@ function cachedPublishedRelease(cacheFile) {
 function refreshPublishedReleaseCache(cacheFile, repositorySlug) {
   try {
     writeFileAtomically(
-      path18.dirname(cacheFile),
+      path20.dirname(cacheFile),
       cacheFile,
       fetchedHighestReleaseVersion(repositorySlug),
       ".published-release."
@@ -4553,7 +4796,7 @@ function fetchedHighestReleaseVersion(repositorySlug) {
 }
 function gitUploadPackAdvertisement(repositorySlug) {
   try {
-    return execFileSync4(
+    return execFileSync3(
       "curl",
       [
         "-fsS",
