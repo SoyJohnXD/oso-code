@@ -1,8 +1,8 @@
-import type { WaveRecord } from "./wave.ts";
-import { gitIn, gitReadIn } from "./git.ts";
+import { type ChangedPath, changedPathsIn, gitIn, gitReadIn } from "./git.ts";
+import { isGeneratedOutput, type WaveRecord, type WaveSlice } from "./wave.ts";
 import { type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
 
-type IntegrationTarget = Readonly<{ cwd: string; change: string; wave: string }>;
+type IntegrationTarget = Readonly<{ cwd: string; change: string; wave: string; regeneration: Readonly<{ generated: readonly string[] }> | null }>;
 
 export type WaveMember = Readonly<{ slice: string; branch: string }>;
 
@@ -15,11 +15,18 @@ export type IntegrationPlan = Readonly<{
   pending: readonly WaveMember[];
   alreadyIn: readonly WaveMember[];
   standing: readonly StandingWorktree[];
+  staleGenerated: readonly ChangedPath[];
 }>;
 
 type Refusal = Readonly<{ refusal: string }>;
 
-type RecordedStart = Readonly<{ start: string; branch: string; members: readonly WaveMember[] }>;
+type RecordedStart = Readonly<{
+  start: string;
+  branch: string;
+  members: readonly WaveMember[];
+  mainMembers: readonly WaveSlice[];
+  generated: readonly string[];
+}>;
 
 type MainCheckout = Readonly<{ main: string; worktrees: readonly ListedWorktree[] }>;
 
@@ -32,6 +39,10 @@ export function integrationPlanOf(target: IntegrationTarget, record: WaveRecord 
   if ("refusal" in checkout) return checkout;
   const { main, worktrees } = checkout;
   const { start, members } = recorded;
+  const uncommitted = uncommittedMainMemberRefusalOf(main, recorded);
+  if (uncommitted !== undefined) return uncommitted;
+  const staleGenerated = staleGeneratedIn(main, target.regeneration);
+  if ("refusal" in staleGenerated) return staleGenerated;
   const pending: WaveMember[] = [];
   const alreadyIn: WaveMember[] = [];
   for (const member of members) {
@@ -44,17 +55,28 @@ export function integrationPlanOf(target: IntegrationTarget, record: WaveRecord 
   const standing = members.flatMap(({ slice, branch }) =>
     worktreesHolding(worktrees, branch).map((worktree) => ({ slice, path: worktree.path })),
   );
-  return { main, start, members, pending, alreadyIn, standing };
+  return { main, start, members, pending, alreadyIn, standing, staleGenerated };
 }
 
-function recordedStartOf({ change, wave }: IntegrationTarget, record: WaveRecord | undefined): RecordedStart | Refusal {
+function recordedStartOf({ change, wave, regeneration }: IntegrationTarget, record: WaveRecord | undefined): RecordedStart | Refusal {
   if (record === undefined) return { refusal: `no ${wave} was started` };
   if (record.change !== null && record.change !== change) {
     return { refusal: `${wave} was started for change ${record.change}, not ${change}` };
   }
   if (record.start === null || record.branch === null) return { refusal: `${wave} records no start commit or branch` };
-  const members = record.slices.map(({ slice }) => ({ slice, branch: `oso/${change}/${slice}` }));
-  return { start: record.start, branch: record.branch, members };
+  const mismatch = generatedMismatchRefusalOf(record, regeneration);
+  if (mismatch !== undefined) return mismatch;
+  const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: `oso/${change}/${slice}` }));
+  const mainMembers = record.slices.filter(({ place }) => place === "main");
+  return { start: record.start, branch: record.branch, members, mainMembers, generated: record.generated };
+}
+
+function generatedMismatchRefusalOf({ wave, generated }: WaveRecord, regeneration: IntegrationTarget["regeneration"]): Refusal | undefined {
+  if (regeneration === null) return undefined;
+  const given = new Set(regeneration.generated);
+  const recorded = new Set(generated);
+  if (given.size === recorded.size && [...given].every((pathspec) => recorded.has(pathspec))) return undefined;
+  return { refusal: `--generated ${[...given].join(" ")} differs from the generated outputs ${wave} records: ${[...recorded].join(" ") || "none"}` };
 }
 
 function mainCheckoutOf(cwd: string, { start, branch }: RecordedStart): MainCheckout | Refusal {
@@ -75,7 +97,30 @@ function mainCheckoutOf(cwd: string, { start, branch }: RecordedStart): MainChec
   const merging = gitReadIn(main, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
   if (merging.kind === "failed") return gitFailureRefusal("rev-parse --verify MERGE_HEAD", main, merging.message);
   if (merging.kind === "value") return { refusal: "a merge is in progress in the main checkout" };
-  return uncommittedRefusalOf(main, "the main checkout") ?? { main, worktrees: listing.worktrees };
+  return { main, worktrees: listing.worktrees };
+}
+
+function uncommittedMainMemberRefusalOf(main: string, { start, mainMembers, generated }: RecordedStart): Refusal | undefined {
+  for (const { slice, files } of mainMembers) {
+    const blocked = (why: string): Refusal => ({ refusal: `blocked: main member ${slice} not committed: ${why}` });
+    const sources = files.filter((file) => !isGeneratedOutput(file, generated)).map((file) => `:(literal)${file}`);
+    if (sources.length === 0) return blocked("it records no planned source file");
+    const pending = changedPathsIn(main, sources);
+    if ("failure" in pending) return { refusal: pending.failure };
+    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path }) => path).join(", ")}`);
+    const landed = gitIn(main, ["log", "-1", "--format=%H", `${start}..HEAD`, "--", ...sources]);
+    if (!landed.succeeded) return gitFailureRefusal(`log ${start}..HEAD`, main, landed.message);
+    if (landed.stdout.trim() === "") return blocked(`no commit since the wave start ${start} touches its planned files`);
+  }
+  return undefined;
+}
+
+function staleGeneratedIn(main: string, regeneration: IntegrationTarget["regeneration"]): readonly ChangedPath[] | Refusal {
+  const changed = changedPathsIn(main, []);
+  if ("failure" in changed) return { refusal: changed.failure };
+  const generated = regeneration?.generated ?? [];
+  if (changed.every(({ path }) => isGeneratedOutput(path, generated))) return changed;
+  return { refusal: "the main checkout has uncommitted changes" };
 }
 
 function memberPlacementOf(main: string, start: string, { slice, branch }: WaveMember, worktrees: readonly ListedWorktree[]): MemberPlacement {

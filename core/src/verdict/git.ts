@@ -21,3 +21,15 @@ export function gitOutputIn(directory: string, argv: readonly string[]): string 
   const read = gitReadIn(directory, argv);
   return read.kind === "value" ? read.value : null;
 }
+
+export type ChangedPath = Readonly<{ path: string; untracked: boolean }>;
+
+export function changedPathsIn(directory: string, pathspecs: readonly string[]): readonly ChangedPath[] | Readonly<{ failure: string }> {
+  const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
+  const run = gitIn(directory, argv);
+  if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
+  return run.stdout
+    .split("\0")
+    .filter((entry) => entry !== "")
+    .map((entry) => ({ path: entry.slice(3), untracked: entry.startsWith("??") }));
+}

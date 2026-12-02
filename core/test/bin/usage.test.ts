@@ -83,12 +83,14 @@ const MARK_PARAGRAPH =
   "and records a recheck-pass only when every one exits 0; it is refused when a\n" +
   "finding carries no recheck, and inside a started wave it takes the id of one of\n" +
   "the wave's slices.\n" +
-  "\nintegrate merges each branch oso/<change>/<slice> of a started wave into the\n" +
-  "main checkout in the recorded order, then removes their worktrees and deletes\n" +
-  "their branches without forcing either. It refuses before merging anything when\n" +
-  "git does not hold what the wave recorded, exits 2 on a conflict and 3 on any\n" +
-  "other failed merge. --generated, --regenerate and --check come together:\n" +
-  "conflicts confined to the generated files keep this side, the regenerate\n" +
+  "\nintegrate merges each worktree member's branch oso/<change>/<slice> of a\n" +
+  "started wave into the main checkout in the recorded order, then removes their\n" +
+  "worktrees and deletes their branches without forcing either; a main member is\n" +
+  "never merged and must already be committed. It refuses before merging anything\n" +
+  "when git does not hold what the wave recorded, exits 2 on a conflict and 3 on\n" +
+  "any other failed merge. --generated, --regenerate and --check come together,\n" +
+  "and --generated names exactly the wave's recorded generated outputs: conflicts\n" +
+  "confined to them keep this side, pending ones are discarded, the regenerate\n" +
   "command rebuilds them once every branch is in and the check must then pass.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +

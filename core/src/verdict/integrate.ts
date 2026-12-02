@@ -1,5 +1,5 @@
 import { commandFailureOf } from "./command.ts";
-import { type GitRun, gitIn } from "./git.ts";
+import { type ChangedPath, changedPathsIn, type GitRun, gitIn } from "./git.ts";
 import { type IntegrationPlan, integrationPlanOf, type WaveMember } from "./integration-plan.ts";
 import { newestWaveNamed, readWaveLog } from "./wave.ts";
 
@@ -35,6 +35,7 @@ type Done = Readonly<{
   kind: "done";
   merged: readonly MergedSlice[];
   alreadyIn: readonly WaveMember[];
+  discarded: readonly string[];
   nextWaveStart: string;
   teardown: readonly Teardown[];
 }>;
@@ -49,6 +50,8 @@ export function integrateWave(request: IntegrateRequest): IntegrateOutcome {
   const record = newestWaveNamed(readWaveLog(request.wavesFile), request.wave);
   const plan = integrationPlanOf(request, record);
   if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
+  const discard = staleGeneratedDiscardOf(plan.main, plan.staleGenerated);
+  if (discard !== undefined) return gitFailureOf("discard", [], discard);
   const landing = landPendingMembers(plan, request.regeneration);
   if (landing.kind !== "landed") return landing;
   const { merged } = landing;
@@ -59,7 +62,8 @@ export function integrateWave(request: IntegrateRequest): IntegrateOutcome {
   }
   const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
   if (typeof nextWaveStart !== "string") return nextWaveStart;
-  return { kind: "done", merged, alreadyIn: plan.alreadyIn, nextWaveStart, teardown: teardownOf(plan) };
+  const discarded = plan.staleGenerated.map(({ path }) => path);
+  return { kind: "done", merged, alreadyIn: plan.alreadyIn, discarded, nextWaveStart, teardown: teardownOf(plan) };
 }
 
 export function integrationReportOf(report: IntegrateReport): string {
@@ -80,6 +84,7 @@ function reportBodyOf(report: IntegrateReport): string[] {
   return [
     ...merged,
     ...report.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
+    ...report.discarded.map((path) => `discarded: ${path}`),
     `next_wave_start: ${report.nextWaveStart}`,
     ...report.teardown.map(teardownLineOf),
   ];
@@ -93,6 +98,20 @@ function causeLinesOf(cause: FailureCause): string[] {
 function teardownLineOf(teardown: Teardown): string {
   const line = `${teardown.kind}: ${teardown.slice} ${teardown.target}`;
   return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
+}
+
+function staleGeneratedDiscardOf(main: string, stale: readonly ChangedPath[]): GitRun | undefined {
+  const tracked = stale.filter(({ untracked }) => !untracked).map(({ path }) => path);
+  const untracked = stale.filter(({ untracked }) => untracked).map(({ path }) => path);
+  const steps = [
+    ...(tracked.length > 0 ? [["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]] : []),
+    ...(untracked.length > 0 ? [["--literal-pathspecs", "clean", "-fq", "--", ...untracked]] : []),
+  ];
+  for (const step of steps) {
+    const run = gitIn(main, step);
+    if (!run.succeeded) return run;
+  }
+  return undefined;
 }
 
 function landPendingMembers(plan: IntegrationPlan, regeneration: Regeneration | null): Landing {
@@ -162,8 +181,8 @@ function regenerationFailureOf(
   const failed = (at: string, reasons: readonly string[]): Failure => ({ kind: "failed", at, merged, cause: { source: "reason", reasons } });
   const regenerateFailure = commandFailureOf(regenerate, main, "stderr");
   if (regenerateFailure !== undefined) return failed("regenerate", [regenerateFailure]);
-  const declared = changedPathsIn(main, generated);
-  const outside = changedPathsIn(main, []).filter((path) => !declared.includes(path));
+  const declared = changedPathsReadIn(main, generated);
+  const outside = changedPathsReadIn(main, []).filter((path) => !declared.includes(path));
   if (outside.length > 0) return failed("regenerate", outside.map((path) => `${path} changed outside the declared generated files`));
   if (declared.length > 0) {
     const committed = commitRegenerated(main, declared, wave);
@@ -194,8 +213,10 @@ function unmergedPathsIn(main: string, pathspecs: readonly string[]): string[] {
   return pathsOf(gitStdoutIn(main, ["diff", "--name-only", "-z", "--diff-filter=U", "--", ...pathspecs]));
 }
 
-function changedPathsIn(main: string, pathspecs: readonly string[]): string[] {
-  return pathsOf(gitStdoutIn(main, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs])).map((entry) => entry.slice(3));
+function changedPathsReadIn(main: string, pathspecs: readonly string[]): string[] {
+  const changed = changedPathsIn(main, pathspecs);
+  if ("failure" in changed) throw new GitReadFailure(changed.failure);
+  return changed.map(({ path }) => path);
 }
 
 function pathsOf(nulSeparated: string): string[] {

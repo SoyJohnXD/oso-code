@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { CLI_SUBJECT, linesOf } from "../support/state-cli.ts";
 import { EVENTS_LOG, STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox, type SubjectRun, withStateSandbox } from "../support/state-sandbox.ts";
+import { seedWaveRepository, WAVE_CHANGE, WAVE_SESSION, type WaveMemberSeed } from "../support/wave-repository.ts";
 
 const SESSION = "ses-integrate";
 const CHANGE = "alpha";
@@ -41,7 +42,7 @@ function branchOf(slice: string): string {
   return `oso/${CHANGE}/${slice}`;
 }
 
-function waveFixture(sandbox: StateSandbox, base: Files, members: Readonly<Record<string, Files>>): WaveFixture {
+function waveFixture(sandbox: StateSandbox, base: Files, members: Readonly<Record<string, Files>>, generated: readonly string[] = []): WaveFixture {
   const main = sandbox.seedGitRepository("project");
   git(main, "config", "core.autocrlf", "false");
   commitFiles(main, base, "base files");
@@ -57,7 +58,7 @@ function waveFixture(sandbox: StateSandbox, base: Files, members: Readonly<Recor
     start: git(main, "rev-parse", "HEAD"),
     branch: git(main, "symbolic-ref", "--short", "HEAD"),
   };
-  recordWave(fixture, "wave-1", Object.keys(members));
+  recordWave(fixture, "wave-1", Object.keys(members), { generated });
   return fixture;
 }
 
@@ -326,6 +327,8 @@ const REGENERATION = ["--generated", "gen", "--regenerate", "node tools/build.mj
 
 const REGENERATE_SUBJECT = "chore(build): regenerate generated outputs after wave-1";
 
+const GENERATED = ["gen"];
+
 function buildLogOf(sandbox: StateSandbox): string {
   return path.join(sandbox.root, "build.log");
 }
@@ -342,10 +345,12 @@ function integrateRegenerating(sandbox: StateSandbox, fixture: WaveFixture, flag
 describe("oso-state integrate regenerates the declared generated files instead of merging them", () => {
   test("members conflicting only on a generated file land with exit 0 and one regenerate commit the check accepts", () => {
     withStateSandbox("workspace", (sandbox) => {
-      const fixture = waveFixture(sandbox, GENERATED_BASE, {
-        s1: { "src/a.txt": "a1\n", "gen/out.txt": "a1\nb\n" },
-        s2: { "src/b.txt": "b2\n", "gen/out.txt": "a\nb2\n" },
-      });
+      const fixture = waveFixture(
+        sandbox,
+        GENERATED_BASE,
+        { s1: { "src/a.txt": "a1\n", "gen/out.txt": "a1\nb\n" }, s2: { "src/b.txt": "b2\n", "gen/out.txt": "a\nb2\n" } },
+        GENERATED,
+      );
       const integrated = integrateRegenerating(sandbox, fixture);
       assert.equal(integrated.exit, 0, integrated.stdout + integrated.stderr);
       const head = git(fixture.main, "rev-parse", "HEAD");
@@ -362,10 +367,12 @@ describe("oso-state integrate regenerates the declared generated files instead o
 
   test("the same generated-only conflict without the flags stops with exit 2 as any conflict does", () => {
     withStateSandbox("workspace", (sandbox) => {
-      const fixture = waveFixture(sandbox, GENERATED_BASE, {
-        s1: { "src/a.txt": "a1\n", "gen/out.txt": "a1\nb\n" },
-        s2: { "src/b.txt": "b2\n", "gen/out.txt": "a\nb2\n" },
-      });
+      const fixture = waveFixture(
+        sandbox,
+        GENERATED_BASE,
+        { s1: { "src/a.txt": "a1\n", "gen/out.txt": "a1\nb\n" }, s2: { "src/b.txt": "b2\n", "gen/out.txt": "a\nb2\n" } },
+        GENERATED,
+      );
       const conflicted = integrate(sandbox, fixture);
       assert.equal(conflicted.exit, 2, conflicted.stderr);
       assert.match(conflicted.stdout, /^files: gen\/out\.txt\nslices: s1\nslices: s2\n$/m);
@@ -374,10 +381,12 @@ describe("oso-state integrate regenerates the declared generated files instead o
 
   test("a conflict on a generated and a source file stops with exit 2 and regenerates nothing", () => {
     withStateSandbox("workspace", (sandbox) => {
-      const fixture = waveFixture(sandbox, GENERATED_BASE, {
-        s1: { "src/a.txt": "a1\n", "gen/out.txt": "a1\nb\n" },
-        s2: { "src/a.txt": "a2\n", "gen/out.txt": "a2\nb\n" },
-      });
+      const fixture = waveFixture(
+        sandbox,
+        GENERATED_BASE,
+        { s1: { "src/a.txt": "a1\n", "gen/out.txt": "a1\nb\n" }, s2: { "src/a.txt": "a2\n", "gen/out.txt": "a2\nb\n" } },
+        GENERATED,
+      );
       const conflicted = integrateRegenerating(sandbox, fixture);
       assert.equal(conflicted.exit, 2, conflicted.stderr);
       assert.match(conflicted.stdout, /^status: conflict\nat: s2 oso\/alpha\/s2\n/);
@@ -389,7 +398,7 @@ describe("oso-state integrate regenerates the declared generated files instead o
 
   test("a clean merge that leaves a generated file stale is fixed by the regenerate commit", () => {
     withStateSandbox("workspace", (sandbox) => {
-      const fixture = waveFixture(sandbox, GENERATED_BASE, { s1: { "src/a.txt": "a1\n" }, s2: { "src/b.txt": "b2\n" } });
+      const fixture = waveFixture(sandbox, GENERATED_BASE, { s1: { "src/a.txt": "a1\n" }, s2: { "src/b.txt": "b2\n" } }, GENERATED);
       const integrated = integrateRegenerating(sandbox, fixture);
       assert.equal(integrated.exit, 0, integrated.stdout + integrated.stderr);
       assert.equal(git(fixture.main, "log", "-1", "--format=%s"), REGENERATE_SUBJECT);
@@ -400,7 +409,7 @@ describe("oso-state integrate regenerates the declared generated files instead o
 
   test("a failing regenerate, a failing check and a regenerate touching an undeclared file each stop with exit 3 and tear nothing down", () => {
     withStateSandbox("workspace", (sandbox) => {
-      const fixture = waveFixture(sandbox, GENERATED_BASE, { s1: { "src/a.txt": "a1\n" } });
+      const fixture = waveFixture(sandbox, GENERATED_BASE, { s1: { "src/a.txt": "a1\n" } }, GENERATED);
       const tip = git(fixture.main, "rev-parse", branchOf("s1"));
 
       const missing = integrateRegenerating(sandbox, fixture, ["--generated", "gen", "--regenerate", "node tools/missing.mjs", "--check", "node tools/build.mjs --check"]);
@@ -411,6 +420,7 @@ describe("oso-state integrate regenerates the declared generated files instead o
       assert.equal(unfixed.exit, 3, unfixed.stderr);
       assert.equal(unfixed.stdout, "status: failed\nat: check\nreason: node tools/build.mjs --check exited 1\n");
 
+      recordWave(fixture, "wave-1", ["s1"], { generated: ["gen/other.txt"] });
       const undeclared = integrateRegenerating(sandbox, fixture, ["--generated", "gen/other.txt", "--regenerate", "node tools/build.mjs", "--check", "node tools/build.mjs --check"]);
       assert.equal(undeclared.exit, 3, undeclared.stderr);
       assert.equal(undeclared.stdout, "status: failed\nat: regenerate\nreason: gen/out.txt changed outside the declared generated files\n");
@@ -419,6 +429,139 @@ describe("oso-state integrate regenerates the declared generated files instead o
 
       assert.equal(listedWorktrees(fixture.main).length, 2);
       assert.equal(waveBranches(fixture.main), "+ oso/alpha/s1");
+    });
+  });
+
+  test("a re-run after a failed regenerate discards the pending generated outputs and lands, while a pending source file still refuses", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const fixture = waveFixture(sandbox, GENERATED_BASE, { s1: { "src/a.txt": "a1\n" } }, GENERATED);
+      const partialRegenerate = ["--generated", "gen", "--regenerate", "node tools/build.mjs && echo partial > gen/partial.txt && exit 7", "--check", "node tools/build.mjs --check"];
+      const failed = integrateRegenerating(sandbox, fixture, partialRegenerate);
+      assert.equal(failed.exit, 3, failed.stderr);
+      assert.ok(failed.stdout.startsWith("status: failed\nat: regenerate\n"), failed.stdout);
+      assert.equal(git(fixture.main, "status", "--porcelain", "--untracked-files=all"), " M gen/out.txt\n?? gen/partial.txt");
+
+      writeFileSync(path.join(fixture.main, "src", "b.txt"), "b9\n");
+      const before = treeSnapshotOf(fixture.main);
+      const refused = integrateRegenerating(sandbox, fixture);
+      assert.equal(refused.exit, 1, refused.stdout);
+      assert.equal(refused.stderr, `${REFUSED}the main checkout has uncommitted changes\n`);
+      assert.equal(treeSnapshotOf(fixture.main), before);
+      writeFileSync(path.join(fixture.main, "src", "b.txt"), "b\n");
+
+      const resumed = integrateRegenerating(sandbox, fixture);
+      assert.equal(resumed.exit, 0, resumed.stdout + resumed.stderr);
+      const head = git(fixture.main, "rev-parse", "HEAD");
+      assert.ok(
+        resumed.stdout.startsWith(
+          ["status: done", "already_in: s1 oso/alpha/s1", "discarded: gen/out.txt", "discarded: gen/partial.txt", `next_wave_start: ${head}`, ""].join("\n"),
+        ),
+        resumed.stdout,
+      );
+      assert.equal(git(fixture.main, "log", "-1", "--format=%s"), REGENERATE_SUBJECT);
+      assert.equal(readFileSync(path.join(fixture.main, "gen", "out.txt"), "utf8"), "a1\nb\n");
+      assert.equal(existsSync(path.join(fixture.main, "gen", "partial.txt")), false);
+      assert.equal(git(fixture.main, "status", "--porcelain", "--untracked-files=all"), "");
+    });
+  });
+
+  test("--generated naming other outputs than the wave records refuses with exit 1 naming both sets, before any build", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const fixture = waveFixture(sandbox, GENERATED_BASE, { s1: { "src/a.txt": "a1\n" } }, GENERATED);
+      const before = treeSnapshotOf(fixture.main);
+      const narrowed = integrateRegenerating(sandbox, fixture, ["--generated", "gen/out.txt", ...REGENERATION.slice(2)]);
+      assert.equal(narrowed.exit, 1, narrowed.stdout);
+      assert.equal(narrowed.stderr, `${REFUSED}--generated gen/out.txt differs from the generated outputs wave-1 records: gen\n`);
+
+      recordWave(fixture, "wave-1", ["s1"]);
+      const undeclared = integrateRegenerating(sandbox, fixture);
+      assert.equal(undeclared.exit, 1, undeclared.stdout);
+      assert.equal(undeclared.stderr, `${REFUSED}--generated gen differs from the generated outputs wave-1 records: none\n`);
+      assert.equal(buildRuns(sandbox), 0);
+      assert.equal(treeSnapshotOf(fixture.main), before);
+    });
+  });
+});
+
+function integrateSeeded(sandbox: StateSandbox, main: string, flags: readonly string[] = []): SubjectRun {
+  return sandbox.run(CLI_SUBJECT, ["--session", WAVE_SESSION, "integrate", WAVE_CHANGE, "wave-1", ...flags], { cwd: main, env: { BUILD_LOG: buildLogOf(sandbox) } });
+}
+
+describe("oso-state integrate closes a wave holding main members without merging them", () => {
+  test("an all-main wave merges nothing and regenerates once, and a re-run with nothing left to rebuild commits nothing", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const members: readonly WaveMemberSeed[] = [
+        { slice: "s1", place: "main", files: ["src/a.txt"] },
+        { slice: "s2", place: "main", files: ["src/b.txt", "gen/out.txt"] },
+      ];
+      const { main } = seedWaveRepository(sandbox, { members, generated: GENERATED, committed: GENERATED_BASE });
+      commitFiles(main, { "src/a.txt": "a1\n" }, "s1");
+      commitFiles(main, { "src/b.txt": "b2\n" }, "s2");
+      const integrated = integrateSeeded(sandbox, main, REGENERATION);
+      assert.equal(integrated.exit, 0, integrated.stdout + integrated.stderr);
+      const head = git(main, "rev-parse", "HEAD");
+      assert.equal(integrated.stdout, `status: done\nnext_wave_start: ${head}\n`);
+      assert.equal(git(main, "log", "-1", "--format=%s"), REGENERATE_SUBJECT);
+      assert.equal(git(main, "rev-list", "--count", "--merges", "HEAD"), "0");
+      assert.equal(readFileSync(path.join(main, "gen", "out.txt"), "utf8"), "a1\nb2\n");
+      assert.equal(buildRuns(sandbox), 1);
+
+      const rerun = integrateSeeded(sandbox, main, REGENERATION);
+      assert.equal(rerun.exit, 0, rerun.stdout + rerun.stderr);
+      assert.equal(rerun.stdout, `status: done\nnext_wave_start: ${head}\n`);
+      assert.equal(git(main, "rev-parse", "HEAD"), head);
+      assert.equal(buildRuns(sandbox), 2);
+      assert.equal(git(main, "status", "--porcelain"), "");
+    });
+  });
+
+  test("a mixed wave merges only its worktree member onto the main member's commit", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const repository = seedWaveRepository(sandbox, { members: [{ slice: "s1", place: "main", files: ["a.txt"] }, { slice: "s2", place: "worktree" }] });
+      const { main } = repository;
+      commitFiles(main, { "a.txt": "a\n" }, "s1");
+      commitFiles(repository.worktreeOf("s2"), { "b.txt": "b\n" }, "s2");
+      const mainCommit = git(main, "rev-parse", "HEAD");
+      const [, worktree] = listedWorktrees(main);
+      const integrated = integrateSeeded(sandbox, main);
+      assert.equal(integrated.exit, 0, integrated.stdout + integrated.stderr);
+      const head = git(main, "rev-parse", "HEAD");
+      assert.equal(
+        integrated.stdout,
+        ["status: done", `merged: s2 oso/alpha/s2 ${head}`, `next_wave_start: ${head}`, `torn_down: s2 ${worktree}`, "torn_down: s2 oso/alpha/s2", ""].join("\n"),
+      );
+      assert.equal(git(main, "log", "-1", "--format=%s"), "Merge branch 'oso/alpha/s2'");
+      assert.equal(git(main, "rev-parse", "HEAD^1"), mainCommit);
+      assert.deepEqual(listedWorktrees(main), [main]);
+      assert.equal(waveBranches(main), "");
+    });
+  });
+
+  test("a main member with no commit since the wave start or with its planned files pending refuses with exit 1 naming it", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const { main } = seedWaveRepository(sandbox, {
+        members: [
+          { slice: "s1", place: "main", files: ["a.txt"] },
+          { slice: "s2", place: "main", files: ["b.txt"] },
+        ],
+      });
+      const start = git(main, "rev-parse", "HEAD");
+      const refusedWith = (reason: string) => {
+        const before = treeSnapshotOf(main);
+        const refused = integrateSeeded(sandbox, main);
+        assert.equal(refused.exit, 1, refused.stdout);
+        assert.equal(refused.stderr, `${REFUSED}${reason}\n`);
+        assert.equal(treeSnapshotOf(main), before);
+      };
+
+      commitFiles(main, { "a.txt": "a\n" }, "s1");
+      refusedWith(`blocked: main member s2 not committed: no commit since the wave start ${start} touches its planned files`);
+      commitFiles(main, { "b.txt": "b\n" }, "s2");
+      writeFileSync(path.join(main, "a.txt"), "a changed\n");
+      refusedWith("blocked: main member s1 not committed: its planned files hold uncommitted changes: a.txt");
+      writeFileSync(path.join(main, "a.txt"), "a\n");
+
+      assert.equal(integrateSeeded(sandbox, main).exit, 0);
     });
   });
 });

@@ -1620,128 +1620,11 @@ function gitOutputIn(directory, argv) {
   const read = gitReadIn(directory, argv);
   return read.kind === "value" ? read.value : null;
 }
-
-// core/src/verdict/worktrees.ts
-function worktreeListingIn(cwd, repositoryOptions = []) {
-  const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
-  if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
-  return { worktrees: listedWorktreesOf(listing.stdout) };
-}
-function mainCheckoutStateOf(cwd) {
-  const listing = worktreeListingIn(cwd);
-  const main2 = "failure" in listing ? void 0 : listing.worktrees[0];
-  if (main2 === void 0) return { start: null, branch: null };
-  return {
-    start: gitOutputIn(main2.path, ["rev-parse", "HEAD"]),
-    branch: gitOutputIn(main2.path, ["symbolic-ref", "--short", "-q", "HEAD"])
-  };
-}
-function listedWorktreesOf(porcelain) {
-  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
-    const worktree = lines.find((line) => line.startsWith("worktree "));
-    const branch = lines.find((line) => line.startsWith("branch "));
-    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
-  });
-}
-
-// core/src/verdict/integration-plan.ts
-function integrationPlanOf(target, record) {
-  const recorded = recordedStartOf(target, record);
-  if ("refusal" in recorded) return recorded;
-  const checkout = mainCheckoutOf(target.cwd, recorded);
-  if ("refusal" in checkout) return checkout;
-  const { main: main2, worktrees } = checkout;
-  const { start, members } = recorded;
-  const pending = [];
-  const alreadyIn = [];
-  for (const member of members) {
-    const placement = memberPlacementOf(main2, start, member, worktrees);
-    if ("refusal" in placement) return placement;
-    (placement.alreadyIn ? alreadyIn : pending).push(member);
-  }
-  const foreign = foreignBranchRefusalOf(main2, target, members);
-  if (foreign !== void 0) return foreign;
-  const standing = members.flatMap(
-    ({ slice, branch }) => worktreesHolding(worktrees, branch).map((worktree) => ({ slice, path: worktree.path }))
-  );
-  return { main: main2, start, members, pending, alreadyIn, standing };
-}
-function recordedStartOf({ change, wave }, record) {
-  if (record === void 0) return { refusal: `no ${wave} was started` };
-  if (record.change !== null && record.change !== change) {
-    return { refusal: `${wave} was started for change ${record.change}, not ${change}` };
-  }
-  if (record.start === null || record.branch === null) return { refusal: `${wave} records no start commit or branch` };
-  const members = record.slices.map(({ slice }) => ({ slice, branch: `oso/${change}/${slice}` }));
-  return { start: record.start, branch: record.branch, members };
-}
-function mainCheckoutOf(cwd, { start, branch }) {
-  const listing = worktreeListingIn(cwd);
-  if ("failure" in listing) return { refusal: listing.failure };
-  const main2 = listing.worktrees[0]?.path;
-  if (main2 === void 0) return { refusal: `git lists no worktree in ${cwd}` };
-  const toplevel = gitReadIn(cwd, ["rev-parse", "--show-toplevel"]);
-  if (toplevel.kind === "failed") return gitFailureRefusal("rev-parse --show-toplevel", cwd, toplevel.message);
-  if (toplevel.kind === "absent" || toplevel.value !== main2) return { refusal: `${cwd} is not the main checkout ${main2}` };
-  const head = gitReadIn(main2, ["symbolic-ref", "--short", "-q", "HEAD"]);
-  if (head.kind === "failed") return gitFailureRefusal("symbolic-ref HEAD", main2, head.message);
-  if (head.kind === "absent") return { refusal: "the main checkout's HEAD is detached" };
-  if (head.value !== branch) return { refusal: `the main checkout is on ${head.value}, not ${branch}` };
-  const descends = isAncestor(main2, start, "HEAD");
-  if (typeof descends !== "boolean") return descends;
-  if (!descends) return { refusal: `the main checkout's HEAD does not descend from the wave start ${start}` };
-  const merging = gitReadIn(main2, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
-  if (merging.kind === "failed") return gitFailureRefusal("rev-parse --verify MERGE_HEAD", main2, merging.message);
-  if (merging.kind === "value") return { refusal: "a merge is in progress in the main checkout" };
-  return uncommittedRefusalOf(main2, "the main checkout") ?? { main: main2, worktrees: listing.worktrees };
-}
-function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
-  const read = gitReadIn(main2, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`]);
-  if (read.kind === "failed") return gitFailureRefusal(`rev-parse --verify refs/heads/${branch}`, main2, read.message);
-  if (read.kind === "absent") return { refusal: `slice ${slice} has no branch ${branch}` };
-  const tip = read.value;
-  const descends = isAncestor(main2, start, tip);
-  if (typeof descends !== "boolean") return descends;
-  if (!descends) return { refusal: `${branch} does not descend from the wave start ${start}` };
-  if (tip === start) return { refusal: `${branch} holds no commit past the wave start` };
-  const merged = isAncestor(main2, tip, "HEAD");
-  if (typeof merged !== "boolean") return merged;
-  if (merged) return { alreadyIn: true };
-  const holding = worktreesHolding(worktrees, branch);
-  const [worktree] = holding;
-  if (holding.length !== 1 || worktree === void 0) {
-    return { refusal: `${holding.length} worktrees hold ${branch}, and exactly one must` };
-  }
-  return uncommittedRefusalOf(worktree.path, `the worktree of slice ${slice}`) ?? { alreadyIn: false };
-}
-function foreignBranchRefusalOf(main2, { change, wave }, members) {
-  const prefix = `refs/heads/oso/${change}/`;
-  const listed = gitIn(main2, ["for-each-ref", "--format=%(refname)", prefix]);
-  if (!listed.succeeded) return gitFailureRefusal("for-each-ref", main2, listed.message);
-  const candidates = listed.stdout.split("\n").filter((ref) => ref.startsWith(prefix) && !ref.slice(prefix.length).includes("/")).map((ref) => ref.slice("refs/heads/".length)).filter((branch) => !members.some((member) => member.branch === branch));
-  for (const branch of candidates) {
-    const merged = isAncestor(main2, branch, "HEAD");
-    if (typeof merged !== "boolean") return merged;
-    if (!merged) return { refusal: `${branch} is not merged and is not a slice of ${wave}` };
-  }
-  return void 0;
-}
-function gitFailureRefusal(command, directory, message) {
-  return { refusal: `git ${command} failed in ${directory}: ${message}` };
-}
-function worktreesHolding(worktrees, branch) {
-  return worktrees.filter((worktree) => worktree.branch === `refs/heads/${branch}`);
-}
-function uncommittedRefusalOf(directory, owner) {
-  const status = gitIn(directory, ["status", "--porcelain"]);
-  if (!status.succeeded) return gitFailureRefusal("status --porcelain", directory, status.message);
-  return status.stdout === "" ? void 0 : { refusal: `${owner} has uncommitted changes` };
-}
-function isAncestor(main2, ancestor, descendant) {
-  const run = gitIn(main2, ["merge-base", "--is-ancestor", ancestor, descendant]);
-  if (run.succeeded) return true;
-  if (run.message === "") return false;
-  return gitFailureRefusal(`merge-base --is-ancestor ${ancestor} ${descendant}`, main2, run.message);
+function changedPathsIn(directory, pathspecs) {
+  const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
+  const run = gitIn(directory, argv);
+  if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
+  return run.stdout.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), untracked: entry.startsWith("??") }));
 }
 
 // core/src/verdict/wave.ts
@@ -1883,11 +1766,171 @@ function tokenOf(fields) {
   return { kind, wave, token, slices, session, time };
 }
 
+// core/src/verdict/worktrees.ts
+function worktreeListingIn(cwd, repositoryOptions = []) {
+  const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
+  if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
+  return { worktrees: listedWorktreesOf(listing.stdout) };
+}
+function mainCheckoutStateOf(cwd) {
+  const listing = worktreeListingIn(cwd);
+  const main2 = "failure" in listing ? void 0 : listing.worktrees[0];
+  if (main2 === void 0) return { start: null, branch: null };
+  return {
+    start: gitOutputIn(main2.path, ["rev-parse", "HEAD"]),
+    branch: gitOutputIn(main2.path, ["symbolic-ref", "--short", "-q", "HEAD"])
+  };
+}
+function listedWorktreesOf(porcelain) {
+  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
+    const worktree = lines.find((line) => line.startsWith("worktree "));
+    const branch = lines.find((line) => line.startsWith("branch "));
+    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
+  });
+}
+
+// core/src/verdict/integration-plan.ts
+function integrationPlanOf(target, record) {
+  const recorded = recordedStartOf(target, record);
+  if ("refusal" in recorded) return recorded;
+  const checkout = mainCheckoutOf(target.cwd, recorded);
+  if ("refusal" in checkout) return checkout;
+  const { main: main2, worktrees } = checkout;
+  const { start, members } = recorded;
+  const uncommitted = uncommittedMainMemberRefusalOf(main2, recorded);
+  if (uncommitted !== void 0) return uncommitted;
+  const staleGenerated = staleGeneratedIn(main2, target.regeneration);
+  if ("refusal" in staleGenerated) return staleGenerated;
+  const pending = [];
+  const alreadyIn = [];
+  for (const member of members) {
+    const placement = memberPlacementOf(main2, start, member, worktrees);
+    if ("refusal" in placement) return placement;
+    (placement.alreadyIn ? alreadyIn : pending).push(member);
+  }
+  const foreign = foreignBranchRefusalOf(main2, target, members);
+  if (foreign !== void 0) return foreign;
+  const standing = members.flatMap(
+    ({ slice, branch }) => worktreesHolding(worktrees, branch).map((worktree) => ({ slice, path: worktree.path }))
+  );
+  return { main: main2, start, members, pending, alreadyIn, standing, staleGenerated };
+}
+function recordedStartOf({ change, wave, regeneration }, record) {
+  if (record === void 0) return { refusal: `no ${wave} was started` };
+  if (record.change !== null && record.change !== change) {
+    return { refusal: `${wave} was started for change ${record.change}, not ${change}` };
+  }
+  if (record.start === null || record.branch === null) return { refusal: `${wave} records no start commit or branch` };
+  const mismatch = generatedMismatchRefusalOf(record, regeneration);
+  if (mismatch !== void 0) return mismatch;
+  const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: `oso/${change}/${slice}` }));
+  const mainMembers = record.slices.filter(({ place }) => place === "main");
+  return { start: record.start, branch: record.branch, members, mainMembers, generated: record.generated };
+}
+function generatedMismatchRefusalOf({ wave, generated }, regeneration) {
+  if (regeneration === null) return void 0;
+  const given = new Set(regeneration.generated);
+  const recorded = new Set(generated);
+  if (given.size === recorded.size && [...given].every((pathspec) => recorded.has(pathspec))) return void 0;
+  return { refusal: `--generated ${[...given].join(" ")} differs from the generated outputs ${wave} records: ${[...recorded].join(" ") || "none"}` };
+}
+function mainCheckoutOf(cwd, { start, branch }) {
+  const listing = worktreeListingIn(cwd);
+  if ("failure" in listing) return { refusal: listing.failure };
+  const main2 = listing.worktrees[0]?.path;
+  if (main2 === void 0) return { refusal: `git lists no worktree in ${cwd}` };
+  const toplevel = gitReadIn(cwd, ["rev-parse", "--show-toplevel"]);
+  if (toplevel.kind === "failed") return gitFailureRefusal("rev-parse --show-toplevel", cwd, toplevel.message);
+  if (toplevel.kind === "absent" || toplevel.value !== main2) return { refusal: `${cwd} is not the main checkout ${main2}` };
+  const head = gitReadIn(main2, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (head.kind === "failed") return gitFailureRefusal("symbolic-ref HEAD", main2, head.message);
+  if (head.kind === "absent") return { refusal: "the main checkout's HEAD is detached" };
+  if (head.value !== branch) return { refusal: `the main checkout is on ${head.value}, not ${branch}` };
+  const descends = isAncestor(main2, start, "HEAD");
+  if (typeof descends !== "boolean") return descends;
+  if (!descends) return { refusal: `the main checkout's HEAD does not descend from the wave start ${start}` };
+  const merging = gitReadIn(main2, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  if (merging.kind === "failed") return gitFailureRefusal("rev-parse --verify MERGE_HEAD", main2, merging.message);
+  if (merging.kind === "value") return { refusal: "a merge is in progress in the main checkout" };
+  return { main: main2, worktrees: listing.worktrees };
+}
+function uncommittedMainMemberRefusalOf(main2, { start, mainMembers, generated }) {
+  for (const { slice, files } of mainMembers) {
+    const blocked = (why) => ({ refusal: `blocked: main member ${slice} not committed: ${why}` });
+    const sources = files.filter((file) => !isGeneratedOutput(file, generated)).map((file) => `:(literal)${file}`);
+    if (sources.length === 0) return blocked("it records no planned source file");
+    const pending = changedPathsIn(main2, sources);
+    if ("failure" in pending) return { refusal: pending.failure };
+    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path11 }) => path11).join(", ")}`);
+    const landed = gitIn(main2, ["log", "-1", "--format=%H", `${start}..HEAD`, "--", ...sources]);
+    if (!landed.succeeded) return gitFailureRefusal(`log ${start}..HEAD`, main2, landed.message);
+    if (landed.stdout.trim() === "") return blocked(`no commit since the wave start ${start} touches its planned files`);
+  }
+  return void 0;
+}
+function staleGeneratedIn(main2, regeneration) {
+  const changed = changedPathsIn(main2, []);
+  if ("failure" in changed) return { refusal: changed.failure };
+  const generated = regeneration?.generated ?? [];
+  if (changed.every(({ path: path11 }) => isGeneratedOutput(path11, generated))) return changed;
+  return { refusal: "the main checkout has uncommitted changes" };
+}
+function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
+  const read = gitReadIn(main2, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`]);
+  if (read.kind === "failed") return gitFailureRefusal(`rev-parse --verify refs/heads/${branch}`, main2, read.message);
+  if (read.kind === "absent") return { refusal: `slice ${slice} has no branch ${branch}` };
+  const tip = read.value;
+  const descends = isAncestor(main2, start, tip);
+  if (typeof descends !== "boolean") return descends;
+  if (!descends) return { refusal: `${branch} does not descend from the wave start ${start}` };
+  if (tip === start) return { refusal: `${branch} holds no commit past the wave start` };
+  const merged = isAncestor(main2, tip, "HEAD");
+  if (typeof merged !== "boolean") return merged;
+  if (merged) return { alreadyIn: true };
+  const holding = worktreesHolding(worktrees, branch);
+  const [worktree] = holding;
+  if (holding.length !== 1 || worktree === void 0) {
+    return { refusal: `${holding.length} worktrees hold ${branch}, and exactly one must` };
+  }
+  return uncommittedRefusalOf(worktree.path, `the worktree of slice ${slice}`) ?? { alreadyIn: false };
+}
+function foreignBranchRefusalOf(main2, { change, wave }, members) {
+  const prefix = `refs/heads/oso/${change}/`;
+  const listed = gitIn(main2, ["for-each-ref", "--format=%(refname)", prefix]);
+  if (!listed.succeeded) return gitFailureRefusal("for-each-ref", main2, listed.message);
+  const candidates = listed.stdout.split("\n").filter((ref) => ref.startsWith(prefix) && !ref.slice(prefix.length).includes("/")).map((ref) => ref.slice("refs/heads/".length)).filter((branch) => !members.some((member) => member.branch === branch));
+  for (const branch of candidates) {
+    const merged = isAncestor(main2, branch, "HEAD");
+    if (typeof merged !== "boolean") return merged;
+    if (!merged) return { refusal: `${branch} is not merged and is not a slice of ${wave}` };
+  }
+  return void 0;
+}
+function gitFailureRefusal(command, directory, message) {
+  return { refusal: `git ${command} failed in ${directory}: ${message}` };
+}
+function worktreesHolding(worktrees, branch) {
+  return worktrees.filter((worktree) => worktree.branch === `refs/heads/${branch}`);
+}
+function uncommittedRefusalOf(directory, owner) {
+  const status = gitIn(directory, ["status", "--porcelain"]);
+  if (!status.succeeded) return gitFailureRefusal("status --porcelain", directory, status.message);
+  return status.stdout === "" ? void 0 : { refusal: `${owner} has uncommitted changes` };
+}
+function isAncestor(main2, ancestor, descendant) {
+  const run = gitIn(main2, ["merge-base", "--is-ancestor", ancestor, descendant]);
+  if (run.succeeded) return true;
+  if (run.message === "") return false;
+  return gitFailureRefusal(`merge-base --is-ancestor ${ancestor} ${descendant}`, main2, run.message);
+}
+
 // core/src/verdict/integrate.ts
 function integrateWave(request) {
   const record = newestWaveNamed(readWaveLog(request.wavesFile), request.wave);
   const plan = integrationPlanOf(request, record);
   if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
+  const discard = staleGeneratedDiscardOf(plan.main, plan.staleGenerated);
+  if (discard !== void 0) return gitFailureOf("discard", [], discard);
   const landing = landPendingMembers(plan, request.regeneration);
   if (landing.kind !== "landed") return landing;
   const { merged } = landing;
@@ -1898,7 +1941,8 @@ function integrateWave(request) {
   }
   const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
   if (typeof nextWaveStart !== "string") return nextWaveStart;
-  return { kind: "done", merged, alreadyIn: plan.alreadyIn, nextWaveStart, teardown: teardownOf(plan) };
+  const discarded = plan.staleGenerated.map(({ path: path11 }) => path11);
+  return { kind: "done", merged, alreadyIn: plan.alreadyIn, discarded, nextWaveStart, teardown: teardownOf(plan) };
 }
 function integrationReportOf(report2) {
   return [`status: ${report2.kind}`, ...reportBodyOf(report2)].map((line) => `${line}
@@ -1918,6 +1962,7 @@ function reportBodyOf(report2) {
   return [
     ...merged,
     ...report2.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
+    ...report2.discarded.map((path11) => `discarded: ${path11}`),
     `next_wave_start: ${report2.nextWaveStart}`,
     ...report2.teardown.map(teardownLineOf)
   ];
@@ -1929,6 +1974,19 @@ function causeLinesOf(cause) {
 function teardownLineOf(teardown) {
   const line = `${teardown.kind}: ${teardown.slice} ${teardown.target}`;
   return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
+}
+function staleGeneratedDiscardOf(main2, stale) {
+  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path11 }) => path11);
+  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path11 }) => path11);
+  const steps = [
+    ...tracked.length > 0 ? [["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]] : [],
+    ...untracked.length > 0 ? [["--literal-pathspecs", "clean", "-fq", "--", ...untracked]] : []
+  ];
+  for (const step of steps) {
+    const run = gitIn(main2, step);
+    if (!run.succeeded) return run;
+  }
+  return void 0;
 }
 function landPendingMembers(plan, regeneration) {
   const merged = [];
@@ -1985,8 +2043,8 @@ function regenerationFailureOf(main2, wave, { generated, regenerate, check }, me
   const failed = (at, reasons) => ({ kind: "failed", at, merged, cause: { source: "reason", reasons } });
   const regenerateFailure = commandFailureOf(regenerate, main2, "stderr");
   if (regenerateFailure !== void 0) return failed("regenerate", [regenerateFailure]);
-  const declared = changedPathsIn(main2, generated);
-  const outside = changedPathsIn(main2, []).filter((path11) => !declared.includes(path11));
+  const declared = changedPathsReadIn(main2, generated);
+  const outside = changedPathsReadIn(main2, []).filter((path11) => !declared.includes(path11));
   if (outside.length > 0) return failed("regenerate", outside.map((path11) => `${path11} changed outside the declared generated files`));
   if (declared.length > 0) {
     const committed = commitRegenerated(main2, declared, wave);
@@ -2012,8 +2070,10 @@ function teardownOutcomeOf(slice, target, run) {
 function unmergedPathsIn(main2, pathspecs) {
   return pathsOf(gitStdoutIn(main2, ["diff", "--name-only", "-z", "--diff-filter=U", "--", ...pathspecs]));
 }
-function changedPathsIn(main2, pathspecs) {
-  return pathsOf(gitStdoutIn(main2, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs])).map((entry) => entry.slice(3));
+function changedPathsReadIn(main2, pathspecs) {
+  const changed = changedPathsIn(main2, pathspecs);
+  if ("failure" in changed) throw new GitReadFailure(changed.failure);
+  return changed.map(({ path: path11 }) => path11);
 }
 function pathsOf(nulSeparated) {
   return nulSeparated.split("\0").filter((path11) => path11 !== "");
@@ -3033,12 +3093,14 @@ and records a recheck-pass only when every one exits 0; it is refused when a
 finding carries no recheck, and inside a started wave it takes the id of one of
 the wave's slices.
 
-integrate merges each branch oso/<change>/<slice> of a started wave into the
-main checkout in the recorded order, then removes their worktrees and deletes
-their branches without forcing either. It refuses before merging anything when
-git does not hold what the wave recorded, exits 2 on a conflict and 3 on any
-other failed merge. --generated, --regenerate and --check come together:
-conflicts confined to the generated files keep this side, the regenerate
+integrate merges each worktree member's branch oso/<change>/<slice> of a
+started wave into the main checkout in the recorded order, then removes their
+worktrees and deletes their branches without forcing either; a main member is
+never merged and must already be committed. It refuses before merging anything
+when git does not hold what the wave recorded, exits 2 on a conflict and 3 on
+any other failed merge. --generated, --regenerate and --check come together,
+and --generated names exactly the wave's recorded generated outputs: conflicts
+confined to them keep this side, pending ones are discarded, the regenerate
 command rebuilds them once every branch is in and the check must then pass.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,

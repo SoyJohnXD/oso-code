@@ -126,12 +126,14 @@ and records a recheck-pass only when every one exits 0; it is refused when a
 finding carries no recheck, and inside a started wave it takes the id of one of
 the wave's slices.
 
-integrate merges each branch oso/<change>/<slice> of a started wave into the
-main checkout in the recorded order, then removes their worktrees and deletes
-their branches without forcing either. It refuses before merging anything when
-git does not hold what the wave recorded, exits 2 on a conflict and 3 on any
-other failed merge. --generated, --regenerate and --check come together:
-conflicts confined to the generated files keep this side, the regenerate
+integrate merges each worktree member's branch oso/<change>/<slice> of a
+started wave into the main checkout in the recorded order, then removes their
+worktrees and deletes their branches without forcing either; a main member is
+never merged and must already be committed. It refuses before merging anything
+when git does not hold what the wave recorded, exits 2 on a conflict and 3 on
+any other failed merge. --generated, --regenerate and --check come together,
+and --generated names exactly the wave's recorded generated outputs: conflicts
+confined to them keep this side, pending ones are discarded, the regenerate
 command rebuilds them once every branch is in and the check must then pass.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
