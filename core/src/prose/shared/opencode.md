@@ -15,7 +15,7 @@ Host binding for the shared concerns that bind no single wrapper: `../front-surf
 
 ## Native agent files, no card
 
-Spawning a role runs one of this host's own native agent files — the seven subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the milestone text and the returned message. The contract at `../reporting.md` is therefore this host's WHOLE visibility layer, not a complement to a native affordance, and it is delivered exactly as every other operator-facing content on this host.
+Spawning a role runs one of this host's own native agent files — the eight subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the milestone text and the returned message. The contract at `../reporting.md` is therefore this host's WHOLE visibility layer, not a complement to a native affordance, and it is delivered exactly as every other operator-facing content on this host.
 
 The model a launch runs on is written into those same agent files at install: `oso install --host opencode`, run from the same project directory `oso profile set` was run in, renders the profile's tier for each role into the `agent.<role>.model` key the installer owns, so the model clause the neutral body carries is already resolved when a role is spawned, the spawn passes no model of its own, and the Launching milestone names the model that installed key holds.
 

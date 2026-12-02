@@ -203,6 +203,22 @@ describe("oso-state integrate merges a started wave into the main checkout", () 
     });
   });
 
+  test("a git read that fails after a merge landed stops with exit 3, the merged part and git's message, and tears nothing down", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const fixture = waveFixture(sandbox, {}, { s1: { "a.txt": "a\n" }, s2: { "b.txt": "b\n" } });
+      const firstTip = git(fixture.main, "rev-parse", branchOf("s1"));
+      const hook = path.join(fixture.main, ".git", "hooks", "post-merge");
+      writeFileSync(hook, `#!/bin/sh\n[ -f b.txt ] && echo junk > "${path.join(fixture.main, ".git", "index")}"\nexit 0\n`);
+      chmodSync(hook, 0o755);
+      const failed = integrate(sandbox, fixture);
+      assert.equal(failed.exit, 3, failed.stderr);
+      assert.ok(failed.stdout.startsWith(`status: failed\nat: s2 oso/alpha/s2\nmerged: s1 oso/alpha/s1 ${firstTip}\ngit: `), failed.stdout);
+      assert.equal(failed.stderr, "");
+      assert.equal(listedWorktrees(fixture.main).length, 3);
+      assert.deepEqual(mergeConflictEvents(sandbox), []);
+    });
+  });
+
   test("every precondition git or the wave record does not meet refuses with exit 1 and leaves the tree untouched", () => {
     withStateSandbox("workspace", (sandbox) => {
       const fixture = waveFixture(sandbox, {}, { s1: { "a.txt": "a\n" }, s2: { "b.txt": "b\n" } });
@@ -261,6 +277,21 @@ describe("oso-state integrate merges a started wave into the main checkout", () 
       rmSync(path.join(main, "untracked.txt"));
 
       assert.equal(integrate(sandbox, fixture).exit, 0);
+    });
+  });
+
+  test("a wave start absent from the object database refuses with git's own message instead of a false descent claim", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const fixture = waveFixture(sandbox, {}, { s1: { "a.txt": "a\n" } });
+      recordWave(fixture, "wave-8", ["s1"], { start: "0123456789abcdef0123456789abcdef01234567" });
+      const before = treeSnapshotOf(fixture.main);
+      const refused = integrate(sandbox, fixture, { args: [CHANGE, "wave-8"] });
+      assert.equal(refused.exit, 1, refused.stdout);
+      assert.ok(refused.stderr.startsWith(REFUSED), refused.stderr);
+      assert.match(refused.stderr, /merge-base --is-ancestor 0123456789abcdef0123456789abcdef01234567 HEAD failed/);
+      assert.doesNotMatch(refused.stderr, /does not descend/);
+      assert.equal(refused.stdout, "");
+      assert.equal(treeSnapshotOf(fixture.main), before);
     });
   });
 

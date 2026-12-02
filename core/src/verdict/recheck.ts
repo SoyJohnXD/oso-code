@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
 import { isoTimestamp } from "../state/store.ts";
+import { commandFailureOf } from "./command.ts";
 import {
   appendJsonLine,
   RECHECK_PASS,
@@ -34,7 +34,7 @@ export function recheckSlice(request: RecheckRequest): RecheckOutcome {
   if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
   const worktree = worktreeOf(request);
   if (typeof worktree !== "string") return { kind: "refused", reason: worktree.refusal };
-  const failures = plan.commands.flatMap((command) => failureOf(command, worktree) ?? []);
+  const failures = plan.commands.flatMap((command) => commandFailureOf(command, worktree, "discarded") ?? []);
   if (failures.length > 0) return { kind: "failed", failures };
   const pass = (): RecheckPass => ({ kind: RECHECK_PASS, slice, session, change, verdict_attempt: plan.attempt, time: isoTimestamp() });
   if (!appendJsonLine(verdictsFile, session, pass)) {
@@ -60,7 +60,7 @@ function recheckPlanOf(slice: string, newest: VerdictRecord | undefined): Rechec
 
 function worktreeOf({ cwd, slice, inWave }: RecheckRequest): string | Refusal {
   const listing = worktreeListingIn(cwd);
-  if ("failure" in listing) return { refusal: `git worktree list failed in ${cwd}: ${listing.failure}` };
+  if ("failure" in listing) return { refusal: listing.failure };
   const { worktrees } = listing;
   if (!inWave) return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
   const holding = worktrees.filter((worktree) => holdsTheSliceBranch(worktree, slice));
@@ -71,11 +71,4 @@ function worktreeOf({ cwd, slice, inWave }: RecheckRequest): string | Refusal {
 function holdsTheSliceBranch({ branch }: ListedWorktree, slice: string): boolean {
   const [refs, heads, oso, change, branchSlice, ...rest] = branch?.split("/") ?? [];
   return refs === "refs" && heads === "heads" && oso === "oso" && change !== undefined && branchSlice === slice && rest.length === 0;
-}
-
-function failureOf(command: string, directory: string): string | undefined {
-  const run = spawnSync(command, { cwd: directory, shell: true, stdio: "ignore" });
-  if (run.error !== undefined) return `${command} — could not run: ${run.error.message}`;
-  if (run.status === 0) return undefined;
-  return `${command} — ${run.status === null ? `killed by ${run.signal}` : `exit ${run.status}`}`;
 }

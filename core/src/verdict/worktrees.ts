@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { gitIn, gitOutputIn } from "./git.ts";
 
 export type ListedWorktree = Readonly<{ path: string; branch: string | undefined }>;
 
@@ -6,17 +6,9 @@ export type WorktreeListing = Readonly<{ worktrees: readonly ListedWorktree[] }>
 
 export type MainCheckoutState = Readonly<{ start: string | null; branch: string | null }>;
 
-export type GitRun = Readonly<{ succeeded: boolean; stdout: string; message: string }>;
-
-export function gitIn(directory: string, argv: readonly string[]): GitRun {
-  const run = spawnSync("git", ["-C", directory, ...argv], { encoding: "utf8" });
-  if (run.error !== undefined) return { succeeded: false, stdout: "", message: run.error.message };
-  return { succeeded: run.status === 0, stdout: run.stdout, message: `${run.stdout}\n${run.stderr}`.trim() };
-}
-
 export function worktreeListingIn(cwd: string): WorktreeListing {
   const listing = gitIn(cwd, ["worktree", "list", "--porcelain"]);
-  if (!listing.succeeded) return { failure: listing.message };
+  if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
   return { worktrees: listedWorktreesOf(listing.stdout) };
 }
 
@@ -28,13 +20,6 @@ export function mainCheckoutStateOf(cwd: string): MainCheckoutState {
     start: gitOutputIn(main.path, ["rev-parse", "HEAD"]),
     branch: gitOutputIn(main.path, ["symbolic-ref", "--short", "-q", "HEAD"]),
   };
-}
-
-export function gitOutputIn(directory: string, argv: readonly string[]): string | null {
-  const run = gitIn(directory, argv);
-  if (!run.succeeded) return null;
-  const output = run.stdout.trim();
-  return output === "" ? null : output;
 }
 
 function listedWorktreesOf(porcelain: string): ListedWorktree[] {

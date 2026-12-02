@@ -95,7 +95,7 @@ describe("oso-state recheck closes a fail only by running the judge's own rechec
       seedSequential(sandbox, repository, [failRecord("1", 1, [FIXED], ["true"])]);
       const rechecked = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "recheck"], { cwd: repository.directory });
       assert.equal(rechecked.exit, 1);
-      assert.match(rechecked.stderr, /test -f fixed\.txt.*exit 1/);
+      assert.match(rechecked.stderr, /test -f fixed\.txt exited 1/);
       assert.deepEqual(recheckPassesIn(sandbox, repository), []);
       const green = sandbox.run(CLI_SUBJECT, SEQUENTIAL_GREEN, { cwd: repository.directory });
       assert.equal(green.exit, 1);

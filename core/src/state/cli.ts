@@ -345,18 +345,29 @@ function runRecheck(sessionId: string, remaining: readonly string[]): number {
 function runIntegrate(sessionId: string, remaining: readonly string[]): number {
   const outcome = integrateWave(integrateRequestOf(remaining));
   if (outcome.kind === "refused") throw new RefusedError("integrate", outcome.reason);
-  if (outcome.kind === "conflict") store.logEvent({ event: MERGE_CONFLICT, session: sessionId, command: outcome.at.branch });
+  if (outcome.kind === "conflict") store.logEvent({ event: "merge-conflict", session: sessionId, command: outcome.at.branch });
   process.stdout.write(integrationReportOf(outcome));
   return INTEGRATE_EXIT_CODES[outcome.kind];
 }
-
-const MERGE_CONFLICT = "merge-conflict";
 
 const INTEGRATE_EXIT_CODES: Readonly<Record<IntegrateReport["kind"], number>> = { done: 0, conflict: 2, failed: 3 };
 
 function integrateRequestOf(remaining: readonly string[]): IntegrateRequest {
   const [change, wave, ...flags] = remaining;
   if (change === undefined || wave === undefined || change.startsWith("--") || wave.startsWith("--")) throw new UsageError();
+  const { generated, regenerate, check } = integrateFlagsOf(flags);
+  const cwd = process.cwd();
+  const request = { cwd, wavesFile: wavesFileFor(store.stateFileFor(cwd)), change, wave };
+  if (generated.length > 0 && regenerate !== undefined && check !== undefined) {
+    return { ...request, regeneration: { generated, regenerate, check } };
+  }
+  if (generated.length > 0 || regenerate !== undefined || check !== undefined) {
+    throw new RefusedError("integrate", "--generated, --regenerate and --check come together, or none of them");
+  }
+  return { ...request, regeneration: null };
+}
+
+function integrateFlagsOf(flags: readonly string[]): Readonly<{ generated: readonly string[]; regenerate: string | undefined; check: string | undefined }> {
   const generated: string[] = [];
   let regenerate: string | undefined;
   let check: string | undefined;
@@ -368,15 +379,7 @@ function integrateRequestOf(remaining: readonly string[]): IntegrateRequest {
     else if (flag === "--check" && check === undefined) check = value;
     else throw new UsageError();
   }
-  const cwd = process.cwd();
-  const request = { cwd, wavesFile: wavesFileFor(store.stateFileFor(cwd)), change, wave };
-  if (generated.length > 0 && regenerate !== undefined && check !== undefined) {
-    return { ...request, regeneration: { generated, regenerate, check } };
-  }
-  if (generated.length > 0 || regenerate !== undefined || check !== undefined) {
-    throw new RefusedError("integrate", "--generated, --regenerate and --check come together, or none of them");
-  }
-  return { ...request, regeneration: null };
+  return { generated, regenerate, check };
 }
 
 function runWave(sessionId: string, remaining: readonly string[]): number {

@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
+import { commandFailureOf } from "./command.ts";
+import { type GitRun, gitIn } from "./git.ts";
 import { type IntegrationPlan, integrationPlanOf, type WaveMember } from "./integration-plan.ts";
 import { newestWaveNamed, readWaveLog } from "./wave.ts";
-import { type GitRun, gitIn } from "./worktrees.ts";
 
 type Regeneration = Readonly<{ generated: readonly string[]; regenerate: string; check: string }>;
 
@@ -23,14 +23,20 @@ type Conflict = Readonly<{
   slices: readonly string[];
 }>;
 
-type Failure = Readonly<{ kind: "failed"; at: string; merged: readonly MergedSlice[]; causes: readonly string[] }>;
+type FailureCause = Readonly<{ source: "git"; message: string }> | Readonly<{ source: "reason"; reasons: readonly string[] }>;
+
+type Failure = Readonly<{ kind: "failed"; at: string; merged: readonly MergedSlice[]; cause: FailureCause }>;
+
+type TeardownTarget = Readonly<{ slice: string; target: string }>;
+
+type Teardown = (TeardownTarget & Readonly<{ kind: "torn_down" }>) | (TeardownTarget & Readonly<{ kind: "left_standing"; why: string }>);
 
 type Done = Readonly<{
   kind: "done";
   merged: readonly MergedSlice[];
   alreadyIn: readonly WaveMember[];
   nextWaveStart: string;
-  teardown: readonly string[];
+  teardown: readonly Teardown[];
 }>;
 
 export type IntegrateReport = Conflict | Failure | Done;
@@ -47,10 +53,13 @@ export function integrateWave(request: IntegrateRequest): IntegrateOutcome {
   if (landing.kind !== "landed") return landing;
   const { merged } = landing;
   if (request.regeneration !== null) {
-    const failure = regenerationFailureOf(plan.main, request.wave, request.regeneration, merged);
+    const { regeneration } = request;
+    const failure = failingOnGitRead("regenerate", merged, () => regenerationFailureOf(plan.main, request.wave, regeneration, merged));
     if (failure !== undefined) return failure;
   }
-  return { kind: "done", merged, alreadyIn: plan.alreadyIn, nextWaveStart: headOf(plan.main), teardown: teardownOf(plan) };
+  const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
+  if (typeof nextWaveStart !== "string") return nextWaveStart;
+  return { kind: "done", merged, alreadyIn: plan.alreadyIn, nextWaveStart, teardown: teardownOf(plan) };
 }
 
 export function integrationReportOf(report: IntegrateReport): string {
@@ -59,7 +68,7 @@ export function integrationReportOf(report: IntegrateReport): string {
 
 function reportBodyOf(report: IntegrateReport): string[] {
   const merged = report.merged.map(({ slice, branch, commit }) => `merged: ${slice} ${branch} ${commit}`);
-  if (report.kind === "failed") return [`at: ${report.at}`, ...merged, ...report.causes];
+  if (report.kind === "failed") return [`at: ${report.at}`, ...merged, ...causeLinesOf(report.cause)];
   if (report.kind === "conflict") {
     return [
       `at: ${report.at.slice} ${report.at.branch}`,
@@ -72,26 +81,55 @@ function reportBodyOf(report: IntegrateReport): string[] {
     ...merged,
     ...report.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
     `next_wave_start: ${report.nextWaveStart}`,
-    ...report.teardown,
+    ...report.teardown.map(teardownLineOf),
   ];
+}
+
+function causeLinesOf(cause: FailureCause): string[] {
+  if (cause.source === "git") return cause.message.split("\n").map((line) => `git: ${line}`);
+  return cause.reasons.map((reason) => `reason: ${reason}`);
+}
+
+function teardownLineOf(teardown: Teardown): string {
+  const line = `${teardown.kind}: ${teardown.slice} ${teardown.target}`;
+  return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
 }
 
 function landPendingMembers(plan: IntegrationPlan, regeneration: Regeneration | null): Landing {
   const merged: MergedSlice[] = [];
   for (const member of plan.pending) {
-    const merge = gitIn(plan.main, ["merge", "--no-edit", member.branch]);
-    const unmerged = unmergedPathsIn(plan.main, []);
-    const at = `${member.slice} ${member.branch}`;
-    if (unmerged.length > 0) {
-      const concluded = regeneration === null ? undefined : generatedConclusionOf(plan.main, unmerged, regeneration.generated);
-      if (concluded === undefined) return conflictOf(plan, member, merged, unmerged);
-      if (!concluded.succeeded) return { kind: "failed", at, merged, causes: gitLinesOf(concluded) };
-    } else if (!merge.succeeded) {
-      return { kind: "failed", at, merged, causes: gitLinesOf(merge) };
-    }
-    merged.push({ ...member, commit: headOf(plan.main) });
+    const landed = failingOnGitRead(`${member.slice} ${member.branch}`, merged, () => landMember(plan, member, regeneration, merged));
+    if ("kind" in landed) return landed;
+    merged.push(landed);
   }
   return { kind: "landed", merged };
+}
+
+function landMember(plan: IntegrationPlan, member: WaveMember, regeneration: Regeneration | null, merged: readonly MergedSlice[]): MergedSlice | Conflict | Failure {
+  const merge = gitIn(plan.main, ["merge", "--no-edit", member.branch]);
+  const unmerged = unmergedPathsIn(plan.main, []);
+  const at = `${member.slice} ${member.branch}`;
+  if (unmerged.length > 0) {
+    const concluded = regeneration === null ? undefined : generatedConclusionOf(plan.main, unmerged, regeneration.generated);
+    if (concluded === undefined) return conflictOf(plan, member, merged, unmerged);
+    if (!concluded.succeeded) return gitFailureOf(at, merged, concluded);
+  } else if (!merge.succeeded) {
+    return gitFailureOf(at, merged, merge);
+  }
+  return { ...member, commit: headOf(plan.main) };
+}
+
+function failingOnGitRead<Value>(at: string, merged: readonly MergedSlice[], step: () => Value): Value | Failure {
+  try {
+    return step();
+  } catch (error) {
+    if (error instanceof GitReadFailure) return { kind: "failed", at, merged, cause: { source: "git", message: error.message } };
+    throw error;
+  }
+}
+
+function gitFailureOf(at: string, merged: readonly MergedSlice[], run: GitRun): Failure {
+  return { kind: "failed", at, merged, cause: { source: "git", message: run.message } };
 }
 
 function generatedConclusionOf(main: string, unmerged: readonly string[], generated: readonly string[]): GitRun | undefined {
@@ -121,22 +159,17 @@ function regenerationFailureOf(
   { generated, regenerate, check }: Regeneration,
   merged: readonly MergedSlice[],
 ): Failure | undefined {
-  const failed = (at: string, reasons: readonly string[]): Failure => ({
-    kind: "failed",
-    at,
-    merged,
-    causes: reasons.map((reason) => `reason: ${reason}`),
-  });
-  const regenerateFailure = commandFailureOf(regenerate, main);
+  const failed = (at: string, reasons: readonly string[]): Failure => ({ kind: "failed", at, merged, cause: { source: "reason", reasons } });
+  const regenerateFailure = commandFailureOf(regenerate, main, "stderr");
   if (regenerateFailure !== undefined) return failed("regenerate", [regenerateFailure]);
   const declared = changedPathsIn(main, generated);
   const outside = changedPathsIn(main, []).filter((path) => !declared.includes(path));
   if (outside.length > 0) return failed("regenerate", outside.map((path) => `${path} changed outside the declared generated files`));
   if (declared.length > 0) {
     const committed = commitRegenerated(main, declared, wave);
-    if (!committed.succeeded) return { kind: "failed", at: "regenerate", merged, causes: gitLinesOf(committed) };
+    if (!committed.succeeded) return gitFailureOf("regenerate", merged, committed);
   }
-  const checkFailure = commandFailureOf(check, main);
+  const checkFailure = commandFailureOf(check, main, "stderr");
   return checkFailure === undefined ? undefined : failed("check", [checkFailure]);
 }
 
@@ -146,22 +179,15 @@ function commitRegenerated(main: string, paths: readonly string[], wave: string)
   return gitIn(main, ["commit", "-q", "-m", `chore(build): regenerate generated outputs after ${wave}`]);
 }
 
-function commandFailureOf(command: string, directory: string): string | undefined {
-  const run = spawnSync(command, { cwd: directory, shell: true, stdio: ["ignore", 2, 2] });
-  if (run.error !== undefined) return `${command} could not run: ${run.error.message}`;
-  if (run.status === 0) return undefined;
-  return run.status === null ? `${command} was killed by ${run.signal}` : `${command} exited ${run.status}`;
-}
-
-function teardownOf({ main, members, standing }: IntegrationPlan): string[] {
-  const removals = standing.map(({ slice, path }) => teardownLineOf(slice, path, gitIn(main, ["worktree", "remove", path])));
-  const deletions = members.map(({ slice, branch }) => teardownLineOf(slice, branch, gitIn(main, ["branch", "-d", branch])));
+function teardownOf({ main, members, standing }: IntegrationPlan): Teardown[] {
+  const removals = standing.map(({ slice, path }) => teardownOutcomeOf(slice, path, gitIn(main, ["worktree", "remove", path])));
+  const deletions = members.map(({ slice, branch }) => teardownOutcomeOf(slice, branch, gitIn(main, ["branch", "-d", branch])));
   return [...removals, ...deletions];
 }
 
-function teardownLineOf(slice: string, target: string, run: GitRun): string {
-  if (run.succeeded) return `torn_down: ${slice} ${target}`;
-  return `left_standing: ${slice} ${target} ${run.message.split("\n")[0] ?? ""}`;
+function teardownOutcomeOf(slice: string, target: string, run: GitRun): Teardown {
+  if (run.succeeded) return { kind: "torn_down", slice, target };
+  return { kind: "left_standing", slice, target, why: run.message.split("\n")[0] ?? "" };
 }
 
 function unmergedPathsIn(main: string, pathspecs: readonly string[]): string[] {
@@ -169,22 +195,11 @@ function unmergedPathsIn(main: string, pathspecs: readonly string[]): string[] {
 }
 
 function changedPathsIn(main: string, pathspecs: readonly string[]): string[] {
-  const entries = gitStdoutIn(main, ["status", "--porcelain", "-z", "--untracked-files=all", "--", ...pathspecs]).split("\0");
-  const paths: string[] = [];
-  let renameSource = false;
-  for (const entry of entries) {
-    if (entry !== "" && !renameSource) paths.push(entry.slice(3));
-    renameSource = !renameSource && (entry.startsWith("R") || entry.startsWith("C"));
-  }
-  return paths;
+  return pathsOf(gitStdoutIn(main, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs])).map((entry) => entry.slice(3));
 }
 
 function pathsOf(nulSeparated: string): string[] {
   return nulSeparated.split("\0").filter((path) => path !== "");
-}
-
-function gitLinesOf(run: GitRun): string[] {
-  return run.message.split("\n").map((line) => `git: ${line}`);
 }
 
 function headOf(main: string): string {
@@ -193,6 +208,8 @@ function headOf(main: string): string {
 
 function gitStdoutIn(main: string, argv: readonly string[]): string {
   const run = gitIn(main, argv);
-  if (!run.succeeded) throw new Error(`git ${argv.join(" ")} failed in ${main}: ${run.message}`);
+  if (!run.succeeded) throw new GitReadFailure(`git ${argv.join(" ")} failed in ${main}: ${run.message}`);
   return run.stdout;
 }
+
+class GitReadFailure extends Error {}

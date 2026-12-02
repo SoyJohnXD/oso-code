@@ -1,5 +1,6 @@
 import type { WaveRecord } from "./wave.ts";
-import { gitIn, gitOutputIn, type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
+import { gitIn, gitReadIn } from "./git.ts";
+import { type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
 
 type IntegrationTarget = Readonly<{ cwd: string; change: string; wave: string }>;
 
@@ -58,26 +59,37 @@ function recordedStartOf({ change, wave }: IntegrationTarget, record: WaveRecord
 
 function mainCheckoutOf(cwd: string, { start, branch }: RecordedStart): MainCheckout | Refusal {
   const listing = worktreeListingIn(cwd);
-  if ("failure" in listing) return { refusal: `git worktree list failed in ${cwd}: ${listing.failure}` };
+  if ("failure" in listing) return { refusal: listing.failure };
   const main = listing.worktrees[0]?.path;
   if (main === undefined) return { refusal: `git lists no worktree in ${cwd}` };
-  if (gitOutputIn(cwd, ["rev-parse", "--show-toplevel"]) !== main) return { refusal: `${cwd} is not the main checkout ${main}` };
-  const head = gitOutputIn(main, ["symbolic-ref", "--short", "-q", "HEAD"]);
-  if (head === null) return { refusal: "the main checkout's HEAD is detached" };
-  if (head !== branch) return { refusal: `the main checkout is on ${head}, not ${branch}` };
-  if (!isAncestor(main, start, "HEAD")) return { refusal: `the main checkout's HEAD does not descend from the wave start ${start}` };
-  if (gitIn(main, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).succeeded) {
-    return { refusal: "a merge is in progress in the main checkout" };
-  }
+  const toplevel = gitReadIn(cwd, ["rev-parse", "--show-toplevel"]);
+  if (toplevel.kind === "failed") return gitFailureRefusal("rev-parse --show-toplevel", cwd, toplevel.message);
+  if (toplevel.kind === "absent" || toplevel.value !== main) return { refusal: `${cwd} is not the main checkout ${main}` };
+  const head = gitReadIn(main, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (head.kind === "failed") return gitFailureRefusal("symbolic-ref HEAD", main, head.message);
+  if (head.kind === "absent") return { refusal: "the main checkout's HEAD is detached" };
+  if (head.value !== branch) return { refusal: `the main checkout is on ${head.value}, not ${branch}` };
+  const descends = isAncestor(main, start, "HEAD");
+  if (typeof descends !== "boolean") return descends;
+  if (!descends) return { refusal: `the main checkout's HEAD does not descend from the wave start ${start}` };
+  const merging = gitReadIn(main, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  if (merging.kind === "failed") return gitFailureRefusal("rev-parse --verify MERGE_HEAD", main, merging.message);
+  if (merging.kind === "value") return { refusal: "a merge is in progress in the main checkout" };
   return uncommittedRefusalOf(main, "the main checkout") ?? { main, worktrees: listing.worktrees };
 }
 
 function memberPlacementOf(main: string, start: string, { slice, branch }: WaveMember, worktrees: readonly ListedWorktree[]): MemberPlacement {
-  const tip = gitOutputIn(main, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`]);
-  if (tip === null) return { refusal: `slice ${slice} has no branch ${branch}` };
-  if (!isAncestor(main, start, tip)) return { refusal: `${branch} does not descend from the wave start ${start}` };
+  const read = gitReadIn(main, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`]);
+  if (read.kind === "failed") return gitFailureRefusal(`rev-parse --verify refs/heads/${branch}`, main, read.message);
+  if (read.kind === "absent") return { refusal: `slice ${slice} has no branch ${branch}` };
+  const tip = read.value;
+  const descends = isAncestor(main, start, tip);
+  if (typeof descends !== "boolean") return descends;
+  if (!descends) return { refusal: `${branch} does not descend from the wave start ${start}` };
   if (tip === start) return { refusal: `${branch} holds no commit past the wave start` };
-  if (isAncestor(main, tip, "HEAD")) return { alreadyIn: true };
+  const merged = isAncestor(main, tip, "HEAD");
+  if (typeof merged !== "boolean") return merged;
+  if (merged) return { alreadyIn: true };
   const holding = worktreesHolding(worktrees, branch);
   const [worktree] = holding;
   if (holding.length !== 1 || worktree === undefined) {
@@ -89,13 +101,22 @@ function memberPlacementOf(main: string, start: string, { slice, branch }: WaveM
 function foreignBranchRefusalOf(main: string, { change, wave }: IntegrationTarget, members: readonly WaveMember[]): Refusal | undefined {
   const prefix = `refs/heads/oso/${change}/`;
   const listed = gitIn(main, ["for-each-ref", "--format=%(refname)", prefix]);
-  if (!listed.succeeded) return { refusal: `git for-each-ref failed in the main checkout: ${listed.message}` };
-  const foreign = listed.stdout
+  if (!listed.succeeded) return gitFailureRefusal("for-each-ref", main, listed.message);
+  const candidates = listed.stdout
     .split("\n")
     .filter((ref) => ref.startsWith(prefix) && !ref.slice(prefix.length).includes("/"))
     .map((ref) => ref.slice("refs/heads/".length))
-    .find((branch) => !members.some((member) => member.branch === branch) && !isAncestor(main, branch, "HEAD"));
-  return foreign === undefined ? undefined : { refusal: `${foreign} is not merged and is not a slice of ${wave}` };
+    .filter((branch) => !members.some((member) => member.branch === branch));
+  for (const branch of candidates) {
+    const merged = isAncestor(main, branch, "HEAD");
+    if (typeof merged !== "boolean") return merged;
+    if (!merged) return { refusal: `${branch} is not merged and is not a slice of ${wave}` };
+  }
+  return undefined;
+}
+
+function gitFailureRefusal(command: string, directory: string, message: string): Refusal {
+  return { refusal: `git ${command} failed in ${directory}: ${message}` };
 }
 
 function worktreesHolding(worktrees: readonly ListedWorktree[], branch: string): readonly ListedWorktree[] {
@@ -104,10 +125,13 @@ function worktreesHolding(worktrees: readonly ListedWorktree[], branch: string):
 
 function uncommittedRefusalOf(directory: string, owner: string): Refusal | undefined {
   const status = gitIn(directory, ["status", "--porcelain"]);
-  if (!status.succeeded) return { refusal: `git status failed in ${owner}: ${status.message}` };
+  if (!status.succeeded) return gitFailureRefusal("status --porcelain", directory, status.message);
   return status.stdout === "" ? undefined : { refusal: `${owner} has uncommitted changes` };
 }
 
-function isAncestor(main: string, ancestor: string, descendant: string): boolean {
-  return gitIn(main, ["merge-base", "--is-ancestor", ancestor, descendant]).succeeded;
+function isAncestor(main: string, ancestor: string, descendant: string): boolean | Refusal {
+  const run = gitIn(main, ["merge-base", "--is-ancestor", ancestor, descendant]);
+  if (run.succeeded) return true;
+  if (run.message === "") return false;
+  return gitFailureRefusal(`merge-base --is-ancestor ${ancestor} ${descendant}`, main, run.message);
 }
