@@ -18,7 +18,7 @@ A refuted claim among the verdict's `claims:` lines is one of the findings — a
 
 **Markers.** `oso-state mark <diagnosed|escalated|empty-result>` writes against the armed slice. Inside a wave, always pass the member: `oso-state mark diagnosed <slice>`; without the slice the marker lands on `wave-<n>`. DEBUG arms no wave and passes none.
 
-**At two rounds still red — diagnosis.** Never asking the operator, launch a fresh read-only diagnosis agent (the host's explorer, strong tier, named in the Launching milestone) that reproduces the failing check and names the cause with evidence — `file:line`, check output, the finding — and a changed strategy. Journal it, run `oso-state mark diagnosed`, and apply the next fix under it.
+**At two rounds still red — diagnosis.** Never asking the operator, launch a fresh read-only diagnosis agent (the host's explorer, strong tier) that reproduces the failing check and names the cause with evidence — `file:line`, check output, the finding — and a changed strategy. Journal it, run `oso-state mark diagnosed`, and apply the next fix under it.
 
 **Two more rounds, then escalation.** Two more fix rounds follow, read as the row's "since diagnosis". Still red, the operator picks: grant more rounds (counted from the row's rounds at the grant, journaled then), take the remainder out as its own slice, or accept the residual. A residual is only a remainder of `nit` findings, never a `blocker` or `structural` one; the verifier tags every finding with that tier. On the route taken, run `oso-state mark escalated` while the capped slice is still armed and journal it; your flow names where else it is recorded. A remainder slice arms under its own name, so its rounds count from zero.
 

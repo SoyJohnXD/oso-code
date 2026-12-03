@@ -10,7 +10,7 @@ You offer AND recommend a security review before any commit; PLAN also before an
 
 1. On acceptance invoke the security-pass judge, which runs in its own fresh, isolated context, and relay its markdown report to the operator verbatim.
 2. Base ref in its ARGUMENTS: PLAN passes CHANGE BASE, and no ref at all when the Verification row says `none`; QUICK and DEBUG pass none, since they track no branch model. Their review reads the PENDING working-tree diff, because after commit there is nothing left to review.
-3. Fixes the operator accepts route by mode: QUICK always through the `oso-applier` agent as judge findings, never inline; PLAN and DEBUG by the threshold in `_shared/reporting.md`, the `oso-applier` agent as judge findings when over it. An applier fix runs on the model the profile names for its role, named in the Launching milestone.
+3. Fixes the operator accepts route by mode: QUICK always through the `oso-applier` agent as judge findings, never inline; PLAN and DEBUG by the threshold in `_shared/reporting.md`, the `oso-applier` agent as judge findings when over it.
 4. RE-RUN the security-pass judge after each fix until it returns `Security Pass: clean`.
 5. On `Security Pass: findings`, the operator decides between fixing through that same loop and explicitly accepting the residual.
 6. On `Security Pass: blocked` the review never ran: resolve what it names missing with the operator and invoke it again fresh. Never treat the missing review as clean.

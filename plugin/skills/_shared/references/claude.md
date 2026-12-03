@@ -33,7 +33,7 @@ A record carrying no profile, or a profile leaving the launched role unnamed, pa
 
 ## The native card is not the report
 
-Launching a delegation, or forking a judge, draws this client's native subagent card, which shows no role name, assignment, tree, or verdict. The milestone text `../reporting.md` requires is never skipped for it nor folded into its caption: it is delivered like other operator-facing content, except under the carve-out below.
+Launching a delegation, or forking a judge, draws this client's native subagent card, which shows no role name, assignment, tree, or verdict. The milestone text `../reporting.md` requires is never skipped for it nor folded into its caption: it is delivered like other operator-facing content, except while children are in flight, when progress milestones ride the stream with the next tool call, and under the carve-out below.
 
 ## The unattended run — the carve-out, and the record that pays for it
 

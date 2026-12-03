@@ -15,13 +15,6 @@ const PLAN_FLOWS = ["plugin/skills/plan/SKILL.md", "opencode/skills/oso-plan/SKI
 const DEBUG_FLOWS = ["plugin/skills/debug/SKILL.md", "opencode/skills/oso-debug/SKILL.md"];
 const CLOSING_FLOWS = ["plugin/skills/plan/SKILL.md", "plugin/skills/quick/SKILL.md", "plugin/skills/debug/SKILL.md"];
 const PLAN_AND_DEBUG_FLOWS = [...PLAN_FLOWS, ...DEBUG_FLOWS];
-const FLOWS_THAT_LAUNCH_DELEGATES = [
-  "plugin/skills/plan/SKILL.md",
-  "plugin/skills/debug/SKILL.md",
-  "plugin/skills/_shared/closing.md",
-  "plugin/skills/_shared/waves.md",
-  "plugin/skills/_shared/front-surface.md",
-];
 const CLAUDE_BINDINGS = [
   "plugin/skills/plan/references/claude.md",
   "plugin/skills/debug/references/claude.md",
@@ -116,7 +109,8 @@ const ROWS: readonly Row[] = [
   {
     contract: "every launch carries the model the profile names and the milestone names it",
     targets: [
-      { files: FLOWS_THAT_LAUNCH_DELEGATES, tokens: ["the model the profile names for its role", "named in the Launching milestone"] },
+      { files: [REPORTING], tokens: ["and the model and effort it ran on"] },
+      { files: [SHARED_CLAUDE_BINDING], tokens: ["The Launching milestone that `../reporting.md` requires names whichever of the two the launch ran on"] },
       { files: CLAUDE_BINDINGS, tokens: ["`model` parameter"] },
     ],
   },
@@ -134,7 +128,7 @@ const ROWS: readonly Row[] = [
     targets: [
       {
         files: ["plugin/skills/plan/SKILL.md"],
-        tokens: ["the tier its slice's risk routes to", "`oso-state applier-launch <slice> <model> <effort> <risk>`", "names its model and effort"],
+        tokens: ["the tier its slice's risk routes to", "`oso-state applier-launch <slice> <model> <effort> <risk>`"],
       },
       { files: [WAVES], tokens: ["its own slice's tier", "`oso-state applier-launch <slice> <model> <effort> <risk>`"] },
     ],
