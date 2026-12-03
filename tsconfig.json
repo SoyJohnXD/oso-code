@@ -14,5 +14,5 @@
     "noUnusedParameters": true
   },
   "include": ["core/src/**/*.ts", "core/test/**/*.ts", "tools/**/*.ts", "evals/**/*.ts"],
-  "exclude": ["evals/tasks/**"]
+  "exclude": ["evals/tasks/**", "evals/results-local/**"]
 }
