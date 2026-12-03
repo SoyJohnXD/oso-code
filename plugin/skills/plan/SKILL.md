@@ -16,7 +16,7 @@ The operator decides; you guide, present options with tradeoffs, and never assum
 - `_shared/reporting.md` — read ALWAYS by this flow: report every arm, launch, verdict and close under its milestone contract; it also defines the inline-or-applier threshold.
 - `_shared/rubric.md` — read ALWAYS by this flow: §2 step 6 audits the map against it.
 - `_shared/unattended.md` — read only once AUTO arms: §4's disposition answer, an operator instruction at any point, or a change running as a child of the ROADMAP.
-- `_shared/parallel.md` — read only once §4's automatic execution mode is PARALLEL.
+- `_shared/waves.md` — read at §5's approval, before §6: every slice runs in a wave.
 - `_shared/front-surface.md` — read when the change touches a front surface.
 - `_shared/didactic.md` — read when the explanation depth is didactic: the didactic register.
 
@@ -35,7 +35,7 @@ The operator decides; you guide, present options with tradeoffs, and never assum
 
 Search engram: `mem_search(query: "oso/index")`, then `mem_get_observation(id)` for the full table (else: `mem_search(query: "oso/{change}/plan")`). Self-heal every `executing` row against its `oso/{change}/plan` or `/summary` observation before trusting it — `mem_update` merge, never overwrite, never scan the whole index otherwise. Locate `{change}`'s row, fetch its ledger and plan, report the recorded position, and continue from there — never re-ask what the ledger already answers.
 
-Resuming into execution re-arms runtime state first: `oso-state set mode=plan active_slice=<current> verify_green=false`, reading its echo. A PARALLEL change reports standing and orphan worktrees per `_shared/parallel.md`.
+Resuming into execution re-arms runtime state first: `oso-state set mode=plan active_slice=<current> verify_green=false`, reading its echo, and report standing and orphan worktrees per `_shared/waves.md`.
 
 Read `oso/preferences` (one record per project; `mem_search` filters by cwd). Self-heal a retired field or a legacy `scope: personal` copy via `mem_update`, then apply silently:
 
@@ -93,9 +93,9 @@ Derived categories (§2 step 3) — Data, UX behavior, Security among others —
 
 **Verification** records the exact lint/type/test/build/run commands this project has (the rest N/A), and settles:
 
-- **Base ref** — what the close's two judges (§7) diff against; `none` when nothing is committed yet, which forces SEQUENTIAL execution (§4).
-- **Per-slice commits** — ON by default: a slice commits when it goes green, in both modes. A branch policy that can't take one commit per slice turns them off here, which also forces SEQUENTIAL.
-- **Isolation recipe** — each worktree's own local, disposable port, database and env; a `.env` is copied in only when it points at local resources. Declared: verifications run in parallel. None, or shared remote resources: they serialize.
+- **Base ref** — what the close's two judges (§7) diff against; `none` when nothing is committed yet, which forces width 1 (§4).
+- **Per-slice commits** — ON by default: a slice commits when it goes green. A branch policy that can't take one commit per slice turns them off here, which also forces width 1.
+- **Isolation recipe** — each worktree's own local, disposable port, database and env; a `.env` is copied in only when it points at local resources. Without one, or with shared remote resources, verifications serialize.
 - **Worktrees** — from evidence, whether a worktree builds and tests on its own dependency install (never a symlink of the main checkout's); unknown is measured at the first wave.
 - When the change touches a front surface, the pinned design detector joins these commands as `_shared/front-surface.md`'s PLAN wiring records it.
 
@@ -127,23 +127,17 @@ The dependency graph is DERIVED from the cut. Low-risk work may be split finer o
 
 **The dependency graph.** Draw one edge per dependency, read off the surface map, and fill each slice's `Depends-on` from it. Four sources: a CONTRACT and its consumers, SHARED STATE two slices both write, a DATA FLOW from one into the other, and VERIFICATION-BAR COUPLING — two slices that cannot pass this project's bar apart (a rule added in one, the count a doc states for it raised in the other). File overlap is a secondary check for physical conflicts only.
 
-**Waves.** A wave is a set of slices with no edge between any two, starting once the wave before it has landed. CONTRACT never shares a wave with a MIGRATE slice. A wave's WIDTH is how many slices it holds. Present the slices in wave order, each with its five fields, and the widest wave's width.
-
-**The execution mode** is AUTOMATIC, never a question: PARALLEL, one worktree per slice, when some wave has width 2 or more and nothing forces sequential, else SEQUENTIAL in the main checkout.
-
-- A base ref of `none`, or per-slice commits off, forces SEQUENTIAL.
-- The gain comes from the widest wave, never the slice count: a wave costs its slowest slice plus one integration gate. The concurrency cap defaults to 4.
-- The approval document shows the mode with its width, reason and estimated gain; the operator may override it there. Record the mode, its reason and any override for §5's planning disposition.
+**Waves** are ADAPTIVE, cut from the graph and planned-file overlap: a set of slices with no edge between any two, starting once the wave before it has landed. CONTRACT never shares a wave with a MIGRATE slice. A wave's WIDTH is how many slices it holds, within the profile's concurrency cap; a base ref of `none`, or per-slice commits off, forces width 1. Each member's PLACEMENT is the SHARED main checkout by default, a worktree only by exception (`_shared/waves.md`). Present the slices in wave order, each with its five fields and placement, and the widest wave's width.
 
 **The execution disposition**, a question of its own: run §6 and §7 NORMALLY, with the operator at every decision point, or under AUTO. NORMAL is the default and the recommendation; an operator who said auto earlier has answered it. An AUTO answer arms it: read `_shared/unattended.md` now.
 
-Record the mode, the cap when parallel, and the disposition with its date in the ledger.
+Record the waves with their placements, and the disposition with its date, in the ledger.
 
 ## 5. Repaso de cambios (change recap) — heads the approval document
 
 The repaso is ALWAYS delivered, heading the plan document your host's approval gate receives, then the FULL plan detail — context, the frozen ledger, every slice with its five fields under its wave, and the verification bar.
 
-The full detail opens with a compact **Planning disposition**: Phase 1 intent approved; Phase 2 surface map completed; Phase 3 ledger frozen plus the doubt-pass outcome or explicit N/A reason; Phase 4 slicing completed with slice count, wave count, widest width, execution mode CHOSEN automatically or FORCED, with the reason; Phase 5 approval document ready. It is observability: never ask for its confirmation, never let it replace the slices or decisions.
+The full detail opens with a compact **Planning disposition**: Phase 1 intent approved; Phase 2 surface map completed; Phase 3 ledger frozen plus the doubt-pass outcome or explicit N/A reason; Phase 4 slicing completed with slice count, wave count, widest width, placements, and any width FORCED to 1 with the reason; Phase 5 approval document ready. It is observability: never ask for its confirmation, never let it replace the slices or decisions.
 
 Three sections, in the operator's language and depth, soft cap ~20 lines:
 
@@ -159,38 +153,36 @@ Update the index: create `oso/index` if missing, else `mem_update` (merge, never
 
 Then initialize runtime state — execution has begun with no slice armed: `oso-state set mode=plan active_slice=none verify_green=false`. Under AUTO, the marker and the run's own branch join this write per `_shared/unattended.md`. Read the echo for the three keys before entering §6.
 
-## 6. Execution — one slice or one wave at a time
+## 6. Execution — one wave at a time
 
-Each slice is written by the threshold defined at `_shared/reporting.md`; PARALLEL waves keep one applier per worktree.
+Every slice runs in a wave, even alone, under `_shared/waves.md`'s wave loop, which places, writes, verifies and integrates it through steps 1–4. Two waves are never in flight at once. Never arm wave N+1 while wave N is red.
 
-The ledger's execution mode (§4) picks the path: SEQUENTIAL runs steps 1–4 per slice in the main checkout; PARALLEL runs them per slice in its own worktree, under `_shared/parallel.md`'s wave loop.
+**Coordinates, each launch below naming one by name.** CHANGE BASE is §3's base ref, fixed for the change. SLICE START is its wave's WAVE START.
 
-**Coordinates, each launch below naming one by name.** CHANGE BASE is §3's base ref, fixed for the change. SLICE START is what the ACTIVE slice's novelty is judged against: `HEAD` under SEQUENTIAL, the wave's WAVE START under PARALLEL.
+**Who writes, risk first.** You write a high-risk slice yourself, one at a time; any other high-risk slice goes to a fresh applier on the profile's high tier, and a low-risk slice follows the threshold defined at `_shared/reporting.md`. Inline work runs on your own model, never auto-upgraded, registered as `oso-state applier-launch <slice> <model> <effort> <risk> inline`.
 
-Every launch below is a delegation you READ before you move — never verify unreported work, never write `verify_green=true` over an unread verdict.
+Every launch below is a delegation you READ before you move — never verify unreported work, never write `verify_green=true` over an unread verdict. A launch never ends your turn: keep working, and record each report once read with `oso-state applier-done <slice> <child> <done|blocked|empty>`.
 
-For the active slice:
+For each member:
 
-1. **Activate** — `oso-state set mode=plan active_slice=<n> verify_green=false`, and read the echo for `active_slice=<n>` before its work starts.
-2. **Apply** — over the threshold, launch the `oso-applier` agent on the tier its slice's risk routes to through the profile, with the slice (goal, files, verify criteria), the DECISION BLOCK, the project conventions, the rubric path (`_shared/rubric.md`), and the two coordinates that place the work — the WORKTREE PATH (the main checkout under SEQUENTIAL) and SLICE START. Register each applier launch before it runs with `oso-state applier-launch <slice> <model> <effort> <risk>`, `<risk>` the slice's risk or `none`; the Launching milestone names its model and effort. The DECISION BLOCK is every relevant ledger decision, copied from the ledger BY ID, verbatim and whole. The slice's Verify line travels as §4 wrote it: `red:` and `green:` exercise its failing check, or carry `red: exception — <its reason>` for a `Verify-exception`.
+1. **Activate** — `oso-state set mode=plan active_slice=wave-<n> verify_green=false`, reading the echo before any member's work starts.
+2. **Apply** — over the threshold, launch the `oso-applier` agent on the tier its slice's risk routes to through the profile, with the slice (goal, files, verify criteria), the DECISION BLOCK, the project conventions, the rubric path (`_shared/rubric.md`), and the two coordinates that place the work — the WORKTREE PATH (the main checkout for a shared member) and SLICE START. Register each applier launch before it runs with `oso-state applier-launch <slice> <model> <effort> <risk>`, `<risk>` the slice's risk or `none`; the Launching milestone names its model and effort. The DECISION BLOCK is every relevant ledger decision, copied from the ledger BY ID, verbatim and whole. The slice's Verify line travels as §4 wrote it: `red:` and `green:` exercise its failing check, or carry `red: exception — <its reason>` for a `Verify-exception`.
    - A front-surface slice adds the payload and pin resolution `_shared/front-surface.md`'s PLAN wiring names.
    - On `blocked`: resolve each question with the operator as a question round, record the answers in the ledger, append any new surface or category they reveal, with its own questions, then the threshold completes the slice — inline under it, else a FRESH applier — on the updated ledger, never answering for the operator. Under a ROADMAP the policy answers in their place.
-3. **Verify (subagent)** — launch the `oso-verifier` agent with the slice criteria, the ledger's zero-warnings commands, the rubric path, step 2's DECISION BLOCK unchanged, `applier_proof`, and the same two coordinates, diffing `HEAD` since step 2 — this slice's pending work alone. The verifier runs on the model the profile names for its role, named in the Launching milestone. Each slice gets its OWN verifier verdict, whoever wrote it: a fresh solo verifier here and for every high-risk slice, and under PARALLEL a low-risk slice may ride a batch verifier per `_shared/parallel.md` — never called independent. `applier_proof` carries exactly the author's `proof:`, `scan:`, and `decisions_used:` blocks, verbatim — never its narrative or other report fields.
-   - On `fail`: apply the findings by the threshold above — inline under it, else relaunch the `oso-applier` ONE TIER UP (light→default→strong, or the next DISTINCT model; unstartable light launches relaunch on default, uncounted, journaled) on the same slice assignment. Carry the verifier's findings VERBATIM, each with its `file:line` and evidence; a refuted claim rides the same fix. Loop apply → verify for at most TWO fix rounds, read from `oso-state report`'s `active slice` row; re-verify with `oso-state recheck` when every finding carries `recheck:`, else a FRESH DELTA verifier, fixer's tier or above, carrying `previous_findings`. A finding grounded in one of §2 step 6's four rules is never yours to overrule: FIX it, or ESCALATE it to the operator with options and tradeoffs. If they rule to keep it, record their words verbatim as a dated `Operator ruling` amendment to the ledger via `mem_update` naming its `file:line` and rule, then relaunch a FRESH verifier. No other payload you build may instruct a judge away from one of those rules; §3's doubt-pass reconciliation and §7 step 3's bare dispositions stand outside this. Under a ROADMAP, ESCALATE sets the change aside.
+3. **Verify (subagent)** — launch the `oso-verifier` agent with the slice criteria, the ledger's zero-warnings commands, the rubric path, step 2's DECISION BLOCK unchanged, `applier_proof`, and the same two coordinates, judging this slice's files against SLICE START. The verifier runs on the model the profile names for its role, named in the Launching milestone. Each slice gets its OWN verifier verdict, whoever wrote it: a fresh solo verifier for every high-risk slice, and a low-risk slice may ride a batch verifier per `_shared/waves.md` — never called independent. `applier_proof` carries exactly the author's `proof:`, `scan:`, and `decisions_used:` blocks, verbatim — never its narrative or other report fields.
+   - On `fail`: round 1 continues the slice's author, round 2 relaunches a fresh `oso-applier` ONE TIER UP, per `_shared/waves.md`'s fix rounds. Findings travel VERBATIM; a refuted claim rides the same fix. Loop apply → verify for at most TWO fix rounds, read from `oso-state report`'s `active slice` row; re-verify with `oso-state recheck` when every finding carries `recheck:`, else a FRESH DELTA verifier, fixer's tier or above, carrying `previous_findings`. A finding grounded in one of §2 step 6's four rules is never yours to overrule: FIX it, or ESCALATE it to the operator with options and tradeoffs. If they rule to keep it, record their words verbatim as a dated `Operator ruling` amendment to the ledger via `mem_update` naming its `file:line` and rule, then relaunch a FRESH verifier. No other payload you build may instruct a judge away from one of those rules; §3's doubt-pass reconciliation and §7 step 3's bare dispositions stand outside this. Under a ROADMAP, ESCALATE sets the change aside.
    - At two rounds still red, never asking the operator, launch a fresh read-only diagnosis agent (the host's explorer, strong tier, named in the Launching milestone) that reproduces the failing check and names the cause with evidence — `file:line`, check output, the finding — and a changed strategy; journal it, run `oso-state mark diagnosed`, and apply the next fix under it.
    - TWO more fix rounds follow, read as the row's "since diagnosis". Still red, the OPERATOR picks — grant more rounds (counted from the row's rounds at the grant, journaled then), send the remainder to §6 as its own slice, or accept the residual, only a remainder of `nit` findings, never a `blocker` or `structural`. On the route taken run `oso-state mark escalated`, mark `[!]` in the plan, and journal it.
    - An empty, cut or malformed result is never a verdict: for an applier run `oso-state mark empty-result`, which counts one round against the cap; relaunch the same role with the reason verbatim — an applier is told to audit what is on disk before writing.
    - On `blocked`: resolve it with the operator, then relaunch the verifier — never the applier.
-4. Only on the verifier's `pass` or a `recheck-pass`: `oso-state set mode=plan active_slice=none verify_green=true`, then COMMIT the slice (`git -C <main checkout> add -A` and `commit`, conventional-commit message, no AI attribution or `Co-Authored-By` trailer) — never a push — mark it `[x]` (`mem_update`), report it, and move on.
+4. Only on the verifier's `pass` or a `recheck-pass`: COMMIT the slice through `_shared/waves.md`'s green window (conventional-commit message, no AI attribution or `Co-Authored-By` trailer) — never a push — and report it; the wave's close marks it `[x]`.
    - Only the ledger's Verification row turning per-slice commits off, or a base ref of `none`, skips this commit.
-
-Under SEQUENTIAL, never run two slices at once. Never start slice N+1 while slice N is red.
 
 ## 7. Close — when the operator says they are happy
 
 Under a ROADMAP nobody is there to say it, so its machine entry condition stands in. Under AUTO the close owes the operator one final report, sequenced with its disarm per `_shared/unattended.md`.
 
-A change that ran in waves first runs `_shared/parallel.md`'s teardown.
+First run `_shared/waves.md`'s teardown.
 
 1. Activate the sweep as a slice: `oso-state set mode=plan active_slice=debt-sweep verify_green=false`, and read the echo.
 2. **Judge (subagent)** — INVOKE the debt-sweep judge in its own fresh, isolated context, with CHANGE BASE (left out when the Verification row says `none`) and the frozen ledger as bare decisions + scope only — never the rationale or rejected alternatives. Never sweep your own change in this conversation. It ends on two independent verdicts: `Debt Sweep: clean` or `Debt Sweep: findings` on one axis, and `Conformance: clean`, `Conformance: findings`, or `Conformance: skipped — no ledger provided` on the other — that last one is never a pass. `Debt Sweep: blocked` is a whole-report token — resolve what it names missing and invoke again fresh.

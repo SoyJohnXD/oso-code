@@ -19,7 +19,7 @@ const FLOWS_THAT_LAUNCH_DELEGATES = [
   "plugin/skills/plan/SKILL.md",
   "plugin/skills/debug/SKILL.md",
   "plugin/skills/quick/SKILL.md",
-  "plugin/skills/_shared/parallel.md",
+  "plugin/skills/_shared/waves.md",
   "plugin/skills/_shared/front-surface.md",
 ];
 const CLAUDE_BINDINGS = [
@@ -29,7 +29,11 @@ const CLAUDE_BINDINGS = [
   "plugin/skills/_shared/references/claude.md",
 ];
 const REPORTING = "plugin/skills/_shared/reporting.md";
-const PARALLEL = "plugin/skills/_shared/parallel.md";
+const WAVES = "plugin/skills/_shared/waves.md";
+const RETIRED_PARALLEL = "plugin/skills/_shared/parallel.md";
+const SHARED_CLAUDE_BINDING = "plugin/skills/_shared/references/claude.md";
+const SHARED_OPENCODE_BINDINGS = ["core/src/prose/shared/opencode.md", "plugin/skills/_shared/references/opencode.md"];
+const PLAN_OPENCODE_BINDINGS = ["core/src/prose/skills/plan/references/opencode.md", "opencode/skills/oso-plan/references/opencode.md"];
 const RUBRIC = "plugin/skills/_shared/rubric.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
@@ -52,7 +56,7 @@ const ROWS: readonly Row[] = [
         files: PLAN_AND_DEBUG_FLOWS,
         tokens: ["at most TWO fix rounds", "`oso-state mark diagnosed`", "`oso-state mark escalated`", "`oso-state mark empty-result`"],
       },
-      { files: [PARALLEL], tokens: ["two-round cap"] },
+      { files: [WAVES], tokens: ["two-round cap"] },
     ],
   },
   {
@@ -120,7 +124,7 @@ const ROWS: readonly Row[] = [
         files: ["plugin/skills/plan/SKILL.md"],
         tokens: ["the tier its slice's risk routes to", "`oso-state applier-launch <slice> <model> <effort> <risk>`", "names its model and effort"],
       },
-      { files: [PARALLEL], tokens: ["its own slice's tier", "`oso-state applier-launch <slice> <model> <effort> <risk>`"] },
+      { files: [WAVES], tokens: ["its own slice's tier", "`oso-state applier-launch <slice> <model> <effort> <risk>`"] },
     ],
   },
   {
@@ -142,12 +146,59 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "plan slices state a risk and the execution mode is chosen automatically and overridable at approval",
-    targets: [{ files: PLAN_FLOWS, tokens: ["**Risk**", "AUTOMATIC", "doubt is high"] }],
+    contract: "plan slices state a risk and waves are cut adaptively, each member placed in the shared main checkout unless an exception sends it to a worktree",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["**Risk**", "doubt is high", "ADAPTIVE", "the SHARED main checkout by default", "a worktree only by exception"] },
+      { files: [WAVES], tokens: ["SHARED main checkout by default", "WORKTREE only by exception", "`oso-state wave files", "--generated"] },
+    ],
+  },
+  {
+    contract: "risk decides who writes: the orchestrator takes high slices itself, inline runs on its own model, and the profile's knobs roll it back",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["risk first", "your own model", "`oso-state applier-launch <slice> <model> <effort> <risk> inline`"] },
+      { files: [WAVES], tokens: ["`concurrency_cap`", "`inline_high: off`", "`continue_fixes: off`"] },
+    ],
+  },
+  {
+    contract: "the orchestrator keeps working while children run, reads every report before acting and records each with applier-done",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["`oso-state applier-done <slice> <child> <done|blocked|empty>`"] },
+      { files: [WAVES], tokens: ["without ending your turn", "no own work and no unread report", "re-requested from that child"] },
+    ],
+  },
+  {
+    contract: "a first fix round continues the same applier on each host, a second runs fresh one tier up, and an integration red is never a continuation",
+    targets: [
+      { files: [WAVES], tokens: ["CONTINUES the same applier", "fresh with the reason", "never a continuation"] },
+      { files: [SHARED_CLAUDE_BINDING], tokens: ["`SendMessage`"] },
+      { files: SHARED_OPENCODE_BINDINGS, tokens: ["`session`"] },
+    ],
+  },
+  {
+    contract: "the orchestrator resolves a merge conflict between its own slices and reconciles integrate's other exits before escalating",
+    targets: [
+      { files: [WAVES], tokens: ["YOU resolve the conflict", "re-run `oso-state integrate`", "two ledger decisions", "retry once", "reconcile from git"] },
+    ],
+  },
+  {
+    contract: "shared members verify on the combined tree and commit only their planned files, and integrate closes every wave",
+    targets: [
+      { files: [WAVES], tokens: ["every shared member has reported", "never `add -A`", "even with zero worktree members"] },
+    ],
+  },
+  {
+    contract: "while children are in flight, progress milestones ride the stream and the journal and never end the turn",
+    targets: [
+      { files: [REPORTING, SHARED_CLAUDE_BINDING, ...SHARED_OPENCODE_BINDINGS], tokens: ["While children are in flight"] },
+    ],
+  },
+  {
+    contract: "a token verifier reports in block shape and its payload is a closed list",
+    targets: [{ files: [WAVES], tokens: ["`token:` then `slice:`", "closed list"] }],
   },
   {
     contract: "the wave loop registers launch tokens, names the green slice and arms the wave with its slices",
-    targets: [{ files: [PARALLEL], tokens: ["launch-token", "green_slice", "wave start"] }],
+    targets: [{ files: [WAVES], tokens: ["launch-token", "green_slice", "wave start"] }],
   },
   {
     contract: "plan sizes its explorers to the terrain and confirms a light explorer's absence claim",
@@ -180,17 +231,17 @@ const ROWS: readonly Row[] = [
     contract: "a declared isolation recipe in the Verification row decides whether a wave's verifications run side by side",
     targets: [
       { files: PLAN_FLOWS, tokens: ["**Isolation recipe**", "`.env`"] },
-      { files: [PARALLEL], tokens: ["isolation recipe", "shared remote resources", "jumps the queue"] },
+      { files: [WAVES], tokens: ["isolation recipe", "shared remote resources", "jumps the queue"] },
     ],
   },
   {
     contract: "the wave close confirms no worktree or branch of the wave remains and names the result in its closing milestone",
-    targets: [{ files: [PARALLEL], tokens: ["branch --list 'oso/<change>/*'", "closing milestone"] }],
+    targets: [{ files: [WAVES], tokens: ["branch --list 'oso/<change>/*'", "closing milestone"] }],
   },
   {
     contract: "orphan worktrees are offered for cleanup, never removed automatically, and their branches are deleted only without force",
     targets: [
-      { files: [PARALLEL], tokens: ["orphan", "never automatic", "`git branch -d`"] },
+      { files: [WAVES], tokens: ["orphan", "never automatic", "`git branch -d`"] },
       { files: PLAN_FLOWS, tokens: ["orphan"] },
     ],
   },
@@ -211,18 +262,18 @@ const ROWS: readonly Row[] = [
     contract: "a fix round runs one tier up and closes on the recheck verb or a fresh delta verifier at the fixer's tier",
     targets: [
       { files: PLAN_FLOWS, tokens: ["ONE TIER UP", "`oso-state recheck`", "FRESH DELTA verifier", "`previous_findings`"] },
-      { files: [PARALLEL], tokens: ["ONE TIER UP", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"] },
+      { files: [WAVES], tokens: ["ONE TIER UP", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"] },
     ],
   },
   {
-    contract: "the one-slice-at-a-time rule is scoped to sequential execution",
-    targets: [{ files: PLAN_FLOWS, tokens: ["Under SEQUENTIAL, never run two slices at once"] }],
+    contract: "two waves are never in flight at once and a red slice holds the next",
+    targets: [{ files: PLAN_FLOWS, tokens: ["Two waves are never in flight at once", "Never arm wave N+1 while wave N is red"] }],
   },
   {
     contract: "after the merge the orchestrator runs the full bar and every slice's regression check by script and records their exit codes as the gate's verdict",
     targets: [
       {
-        files: [PARALLEL],
+        files: [WAVES],
         tokens: [
           "YOU run the gate by script on the merged main checkout",
           "the project's full bar and every wave slice's regression check, none omitted",
@@ -236,20 +287,20 @@ const ROWS: readonly Row[] = [
     contract: "the wave merge runs the integrate verb and routes by its exit code",
     targets: [
       {
-        files: [PARALLEL],
+        files: [WAVES],
         tokens: ["`oso-state integrate <change> wave-<n>`", "exit 0", "exit 1", "exit 2", "exit 3"],
       },
     ],
   },
   {
     contract: "a fresh verifier integration gate runs only when the wave held a high-risk slice",
-    targets: [{ files: [PARALLEL], tokens: ["a fresh `oso-verifier` INTEGRATION gate runs only when the wave held a high-risk slice"] }],
+    targets: [{ files: [WAVES], tokens: ["a fresh `oso-verifier` INTEGRATION gate runs only when the wave held a high-risk slice"] }],
   },
   {
     contract: "a wave touching a front surface adds the orchestrator's visual gate over states and viewports, the operator's own among them",
     targets: [
       {
-        files: [PARALLEL],
+        files: [WAVES],
         tokens: ["the VISUAL GATE", "the states × viewports matrix", "the operator's own viewports from `oso/preferences`"],
       },
     ],
@@ -257,7 +308,7 @@ const ROWS: readonly Row[] = [
   {
     contract: "triage receives the failing check of the orchestrator's scripted gate",
     targets: [
-      { files: [PARALLEL], tokens: ["the scripted gate's failing check with its exit code and output verbatim"] },
+      { files: [WAVES], tokens: ["the scripted gate's failing check with its exit code and output verbatim"] },
       { files: TRIAGE_FLOWS, tokens: ["the orchestrator's scripted gate", "not only from a verifier verdict"] },
     ],
   },
@@ -321,6 +372,24 @@ describe("no integrator agent ships on any host", () => {
       assert.equal(existsSync(path.join(repositoryRoot, file)), false);
     });
   }
+});
+
+describe("the plan flow runs in waves and names no execution mode", () => {
+  test(`${WAVES} exists and ${RETIRED_PARALLEL} is gone`, () => {
+    assert.equal(existsSync(path.join(repositoryRoot, WAVES)), true);
+    assert.equal(existsSync(path.join(repositoryRoot, RETIRED_PARALLEL)), false);
+  });
+
+  for (const file of [...PLAN_FLOWS, WAVES, "plugin/skills/plan/references/claude.md", ...PLAN_OPENCODE_BINDINGS]) {
+    test(`${file} carries no SEQUENTIAL or PARALLEL mode, no mode override and no unresolvable conflict`, () => {
+      const text = readFromTree(file);
+      assert.doesNotMatch(text, /\b(SEQUENTIAL|PARALLEL)\b|execution mode|NEVER RESOLVES/);
+    });
+  }
+
+  test(`${SHARED_CLAUDE_BINDING} no longer ends the turn at every launch`, () => {
+    assert.doesNotMatch(readFromTree(SHARED_CLAUDE_BINDING), /the turn that launched it ends there/);
+  });
 });
 
 describe("the verifier and triage prose name no execution mode", () => {

@@ -34,7 +34,7 @@ Every `oso-state <verb> …` the flow instructs runs as:
 
 `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" <verb> …`
 
-The state is the repository's; the session id is audit metadata, yet a write without it does not run.
+The state is the repository's; the session id is audit metadata, yet a write without it does not run. Changing this harness itself, where the repository's `hooksPath` runs this branch's pre-commit while the session's hooks and `oso-state` are the installed plugin, run `wave start` and `integrate` through the repository's `plugin/bin/oso-state`.
 
 ## The runtime gates, and the two layers of the commit rail
 
@@ -45,7 +45,7 @@ The commit and edits gates are this plugin's own hooks, armed on `CLAUDE_CODE_SE
 Three gates in `dist/gate.js`, dispatched by `hooks/hooks.json`, read the `auto` marker the AUTO disposition writes:
 
 - the autocontinue gate — the `Stop` net, bound in the shared host file's **The unattended run** section.
-- the reanchor gate — `SessionStart` with `source=compact`: hands the fresh context the three places the position lives — the `oso/index` row's `NEXT:` line, `oso-state show`, and the run journal.
+- the reanchor gate — `SessionStart` with `source=compact`: points the fresh context at the position: the `NEXT:` line, the journal's Arming milestone, `oso-state show`, `git log <WAVE START>..HEAD`, `oso-state report`'s pending launches and `git diff <SLICE START>`.
 - the production-deploy gate — a `PreToolUse` rail armed only while the marker is running: a production deploy, and a push off the run's own branch, are denied. Taking the run back (`auto=done`) disarms it.
 
 The marker is the flow's to write, never a gate's.

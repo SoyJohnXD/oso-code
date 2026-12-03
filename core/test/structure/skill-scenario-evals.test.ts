@@ -64,9 +64,9 @@ describe("the checker reports a planted regression", () => {
     const quick: ScenarioEval = {
       skills: ["quick"],
       query: "make a small change",
-      expected_behavior: [{ behavior: "waves a batch", anchors: [{ file: "plugin/skills/_shared/parallel.md", pattern: "PARALLEL" }] }],
+      expected_behavior: [{ behavior: "waves a batch", anchors: [{ file: "plugin/skills/_shared/waves.md", pattern: "WAVE START" }] }],
     };
-    assert.deepEqual(unresolvedAnchors(quick, readFromTree), ["waves a batch: plugin/skills/_shared/parallel.md is not loaded by quick"]);
+    assert.deepEqual(unresolvedAnchors(quick, readFromTree), ["waves a batch: plugin/skills/_shared/waves.md is not loaded by quick"]);
   });
 
   test("an anchor pointing at a file the flow never loads is reported", () => {

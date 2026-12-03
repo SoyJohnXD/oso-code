@@ -4,7 +4,7 @@ Host binding for what no single wrapper binds.
 
 ## Making a launch wait
 
-The `Agent` tool always launches in the BACKGROUND and returns at once with the agent id. The delegation's report arrives in a LATER turn as a completion notification; that notification IS the resume, and the turn that launched it ends there. N delegations in one message each return their own notification; read every report before anything moves.
+The `Agent` tool always launches in the BACKGROUND and returns at once with the agent id, the child id `applier-launch` records. Its report arrives in a LATER turn as a completion notification. While children are in flight, a launch never ends the turn: keep working on your own slice, and end it to wait only with no own work and no unread report. Progress milestones then ride the stream and the journal per `../reporting.md`. Read every report before anything moves. A fix continuation reaches the same child with `SendMessage` to its agent id; one that fails goes fresh with the reason.
 
 **Nothing may act on a report it has not read.** Never predict, assume or report a delegation's result before its notification, and never relaunch a delegation still in flight — a second launch over the same tree is two writers in one slice.
 
