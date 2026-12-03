@@ -15,6 +15,7 @@ Fast, guided iteration for small changes. The operator steers; you keep the bar 
 - `_shared/references/<host>.md` — read ALWAYS by this flow: **Making a launch wait**, **The model a launch carries**, **The native card is not the report** and **The unattended run**.
 - `_shared/reporting.md` — read ALWAYS by this flow: the milestone contract every judge and delegation reports under.
 - `_shared/rubric.md` — read at the first edit: §3's Debt markers bar binds you at write time.
+- `_shared/closing.md` — read ALWAYS by this flow: the security offer §4 closes through.
 - `_shared/front-surface.md` — read when the change touches front surface.
 - `_shared/didactic.md` — read when the explanation depth is didactic: the didactic register.
 
@@ -93,7 +94,7 @@ Every judge invoked below (quality-pass, and security-pass when offered) and eve
    Nothing may edit code after this write. A path that has to — an accepted security fix below, a late tweak — re-reds the flag (`oso-state set mode=quick active_slice=none verify_green=false`), re-runs the project's checks to zero warnings, and only then unlocks again: green is never left standing over an edit the checks have not seen.
 5. Save to engram only: a session summary with a rich title (descriptive, with domain keywords, so it surfaces on first search), plus any non-obvious discovery or convention learned. Cite any related topic keys literally (`oso/{change}/plan`) — never dash wiki-links like `[[oso-x-plan]]`. Do not save iterations or progress. Engram content and titles are written in English; Oso narrates them in Spanish when the operator asks.
 
-Before any commit — if the change touched data models, auth, or payments (the §2 trigger vocabulary), offer AND recommend a security review. On acceptance invoke the security-pass judge — it runs the review in its own fresh, isolated context — with NO base ref in its ARGUMENTS, since quick tracks no branch model, and relay the returned markdown report to the operator verbatim. Fixes the operator accepts go through the `oso-applier` agent as judge findings, never inline, then RE-RUN the security-pass judge until it returns `Security Pass: clean`. That fix runs on the model the profile names for its role, named in the Launching milestone. On `Security Pass: findings`, the operator decides between fixing through that same loop and explicitly accepting the residual. On `Security Pass: blocked` the review never ran at all — resolve what it names missing with the operator and invoke the security-pass judge again fresh; never treat the missing review as clean. The operator decides, declining proceeds. The review reads the PENDING working-tree diff — after commit there is nothing left to review.
+Before any commit — if the change touched auth, payments or a data model, run `_shared/closing.md`'s security offer, with no base ref.
 
 This flow lands no commit of its own — a commit per slice is the PLAN mode's, and quick has no slices. Never push or open a PR unless the operator asks.
 

@@ -18,7 +18,7 @@ const PLAN_AND_DEBUG_FLOWS = [...PLAN_FLOWS, ...DEBUG_FLOWS];
 const FLOWS_THAT_LAUNCH_DELEGATES = [
   "plugin/skills/plan/SKILL.md",
   "plugin/skills/debug/SKILL.md",
-  "plugin/skills/quick/SKILL.md",
+  "plugin/skills/_shared/closing.md",
   "plugin/skills/_shared/waves.md",
   "plugin/skills/_shared/front-surface.md",
 ];
