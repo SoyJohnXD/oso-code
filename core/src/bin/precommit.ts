@@ -1,5 +1,5 @@
-import { commitGateArmedFor, untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
-import { readArmedState, sanitizeSession, unusableStateMessage } from "../gates/preflight.ts";
+import { untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
+import { armedFlowOwnedBy, readArmedState, sanitizeSession, unusableStateMessage } from "../gates/preflight.ts";
 import { integrationCommitVerdict, windowCommitRefusal } from "../gates/wave-commit.ts";
 import { gateErrorText } from "../hosts/hook-run.ts";
 import { logEvent, stateFileFor, type LoggedEvent } from "../state/store.ts";
@@ -20,7 +20,7 @@ function preCommitRun(cwd: string, marker: string): PreCommitRun {
   if (state.kind === "unusable") {
     return aborted(unusableStateMessage(stateFile, session), "state-unreadable", session);
   }
-  if (!commitGateArmedFor(state.content, session)) return COMMIT_PROCEEDS;
+  if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
   if (verifyIsGreen(state.content)) {
     const refusal = windowCommitRefusal(stateFile, state.content, cwd);
     return refusal === undefined ? COMMIT_PROCEEDS : aborted(refusal, "commit-denied", session);

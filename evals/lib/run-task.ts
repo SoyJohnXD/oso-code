@@ -272,13 +272,8 @@ function turnsFromTranscript(configDir: string, result: ClaudeResult | null): nu
 }
 
 function countAssistantMessages(transcript: string): number {
-  const ids = new Set<string>();
-  for (const line of transcript.split("\n")) {
-    if (line.trim() === "") continue;
-    const entry = JSON.parse(line) as { type?: string; message?: { id?: string } };
-    if (entry.type === "assistant" && entry.message?.id !== undefined) ids.add(entry.message.id);
-  }
-  return ids.size;
+  const ids = assistantMessagesIn(transcript).flatMap((message) => (message.id === undefined ? [] : [message.id]));
+  return new Set(ids).size;
 }
 
 function timedWaitsFromTranscripts(configDir: string): number | null {
@@ -295,16 +290,25 @@ function timedWaitsFromTranscripts(configDir: string): number | null {
 }
 
 function countTimedWaitCalls(transcript: string): number {
-  let calls = 0;
-  for (const line of transcript.split("\n")) {
-    if (line.trim() === "") continue;
-    const entry = JSON.parse(line) as { type?: string; message?: { content?: unknown } };
-    if (entry.type !== "assistant" || !Array.isArray(entry.message?.content)) continue;
-    for (const block of entry.message.content as { type?: string; name?: string }[]) {
-      if (block.type === "tool_use" && block.name !== undefined && TIMED_WAIT_TOOLS.has(block.name)) calls += 1;
-    }
-  }
-  return calls;
+  return assistantMessagesIn(transcript)
+    .flatMap((message) => (Array.isArray(message.content) ? (message.content as ContentBlock[]) : []))
+    .filter(isTimedWaitCall).length;
+}
+
+type AssistantMessage = { id?: string; content?: unknown };
+type ContentBlock = { type?: string; name?: string };
+
+function assistantMessagesIn(transcript: string): AssistantMessage[] {
+  return transcript
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as { type?: string; message?: AssistantMessage })
+    .filter((entry) => entry.type === "assistant")
+    .map((entry) => entry.message ?? {});
+}
+
+function isTimedWaitCall(block: ContentBlock): boolean {
+  return block.type === "tool_use" && block.name !== undefined && TIMED_WAIT_TOOLS.has(block.name);
 }
 
 function roundsFromStateReport(sandbox: Sandbox, repoRoot: string): Rounds | null {

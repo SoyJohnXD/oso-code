@@ -4,18 +4,13 @@ import { gitVerb, gitVerbAt, isFedByXargs, isGitCall, isResidueCall, type LexedC
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import {
   allowedWithResidueCounted,
+  armedFlowOwnedBy,
   denied,
-  deniedForUnusableState,
-  foreignOwner,
-  holdsMode,
-  hookSessionId,
-  payloadUnparseable,
-  readArmedState,
+  sessionStateFor,
   stateValue,
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
-import { stateFileFor } from "../state/store.ts";
 import { type CommitPlace, integrationCommitVerdict, windowMembershipRefusal } from "./wave-commit.ts";
 
 type CommitJudgement = "gated" | "residue";
@@ -50,21 +45,13 @@ export function verifyIsGreen(stateContent: string): boolean {
   return stateValue(stateContent, "verify_green") === "true";
 }
 
-export function commitGateArmedFor(stateContent: string, session: string): boolean {
-  return holdsMode(stateContent) && foreignOwner(stateContent, session) === undefined;
-}
-
 const REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
 
 function judgeCommit({ envelope }: GateRequest): GateOutcome {
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
-
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("commit", stateFile, session);
-  if (!commitGateArmedFor(state.content, session)) return ALLOWED;
+  const state = sessionStateFor("commit", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, stateFile, content } = state;
+  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
 
   const repositoryOptions: Array<readonly string[]> = [];
   const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, (command, soFar) => {
@@ -72,10 +59,10 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
-  const judged = { stateFile, stateContent: state.content, session, commandLine: envelope.commandLine };
+  const judged = { stateFile, stateContent: content, session, commandLine: envelope.commandLine };
   const places = repositoryOptions.map((options) => ({ cwd: envelope.cwd, repositoryOptions: options }));
-  if (verifyIsGreen(state.content)) return windowBindingOutcome(judged, places);
-  const integration = places.map((place) => integrationCommitVerdict(stateFile, state.content, place, "pending"));
+  if (verifyIsGreen(content)) return windowBindingOutcome(judged, places);
+  const integration = places.map((place) => integrationCommitVerdict(stateFile, content, place, "pending"));
   if (places.length > 0 && integration.every((verdict) => verdict.kind === "admitted")) return ALLOWED;
   if (verdict === "residue" || verdict === "unread") {
     return allowedWithResidueCounted(session, envelope.commandLine);
@@ -83,7 +70,7 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
   const reason = integration.flatMap((verdict) => (verdict.kind === "unadmitted" && verdict.reason !== undefined ? [verdict.reason] : []))[0];
   return denied({
     gate: "commit",
-    message: untilGreenMessage(state.content, reason),
+    message: untilGreenMessage(content, reason),
     event: "commit-denied",
     session,
     detail: envelope.commandLine,

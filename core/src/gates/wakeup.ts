@@ -1,15 +1,10 @@
 import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
-import { stateFileFor } from "../state/store.ts";
 import {
+  armedFlowOwnedBy,
   denied,
-  deniedForUnusableState,
-  foreignOwner,
-  hookSessionId,
-  holdsMode,
   osoStateRemedy,
-  payloadUnparseable,
-  readArmedState,
+  sessionStateFor,
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
@@ -21,14 +16,10 @@ export const WAKEUP_GATE: GateDefinition = {
 };
 
 function judgeTimedWait({ envelope }: GateRequest): GateOutcome {
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
-
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("wakeup", stateFile, session);
-  if (foreignOwner(state.content, session) !== undefined || !holdsMode(state.content)) return ALLOWED;
+  const state = sessionStateFor("wakeup", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, content } = state;
+  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
 
   return denied({
     gate: "wakeup",

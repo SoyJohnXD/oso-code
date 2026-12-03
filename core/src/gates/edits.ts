@@ -1,16 +1,12 @@
 import path from "node:path";
 import type { GateOutcome, HookEnvelope } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
-import { stateFileFor } from "../state/store.ts";
 import { worktreeListingIn } from "../verdict/worktrees.ts";
 import {
   denied,
-  deniedForUnusableState,
   foreignOwner,
-  hookSessionId,
   osoStateRemedy,
-  payloadUnparseable,
-  readArmedState,
+  sessionStateFor,
   stateRecords,
   stateSays,
   type GateDefinition,
@@ -25,17 +21,13 @@ export const EDITS_GATE: GateDefinition = {
 };
 
 function judgeEdits({ envelope }: GateRequest): GateOutcome {
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
+  const state = sessionStateFor("edits", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, stateFile, content } = state;
 
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("edits", stateFile, session);
-
-  if (!planAwaitsItsSlice(state.content, session)) {
-    if (foreignOwner(state.content, session) !== undefined) return ALLOWED;
-    const misplaced = waveCheckoutRefusal(stateFile, state.content, envelope);
+  if (!planAwaitsItsSlice(content, session)) {
+    if (foreignOwner(content, session) !== undefined) return ALLOWED;
+    const misplaced = waveCheckoutRefusal(stateFile, content, envelope);
     if (misplaced === undefined) return ALLOWED;
     return denied({ gate: "edits", message: misplaced, event: "edit-denied", session, detail: envelope.filePath });
   }

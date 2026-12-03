@@ -1425,6 +1425,18 @@ function readArmedState(stateFile) {
   if (read.kind === "unreadable") return { kind: "unusable" };
   return { kind: "readable", content: read.content };
 }
+function sessionStateFor(gate, envelope) {
+  const session = hookSessionId(envelope);
+  if (session === "") return { kind: "settled", outcome: payloadUnparseable() };
+  const stateFile = stateFileFor(envelope.cwd);
+  const state = readArmedState(stateFile);
+  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED };
+  if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
+  return { kind: "readable", session, stateFile, content: state.content };
+}
+function armedFlowOwnedBy(stateContent, session) {
+  return holdsMode(stateContent) && foreignOwner(stateContent, session) === void 0;
+}
 function osoStateRemedy(session, verbAndArguments) {
   return `oso-state --session ${session} ${verbAndArguments}`;
 }
@@ -3442,28 +3454,22 @@ oso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`
 function verifyIsGreen(stateContent) {
   return stateValue(stateContent, "verify_green") === "true";
 }
-function commitGateArmedFor(stateContent, session) {
-  return holdsMode(stateContent) && foreignOwner(stateContent, session) === void 0;
-}
 var REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
 function judgeCommit({ envelope }) {
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("commit", stateFile, session);
-  if (!commitGateArmedFor(state.content, session)) return ALLOWED;
+  const state = sessionStateFor("commit", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, stateFile, content } = state;
+  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   const repositoryOptions = [];
   const verdict = lineVerdict(envelope.commandLine, (command, soFar) => {
     if (isGatedGitCall(command)) repositoryOptions.push(repositoryOptionsOf(command));
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
-  const judged = { stateFile, stateContent: state.content, session, commandLine: envelope.commandLine };
+  const judged = { stateFile, stateContent: content, session, commandLine: envelope.commandLine };
   const places = repositoryOptions.map((options) => ({ cwd: envelope.cwd, repositoryOptions: options }));
-  if (verifyIsGreen(state.content)) return windowBindingOutcome(judged, places);
-  const integration = places.map((place) => integrationCommitVerdict(stateFile, state.content, place, "pending"));
+  if (verifyIsGreen(content)) return windowBindingOutcome(judged, places);
+  const integration = places.map((place) => integrationCommitVerdict(stateFile, content, place, "pending"));
   if (places.length > 0 && integration.every((verdict2) => verdict2.kind === "admitted")) return ALLOWED;
   if (verdict === "residue" || verdict === "unread") {
     return allowedWithResidueCounted(session, envelope.commandLine);
@@ -3471,7 +3477,7 @@ function judgeCommit({ envelope }) {
   const reason = integration.flatMap((verdict2) => verdict2.kind === "unadmitted" && verdict2.reason !== void 0 ? [verdict2.reason] : [])[0];
   return denied({
     gate: "commit",
-    message: untilGreenMessage(state.content, reason),
+    message: untilGreenMessage(content, reason),
     event: "commit-denied",
     session,
     detail: envelope.commandLine
@@ -3523,15 +3529,12 @@ var EDITS_GATE = {
   judge: judgeEdits
 };
 function judgeEdits({ envelope }) {
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("edits", stateFile, session);
-  if (!planAwaitsItsSlice(state.content, session)) {
-    if (foreignOwner(state.content, session) !== void 0) return ALLOWED;
-    const misplaced = waveCheckoutRefusal(stateFile, state.content, envelope);
+  const state = sessionStateFor("edits", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, stateFile, content } = state;
+  if (!planAwaitsItsSlice(content, session)) {
+    if (foreignOwner(content, session) !== void 0) return ALLOWED;
+    const misplaced = waveCheckoutRefusal(stateFile, content, envelope);
     if (misplaced === void 0) return ALLOWED;
     return denied({ gate: "edits", message: misplaced, event: "edit-denied", session, detail: envelope.filePath });
   }
@@ -4451,17 +4454,14 @@ var UNKNOWN_TOOL_GATE = {
 function judgeUnknownTool({ envelope, argv }) {
   const configured = readAllowlist(argv);
   if (configured.kind === "misconfigured") return configurationError(configured.cause);
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("unknown", stateFile, session);
+  const state = sessionStateFor("unknown", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, content } = state;
   const toolName = envelope.toolName;
   if (RELEASE_SHAPED_TOOL.test(toolName)) return deniedAsRelease(toolName, session);
   const harnessTarget = harnessTreeTargetOf(envelope);
   if (harnessTarget !== void 0) return deniedAsHarnessWrite(toolName, harnessTarget, session);
-  if (!planAwaitsItsSlice(state.content, session)) return ALLOWED;
+  if (!planAwaitsItsSlice(content, session)) return ALLOWED;
   if (TOOL_NAME.test(toolName) && allowlistCarries(configured.allowlist, toolName)) return ALLOWED;
   return deniedUntilASliceIsArmed(toolName, session);
 }
@@ -4871,13 +4871,10 @@ var WAKEUP_GATE = {
   judge: judgeTimedWait
 };
 function judgeTimedWait({ envelope }) {
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("wakeup", stateFile, session);
-  if (foreignOwner(state.content, session) !== void 0 || !holdsMode(state.content)) return ALLOWED;
+  const state = sessionStateFor("wakeup", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, content } = state;
+  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   return denied({
     gate: "wakeup",
     message: theCompletionNotificationIsTheWait(envelope.toolName, session),

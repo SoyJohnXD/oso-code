@@ -348,6 +348,9 @@ function readArmedState(stateFile) {
   if (read.kind === "unreadable") return { kind: "unusable" };
   return { kind: "readable", content: read.content };
 }
+function armedFlowOwnedBy(stateContent, session) {
+  return holdsMode(stateContent) && foreignOwner(stateContent, session) === void 0;
+}
 function osoStateRemedy(session, verbAndArguments) {
   return `oso-state --session ${session} ${verbAndArguments}`;
 }
@@ -820,9 +823,6 @@ oso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`
 function verifyIsGreen(stateContent) {
   return stateValue(stateContent, "verify_green") === "true";
 }
-function commitGateArmedFor(stateContent, session) {
-  return holdsMode(stateContent) && foreignOwner(stateContent, session) === void 0;
-}
 
 // core/src/hosts/hook-run.ts
 function gateErrorText(subject) {
@@ -843,7 +843,7 @@ function preCommitRun(cwd, marker) {
   if (state.kind === "unusable") {
     return aborted(unusableStateMessage(stateFile, session), "state-unreadable", session);
   }
-  if (!commitGateArmedFor(state.content, session)) return COMMIT_PROCEEDS;
+  if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
   if (verifyIsGreen(state.content)) {
     const refusal = windowCommitRefusal(stateFile, state.content, cwd);
     return refusal === void 0 ? COMMIT_PROCEEDS : aborted(refusal, "commit-denied", session);
