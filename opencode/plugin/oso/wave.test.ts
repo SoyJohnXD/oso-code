@@ -295,7 +295,7 @@ test("a path that is not a worktree of this project is blocked before any sessio
     assert.deepEqual(log.created, []);
     assert.deepEqual(log.prompted, []);
     assert.equal(results.every((result) => result.outcome === "blocked"), true);
-    assert.match(results[0]!.outcome === "blocked" ? results[0]!.reason : "", /is the main checkout, which only the single applier child of a call may run in/);
+    assert.match(results[0]!.outcome === "blocked" ? results[0]!.reason : "", /is the main checkout, which an applier child may run in only as the single applier child of a call/);
     assert.match(results[1]!.outcome === "blocked" ? results[1]!.reason : "", /belongs to .*, not to this project/);
     assert.match(results[2]!.outcome === "blocked" ? results[2]!.reason : "", /is not an absolute path/);
   });

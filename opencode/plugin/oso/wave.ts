@@ -119,19 +119,15 @@ type LaunchedChild = Extract<PinnedChild, { state: "pinned" }>;
 
 interface TreeScope {
   projectCommonDir: string;
-  mainCheckoutAllowed: boolean;
+  singleApplierCall: boolean;
 }
 
 function pinEveryChildSession(request: WaveRequest): Promise<PinnedChild[]> {
   const scope: TreeScope = {
     projectCommonDir: commonDirOf(request.projectDirectory),
-    mainCheckoutAllowed: isSingleApplierCall(request.launches),
+    singleApplierCall: request.launches.filter((launch) => launch.agent === "applier").length === 1,
   };
   return Promise.all(request.launches.map((launch) => pinChildSession(launch, scope, request)));
-}
-
-function isSingleApplierCall(launches: readonly WaveChildLaunch[]): boolean {
-  return launches.length === 1 && launches[0]?.agent === "applier";
 }
 
 function isBatch(launch: WaveChildLaunch): launch is BatchChildLaunch {
@@ -209,7 +205,7 @@ function continuationRejection(
   if (launch.agent === "verifier" && record.directory === request.projectDirectory) {
     return undefined;
   }
-  return proofRejection(launch) ?? treeRejection(record.directory, scope);
+  return proofRejection(launch) ?? treeRejection(record.directory, launch.agent, scope);
 }
 
 function agentKindOf(hostAgent: string): WaveAgent | undefined {
@@ -221,12 +217,11 @@ function agentKindOf(hostAgent: string): WaveAgent | undefined {
 
 function launchRejection(launch: SingleChildLaunch | BatchChildLaunch, scope: TreeScope): string | undefined {
   if (isBatch(launch)) {
-    const packetScope = { ...scope, mainCheckoutAllowed: false };
     return launch.packets
-      .map((packet) => treeRejection(packet.worktree, packetScope))
+      .map((packet) => treeRejection(packet.worktree, launch.agent, scope))
       .find((rejection) => rejection !== undefined);
   }
-  return proofRejection(launch) ?? treeRejection(launch.worktree, scope);
+  return proofRejection(launch) ?? treeRejection(launch.worktree, launch.agent, scope);
 }
 
 function proofRejection({ agent, applierProof }: SingleChildLaunch | ContinuedChildLaunch): string | undefined {
@@ -236,13 +231,15 @@ function proofRejection({ agent, applierProof }: SingleChildLaunch | ContinuedCh
   return "applier_proof reaches a verifier child only, and this child runs as an applier";
 }
 
-function treeRejection(tree: string, scope: TreeScope): string | undefined {
+function treeRejection(tree: string, agent: WaveAgent, scope: TreeScope): string | undefined {
   if (!isAbsolute(tree)) {
     return `${tree} is not an absolute path`;
   }
   const role = roleOf(tree);
   if (role === "root" && resolve(tree) === mainCheckoutOf(scope.projectCommonDir)) {
-    return scope.mainCheckoutAllowed ? undefined : `${tree} is the main checkout, which only the single applier child of a call may run in`;
+    return agent === "verifier" || scope.singleApplierCall
+      ? undefined
+      : `${tree} is the main checkout, which an applier child may run in only as the single applier child of a call`;
   }
   if (role !== "child") {
     return `${tree} is not a git worktree, it is ${role}`;

@@ -186,14 +186,14 @@ test("oso_wave reports a child it could not pin as blocked and never as a verdic
       {
         children: [
           { worktree: fixture.applierWorktree, agent: "applier", prompt: "build the slice" },
-          { worktree: fixture.repoDir, agent: "verifier", prompt: "verify from the main checkout" },
+          { worktree: "relative/tree", agent: "verifier", prompt: "verify from a relative path" },
         ],
       },
       CALL,
     );
     assert.deepEqual(children.created.map((child) => child.directory), [fixture.applierWorktree]);
     assert.deepEqual(result.metadata, { title: "wave: 2 children, 1 blocked", children: 2, blocked: 1, sessions: ["ses-child-1"] });
-    assert.match(contentOf(result), /\(verifier\) — blocked: .*is the main checkout, which only the single applier child of a call may run in ===/);
+    assert.match(contentOf(result), /\(verifier\) — blocked: relative\/tree is not an absolute path ===/);
   });
 });
 
@@ -267,9 +267,9 @@ test("oso_wave refuses a batch of four packets, a repeated slice id and a bad pa
       const { [field]: _omitted, ...rest } = packet("s1") as Record<string, unknown>;
       await assert.rejects(() => tool.execute(batch([rest]), CALL), new RegExp(`needs ${field}`));
     }
-    const invalid = await tool.execute(batch([packet("s1"), { ...packet("s2"), worktree: fixture.repoDir }]), CALL);
+    const invalid = await tool.execute(batch([packet("s1"), { ...packet("s2"), worktree: "relative/s2" }]), CALL);
     assert.equal(invalid.metadata?.blocked, 1);
-    assert.match(contentOf(invalid), /is the main checkout, which only the single applier child of a call may run in/);
+    assert.match(contentOf(invalid), /relative\/s2 is not an absolute path/);
     assert.deepEqual(children.created, []);
   });
 });
@@ -409,7 +409,7 @@ test("oso_wave refuses a session child that also names a worktree, packets or a 
   );
 });
 
-test("a single applier child runs in the main checkout, while a call of two children or a verifier refuses it", async () => {
+test("a single applier child runs in the main checkout, while a call of two appliers there refuses both", async () => {
   await withToolFixture(async (fixture) => {
     const children = replyingSessions(() => "status: done\n");
     const tool = waveTool(hostIn(fixture.repoDir, children));
@@ -427,9 +427,70 @@ test("a single applier child runs in the main checkout, while a call of two chil
       CALL,
     );
     assert.equal(pair.metadata?.blocked, 2);
-    assert.match(contentOf(pair), /is the main checkout, which only the single applier child of a call may run in/);
-    const verifier = await tool.execute({ children: [{ worktree: fixture.repoDir, agent: "verifier", prompt: "verify" }] }, CALL);
-    assert.equal(verifier.metadata?.blocked, 1);
+    assert.match(contentOf(pair), /is the main checkout, which an applier child may run in only as the single applier child of a call/);
     assert.equal(children.created.length, 1);
+  });
+});
+
+test("a solo verifier child runs in the main checkout", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "verdict: pass\n");
+    const result = await waveTool(hostIn(fixture.repoDir, children)).execute(
+      { children: [{ worktree: fixture.repoDir, agent: "verifier", prompt: "verify the shared member" }] },
+      CALL,
+    );
+    assert.equal(result.metadata?.blocked, 0);
+    assert.deepEqual(children.created.map((child) => child.directory), [fixture.repoDir]);
+  });
+});
+
+test("a batch verifier whose packets name the main checkout runs", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "token: t\n");
+    const packet = (slice: string) => ({ slice, worktree: fixture.repoDir, ...PACKET_FIELDS, applier_proof: PROOF });
+    const result = await waveTool(hostIn(fixture.repoDir, children)).execute(
+      { children: [{ agent: "verifier", prompt: "verify the shared batch\nTOKEN: t", packets: [packet("s1"), packet("s2")] }] },
+      CALL,
+    );
+    assert.equal(result.metadata?.blocked, 0);
+    assert.deepEqual(children.created.map((child) => child.directory), [fixture.repoDir]);
+  });
+});
+
+test("an applier and a verifier both in the main checkout run in one call", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "status: done\n");
+    const result = await waveTool(hostIn(fixture.repoDir, children)).execute(
+      {
+        children: [
+          { worktree: fixture.repoDir, agent: "applier", prompt: "integration fix" },
+          { worktree: fixture.repoDir, agent: "verifier", prompt: "verify the shared member" },
+        ],
+      },
+      CALL,
+    );
+    assert.equal(result.metadata?.blocked, 0);
+    assert.deepEqual(children.created.map((child) => child.directory), [fixture.repoDir, fixture.repoDir]);
+  });
+});
+
+test("a continued applier and a continued verifier both in the main checkout run in one call", async () => {
+  await withToolFixture(async (fixture) => {
+    const children = replyingSessions(() => "status: done\n");
+    const tool = waveTool(hostIn(fixture.repoDir, children));
+    await tool.execute({ children: [{ worktree: fixture.repoDir, agent: "applier", prompt: "build" }] }, CALL);
+    await tool.execute({ children: [{ worktree: fixture.repoDir, agent: "verifier", prompt: "verify" }] }, CALL);
+    await noticesOnceDelivered(children, 2);
+    const continued = await tool.execute(
+      {
+        children: [
+          { session: "ses-child-1", agent: "applier", prompt: "fix the finding" },
+          { session: "ses-child-2", agent: "verifier", prompt: "verify the fix" },
+        ],
+      },
+      CALL,
+    );
+    assert.equal(continued.metadata?.blocked, 0);
+    assert.equal(children.created.length, 2);
   });
 });

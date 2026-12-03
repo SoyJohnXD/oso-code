@@ -33,7 +33,8 @@ export function waveTool(host: ToolHost): OsoTool {
     name: "oso_wave",
     description: "Launches one oso-code wave: every child is an oso-applier or oso-verifier session pinned to its own"
       + " git worktree of this project (a verifier child may instead carry a batch of up to 3 packets and run pinned to the"
-      + " project directory, and a call's single applier child may run in the main checkout), a call holds at most 4 children,"
+      + " project directory, and the main checkout is accepted for a call's single applier child and for any verifier child or"
+      + " batch packet), a call holds at most 4 children,"
       + " and all children are opened before any of them is prompted. The call returns each child's session id at once;"
       + " each child's report, with its status/verdict line, arrives later as a message in this session. A child naming"
       + " `session` continues that existing child session of this session instead of opening one. A child that cannot be"
@@ -49,7 +50,8 @@ export function waveTool(host: ToolHost): OsoTool {
             properties: {
               worktree: {
                 type: "string",
-                description: "Absolute path of the git worktree the child runs inside, or the main checkout for a call's single applier child.",
+                description: "Absolute path of the git worktree the child runs inside, or the main checkout for a verifier child or a call's"
+                  + " single applier child.",
               },
               session: {
                 type: "string",
@@ -78,7 +80,7 @@ export function waveTool(host: ToolHost): OsoTool {
                     slice: { type: "string", description: "The slice id, unique within the batch." },
                     goal: { type: "string", description: "The slice's goal, verbatim." },
                     files: { type: "string", description: "The slice's expected files, verbatim." },
-                    worktree: { type: "string", description: "Absolute path of the slice's git worktree." },
+                    worktree: { type: "string", description: "Absolute path of the slice's git worktree, or the main checkout." },
                     slice_start: { type: "string", description: "The ref the slice's diff is judged against." },
                     criteria: { type: "string", description: "The slice's verify criteria, verbatim." },
                     decision_block: { type: "string", description: "The ledger decisions relevant to the slice, verbatim." },
