@@ -40,7 +40,7 @@ Before starting over, `mem_search(query: "oso/{bug}/diagnosis")` for an existing
 
 ## 1. Reproduce — before any code
 
-Before ANY code reading or hypothesis, obtain a concrete reproduction: the exact command or steps plus the observed failure versus what was expected. Capture it VERBATIM — it becomes evidence in the diagnosis and the seed of the regression test.
+Before ANY code reading or hypothesis, obtain a concrete reproduction: the exact command or steps plus the observed failure versus what was expected. Capture it VERBATIM — it becomes evidence in the diagnosis and the seed of the regression test. A cause you already believe you know is still a hypothesis, so reproduce first. Reproduce where it breaks, or say why you cannot — "it works on my machine" is not a repro. A flaky failure is a bug masking another, and a rerun that passes proves nothing, so reproduce it rather than rerun it.
 
 **No repro → no fix.** The flow stops and reports what it tried plus ranked hypotheses. The operator may order "fix on hypothesis" — an explicit override RECORDED in the diagnosis; the regression test stays mandatory — it encodes the hypothesis, and if the hypothesis is false, the test tells.
 
@@ -48,6 +48,7 @@ Before ANY code reading or hypothesis, obtain a concrete reproduction: the exact
 
 - Narrow to the failing layer or module with EVIDENCE — bisect, targeted logging, a minimal case — never a guess.
 - Reduce the repro to the smallest case that still fails; the reduced case anchors the regression test.
+- Verify a failing test's claim before dismissing it as wrong — a test you silence is a bug you ship.
 - Teaching moment (per-topic guard, honoring the operator's teaching preference): when the failure sits on terrain the operator can't yet name, add one line of terrain before diving.
 
 ## 3. Diagnosis freeze — the triage exit bar
@@ -99,12 +100,3 @@ Then run the apply/verify loop. Every launch below is a delegation you READ befo
 4. **Green, last** — once the quality pass has returned `Quality Pass: passed`, the run AFTER any debt cleanup at step 1 and never the one that predates it. The debt sweep, if it ran, must also have met step 1's exit bar: `Debt Sweep: clean`, or a `Debt Sweep: findings` whose every open finding is `nit`-tier and named in the session summary. With any accepted security fixes landed and the zero-warnings commands re-run, write `oso-state set mode=debug active_slice=none verify_green=true`. Nothing may edit code after this write: a path that has to — an accepted security fix in step 2, a late correction — re-reds the flag (`oso-state set mode=debug active_slice=fix verify_green=false`), re-runs those commands, and only then repeats this step. Green is never left standing over an edit the bar has not seen — and a named residual is not one: nothing was written for it, it is work step 1's bar left UNDONE and the session summary records, so this green stands over the tree that bar last read.
 5. This flow lands no commit of its own — a commit per slice is the PLAN mode's, and debug has no slices, which is what keeps §4's `HEAD` the tree as it stood before the fix. Never push or open a PR unless the operator asks.
 6. Once the close is done and any commit the operator asked for has landed, run `oso-state close` as this flow's LAST state write: it releases the gates this session holds and refuses, changing nothing, when another session owns them.
-
-## Traps
-
-| Trap | Reality |
-| --- | --- |
-| 'I already know what the bug is' | Reproduce first — cause assumptions fail roughly a third of the time. |
-| 'the test must be wrong' | Verify the test's claim before dismissing it — a test you silence is a bug you ship. |
-| 'it works on my machine' | Environments differ — reproduce where it breaks or say why you cannot. |
-| 'flaky — rerun it' | Flakiness IS a bug masking another; a rerun that passes proves nothing. |

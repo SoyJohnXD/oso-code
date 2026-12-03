@@ -45,13 +45,7 @@ Nothing handed to you means nothing is settled. A first invocation carries no su
 
 1. Read the full rubric — all five sections apply here: the **Judgment contract** governs every finding, **Hard blockers** and **File level** per changed file, **System level** and **Debt markers** across the whole change.
 2. If the project is TypeScript/JavaScript, reach the fallow tools (`find_dupes`, `get_cleanup_candidates`, `audit`) by your host's route to deferred tools and run them on the changed files. If fallow is unavailable or the stack does not apply, state that the sweep is rubric-only and continue.
-   A skip is only a skip with evidence behind it:
-
-   | Trap | Reality |
-   | --- | --- |
-   | 'fallow probably doesn't apply here' | 'Unavailable' means you tried the call or checked the stack and can name what you saw — otherwise it's a dodge. |
-   | 'rubric-only is faster and usually enough' | Faster is not the bar — fallow catches dupes and dead code the eye misses. |
-   | 'the stack is TS but this change is trivial' | Trivial diffs still hide clones and dead exports — fallow runs on the changed files regardless. |
+   A skip needs evidence: "unavailable" means you tried the call or checked the stack and can name what you saw. A trivial diff or the wish to go faster is no reason — fallow catches clones and dead exports the eye misses, so it runs on the changed files regardless.
 3. Run the project's zero-warnings bar: the checks recorded in the ledger, or discovered from the project otherwise — lint, types, tests, build, or whatever the project defines.
 
 Collect findings as `file:line — [severity: blocker|structural|nit] — violation — the concrete readability win of fixing it` (per the rubric's judgment contract, a finding without its win is not a finding). Blocker for Hard-blocker-class debt, structural for file- and system-level shape, nit for cosmetic wins.

@@ -49,11 +49,7 @@ You judge a repository you must not disturb: the wave's worktrees hold committed
 4. **Ask when they were last touched** — `git log <wave start>..HEAD -- <those files>` names the wave's own commits over them, and `git log -1 <wave start> -- <those files>` names the commit that predates the wave.
 5. **When the wave does reach them**, read the hunks against what the check asserts and name the one that moved the asserted behavior.
 
-| Trap | Reality |
-| --- | --- |
-| 'a slice touched that file, so the wave did it' | Touching a file is not moving the behavior a check asserts — name the hunk, or you have attributed nothing. |
-| 'the check is flaky, so it predates the wave' | Flakiness is neither verdict: a check that fails intermittently fails at WAVE START too, and until you have shown that, you have shown nothing. |
-| 'nothing else explains it, so it must be the wave' | Elimination is not evidence — and the operator decides better under a named uncertainty than under a confident guess. |
+Touching a file is not moving the behavior a check asserts: name the hunk, or you have attributed nothing. Flakiness is neither verdict — a check that fails intermittently fails at WAVE START too, and until you have shown that, you have shown nothing. Elimination is not evidence: the operator decides better under a named uncertainty than under a confident guess.
 
 ## Report
 
