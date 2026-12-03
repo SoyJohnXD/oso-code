@@ -18,6 +18,7 @@ export type RunRecord = Readonly<{
   reason: string;
   wall_ms: number;
   turns: number | null;
+  timed_waits: number | null;
   tokens: number | null;
   cost_usd: number | null;
   rounds: Rounds | null;
@@ -58,6 +59,7 @@ const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
 const CHECKS_DIRECTORY = "checks";
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
+const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
   mkdirSync(taskRun.outDir, { recursive: true });
@@ -75,6 +77,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       ...grade,
       wall_ms: wallMs,
       turns: turnsFromTranscript(sandbox.configDir, result),
+      timed_waits: timedWaitsFromTranscripts(sandbox.configDir),
       tokens: tokensOverEveryModel(result),
       cost_usd: result?.total_cost_usd ?? null,
       rounds: roundsFromStateReport(sandbox, settings.repoRoot),
@@ -87,6 +90,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       reason: error instanceof Error ? error.message : String(error),
       wall_ms: Date.now() - startedMs,
       turns: null,
+      timed_waits: null,
       tokens: null,
       cost_usd: null,
       rounds: null,
@@ -275,6 +279,32 @@ function countAssistantMessages(transcript: string): number {
     if (entry.type === "assistant" && entry.message?.id !== undefined) ids.add(entry.message.id);
   }
   return ids.size;
+}
+
+function timedWaitsFromTranscripts(configDir: string): number | null {
+  const projects = path.join(configDir, "projects");
+  if (!existsSync(projects)) return null;
+  const transcripts = readdirSync(projects, { recursive: true, withFileTypes: true }).filter(
+    (entry) => entry.isFile() && entry.name.endsWith(".jsonl"),
+  );
+  if (transcripts.length === 0) return null;
+  return transcripts.reduce(
+    (sum, entry) => sum + countTimedWaitCalls(readFileSync(path.join(entry.parentPath, entry.name), "utf8")),
+    0,
+  );
+}
+
+function countTimedWaitCalls(transcript: string): number {
+  let calls = 0;
+  for (const line of transcript.split("\n")) {
+    if (line.trim() === "") continue;
+    const entry = JSON.parse(line) as { type?: string; message?: { content?: unknown } };
+    if (entry.type !== "assistant" || !Array.isArray(entry.message?.content)) continue;
+    for (const block of entry.message.content as { type?: string; name?: string }[]) {
+      if (block.type === "tool_use" && block.name !== undefined && TIMED_WAIT_TOOLS.has(block.name)) calls += 1;
+    }
+  }
+  return calls;
 }
 
 function roundsFromStateReport(sandbox: Sandbox, repoRoot: string): Rounds | null {

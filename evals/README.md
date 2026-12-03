@@ -1,6 +1,6 @@
 # Task evals
 
-The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, tokens, cost and rounds, beside the outcome. Turns are the assistant messages of the main session transcript; subagent turns are left out.
+The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, timed waits, tokens, cost and rounds, beside the outcome. Turns are the assistant messages of the main session transcript; subagent turns are left out. `timed_waits` counts the `ScheduleWakeup`, `CronCreate` and `Monitor` calls across every transcript of the run, the main session and its subagents, and is `null` when no transcript exists; the summary table shows it as `waits`.
 
 The suite is four tasks (`a`, `b`, `c`, `d`) at two runs each, sequential. The `smoke` task is a runner smoke check and is left out of the baseline.
 
@@ -28,7 +28,7 @@ Commit the change, then run the same four tasks with the default two runs and co
 node --experimental-strip-types evals/run.ts a b c d
 ```
 
-A change is set aside if any task that passed 2/2 at baseline falls to 0/2, or if the total falls by more than 2 runs. Tokens and time are reported beside that verdict, never folded into it.
+A change is set aside if any task that passed 2/2 at baseline falls to 0/2, or if the total falls by more than 2 runs, or if any run reports `timed_waits` above 0. Tokens and time are reported beside that verdict, never folded into it.
 
 A change of the session model ID or of the CLI version invalidates the baseline: measure a fresh one before comparing.
 

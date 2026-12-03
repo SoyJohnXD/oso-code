@@ -157,6 +157,29 @@ test("turns are counted from the main session transcript, not the last segment's
   assert.equal(record["turns"], 3);
 });
 
+test("timed waits are counted across the main session and subagent transcripts", SCRIPT_FIXTURES, () => {
+  const sessionId = "eval-session";
+  const transcriptBody = [
+    'import { mkdirSync } from "node:fs";',
+    'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    `mkdirSync(\`\${project}/${sessionId}/subagents\`, { recursive: true });`,
+    "const call = (id, name) => JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'tool_use', name, input: {} }] } });",
+    `writeFileSync(\`\${project}/${sessionId}.jsonl\`, [call("m1", "ScheduleWakeup"), call("m2", "Bash")].join("\\n") + "\\n");`,
+    `writeFileSync(\`\${project}/${sessionId}/subagents/agent-1.jsonl\`, [call("s1", "Monitor"), call("s2", "Read")].join("\\n") + "\\n");`,
+    'writeFileSync("greeting.txt", "hello from a subagent\\n");',
+    `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, session_id: sessionId }))});`,
+  ].join("\n");
+  const run = runRunner(fakeClaude(transcriptBody), tokenFile());
+  const record = passingRecord(run);
+  assert.equal(record["timed_waits"], 2);
+  assert.match(run.stdout, /waits/);
+});
+
+test("a run with no transcript reports timed_waits as null", SCRIPT_FIXTURES, () => {
+  const record = passingRecord(runRunner(fakeClaude(happyBody()), tokenFile()));
+  assert.equal(record["timed_waits"], null);
+});
+
 test("a run that edits a check file is graded tampered and the check is restored", SCRIPT_FIXTURES, () => {
   const tamper = 'writeFileSync("checks/check.ts", "process.exit(0);\\n");';
   const run = runRunner(fakeClaude(`${tamper}\n${happyBody()}`), tokenFile());

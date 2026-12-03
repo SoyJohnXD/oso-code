@@ -133,13 +133,14 @@ function commandOutput(command: string, args: readonly string[]): string {
 
 function summaryTable(measurement: Measurement): string {
   const shown = (value: number | null, render: (present: number) => string) => (value === null ? "—" : render(value));
-  const header = ["task", "run", "outcome", "wall", "turns", "tokens", "cost", "rounds", "reason"];
+  const header = ["task", "run", "outcome", "wall", "turns", "waits", "tokens", "cost", "rounds", "reason"];
   const rows = measurement.runs.map((record) => [
     record.task,
     String(record.run),
     record.outcome,
     `${Math.round(record.wall_ms / 1000)}s`,
     shown(record.turns, String),
+    shown(record.timed_waits, String),
     shown(record.tokens, String),
     shown(record.cost_usd, (cost) => `$${cost.toFixed(2)}`),
     record.rounds === null ? "—" : `max ${record.rounds.max} / median ${record.rounds.median}`,
