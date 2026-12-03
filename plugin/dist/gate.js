@@ -170,6 +170,13 @@ var GATE_ROWS = [
     mechanism: { claude: "subprocess", opencode: "execute.before" }
   },
   {
+    gate: "wakeup",
+    event: "PreToolUse",
+    script: "block-timed-wait",
+    wiring: { claude: "wired", opencode: "none" },
+    mechanism: { claude: "subprocess", opencode: "none" }
+  },
+  {
     gate: "reanchor",
     event: "SessionStart",
     script: "reanchor-after-compact.sh",
@@ -200,6 +207,8 @@ var TOOL_ROWS = [
   { gate: "edits", names: { claude: "mcp__fallow__fix_apply", opencode: "fallow_fix_apply" }, capability: "write", mandated: "no" },
   { gate: "edits", names: { claude: "none", opencode: "patch" }, capability: "write", mandated: "no" },
   { gate: "proddeploy", names: { claude: "Bash", opencode: "shell" }, capability: "write", mandated: "no" },
+  { gate: "wakeup", names: { claude: "ScheduleWakeup", opencode: "none" }, capability: "write", mandated: "no" },
+  { gate: "wakeup", names: { claude: "CronCreate", opencode: "none" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "shell" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "patch" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "subagent" }, capability: "write", mandated: "no" },
@@ -4855,13 +4864,40 @@ function readFileOrEmpty(target) {
   return readFileIfPresent(target, "skip") ?? "";
 }
 
+// core/src/gates/wakeup.ts
+var WAKEUP_GATE = {
+  gate: "wakeup",
+  errorSubject: "the timed-wait gate",
+  judge: judgeTimedWait
+};
+function judgeTimedWait({ envelope }) {
+  const session = hookSessionId(envelope);
+  if (session === "") return payloadUnparseable();
+  const stateFile = stateFileFor(envelope.cwd);
+  const state = readArmedState(stateFile);
+  if (state.kind === "absent") return ALLOWED;
+  if (state.kind === "unusable") return deniedForUnusableState("wakeup", stateFile, session);
+  if (foreignOwner(state.content, session) !== void 0 || !holdsMode(state.content)) return ALLOWED;
+  return denied({
+    gate: "wakeup",
+    message: theCompletionNotificationIsTheWait(envelope.toolName, session),
+    event: "timed-wait-denied",
+    session,
+    detail: envelope.toolName
+  });
+}
+function theCompletionNotificationIsTheWait(toolName, session) {
+  return `oso-code: an oso flow is armed in this session, so ${toolName} is refused: a delegation's completion notification is the wait. With no own work and no unread report, end your turn; the report re-invokes you. To schedule a timer anyway, close the flow first (${osoStateRemedy(session, "close")}).`;
+}
+
 // core/src/gates/dispatch.ts
 var THE_GATE_ENTRY_POINT = "the gate entry point";
 var PRE_TOOL_USE_GATES = [
   COMMIT_GATE,
   EDITS_GATE,
   UNKNOWN_TOOL_GATE,
-  PROD_DEPLOY_GATE
+  PROD_DEPLOY_GATE,
+  WAKEUP_GATE
 ];
 var SESSION_START_GATES = [STALE_GATE, VERSION_GATE, REANCHOR_GATE];
 var NO_VERDICT_GATES = [
