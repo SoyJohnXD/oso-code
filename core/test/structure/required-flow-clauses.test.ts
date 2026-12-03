@@ -188,6 +188,15 @@ const ROWS: readonly Row[] = [
     targets: [{ files: [SHARED_CLAUDE_BINDING], tokens: ["The completion notification IS the wait", "`ScheduleWakeup`", "`Monitor`", "`sleep`"] }],
   },
   {
+    contract: "with no own work and no unread report the orchestrator ends its turn, and the delegation's report re-invokes it",
+    targets: [
+      {
+        files: ["plugin/skills/plan/SKILL.md", WAVES, SHARED_CLAUDE_BINDING],
+        tokens: ["With no own work and no unread report, end your turn"],
+      },
+    ],
+  },
+  {
     contract: "the orchestrator resolves a merge conflict between its own slices and reconciles integrate's other exits before escalating",
     targets: [
       { files: [WAVES], tokens: ["YOU resolve the conflict", "re-run `oso-state integrate`", "two ledger decisions", "retry once", "reconcile from git"] },

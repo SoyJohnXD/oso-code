@@ -161,7 +161,7 @@ Every slice runs in a wave, even alone, under `_shared/waves.md`'s wave loop, wh
 
 **Who writes, risk first.** You write a high-risk slice yourself, one at a time, unless its area is broad and unread: that slice, like any other high-risk slice, goes to a fresh applier on the profile's high tier, never a fork, and a low-risk slice follows the threshold defined at `_shared/reporting.md`. Inline work runs on your own model, never auto-upgraded, registered as `oso-state applier-launch <slice> <model> <effort> <risk> inline`.
 
-Every launch below is a delegation you READ before you move — never verify unreported work, never write `verify_green=true` over an unread verdict. A launch never ends your turn: keep working, and record each report once read with `oso-state applier-done <slice> <child> <done|blocked|empty>`.
+Every launch below is a delegation you READ before you move — never verify unreported work, never write `verify_green=true` over an unread verdict. Keep working after a launch. With no own work and no unread report, end your turn: the report re-invokes you. Record each report once read with `oso-state applier-done <slice> <child> <done|blocked|empty>`.
 
 For each member:
 

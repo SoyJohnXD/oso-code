@@ -4,7 +4,7 @@ Host binding for what no single wrapper binds.
 
 ## Making a launch wait
 
-The `Agent` tool always launches in the BACKGROUND and returns at once with the agent id, the child id `applier-launch` records. Its report arrives in a LATER turn as a completion notification. While children are in flight, a launch never ends the turn: keep working on your own slice, and end it to wait only with no own work and no unread report. Progress milestones then ride the stream and the journal per `../reporting.md`. Read every report before anything moves. A fix continuation reaches the same child with `SendMessage` to its agent id; one that fails goes fresh with the reason.
+The `Agent` tool always launches in the BACKGROUND and returns at once with the agent id, the child id `applier-launch` records. Its report arrives in a LATER turn as a completion notification. While children are in flight, a launch never ends the turn: keep working on your own slice. With no own work and no unread report, end your turn. Progress milestones then ride the stream and the journal per `../reporting.md`. Read every report before anything moves. A fix continuation reaches the same child with `SendMessage` to its agent id; one that fails goes fresh with the reason.
 
 **The completion notification IS the wait.** Never `ScheduleWakeup`, `Monitor`, `sleep` or polling: a pending wakeup holds a headless run open.
 
