@@ -30,6 +30,7 @@ const CLAUDE_BINDINGS = [
 ];
 const REPORTING = "plugin/skills/_shared/reporting.md";
 const WAVES = "plugin/skills/_shared/waves.md";
+const FIX_ROUNDS = "plugin/skills/_shared/fix-rounds.md";
 const RETIRED_PARALLEL = "plugin/skills/_shared/parallel.md";
 const SHARED_CLAUDE_BINDING = "plugin/skills/_shared/references/claude.md";
 const SHARED_OPENCODE_BINDINGS = ["core/src/prose/shared/opencode.md", "plugin/skills/_shared/references/opencode.md"];
@@ -61,8 +62,9 @@ const ROWS: readonly Row[] = [
   {
     contract: "fix loops are capped at two rounds with a marked diagnosis, escalation and empty-result route",
     targets: [
+      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["`_shared/fix-rounds.md`", "at most TWO fix rounds"] },
       {
-        files: PLAN_AND_DEBUG_FLOWS,
+        files: [FIX_ROUNDS],
         tokens: ["at most TWO fix rounds", "`oso-state mark diagnosed`", "`oso-state mark escalated`", "`oso-state mark empty-result`"],
       },
       { files: [WAVES], tokens: ["two-round cap"] },
@@ -73,13 +75,14 @@ const ROWS: readonly Row[] = [
     targets: [
       { files: [RUBRIC], tokens: ["binds once recorded as an `Operator ruling`", "except for a hardcoded secret"] },
       { files: VERIFIER_CONTRACTS, tokens: ["may include an `Operator ruling`", "`held — operator ruling <id>`"] },
-      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["verbatim as a dated `Operator ruling` amendment", "then relaunch a FRESH verifier"] },
+      { files: [FIX_ROUNDS], tokens: ["verbatim as a dated `Operator ruling` amendment", "then relaunch a FRESH verifier"] },
     ],
   },
   {
     contract: "every slice launch spells the decision block, the red exception and the refuted-claim route",
     targets: [
-      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["DECISION BLOCK", "red: exception", "refuted claim"] },
+      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["DECISION BLOCK", "red: exception"] },
+      { files: [FIX_ROUNDS], tokens: ["refuted claim"] },
       { files: [REPORTING], tokens: ["proof:", "scan:", "decisions_used:"] },
     ],
   },
@@ -178,7 +181,8 @@ const ROWS: readonly Row[] = [
   {
     contract: "a first fix round continues the same applier on each host, a second runs fresh one tier up, and an integration red is never a continuation",
     targets: [
-      { files: [WAVES], tokens: ["CONTINUES the same applier", "fresh with the reason", "never a continuation"] },
+      { files: [FIX_ROUNDS], tokens: ["CONTINUES the same applier", "fresh with the reason"] },
+      { files: [WAVES], tokens: ["never a continuation"] },
       { files: [SHARED_CLAUDE_BINDING], tokens: ["`SendMessage`"] },
       { files: SHARED_OPENCODE_BINDINGS, tokens: ["`session`"] },
     ],
@@ -289,8 +293,11 @@ const ROWS: readonly Row[] = [
   {
     contract: "a fix round runs one tier up and closes on the recheck verb or a fresh delta verifier at the fixer's tier",
     targets: [
-      { files: PLAN_FLOWS, tokens: ["ONE TIER UP", "`oso-state recheck`", "FRESH DELTA verifier", "`previous_findings`"] },
-      { files: [WAVES], tokens: ["ONE TIER UP", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"] },
+      { files: [...PLAN_AND_DEBUG_FLOWS, WAVES], tokens: ["`_shared/fix-rounds.md`"] },
+      {
+        files: [FIX_ROUNDS],
+        tokens: ["ONE TIER UP", "`oso-state recheck`", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"],
+      },
     ],
   },
   {
@@ -337,7 +344,7 @@ const ROWS: readonly Row[] = [
     contract: "a red debug fix round continues the same applier on each host, registers the continuation, and goes fresh one tier up on round 2",
     targets: [
       {
-        files: DEBUG_FLOWS,
+        files: [FIX_ROUNDS],
         tokens: ["`oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`", "`continue_fixes: off`", "ONE TIER UP"],
       },
       { files: ["plugin/skills/debug/references/claude.md"], tokens: ["`SendMessage`"] },

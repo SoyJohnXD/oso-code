@@ -39,7 +39,7 @@ The report comes back in blocks, one per slice, under the token. Route each slic
 
 Both layers of the commit rail read ONE session-global `verify_green` — the reference file names them — and the window admits only the slice it opened for. One window is open at a time; verdicts that land meanwhile wait in the log under their token. No verifier, applier or operator question runs inside one opening.
 
-**Fix rounds.** A red slice keeps its tree. Round 1 CONTINUES the same applier — the child that wrote it, on its tier, as your host's reference file binds — with the verifier's findings VERBATIM, every one with its `file:line` and evidence, registered as `oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`; a slice you wrote, you fix. A continuation that fails to start goes fresh with the reason, and `continue_fixes: off` makes it fresh from the start. Round 2 relaunches fresh ONE TIER UP — light → default → strong, or the next DISTINCT model where two tiers name the same one; a light launch that cannot start relaunches on default, uncounted, journaled. Then step 3's diagnosis and escalation run unchanged. Journal a red when it starts and never re-run it to rediscover it. Re-verify: when every finding carries `recheck:`, run `oso-state recheck <slice>` — it runs the judge's own commands in that slice's tree, and only its `recheck-pass` lets `green_slice=<slice>` through; otherwise a FRESH DELTA verifier on the fixer's tier or above, carrying `previous_findings`. A slice turning high mid-fix: a main member becomes yours, a worktree member goes to a fresh high-tier applier in that worktree. A finding grounded in a NO-EXCEPTION rule is no more yours to overrule here than anywhere, and no payload for this wave may instruct a judge away from one. Siblings run on; the wave waits at the barrier.
+**Fix rounds.** A red slice runs `_shared/fix-rounds.md` in its own tree, naming its slice in every `recheck` and `mark`. Siblings run on; the wave waits at the barrier.
 
 **The all-green barrier.** A wave integrates only when EVERY slice in it is green and committed. No worktree is torn down while any slice of the wave is still working; `oso-state integrate` removes them itself.
 
@@ -54,7 +54,7 @@ Both layers of the commit rail read ONE session-global `verify_green` — the re
 
 **Failure routing, by class.** Three classes, and none borrows another's route:
 
-- **A red slice** — the fix rounds above, in that slice's tree, under step 3's two-round cap, diagnosis, routes and empty-result rule. The wave's `active slice` row counts the whole wave, so each red slice counts its own rounds.
+- **A red slice** — the fix rounds above, in that slice's tree, under their two-round cap, diagnosis, routes and empty-result rule. The wave's `active slice` row counts the whole wave, so each red slice counts its own rounds.
 - **A merge conflict** — exit 2's route above.
 - **A red integration** — the whole wave returns AS A UNIT. Do not attribute the failure to the slice whose regression check failed: that check names the slice whose BEHAVIOUR broke, not the slice that broke it. Record the gate's `fail` verdict, which logs the `integration-red` event, report the failing check with the wave's full slice list and the gate's evidence, and let the fix enter as a NEW SLICE, written by you or a fresh applier on the merged main checkout — never a continuation. It is the route §7 step 3 gives an `Unimplemented` conformance finding.
 
