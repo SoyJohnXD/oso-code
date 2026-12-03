@@ -13,7 +13,7 @@ Codex support now lives in the separate `oso-code-codex` fork. This repository n
 - **Debt sweep** — judges code debt and conformance to the frozen decision ledger after functionality is complete.
 - **Security pass** — reviews changes involving authentication, authorization, payments, or sensitive data before they ship.
 
-Plan execution can be sequential in the main checkout or parallel by wave in isolated worktrees. Every applier returns a structured proof block; the independent verifier runs the criteria itself before reconciling those claims.
+Plan execution runs every slice in an adaptive wave. The wave's width comes from the dependency graph and planned-file overlap, and its members run in the shared main checkout unless one needs its own worktree. Every applier returns a structured proof block; the independent verifier runs the criteria itself before reconciling those claims.
 
 ## Repository layout
 
@@ -62,7 +62,8 @@ The installer preserves unrelated `opencode.json` keys while installing OsoCode'
 
 OsoCode's hooks are a discipline rail, not a security boundary:
 
-- commits are denied while an armed change is not green;
+- commits are denied while an armed change is not green, and only one green window is open at a time;
+- a wave's commits bind to its membership: a worktree member commits from its own branch, and a main member stages only its planned files;
 - plan-mode edits are denied when no slice is active;
 - production-shaped commands are denied while an unattended run is in flight;
 - stale repository state is reported with an executable recovery route;
@@ -70,6 +71,15 @@ OsoCode's hooks are a discipline rail, not a security boundary:
 - a terminal command from the operator remains outside the agent-marked git gate.
 
 The state helper lives at `plugin/bin/oso-state`. It records mode, active slice, verification state, roadmap position, run journal, approval artifacts and scan results under `~/.local/state/oso-code`. No operational plan document is written into the product repository.
+
+## Operating a long change
+
+Early compaction is recommended for a long change, and it is best taken between waves:
+
+- Claude Code: set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` to a percentage from 1 to 100 so auto-compaction triggers earlier in the window, or run `/compact` between waves.
+- OpenCode: set `compaction.buffer` in the configuration. It is the share of the context window kept free before automatic compaction starts, so `"20%"` compacts at 80% full, and a larger buffer compacts earlier.
+
+A compaction takes the context window and not the position. The re-anchor gate then points the fresh context at where the change lives: the `NEXT:` line of its `oso/index` row, the Arming milestone in the run journal, `oso-state show`, `git log <WAVE START>..HEAD`, the pending launches in `oso-state report`, and `git diff <SLICE START>`. A file read before a compaction counts as unread.
 
 ## Development
 
@@ -82,5 +92,7 @@ npm run check
 ```
 
 `npm run build` regenerates the committed state helper, gate bundles, host prose, hook manifest and OpenCode bundle. `npm run check` proves those artifacts match their sources exactly.
+
+Developing oso-code on itself has a version skew. This repository's `.git/config` sets `core.hooksPath` to `plugin/git-hooks`, so the pre-commit layer runs the branch's new code, while the PreToolUse layer and `$OSO_STATE_BIN` run the installed plugin. Run `oso-state wave start` and `oso-state integrate` with the repository's own `plugin/bin/oso-state`, and pass the same `--generated` list to both: `integrate` refuses a list that differs from the one the wave recorded.
 
 The release version is declared in `plugin/.claude-plugin/plugin.json` and documented in `CHANGELOG.md`. Tags use `v<version>`.

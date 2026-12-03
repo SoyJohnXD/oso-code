@@ -32,6 +32,10 @@ A change is set aside if any task that passed 2/2 at baseline falls to 0/2, or i
 
 A change of the session model ID or of the CLI version invalidates the baseline: measure a fresh one before comparing.
 
+## Retired wording in fixtures
+
+The task prompts under `evals/tasks/` may still carry the retired SEQUENTIAL and PARALLEL ledger wording as fixture text. The runner passes each `prompt.md` verbatim to `claude -p`, so that wording reaches the session. `/plan` no longer derives an execution mode from it: every slice runs in an adaptive wave. Read a run's transcript before attributing a difference to that wording.
+
 ## Budget
 
 Each run is capped at `--max-budget-usd` (3.5 USD by default). A measurement has a 30 USD ceiling; the runner projects the spend before each run and launches none that would exceed it. A measurement cut short by the ceiling is marked `partial` and does not count.
