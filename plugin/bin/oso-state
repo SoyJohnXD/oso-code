@@ -698,9 +698,22 @@ function plannedFilesWideningRefusal(wave, slice, files) {
 function newestWaveNamed(log, wave) {
   return log.waves.filter((record) => record.wave === wave).at(-1);
 }
+var SLICE_BRANCH_FAMILY = "oso";
+function memberBranchLabel(change, slice) {
+  return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
+}
 function newestWave(log) {
   return log.waves.at(-1);
 }
+var WORKTREE_ONLY_FILES = [
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb"
+];
 function placementRefusal(members, generated) {
   const mainMembers = members.filter((member) => member.place === "main");
   for (const { slice, files } of mainMembers) {
@@ -716,23 +729,14 @@ function placementRefusal(members, generated) {
   }
   return void 0;
 }
-var WORKTREE_ONLY_FILES = [
-  "package.json",
-  "package-lock.json",
-  "npm-shrinkwrap.json",
-  "yarn.lock",
-  "pnpm-lock.yaml",
-  "bun.lock",
-  "bun.lockb"
-];
 function isGeneratedOutput(file, generated) {
   return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
 }
+var WILDCARDS = { "*": ".*", "?": "." };
 function wildcardPatternOf(pathspec) {
   const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
   return new RegExp(`^${source}$`);
 }
-var WILDCARDS = { "*": ".*", "?": "." };
 function launchTokenRefusal(log, wave, token, slices) {
   if (slices.length === 0) return "a token lists at least one slice";
   if (log.tokens.some((registered) => registered.wave === wave.wave && registered.token === token)) {
@@ -800,9 +804,12 @@ var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
   return path4.join(runsDirectoryOf(stateFile), "launches.jsonl");
 }
+function isChildId(value) {
+  return isSliceId(value);
+}
 function launchPathOf(route, child) {
   const knownRoute = LAUNCH_ROUTES.find((value) => value === route);
-  if (knownRoute === void 0 || child !== void 0 && !isSliceId(child)) return void 0;
+  if (knownRoute === void 0 || child !== void 0 && !isChildId(child)) return void 0;
   if (knownRoute === "continued") return child === void 0 ? void 0 : { route: knownRoute, child };
   return { route: knownRoute, child: child ?? null };
 }
@@ -1934,7 +1941,10 @@ function changedPathsIn(directory, pathspecs) {
   const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
   const run = gitIn(directory, argv);
   if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
-  return run.stdout.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), untracked: entry.startsWith("??") }));
+  return statusEntriesOf(run.stdout).map(({ path: path11, index, worktree }) => ({ path: path11, untracked: index === "?" && worktree === "?" }));
+}
+function statusEntriesOf(porcelainZ) {
+  return porcelainZ.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
 }
 
 // core/src/verdict/worktrees.ts
@@ -1994,7 +2004,7 @@ function recordedStartOf({ change, wave, regeneration }, record) {
   if (record.start === null || record.branch === null) return { refusal: `${wave} records no start commit or branch` };
   const mismatch = generatedMismatchRefusalOf(record, regeneration);
   if (mismatch !== void 0) return mismatch;
-  const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: `oso/${change}/${slice}` }));
+  const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: memberBranchLabel(change, slice) }));
   const mainMembers = record.slices.filter(({ place }) => place === "main");
   return { start: record.start, branch: record.branch, members, mainMembers, generated: record.generated };
 }
@@ -3706,7 +3716,7 @@ function runApplierLaunch(session, remaining) {
 }
 function runApplierDone(session, remaining) {
   const [slice, child, outcome, ...rest] = remaining;
-  if (rest.length > 0 || slice === void 0 || child === void 0 || !isSliceId(slice) || !isSliceId(child)) {
+  if (rest.length > 0 || slice === void 0 || child === void 0 || !isSliceId(slice) || !isChildId(child)) {
     throw new UsageError();
   }
   const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);

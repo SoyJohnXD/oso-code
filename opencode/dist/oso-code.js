@@ -416,6 +416,9 @@ function profileFileFor(stateFile) {
   return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
 }
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
+function collapsedWhitespace(text) {
+  return text.replace(/\s+/g, " ").trim();
+}
 function isNameToken(value) {
   return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
 }
@@ -1294,14 +1297,18 @@ function withPlannedFiles(member, files) {
 function newestWaveNamed(log, wave) {
   return log.waves.filter((record) => record.wave === wave).at(-1);
 }
+var SLICE_BRANCH_FAMILY = "oso";
+function memberBranchLabel(change, slice) {
+  return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
+}
 function isGeneratedOutput(file, generated) {
   return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
 }
+var WILDCARDS = { "*": ".*", "?": "." };
 function wildcardPatternOf(pathspec) {
   const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
   return new RegExp(`^${source}$`);
 }
-var WILDCARDS = { "*": ".*", "?": "." };
 function waveOf(fields) {
   const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
@@ -3318,6 +3325,9 @@ function gitReadIn(directory, argv) {
   const value = run.stdout.trim();
   return value === "" ? { kind: "absent" } : { kind: "value", value };
 }
+function statusEntriesOf(porcelainZ) {
+  return porcelainZ.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
+}
 
 // core/src/verdict/receipt.ts
 var WAVE_SLICE_PREFIX = "wave-";
@@ -3376,7 +3386,6 @@ function listedWorktreesOf(porcelain) {
 }
 
 // core/src/gates/wave-membership.ts
-var SLICE_BRANCH_FAMILY = "oso";
 var SLICE_BRANCH_SEGMENTS = 3;
 var LOCAL_BRANCH_PREFIX = "refs/heads/";
 function armedWaveIn(stateFile, stateContent) {
@@ -3389,9 +3398,6 @@ function isMemberBranch(branch, change, slice) {
   const segments = local.split("/");
   if (segments.length !== SLICE_BRANCH_SEGMENTS || segments[0] !== SLICE_BRANCH_FAMILY) return false;
   return segments[2] === slice && (change === null || segments[1] === change);
-}
-function memberBranchLabel(change, slice) {
-  return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
 }
 
 // core/src/gates/wave-commit.ts
@@ -3409,7 +3415,7 @@ function integrationCommitVerdict(stateFile, stateContent, place, index) {
   if ("failure" in site) return { kind: "unadmitted", reason: `the committing tree could not be read (${site.failure})` };
   if (!isSameTree(site.tree, site.main)) return NOT_AN_INTEGRATION_COMMIT;
   const mergeHead = gitReadIn(place.cwd, [...place.repositoryOptions, "rev-parse", "-q", "--verify", "MERGE_HEAD"]);
-  if (mergeHead.kind === "failed") return { kind: "unadmitted", reason: `MERGE_HEAD could not be read (${oneLine2(mergeHead.message)})` };
+  if (mergeHead.kind === "failed") return { kind: "unadmitted", reason: `MERGE_HEAD could not be read (${collapsedWhitespace(mergeHead.message)})` };
   const branches = memberBranchesOf(place, wave);
   if ("failure" in branches) return { kind: "unadmitted", reason: branches.failure };
   if (mergeHead.kind === "value") {
@@ -3467,25 +3473,25 @@ function regenerationVerdict(wave, place, branches) {
     if (landing.length === 0) return { kind: "unadmitted", reason: `slice ${slice} has no branch ${memberBranchLabel(wave.change, slice)}` };
     for (const { branch, tip } of landing) {
       const landed = gitIn(place.cwd, [...place.repositoryOptions, "merge-base", "--is-ancestor", tip, "HEAD"]);
-      if (!landed.succeeded) return { kind: "unadmitted", reason: landed.message === "" ? `${branch} is not in HEAD` : oneLine2(landed.message) };
+      if (!landed.succeeded) return { kind: "unadmitted", reason: landed.message === "" ? `${branch} is not in HEAD` : collapsedWhitespace(landed.message) };
     }
   }
   return ADMITTED;
 }
 function commitSiteOf({ cwd, repositoryOptions }) {
   const tree = gitReadIn(cwd, [...repositoryOptions, "rev-parse", "--show-toplevel"]);
-  if (tree.kind !== "value") return { failure: tree.kind === "failed" ? oneLine2(tree.message) : `git names no work tree for ${cwd}` };
+  if (tree.kind !== "value") return { failure: tree.kind === "failed" ? collapsedWhitespace(tree.message) : `git names no work tree for ${cwd}` };
   const listing = worktreeListingIn(cwd, repositoryOptions);
-  if ("failure" in listing) return { failure: oneLine2(listing.failure) };
+  if ("failure" in listing) return { failure: collapsedWhitespace(listing.failure) };
   const main = listing.worktrees[0]?.path;
   if (main === void 0) return { failure: `git lists no worktree in ${cwd}` };
   const branch = gitReadIn(cwd, [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"]);
-  if (branch.kind === "failed") return { failure: oneLine2(branch.message) };
+  if (branch.kind === "failed") return { failure: collapsedWhitespace(branch.message) };
   return { tree: tree.value, main, branch: branch.kind === "value" ? branch.value : void 0 };
 }
 function memberBranchesOf(place, wave) {
   const listed = gitIn(place.cwd, [...place.repositoryOptions, "for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads/oso/"]);
-  if (!listed.succeeded) return { failure: `git for-each-ref failed: ${oneLine2(listed.message)}` };
+  if (!listed.succeeded) return { failure: `git for-each-ref failed: ${collapsedWhitespace(listed.message)}` };
   return listed.stdout.split("\n").filter((line) => line !== "").flatMap((line) => {
     const [tip = "", branch = ""] = line.split(" ");
     const member = wave.slices.find(({ slice, place: memberPlace }) => memberPlace === "worktree" && isMemberBranch(branch, wave.change, slice));
@@ -3494,26 +3500,20 @@ function memberBranchesOf(place, wave) {
 }
 function pendingPathsIn(place) {
   const status = gitIn(place.cwd, [...place.repositoryOptions, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]);
-  if (!status.succeeded) return { failure: `git status failed: ${oneLine2(status.message)}` };
-  const entries = status.stdout.split("\0").filter((entry) => entry !== "");
+  if (!status.succeeded) return { failure: `git status failed: ${collapsedWhitespace(status.message)}` };
+  const entries = statusEntriesOf(status.stdout);
   return {
-    staged: entries.filter((entry) => !" ?".includes(entry[0] ?? " ")).map(pathOfStatusEntry),
-    pending: entries.filter((entry) => entry[1] !== " ").map(pathOfStatusEntry)
+    staged: entries.filter(({ index }) => !" ?".includes(index)).map(({ path: file }) => file),
+    pending: entries.filter(({ worktree }) => worktree !== " ").map(({ path: file }) => file)
   };
-}
-function pathOfStatusEntry(entry) {
-  return entry.slice(3);
 }
 function gitPathsIn(place, argv) {
   const run = gitIn(place.cwd, [...place.repositoryOptions, ...argv]);
-  if (!run.succeeded) return { failure: `git ${argv[0] ?? ""} failed: ${oneLine2(run.message)}` };
+  if (!run.succeeded) return { failure: `git ${argv[0] ?? ""} failed: ${collapsedWhitespace(run.message)}` };
   return { paths: run.stdout.split("\0").filter((file) => file !== "") };
 }
 function isSameTree(first, second) {
   return path9.resolve(first) === path9.resolve(second);
-}
-function oneLine2(message) {
-  return message.trim().replace(/\s+/g, " ");
 }
 
 // core/src/gates/commit.ts
@@ -5641,9 +5641,6 @@ function alignedSegment(baseSection, nextSection, placement) {
   const kind = onlyWhitespaceDiffers ? "format-only" : "changed";
   return { kind, lines: sequenceDiffOf(linesOf(baseSection.body), linesOf(nextSection.body)), ...fields };
 }
-function collapsedWhitespace(text) {
-  return text.replace(/\s+/g, " ").trim();
-}
 function linesOf(body) {
   return withoutTerminator(body).split("\n");
 }
@@ -5923,12 +5920,9 @@ async function launchWave(request) {
 function pinEveryChildSession(request) {
   const scope = {
     projectCommonDir: commonDirOf(request.projectDirectory),
-    mainCheckoutAllowed: isSingleApplierCall(request.launches)
+    singleApplierCall: request.launches.filter((launch) => launch.agent === "applier").length === 1
   };
   return Promise.all(request.launches.map((launch) => pinChildSession(launch, scope, request)));
-}
-function isSingleApplierCall(launches) {
-  return launches.length === 1 && launches[0]?.agent === "applier";
 }
 function isBatch(launch) {
   return "packets" in launch;
@@ -5995,7 +5989,7 @@ function continuationRejection(launch, record, scope, request) {
   if (launch.agent === "verifier" && record.directory === request.projectDirectory) {
     return void 0;
   }
-  return proofRejection(launch) ?? treeRejection(record.directory, scope);
+  return proofRejection(launch) ?? treeRejection(record.directory, launch.agent, scope);
 }
 function agentKindOf(hostAgent) {
   if (hostAgent === VERIFIER_AGENT) {
@@ -6005,10 +5999,9 @@ function agentKindOf(hostAgent) {
 }
 function launchRejection(launch, scope) {
   if (isBatch(launch)) {
-    const packetScope = { ...scope, mainCheckoutAllowed: false };
-    return launch.packets.map((packet) => treeRejection(packet.worktree, packetScope)).find((rejection) => rejection !== void 0);
+    return launch.packets.map((packet) => treeRejection(packet.worktree, launch.agent, scope)).find((rejection) => rejection !== void 0);
   }
-  return proofRejection(launch) ?? treeRejection(launch.worktree, scope);
+  return proofRejection(launch) ?? treeRejection(launch.worktree, launch.agent, scope);
 }
 function proofRejection({ agent, applierProof }) {
   if (agent === "verifier" || applierProof === void 0) {
@@ -6016,13 +6009,13 @@ function proofRejection({ agent, applierProof }) {
   }
   return "applier_proof reaches a verifier child only, and this child runs as an applier";
 }
-function treeRejection(tree, scope) {
+function treeRejection(tree, agent, scope) {
   if (!isAbsolute2(tree)) {
     return `${tree} is not an absolute path`;
   }
   const role = roleOf(tree);
   if (role === "root" && resolve2(tree) === mainCheckoutOf(scope.projectCommonDir)) {
-    return scope.mainCheckoutAllowed ? void 0 : `${tree} is the main checkout, which only the single applier child of a call may run in`;
+    return agent === "verifier" || scope.singleApplierCall ? void 0 : `${tree} is the main checkout, which an applier child may run in only as the single applier child of a call`;
   }
   if (role !== "child") {
     return `${tree} is not a git worktree, it is ${role}`;
@@ -6919,7 +6912,7 @@ var MAX_WAVE_CHILDREN = 4;
 function waveTool(host) {
   return {
     name: "oso_wave",
-    description: "Launches one oso-code wave: every child is an oso-applier or oso-verifier session pinned to its own git worktree of this project (a verifier child may instead carry a batch of up to 3 packets and run pinned to the project directory, and a call's single applier child may run in the main checkout), a call holds at most 4 children, and all children are opened before any of them is prompted. The call returns each child's session id at once; each child's report, with its status/verdict line, arrives later as a message in this session. A child naming `session` continues that existing child session of this session instead of opening one. A child that cannot be pinned or continued, cannot run, or outlives its bound comes back blocked with the reason and never as a verdict.",
+    description: "Launches one oso-code wave: every child is an oso-applier or oso-verifier session pinned to its own git worktree of this project (a verifier child may instead carry a batch of up to 3 packets and run pinned to the project directory, and the main checkout is accepted for a call's single applier child and for any verifier child or batch packet), a call holds at most 4 children, and all children are opened before any of them is prompted. The call returns each child's session id at once; each child's report, with its status/verdict line, arrives later as a message in this session. A child naming `session` continues that existing child session of this session instead of opening one. A child that cannot be pinned or continued, cannot run, or outlives its bound comes back blocked with the reason and never as a verdict.",
     input: {
       type: "object",
       properties: {
@@ -6931,7 +6924,7 @@ function waveTool(host) {
             properties: {
               worktree: {
                 type: "string",
-                description: "Absolute path of the git worktree the child runs inside, or the main checkout for a call's single applier child."
+                description: "Absolute path of the git worktree the child runs inside, or the main checkout for a verifier child or a call's single applier child."
               },
               session: {
                 type: "string",
@@ -6956,7 +6949,7 @@ function waveTool(host) {
                     slice: { type: "string", description: "The slice id, unique within the batch." },
                     goal: { type: "string", description: "The slice's goal, verbatim." },
                     files: { type: "string", description: "The slice's expected files, verbatim." },
-                    worktree: { type: "string", description: "Absolute path of the slice's git worktree." },
+                    worktree: { type: "string", description: "Absolute path of the slice's git worktree, or the main checkout." },
                     slice_start: { type: "string", description: "The ref the slice's diff is judged against." },
                     criteria: { type: "string", description: "The slice's verify criteria, verbatim." },
                     decision_block: { type: "string", description: "The ledger decisions relevant to the slice, verbatim." },
