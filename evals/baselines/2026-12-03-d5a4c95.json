@@ -1,0 +1,129 @@
+{
+  "model": "claude-sonnet-5-5",
+  "cli_version": "2.1.335 (Claude Code)",
+  "sha": "d5a4c9579780239ef64c9cbad631dc3e179511c3",
+  "partial": false,
+  "spent_usd": 5.7039844,
+  "runs": [
+    {
+      "task": "a",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 258327,
+      "turns": 31,
+      "timed_waits": 0,
+      "tokens": 2118333,
+      "cost_usd": 1.1523918,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    },
+    {
+      "task": "a",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 197938,
+      "turns": 27,
+      "timed_waits": 0,
+      "tokens": 1823371,
+      "cost_usd": 0.8244638999999999,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    },
+    {
+      "task": "b",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 177399,
+      "turns": 31,
+      "timed_waits": 0,
+      "tokens": 1881946,
+      "cost_usd": 0.682429,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    },
+    {
+      "task": "b",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 119192,
+      "turns": 29,
+      "timed_waits": 0,
+      "tokens": 1834057,
+      "cost_usd": 0.6456423,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    },
+    {
+      "task": "c",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 134286,
+      "turns": 26,
+      "timed_waits": 0,
+      "tokens": 1496630,
+      "cost_usd": 0.6075877000000001,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    },
+    {
+      "task": "c",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 99132,
+      "turns": 19,
+      "timed_waits": 0,
+      "tokens": 1105595,
+      "cost_usd": 0.5035603,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    },
+    {
+      "task": "d",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 146521,
+      "turns": 32,
+      "timed_waits": 0,
+      "tokens": 2146460,
+      "cost_usd": 0.6650152000000003,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    },
+    {
+      "task": "d",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 150422,
+      "turns": 29,
+      "timed_waits": 0,
+      "tokens": 2018845,
+      "cost_usd": 0.6228942,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      }
+    }
+  ]
+}
