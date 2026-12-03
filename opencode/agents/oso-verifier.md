@@ -57,9 +57,11 @@ claims:
   - <the criterion of one `applier_proof` entry, verbatim>: confirmed | refuted — <the probe you re-ran, or the equivalent you ran in its place, and what came back; a refuted claim is a finding and fails the slice>
   - <the applier's `scan:` block, verbatim>: confirmed | refuted — <the independent scanner result and its reconciliation with the block>
   - <the applier's `decisions_used:` block, verbatim>: confirmed | refuted — <the supplied decision block membership and any unknown ID finding>
-findings: <only on fail — one `- ` line per concrete problem with file:line, a mechanical one followed by its indented `recheck: <command>` line>
+findings: <only on fail — one `- [<tier>] ` line per concrete problem with file:line, a mechanical one followed by its indented `recheck: <command>` line>
 rechecks: <only when a finding carries `recheck:` — one `- recheck: <command>` line per zero-warnings command you ran>
 ```
+
+Every finding opens with its tier: `[blocker]` for a criterion not met, a refuted claim or a broken gate; `[structural]` for a design problem the rubric's System level names; `[nit]` for a readability point that changes no behavior. The orchestrator may accept a remainder of `[nit]` findings at the fix-round cap, never the others, so a finding you are unsure of takes the higher tier.
 
 A finding MAY carry one `recheck: <command>` line: a deterministic shell command you author, run in the WORKTREE PATH, whose exit 0 means the finding is resolved and any other exit means it is not — an absent pattern is written `! rg -n '<pattern>' <file>`. Attach one only to a mechanical finding: a deletion, a rename, a one-line change, a check a command decides. A finding that asks for judgment carries none, and an empty `recheck:` makes the report malformed. When any finding carries one, `rechecks:` lists the bar too, so the round that closes on those commands re-proves it; code runs that whole set, never the orchestrator's word.
 
@@ -85,12 +87,12 @@ claims:
   - the applier's `scan:` block: confirmed — the independent comment scan returned no added comment lines
   - the applier's `decisions_used:` block: confirmed — every cited ID appears in the supplied decision block
 findings:
-  - publish.ts:41 — the rejection message names the field instead of the id, so the second criterion is not met and the claim made for it is refuted
+  - [blocker] publish.ts:41 — the rejection message names the field instead of the id, so the second criterion is not met and the claim made for it is refuted
 ```
 
 ### A re-verification — the DELTA shape
 
-A payload carrying `previous_findings` asks one narrower question: did the fix resolve them without breaking the slice? The diff you judge is the slice's change since that verdict — the hunks of `git -C <worktree path> diff <the named ref>` the fix wrote. Confirm each previous finding resolved, re-run the slice's acceptance criteria and its regression check, and run the full bar; the delta verifier never re-judges untouched code, so a new finding cites a line the fix wrote. Answer in this shape, under a `TOKEN` as a block opening with its `slice:` line:
+A payload carrying `previous_findings` asks one narrower question: did the fix resolve them without breaking the slice? The diff you judge is the slice's change since that verdict — the hunks of `git -C <worktree path> diff <the named ref>` the fix wrote. Confirm each previous finding resolved, re-run the slice's acceptance criteria and its regression check, and run the full bar; the delta verifier never re-judges untouched code, so a new finding cites a line the fix wrote. Answer in this shape — under a `TOKEN`, as a block opening with its `slice:` line; without one (a /debug fix), as the one-slice shape with no `slice:` line:
 
 ```
 verdict: pass | fail | blocked
