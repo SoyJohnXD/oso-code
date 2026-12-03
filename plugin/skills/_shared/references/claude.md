@@ -16,7 +16,7 @@ The `Agent` tool always launches in the BACKGROUND and returns at once with the 
 
 The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the launched agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → light, `high` → strong, no risk → default, unless a custom profile pins it. A verifier's tier is never below its applier's. A role the profile names a model for passes that name as written, and one it names an effort for passes that as `effort`; otherwise the launch passes no `effort` and the model's default applies.
 
-Each applier launch is registered before it runs: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the alias it ran on, its effort (`default` when none) and its risk (`none` when none).
+Each applier launch is registered before it runs: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id it ran on, its effort (`default` when none) and its risk (`none` when none).
 
 A record carrying no profile, or a profile leaving the launched role unnamed, passes no `model` and leaves the agent's frontmatter standing. The Launching milestone that `../reporting.md` requires names whichever of the two the launch ran on, and never a model nobody chose.
 

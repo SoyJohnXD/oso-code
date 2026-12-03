@@ -196,6 +196,12 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "a broad unread area goes to a fresh high-tier applier, never a fork, in the plan flow and the waves reference",
+    targets: [
+      { files: [...PLAN_FLOWS.slice(0, 1), WAVES], tokens: ["broad and unread", "never a fork"] },
+    ],
+  },
+  {
     contract: "while children are in flight, progress milestones ride the stream and the journal and never end the turn",
     targets: [
       { files: [REPORTING, SHARED_CLAUDE_BINDING, ...SHARED_OPENCODE_BINDINGS], tokens: ["While children are in flight"] },

@@ -34,7 +34,7 @@ Every `oso-state <verb> …` the flow instructs runs as:
 
 `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" <verb> …`
 
-The state is the repository's; the session id is audit metadata, yet a write without it does not run. Changing this harness itself, where the repository's `hooksPath` runs this branch's pre-commit while the session's hooks and `oso-state` are the installed plugin, run `wave start` and `integrate` through the repository's `plugin/bin/oso-state`.
+The state is the repository's; the session id is audit metadata, yet a write without it does not run.
 
 ## The runtime gates, and the two layers of the commit rail
 
