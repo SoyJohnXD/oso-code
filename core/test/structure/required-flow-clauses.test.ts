@@ -184,6 +184,10 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "on Claude Code a delegation is waited on through its completion notification, never a scheduled wakeup, a monitor or a sleep",
+    targets: [{ files: [SHARED_CLAUDE_BINDING], tokens: ["The completion notification IS the wait", "`ScheduleWakeup`", "`Monitor`", "`sleep`"] }],
+  },
+  {
     contract: "the orchestrator resolves a merge conflict between its own slices and reconciles integrate's other exits before escalating",
     targets: [
       { files: [WAVES], tokens: ["YOU resolve the conflict", "re-run `oso-state integrate`", "two ledger decisions", "retry once", "reconcile from git"] },
