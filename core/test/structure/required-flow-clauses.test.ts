@@ -192,7 +192,7 @@ const ROWS: readonly Row[] = [
     targets: [
       {
         files: ["plugin/skills/plan/SKILL.md", WAVES, SHARED_CLAUDE_BINDING],
-        tokens: ["With no own work and no unread report, end your turn"],
+        tokens: ["With no own work and no unread report, end your turn: the report re-invokes you."],
       },
     ],
   },
