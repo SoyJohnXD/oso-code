@@ -12,6 +12,37 @@ export type MemberPlace = (typeof MEMBER_PLACES)[number];
 
 export type WaveSlice = Readonly<{ slice: string; risk: SliceRisk; place: MemberPlace; files: readonly string[] }>;
 
+const CONCURRENCY_CAPS = [1, 2, 3, 4] as const;
+const KNOB_SWITCHES = ["on", "off"] as const;
+
+export type ProfileKnobs = Readonly<{
+  concurrency_cap: (typeof CONCURRENCY_CAPS)[number];
+  inline_high: (typeof KNOB_SWITCHES)[number];
+  continue_fixes: (typeof KNOB_SWITCHES)[number];
+}>;
+
+export type KnobName = keyof ProfileKnobs;
+
+export const KNOB_NAMES: readonly KnobName[] = ["concurrency_cap", "inline_high", "continue_fixes"];
+
+export const KNOB_VOCABULARIES: { readonly [Knob in KnobName]: readonly ProfileKnobs[Knob][] } = {
+  concurrency_cap: CONCURRENCY_CAPS,
+  inline_high: KNOB_SWITCHES,
+  continue_fixes: KNOB_SWITCHES,
+};
+
+export const DEFAULT_KNOBS: ProfileKnobs = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" };
+
+export function knobRecord(knob: KnobName): string {
+  return `knobs.${knob}`;
+}
+
+export function waveWidthRefusal(width: number, knobs: ProfileKnobs): string | undefined {
+  if (width <= knobs.concurrency_cap) return undefined;
+  const cap = knobs.concurrency_cap;
+  return `a wave of ${width} slices is wider than the concurrency cap of ${cap} the model profile sets as ${knobRecord("concurrency_cap")}`;
+}
+
 export type WaveRecord = Readonly<{
   kind: "wave";
   wave: string;
@@ -21,6 +52,7 @@ export type WaveRecord = Readonly<{
   change: string | null;
   start: string | null;
   branch: string | null;
+  knobs: ProfileKnobs | null;
   time: string;
 }>;
 
@@ -54,10 +86,10 @@ export function wavesFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 
-type WaveStart = Omit<WaveRecord, "kind" | "time" | "generated"> & Partial<Pick<WaveRecord, "generated">>;
+type WaveStart = Omit<WaveRecord, "kind" | "time" | "generated" | "knobs"> & Partial<Pick<WaveRecord, "generated" | "knobs">>;
 
 export function appendWave(wavesFile: string, wave: WaveStart): boolean {
-  return appendJsonLine<WaveRecord>(wavesFile, wave.session, () => ({ kind: "wave", generated: [], ...wave, time: isoTimestamp() }));
+  return appendJsonLine<WaveRecord>(wavesFile, wave.session, () => ({ kind: "wave", generated: [], knobs: null, ...wave, time: isoTimestamp() }));
 }
 
 export function appendPlannedFilesWidening(wavesFile: string, widening: Omit<PlannedFilesWidening, "kind" | "time">): boolean {
@@ -166,15 +198,22 @@ export function launchTokenRefusal(log: WaveLog, wave: WaveRecord, token: string
 }
 
 function waveOf(fields: Record<string, unknown>): WaveRecord | undefined {
-  const { kind, wave, slices, generated = [], session, change, start, branch, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return undefined;
   if (change !== null && typeof change !== "string") return undefined;
   if (!isNullableText(start) || !isNullableText(branch)) return undefined;
-  if (!Array.isArray(slices) || !isTextList(generated)) return undefined;
+  if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return undefined;
   const members = slices.flatMap((member: unknown) => recordedWaveSliceOf(member) ?? []);
   return members.length === slices.length
-    ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, time }
+    ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time }
     : undefined;
+}
+
+function isRecordedKnobs(knobs: unknown): knobs is ProfileKnobs | null {
+  if (knobs === null) return true;
+  if (typeof knobs !== "object") return false;
+  const recorded = knobs as Record<string, unknown>;
+  return KNOB_NAMES.every((knob) => (KNOB_VOCABULARIES[knob] as readonly unknown[]).includes(recorded[knob]));
 }
 
 function isTextList(value: unknown): value is string[] {

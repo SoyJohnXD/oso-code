@@ -81,6 +81,16 @@ Early compaction is recommended for a long change, and it is best taken between 
 
 A compaction takes the context window and not the position. The re-anchor gate then points the fresh context at where the change lives: the `NEXT:` line of its `oso/index` row, the Arming milestone in the run journal, `oso-state show`, `git log <WAVE START>..HEAD`, the pending launches in `oso-state report`, and `git diff <SLICE START>`. A file read before a compaction counts as unread.
 
+### Knobs
+
+Three knobs in the model profile roll back the wave behavior, one at a time, so a drop in the task evals against the baseline can be attributed to the part that caused it. Each one is set with `oso profile set <normal|strong|custom>`, and a knob left out of the command is written at its default:
+
+- `--concurrency-cap <1|2|3|4>` (default 4) bounds a wave's width. The orchestrator's own slice counts, and verifiers do not. `oso-state wave start` refuses a wider wave.
+- `--inline-high <on|off>` (default on): `off` sends every high-risk slice to an applier, and `oso-state applier-launch` refuses a high-risk `inline` launch.
+- `--continue-fixes <on|off>` (default on): `off` makes every fix round a fresh launch, and `oso-state applier-launch` refuses a `continued` launch.
+
+`oso profile show` prints the knobs in effect, and every wave record carries them.
+
 ## Development
 
 ```bash

@@ -17,6 +17,8 @@ import { CLI_SUBJECT, linesOf, osoInSession } from "../support/state-cli.ts";
 
 const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const WAVES_LOG = `${REPOSITORY_RUNS_DIR}/waves.jsonl`;
+const PROFILE_MIRROR = `${STATE_ROOT_THESE_TESTS_SPELL}/profiles/{repo}.profile`;
+const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
 const SESSION = "ses-wave";
 
 function oso(sandbox: StateSandbox, ...args: string[]) {
@@ -59,6 +61,7 @@ describe("oso-state wave start", () => {
         change: "alpha",
         start: null,
         branch: null,
+        knobs: { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" },
       });
       const markers = linesOf(sandbox, VERDICTS_LOG).map(({ time: _time, ...marker }) => marker);
       assert.deepEqual(
@@ -384,6 +387,55 @@ describe("oso-state gate", () => {
       assert.equal(oso(sandbox, "gate", "wave-1", "pass").exit, 1);
       assert.deepEqual(gates(sandbox), []);
       assert.equal(linesOf(sandbox, EVENTS_LOG).filter((entry) => entry["event"] === "integration-red").length, 0);
+    });
+  });
+});
+
+describe("oso-state wave start holds a wave to the model profile's concurrency cap", () => {
+  test("a wave wider than the profile's cap is refused, naming the cap and the profile key, and records nothing", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [PROFILE_MIRROR]: `${NORMAL_ROLES}knobs.concurrency_cap=2\nknobs.inline_high=off\n` });
+      const refused = startWave(sandbox, "s1=low", "s2=low", "s3=high");
+      assert.equal(refused.exit, 1);
+      assert.equal(
+        refused.stderr,
+        "oso-state: wave start refused: a wave of 3 slices is wider than the concurrency cap of 2 the model profile sets as knobs.concurrency_cap\n",
+      );
+      assert.deepEqual(sandbox.read(WAVES_LOG), { kind: "absent" });
+      assert.deepEqual(sandbox.read(VERDICTS_LOG), { kind: "absent" });
+    });
+  });
+
+  test("a wave at the cap is accepted and records the knobs in effect", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [PROFILE_MIRROR]: `${NORMAL_ROLES}knobs.concurrency_cap=2\nknobs.inline_high=off\n` });
+      const started = startWave(sandbox, "s1=low", "s2=high");
+      assert.equal(started.exit, 0, started.stderr);
+      assert.deepEqual(
+        linesOf(sandbox, WAVES_LOG).map((entry) => entry["knobs"]),
+        [{ concurrency_cap: 2, inline_high: "off", continue_fixes: "on" }],
+      );
+    });
+  });
+
+  test("with no mirror the cap is its default of 4: four slices start and five are refused", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const refused = startWave(sandbox, "s1=low", "s2=low", "s3=low", "s4=low", "s5=low");
+      assert.equal(refused.exit, 1);
+      assert.match(refused.stderr, /a wave of 5 slices is wider than the concurrency cap of 4 the model profile sets as knobs\.concurrency_cap/);
+      const started = startWave(sandbox, "s1=low", "s2=low", "s3=low", "s4=low");
+      assert.equal(started.exit, 0, started.stderr);
+    });
+  });
+
+  test("a wave record written before the knobs were recorded reads with no knobs", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const legacy = path.join(sandbox.root, "waves.jsonl");
+      const record = { kind: "wave", wave: "wave-1", slices: [{ slice: "s1", risk: "low" }], session: SESSION, change: "alpha", time: "2026-09-01T10:00:00Z" };
+      writeFileSync(legacy, `${JSON.stringify(record)}\n`);
+      const [wave] = readWaveLog(legacy).waves;
+      assert.equal(wave?.wave, "wave-1");
+      assert.equal(wave?.knobs, null);
     });
   });
 });

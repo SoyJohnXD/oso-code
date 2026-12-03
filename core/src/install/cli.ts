@@ -71,7 +71,7 @@ const EVERY_DECLARED_FLAG: ReadonlySet<string> = new Set(
 const PROFILE_VERB = "profile";
 
 const USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]]
+       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>]
 
 arguments, per host and verb:
 ${HOSTS.flatMap((host) => VERBS.map((verb) => `  ${host.padEnd(9)} ${verb.padEnd(8)} ${argumentSummary(FLAGS_PER_HOST_AND_VERB[host][verb])}`)).join("\n")}
@@ -129,9 +129,9 @@ function dispatch(argv: readonly string[], repositoryRoot: string): number {
 }
 
 function runProfile(argv: readonly string[], workingDirectory: string): CommandOutcome {
-  const [subverb, name, ...roleTokens] = argv;
+  const [subverb, name, ...flagTokens] = argv;
   if (subverb === "show" && argv.length === 1) return showProfile(workingDirectory, renderedOpenCodeConfigFile());
-  if (subverb === "set" && name !== undefined) return setProfile(workingDirectory, name, roleTokens);
+  if (subverb === "set" && name !== undefined) return setProfile(workingDirectory, name, flagTokens);
   throw new UsageError();
 }
 

@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { REPOSITORY_RUNS_DIR, STATE_FILE, type StateSandbox, withStateSandbox } from "../support/state-sandbox.ts";
+import {
+  REPOSITORY_RUNS_DIR,
+  STATE_FILE,
+  STATE_ROOT_THESE_TESTS_SPELL,
+  type StateSandbox,
+  withStateSandbox,
+} from "../support/state-sandbox.ts";
 import { CLI_SUBJECT, linesOf, osoInSession } from "../support/state-cli.ts";
 
 const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const LAUNCHES_LOG = `${REPOSITORY_RUNS_DIR}/launches.jsonl`;
 const SESSION = "ses-route";
+const PROFILE_MIRROR = `${STATE_ROOT_THESE_TESTS_SPELL}/profiles/{repo}.profile`;
+const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
 const APPLIER_LAUNCH_USAGE_LINE =
   "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n";
 const APPLIER_DONE_USAGE_LINE =
@@ -71,6 +79,44 @@ describe("oso-state applier-launch records the route a launch took", () => {
         assert.ok(refused.stderr.includes(APPLIER_LAUNCH_USAGE_LINE), refused.stderr);
       }
       assert.deepEqual(sandbox.read(LAUNCHES_LOG), { kind: "absent" });
+    });
+  });
+});
+
+describe("oso-state applier-launch holds a launch to the model profile's knobs", () => {
+  test("inline_high=off refuses a high inline launch and still records a low inline launch and a high fresh one", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [PROFILE_MIRROR]: `${NORMAL_ROLES}knobs.inline_high=off\n` });
+      const refused = oso(sandbox, "applier-launch", "s1", "claude-opus-5-5", "default", "high", "inline");
+      assert.equal(refused.exit, 1);
+      assert.equal(
+        refused.stderr,
+        "oso-state: applier-launch refused: knobs.inline_high=off in the model profile sends every high-risk slice to an applier — launch s1 fresh\n",
+      );
+      assert.deepEqual(sandbox.read(LAUNCHES_LOG), { kind: "absent" });
+      assert.equal(oso(sandbox, "applier-launch", "s2", "claude-opus-5-5", "default", "low", "inline").exit, 0);
+      assert.equal(oso(sandbox, "applier-launch", "s1", "opus", "high", "high", "fresh", "agent-1").exit, 0);
+      assert.deepEqual(
+        untimed(sandbox).map(({ slice, route }) => ({ slice, route })),
+        [
+          { slice: "s2", route: "inline" },
+          { slice: "s1", route: "fresh" },
+        ],
+      );
+    });
+  });
+
+  test("continue_fixes=off refuses a continued launch and says to launch fresh", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [PROFILE_MIRROR]: `${NORMAL_ROLES}knobs.continue_fixes=off\n` });
+      const refused = oso(sandbox, "applier-launch", "s1", "opus", "high", "high", "continued", "agent-7");
+      assert.equal(refused.exit, 1);
+      assert.equal(
+        refused.stderr,
+        "oso-state: applier-launch refused: knobs.continue_fixes=off in the model profile makes every fix round a fresh launch — launch s1 fresh rather than continuing agent-7\n",
+      );
+      assert.deepEqual(sandbox.read(LAUNCHES_LOG), { kind: "absent" });
+      assert.equal(oso(sandbox, "applier-launch", "s1", "claude-opus-5-5", "default", "high", "inline").exit, 0);
     });
   });
 });

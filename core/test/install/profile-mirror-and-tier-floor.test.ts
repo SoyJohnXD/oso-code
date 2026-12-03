@@ -109,12 +109,14 @@ const REFUSED_MIRRORS = [
   },
 ] as const;
 
+const DEFAULT_KNOB_RECORDS = "knobs.concurrency_cap=4\nknobs.inline_high=on\nknobs.continue_fixes=on\n";
+
 const STRONG_MIRROR = `model_profile=strong
 applier.tier=strong
 verifier.tier=strong
 judges.tier=strong
 unattended.doom_loop=ask
-`;
+${DEFAULT_KNOB_RECORDS}`;
 
 const NORMAL_MIRROR = `model_profile=normal
 applier.tier=default
@@ -128,7 +130,7 @@ applier.tier=light
 verifier.tier=default
 judges.tier=strong
 unattended.doom_loop=ask
-`;
+${DEFAULT_KNOB_RECORDS}`;
 
 const LIGHT_APPLIER_MODEL = "ollama/a-light-model-the-profile-names";
 
@@ -140,7 +142,7 @@ verifier.tier=default
 verifier.effort=low
 judges.tier=strong
 unattended.doom_loop=ask
-`;
+${DEFAULT_KNOB_RECORDS}`;
 
 function runProfileFrom(workingDirectory: string, home: string, ...profileArguments: readonly string[]) {
   return spawnSync(process.execPath, ["--experimental-strip-types", cliSource, "profile", ...profileArguments], {
@@ -411,7 +413,7 @@ describe("a model override is a token of its own — wider than a name token, an
     assert.equal(set.status, 0);
     assert.equal(
       readFileSync(mirror, "utf8"),
-      `${CUSTOM_STRONG_JUDGES}judges.model=${OPERATOR_MODEL}\nunattended.doom_loop=ask\n`,
+      `${CUSTOM_STRONG_JUDGES}judges.model=${OPERATOR_MODEL}\nunattended.doom_loop=ask\n${DEFAULT_KNOB_RECORDS}`,
     );
     const roles = withHookEnvironment({ OSO_STATE_DIR: stateDirectory }, () => profileRolesOf(readProfile(project)));
     assert.equal(roles.judges?.model, OPERATOR_MODEL);

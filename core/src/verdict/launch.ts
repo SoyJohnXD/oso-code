@@ -2,6 +2,7 @@ import path from "node:path";
 import { isoTimestamp, jsonObjectOf, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
 import { isSliceId } from "./grammar.ts";
 import { appendJsonLine } from "./record.ts";
+import { knobRecord, type ProfileKnobs } from "./wave.ts";
 
 export const LAUNCH_RISKS = ["low", "high", "none"] as const;
 
@@ -57,6 +58,17 @@ export function launchPathOf(route: string, child: string | undefined): LaunchPa
   if (knownRoute === undefined || (child !== undefined && !isSliceId(child))) return undefined;
   if (knownRoute === "continued") return child === undefined ? undefined : { route: knownRoute, child };
   return { route: knownRoute, child: child ?? null };
+}
+
+export function launchKnobRefusal(launch: Readonly<{ slice: string; risk: LaunchRisk }> & LaunchPath, knobs: ProfileKnobs): string | undefined {
+  if (launch.route === "inline" && launch.risk === "high" && knobs.inline_high === "off") {
+    return `${knobRecord("inline_high")}=off in the model profile sends every high-risk slice to an applier — launch ${launch.slice} fresh`;
+  }
+  if (launch.route === "continued" && knobs.continue_fixes === "off") {
+    const fresh = `launch ${launch.slice} fresh rather than continuing ${launch.child}`;
+    return `${knobRecord("continue_fixes")}=off in the model profile makes every fix round a fresh launch — ${fresh}`;
+  }
+  return undefined;
 }
 
 export function appendLaunch(launchesFile: string, launch: LaunchFields & LaunchPath): boolean {

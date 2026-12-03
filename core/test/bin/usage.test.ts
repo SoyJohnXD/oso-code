@@ -43,7 +43,8 @@ const APPLIER_PARAGRAPH =
   "default) for a new child and continued for a child resumed by its id, which a\n" +
   "continued launch must name. applier-done records the outcome of a child's\n" +
   "report once it was read. Both record the session --session names, or none\n" +
-  "without it. Any other argument list is refused with this usage.\n";
+  "without it. Any other argument list is refused with this usage. wave start and\n" +
+  "applier-launch are also refused when they break the model profile's knobs.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]\n" +

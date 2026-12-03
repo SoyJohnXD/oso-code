@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { readProfileKnobs } from "../install/profile.ts";
 import { abstractionScanReport } from "../scan/abstraction-scan.ts";
 import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
@@ -13,6 +14,7 @@ import {
   LAUNCH_EFFORTS,
   LAUNCH_RISKS,
   launchesFileFor,
+  launchKnobRefusal,
   launchPathOf,
   readLaunchLog,
 } from "../verdict/launch.ts";
@@ -38,10 +40,12 @@ import {
   newestWaveNamed,
   placementRefusal,
   plannedFilesWideningRefusal,
+  type ProfileKnobs,
   readWaveLog,
   SLICE_RISKS,
   type WaveSlice,
   wavesFileFor,
+  waveWidthRefusal,
 } from "../verdict/wave.ts";
 import { type GreensRead, INTEGRATION_RED, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
 import { mainCheckoutStateOf } from "../verdict/worktrees.ts";
@@ -91,7 +95,8 @@ route is inline when the orchestrator writes the slice itself, fresh (the
 default) for a new child and continued for a child resumed by its id, which a
 continued launch must name. applier-done records the outcome of a child's
 report once it was read. Both record the session --session names, or none
-without it. Any other argument list is refused with this usage.
+without it. Any other argument list is refused with this usage. wave start and
+applier-launch are also refused when they break the model profile's knobs.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
@@ -423,16 +428,17 @@ function runWave(sessionId: string, remaining: readonly string[]): number {
   if (subverb === "files") return runWaveFiles(sessionId, wave, rest);
   if (subverb !== "start") throw new UsageError();
   const startArguments = waveStartArgumentsOf(rest);
-  const start = waveStartOf(wave, startArguments);
+  const stateFile = store.stateFileFor(process.cwd());
+  const knobs = readProfileKnobs(stateFile);
+  const start = waveStartOf(wave, startArguments, knobs);
   if ("refusal" in start) throw new RefusedError("wave start", start.refusal);
   const { members } = start;
-  const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
     const checkout = mainCheckoutStateOf(process.cwd());
     const generated = startArguments.generated;
-    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, generated, session: sessionId, change, ...checkout })) {
+    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, generated, session: sessionId, change, ...checkout, knobs })) {
       throw new RefusedError("wave start", "the wave record could not be written");
     }
     for (const { slice } of members) {
@@ -482,7 +488,11 @@ function waveStartArgumentsOf(rest: readonly string[]): WaveStartArguments {
 
 const WAVE_MEMBER_SHAPE = "<slice>=<low|high>[@<main|worktree>[:<file>,...]]";
 
-function waveStartOf(wave: string, { generated, pairs }: WaveStartArguments): Readonly<{ members: readonly WaveSlice[] }> | Readonly<{ refusal: string }> {
+function waveStartOf(
+  wave: string,
+  { generated, pairs }: WaveStartArguments,
+  knobs: ProfileKnobs,
+): Readonly<{ members: readonly WaveSlice[] }> | Readonly<{ refusal: string }> {
   if (!store.isNameToken(wave)) return { refusal: `${wave} is not a wave name` };
   if (pairs.length === 0) return { refusal: `a wave lists at least one ${WAVE_MEMBER_SHAPE}` };
   const parsed = pairs.map(waveMemberOf);
@@ -491,7 +501,7 @@ function waveStartOf(wave: string, { generated, pairs }: WaveStartArguments): Re
   const members = parsed.flatMap((member) => member ?? []);
   const repeated = members.find(({ slice }, index) => members.findIndex((other) => other.slice === slice) !== index);
   if (repeated !== undefined) return { refusal: `slice ${repeated.slice} is listed twice` };
-  const refusal = placementRefusal(members, generated);
+  const refusal = waveWidthRefusal(members.length, knobs) ?? placementRefusal(members, generated);
   return refusal === undefined ? { members } : { refusal };
 }
 
@@ -584,6 +594,8 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
     throw new UsageError();
   }
   const stateFile = store.stateFileFor(process.cwd());
+  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
+  if (refusal !== undefined) throw new RefusedError("applier-launch", refusal);
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
   if (!appendLaunch(launchesFileFor(stateFile), launch)) {
