@@ -1249,6 +1249,18 @@ function isTextOrNull(value) {
 import path5 from "node:path";
 var SLICE_RISKS = ["low", "high"];
 var MEMBER_PLACES = ["main", "worktree"];
+var CONCURRENCY_CAPS = [1, 2, 3, 4];
+var KNOB_SWITCHES = ["on", "off"];
+var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
+var KNOB_VOCABULARIES = {
+  concurrency_cap: CONCURRENCY_CAPS,
+  inline_high: KNOB_SWITCHES,
+  continue_fixes: KNOB_SWITCHES
+};
+var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" };
+function knobRecord(knob) {
+  return `knobs.${knob}`;
+}
 var BATCH_MAX_SLICES = 3;
 function isBatchSize(sliceCount) {
   return sliceCount >= 2;
@@ -1291,13 +1303,19 @@ function wildcardPatternOf(pathspec) {
 }
 var WILDCARDS = { "*": ".*", "?": "." };
 function waveOf(fields) {
-  const { kind, wave, slices, generated = [], session, change, start, branch, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
   if (!isNullableText(start) || !isNullableText(branch)) return void 0;
-  if (!Array.isArray(slices) || !isTextList(generated)) return void 0;
+  if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time } : void 0;
+}
+function isRecordedKnobs(knobs) {
+  if (knobs === null) return true;
+  if (typeof knobs !== "object") return false;
+  const recorded = knobs;
+  return KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob]));
 }
 function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
@@ -5044,11 +5062,16 @@ var ProfileMirrorRefusedError = class extends Error {
 };
 function readProfile(workingDirectory) {
   const mirror = mirrorFor(workingDirectory);
-  const read = readStateFile(mirror.file);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(mirror.file, read.cause);
-  if (read.kind === "absent") return { kind: "unmirrored", mirror };
-  const name = profileNameOfMirror(mirror.file, read.content);
-  return { kind: "mirrored", mirror, content: read.content, name, roles: roleChoicesOfMirror(mirror.file, read.content) };
+  const content = mirrorContentAt(mirror.file);
+  if (content === void 0) return { kind: "unmirrored", mirror };
+  const name = profileNameOfMirror(mirror.file, content);
+  const roles = roleChoicesOfMirror(mirror.file, content);
+  return { kind: "mirrored", mirror, content, name, roles, knobs: knobsOfMirror(mirror.file, content) };
+}
+function mirrorContentAt(file) {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "absent" ? void 0 : read.content;
 }
 function launchTiersFor(profile, risk) {
   const applier = applierTierFor(profile, risk);
@@ -5107,6 +5130,23 @@ function effortOfMirror(mirror, content, role) {
   if (declared === void 0) return void 0;
   if (!isEffort(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} ${NAMES_NO_EFFORT}`);
   return declared;
+}
+function knobsOfMirror(mirror, content) {
+  return knobsOf(
+    (knob) => soleRecordOf(mirror, content, knobRecord(knob)),
+    (knob, word, reason) => new ProfileMirrorRefusedError(mirror, `${knobRecord(knob)}=${word} ${reason}`)
+  );
+}
+function knobsOf(wordOf, refused) {
+  const valueOf = (knob) => {
+    const word = wordOf(knob);
+    if (word === void 0) return DEFAULT_KNOBS[knob];
+    const vocabulary = KNOB_VOCABULARIES[knob];
+    const value = vocabulary.find((candidate) => String(candidate) === word);
+    if (value === void 0) throw refused(knob, word, `names no value \u2014 the values are ${vocabulary.join(", ")}`);
+    return value;
+  };
+  return { concurrency_cap: valueOf("concurrency_cap"), inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
 }
 function soleRecordOf(mirror, content, key) {
   const records = stateRecords(content, key);

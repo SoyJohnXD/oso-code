@@ -2,10 +2,997 @@
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
 import path10 from "node:path";
 
+// core/src/state/store.ts
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  accessSync,
+  appendFileSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+var LockTimeoutError = class extends Error {
+  sessionId;
+  constructor(sessionId) {
+    super(`could not acquire lock for session ${sessionId}`);
+    this.name = "LockTimeoutError";
+    this.sessionId = sessionId;
+  }
+};
+var JournalAppendError = class extends Error {
+  journalFile;
+  constructor(journalFile, options) {
+    super(`cannot append the milestone to ${journalFile}`, options);
+    this.name = "JournalAppendError";
+    this.journalFile = journalFile;
+  }
+};
+var StateFileUnreadableError = class extends Error {
+  stateFile;
+  constructor(stateFile, cause) {
+    super(`cannot read state at ${stateFile}: ${cause}`);
+    this.name = "StateFileUnreadableError";
+    this.stateFile = stateFile;
+  }
+};
+var GatesOwnedElsewhereError = class extends Error {
+  constructor(owner) {
+    super(
+      `the gates are owned by session ${owner} \u2014 that session releases them with \`oso-state --session ${owner} close\`, or \`oso-state --session <id> clear\` resets them if it is gone`
+    );
+    this.name = "GatesOwnedElsewhereError";
+  }
+};
+var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
+var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
+var TOKEN_MAX_LENGTH = 128;
+var LOCK_STALE_SECONDS = 30;
+var LOCK_MAX_TRIES = 200;
+var LOCK_RETRY_MS = 50;
+var EVENTS_SCHEMA_VERSION = 2;
+var COMMAND_HEAD_BYTES = 120;
+function sha256Hex(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+function stateRootDirectory() {
+  const configured = process.env["OSO_STATE_DIR"];
+  if (configured !== void 0 && configured !== "") return configured;
+  return path.join(homeDirectory(), ".local", "state", "oso-code");
+}
+function repositoryIdentityFor(cwd) {
+  const directory = cwd.replace(/\r$/, "");
+  return gitCommonDirectory(directory) || directory;
+}
+function stateFileFor(cwd) {
+  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+}
+function repositoryIdFor(stateFile) {
+  return path.basename(stateFile, ".state");
+}
+function journalFileFor(cwd) {
+  const stateFile = stateFileFor(cwd);
+  const autoChange = readValue(stateFile, "auto_change") ?? "";
+  const change = CHANGE_SLUG_PATTERN.test(autoChange) ? autoChange : "run";
+  return path.join(runsDirectoryOf(stateFile), `${change}.log`);
+}
+function runsRootDirectory() {
+  return path.join(stateRootDirectory(), "runs");
+}
+function runsDirectoryOf(stateFile) {
+  return path.join(runsRootDirectory(), repositoryIdFor(stateFile));
+}
+function sessionRunDirectoryOf(repository, sessionId) {
+  return path.join(runsRootDirectory(), repository, sessionId);
+}
+function inFlightRegistryOf(stateFile, sessionId) {
+  return sessionRunEntryOf(stateFile, sessionId, "in-flight");
+}
+function watchPidFileOf(stateFile, sessionId) {
+  return sessionRunEntryOf(stateFile, sessionId, "watch.pid");
+}
+function sessionRunEntryOf(stateFile, sessionId, entry) {
+  return path.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
+}
+function denyPatternsFileFor(stateFile) {
+  return path.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
+}
+function profileFileFor(stateFile) {
+  return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
+}
+var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
+function isNameToken(value) {
+  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
+}
+function isModelToken(value) {
+  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && MODEL_TOKEN_PATTERN.test(value);
+}
+function stateRecords(content, key) {
+  const prefix = `${key}=`;
+  return content.split("\n").filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length));
+}
+function stateValue(content, key) {
+  return stateRecords(content, key).join("\n");
+}
+function recordedStateValue(content, key) {
+  const value = stateValue(content, key);
+  return value === "" ? null : value;
+}
+function holdsMode(content) {
+  return stateRecords(content, "mode").length > 0;
+}
+function foreignOwner(content, sessionId) {
+  const owner = stateValue(content, "session");
+  return owner === "" || owner === sessionId ? void 0 : owner;
+}
+function foreignGateOwner(stateFile, sessionId) {
+  const read = readStateFile(stateFile);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
+  if (read.kind === "absent" || !holdsMode(read.content)) return void 0;
+  return foreignOwner(read.content, sessionId);
+}
+function refuseGateWritesByAForeignSession(stateFile, sessionId) {
+  const owner = foreignGateOwner(stateFile, sessionId);
+  if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
+}
+function readValue(stateFile, key) {
+  const content = readFileIfPresent(stateFile, "skip");
+  if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
+  return stateValue(content, key);
+}
+function readStateFile(stateFile) {
+  try {
+    if (!statSync(stateFile).isFile()) return { kind: "unreadable", cause: `not a regular file: ${stateFile}` };
+    return { kind: "ok", content: readFileSync(stateFile, "utf8") };
+  } catch (error) {
+    if (isErrnoException(error) && error.code === "ENOENT") return { kind: "absent" };
+    return { kind: "unreadable", cause: causeOf(error) };
+  }
+}
+function readFileIfPresent(file, whenUnreadable = "throw") {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "ok" ? read.content : void 0;
+}
+function jsonObjectOf(text) {
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function writeStatePairs(stateFile, pairs, ownerSession, removedKeys = []) {
+  const directory = path.dirname(stateFile);
+  const read = readStateFile(stateFile);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
+  const existing = read.kind === "ok" ? read.content : "";
+  const staleKeys = pairsRewriteGreen(pairs) ? [...removedKeys, "green_slice"] : removedKeys;
+  let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
+  for (const pair of [...pairs, `session=${ownerSession}`]) {
+    const [key, value] = splitPair(pair);
+    lines = lines.filter((line) => line.key !== key);
+    lines.push({ key, value });
+  }
+  const content = serializeStateLines(lines);
+  renameSync(createTempFile(directory, content), stateFile);
+  return content;
+}
+function pairsRewriteGreen(pairs) {
+  const keys = pairs.map((pair) => splitPair(pair)[0]);
+  return keys.includes("verify_green") && !keys.includes("green_slice");
+}
+function logSet(sessionId, pairs) {
+  logEvent({ event: `set:${pairs.join(" ")}`, session: sessionId });
+}
+function clearStateFile(stateFile) {
+  rmSync(stateFile, { force: true });
+}
+function removeStateKeys(stateFile, content, keys) {
+  const kept = parseStateLines(content).filter((line) => !keys.includes(line.key));
+  if (kept.every((line) => line.key === "session")) {
+    clearStateFile(stateFile);
+    return;
+  }
+  renameSync(createTempFile(path.dirname(stateFile), serializeStateLines(kept)), stateFile);
+}
+function isSymlink(target) {
+  const stats = lstatOrUndefined(target);
+  return stats !== void 0 && stats.isSymbolicLink();
+}
+function isDirectory(target) {
+  const stats = statOrUndefined(target);
+  return stats !== void 0 && stats.isDirectory();
+}
+function entriesOfDirectory(directory) {
+  try {
+    return readdirSync(directory).sort();
+  } catch (error) {
+    if (isErrnoException(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) return [];
+    throw error;
+  }
+}
+function isRegularNonSymlinkFile(target) {
+  const stats = lstatOrUndefined(target);
+  return stats !== void 0 && stats.isFile();
+}
+function isReadableRegularFile(target) {
+  if (!isRegularNonSymlinkFile(target)) return false;
+  try {
+    accessSync(target, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isPrivateRegularFile(target) {
+  if (process.platform === "win32") return isReadableRegularFile(target);
+  if (!isReadableRegularFile(target)) return false;
+  return (statSync(target).mode & 511) === 384;
+}
+function writeFileAtomically(directory, finalPath, content, tempPrefix) {
+  mkdirSync(directory, { recursive: true });
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const candidate = path.join(directory, `${tempPrefix}${randomBytes(3).toString("hex")}`);
+    try {
+      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
+    } catch (error) {
+      if (isErrnoException(error) && error.code === "EEXIST") continue;
+      throw error;
+    }
+    renameSync(candidate, finalPath);
+    return;
+  }
+  throw new Error(`could not create a temp file under ${directory}`);
+}
+function withLock(stateFile, sessionId, run) {
+  const release = acquireLock(stateFile, sessionId);
+  try {
+    return run();
+  } finally {
+    release();
+  }
+}
+function appendJournal(journalFile, text) {
+  try {
+    const line = `${isoTimestamp()} ${text}
+`;
+    withOwnerOnlyUmask(() => {
+      mkdirSync(path.dirname(journalFile), { recursive: true });
+      appendFileSync(journalFile, line);
+    });
+  } catch (error) {
+    throw new JournalAppendError(journalFile, { cause: error });
+  }
+}
+function eventsLogFile() {
+  return path.join(stateRootDirectory(), "events.jsonl");
+}
+function logEvent(entry) {
+  const line = serializeEvent(entry);
+  const eventsLog = eventsLogFile();
+  try {
+    mkdirSync(path.dirname(eventsLog), { recursive: true });
+    withOwnerOnlyUmask(() => appendFileSync(eventsLog, `${line}
+`));
+    return true;
+  } catch {
+    process.stderr.write(`${line}
+`);
+    return false;
+  }
+}
+function homeDirectoryFrom(platform, environment) {
+  if (platform === "win32") {
+    const profile = environment["USERPROFILE"] ?? homedir();
+    if (profile === "") throw new Error("USERPROFILE is not set");
+    return profile;
+  }
+  const home = environment["HOME"];
+  if (home === void 0 || home === "") throw new Error("HOME is not set");
+  return home;
+}
+function homeDirectory() {
+  return homeDirectoryFrom(process.platform, process.env);
+}
+function gitCommonDirectory(cwd) {
+  try {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    return output.replace(/\n+$/, "");
+  } catch {
+    return "";
+  }
+}
+function causeOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function parseStateLines(content) {
+  return content.split("\n").filter((line) => line !== "").map((line) => {
+    const [key, value] = splitPair(line);
+    return { key, value };
+  });
+}
+function serializeStateLines(lines) {
+  if (lines.length === 0) return "";
+  return `${lines.map((line) => `${line.key}=${line.value}`).join("\n")}
+`;
+}
+function splitPair(pair) {
+  const eq = pair.indexOf("=");
+  return eq === -1 ? [pair, ""] : [pair.slice(0, eq), pair.slice(eq + 1)];
+}
+function createTempFile(directory, content) {
+  mkdirSync(directory, { recursive: true });
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const candidate = path.join(directory, `.tmp.${randomBytes(4).toString("hex")}`);
+    try {
+      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
+      return candidate;
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
+    }
+  }
+  throw new Error(`could not create a temp file under ${directory}`);
+}
+function acquireLock(stateFile, sessionId) {
+  const lockDir = `${stateFile}.lock`;
+  let tries = 0;
+  let reclaimed = false;
+  for (; ; ) {
+    try {
+      mkdirSync(lockDir);
+      return () => rmSync(lockDir, { recursive: true, force: true });
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
+    }
+    if (!reclaimed && lockIsStale(lockDir)) {
+      rmSync(lockDir, { recursive: true, force: true });
+      reclaimed = true;
+      continue;
+    }
+    tries += 1;
+    if (tries > LOCK_MAX_TRIES) throw new LockTimeoutError(sessionId);
+    sleepSync(LOCK_RETRY_MS);
+  }
+}
+function lockIsStale(lockDir) {
+  const stats = statSync(lockDir, { throwIfNoEntry: false });
+  if (stats === void 0) return false;
+  const heldForSeconds = (Date.now() - stats.mtimeMs) / 1e3;
+  return heldForSeconds >= LOCK_STALE_SECONDS;
+}
+function sleepSync(milliseconds) {
+  const signal = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(signal, 0, 0, milliseconds);
+}
+function withOwnerOnlyUmask(run) {
+  const previous = process.umask(63);
+  try {
+    return run();
+  } finally {
+    process.umask(previous);
+  }
+}
+function isoTimestamp() {
+  return (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+function lstatOrUndefined(target) {
+  try {
+    return lstatSync(target);
+  } catch {
+    return void 0;
+  }
+}
+function statOrUndefined(target) {
+  try {
+    return statSync(target);
+  } catch {
+    return void 0;
+  }
+}
+function serializeEvent(entry) {
+  const client = path.basename(process.env["CLAUDE_CODE_EXECPATH"] ?? "");
+  const fields = [
+    `"ts":"${jsonEscape(isoTimestamp())}"`,
+    `"event":"${jsonEscape(entry.event)}"`,
+    `"command":"${jsonEscape(commandHead(entry.command ?? ""))}"`,
+    `"session":"${jsonEscape(entry.session)}"`,
+    `"client":"${jsonEscape(client)}"`,
+    `"schema":${EVENTS_SCHEMA_VERSION}`
+  ];
+  if (entry.gate !== void 0 && entry.gate !== "") fields.push(`"gate":"${jsonEscape(entry.gate)}"`);
+  if (entry.hookEvent !== void 0 && entry.hookEvent !== "") fields.push(`"hook_event":"${jsonEscape(entry.hookEvent)}"`);
+  return `{${fields.join(",")}}`;
+}
+function jsonEscape(value) {
+  let out = "";
+  for (const character of value) {
+    out += escapedJsonCharacter(character);
+  }
+  return out;
+}
+function escapedJsonCharacter(character) {
+  switch (character) {
+    case "\\":
+      return "\\\\";
+    case '"':
+      return '\\"';
+    case "\n":
+      return "\\n";
+    case "	":
+      return "\\t";
+    case "\r":
+      return "\\r";
+    case "\b":
+      return "\\b";
+    case "\f":
+      return "\\f";
+    default: {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint >= 1 && codePoint <= 31 ? `\\u${codePoint.toString(16).padStart(4, "0")}` : character;
+    }
+  }
+}
+function commandHead(command) {
+  const buffer = Buffer.from(command, "utf8");
+  if (buffer.length <= COMMAND_HEAD_BYTES) return command;
+  const boundaryByte = buffer[COMMAND_HEAD_BYTES];
+  let end = COMMAND_HEAD_BYTES;
+  if (boundaryByte !== void 0 && (boundaryByte & 192) === 128) {
+    while (end > 0 && ((buffer[end - 1] ?? 0) & 192) === 128) end -= 1;
+    if (end > 0) end -= 1;
+  }
+  return buffer.subarray(0, end).toString("utf8");
+}
+function isErrnoException(error) {
+  return error instanceof Error && "code" in error;
+}
+
+// core/src/verdict/launch.ts
+import path4 from "node:path";
+
+// core/src/verdict/grammar.ts
+var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
+var VERDICT_SHAPES = ["valid", "malformed"];
+var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
+var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
+function isSliceId(value) {
+  return SLICE_ID.test(value);
+}
+var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
+
+// core/src/verdict/record.ts
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
+import path2 from "node:path";
+var VERIFIER_ROLE = "verifier";
+var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
+var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
+var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
+var RISK_HIGH_DISCARDED = "risk-high";
+var BATCH_BLOCKED = "batch-blocked";
+var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var RECHECK_PASS = "recheck-pass";
+function verdictsFileFor(stateFile) {
+  return path2.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
+}
+function appendMarker(verdictsFile, marker) {
+  return appendJsonLine(verdictsFile, marker.session, () => ({
+    kind: marker.kind,
+    slice: marker.slice,
+    session: marker.session,
+    change: marker.change,
+    time: isoTimestamp(),
+    ...marker.wave === void 0 ? {} : { wave: marker.wave }
+  }));
+}
+function newlyArmedSliceOf(preWriteSlice, written) {
+  const slice = written.get("active_slice");
+  if (slice === void 0 || slice === "none" || slice === preWriteSlice) return void 0;
+  return written.get("verify_green") === "false" ? slice : void 0;
+}
+function readVerdicts(verdictsFile) {
+  const lines = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "");
+  const entries = lines.flatMap((line) => {
+    const entry = logEntryOf(line);
+    return entry === void 0 ? [] : [entry];
+  });
+  return { entries, skippedLines: lines.length - entries.length };
+}
+function verifierRecordsSinceArm(entries, slice) {
+  return newestArmingOf(entries, slice).filter(isVerifierRecord);
+}
+function newestArmingOf(entries, slice) {
+  if (slice === null) return [];
+  return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
+}
+function isMarkerOf(kind, entry) {
+  return "kind" in entry && entry.kind === kind;
+}
+function isRecheckPass(entry) {
+  return "kind" in entry && entry.kind === RECHECK_PASS;
+}
+function isVerifierRecord(entry) {
+  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
+}
+function armingsOf(entries) {
+  const everyArming = [];
+  const armMarkers = [];
+  const newestArmingOfSlice = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    if (isMarkerOf("arm", entry)) {
+      const arming = [];
+      everyArming.push(arming);
+      armMarkers.push(entry);
+      newestArmingOfSlice.set(entry.slice, arming);
+      continue;
+    }
+    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
+  }
+  return { everyArming, armMarkers, newestArmingOfSlice };
+}
+function appendJsonLine(jsonlFile, session, lineOf) {
+  try {
+    const line = `${JSON.stringify(lineOf())}
+`;
+    withOwnerOnlyUmask(() => {
+      mkdirSync2(path2.dirname(jsonlFile), { recursive: true });
+      appendFileSync2(jsonlFile, line);
+    });
+    return true;
+  } catch (error) {
+    logEvent({ event: TELEMETRY_WRITE_FAILED, session, command: causeOf(error) });
+    return false;
+  }
+}
+function logEntryOf(line) {
+  const parsed = jsonObjectOf(line);
+  if (parsed === void 0) return void 0;
+  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
+  if ("kind" in parsed) return markerOf(parsed);
+  return verdictRecordOf(parsed);
+}
+function markerOf(fields) {
+  const { slice, session, change, time, wave } = fields;
+  const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
+  if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (wave !== void 0 && !isText(wave)) return void 0;
+  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
+}
+function recheckPassOf(fields) {
+  const { slice, session, change, verdict_attempt, time } = fields;
+  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (typeof verdict_attempt !== "number") return void 0;
+  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
+}
+function verdictRecordOf(fields) {
+  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
+  const { findings, bar_rechecks } = fields;
+  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
+  if (!isHostName(host) || typeof attempt !== "number") return void 0;
+  if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
+  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
+  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
+  if (recorded === void 0 || shape === void 0) return void 0;
+  if (batch !== void 0 && typeof batch !== "number") return void 0;
+  if (findings !== void 0 && !isFindingList(findings)) return void 0;
+  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
+  return {
+    time,
+    host,
+    session,
+    change,
+    slice,
+    attempt,
+    role,
+    model,
+    verdict: recorded,
+    verdict_shape: shape,
+    escalated,
+    ...batch === void 0 ? {} : { batch },
+    ...findings === void 0 ? {} : { findings },
+    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
+  };
+}
+function isFindingList(value) {
+  return Array.isArray(value) && value.every(isFinding);
+}
+function isFinding(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { finding, recheck } = value;
+  return isText(finding) && (recheck === void 0 || isCommand(recheck));
+}
+function isCommand(value) {
+  return isText(value) && value.trim() !== "";
+}
+var HOST_NAMES = { claude: true, opencode: true };
+function isHostName(value) {
+  return isText(value) && Object.hasOwn(HOST_NAMES, value);
+}
+function isText(value) {
+  return typeof value === "string";
+}
+function isTextOrNull(value) {
+  return value === null || typeof value === "string";
+}
+
+// core/src/verdict/wave.ts
+import path3 from "node:path";
+var SLICE_RISKS = ["low", "high"];
+var MEMBER_PLACES = ["main", "worktree"];
+var CONCURRENCY_CAPS = [1, 2, 3, 4];
+var KNOB_SWITCHES = ["on", "off"];
+var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
+var KNOB_VOCABULARIES = {
+  concurrency_cap: CONCURRENCY_CAPS,
+  inline_high: KNOB_SWITCHES,
+  continue_fixes: KNOB_SWITCHES
+};
+var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" };
+function knobRecord(knob) {
+  return `knobs.${knob}`;
+}
+function waveWidthRefusal(width, knobs) {
+  if (width <= knobs.concurrency_cap) return void 0;
+  const cap = knobs.concurrency_cap;
+  return `a wave of ${width} slices is wider than the concurrency cap of ${cap} the model profile sets as ${knobRecord("concurrency_cap")}`;
+}
+var BATCH_MAX_SLICES = 3;
+function isBatchSize(sliceCount) {
+  return sliceCount >= 2;
+}
+function wavesFileFor(stateFile) {
+  return path3.join(runsDirectoryOf(stateFile), "waves.jsonl");
+}
+function appendWave(wavesFile, wave) {
+  return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", generated: [], knobs: null, ...wave, time: isoTimestamp() }));
+}
+function appendPlannedFilesWidening(wavesFile, widening) {
+  return appendJsonLine(wavesFile, widening.session, () => ({ kind: "files", ...widening, time: isoTimestamp() }));
+}
+function appendLaunchToken(wavesFile, token) {
+  return appendJsonLine(wavesFile, token.session, () => ({ kind: "token", ...token, time: isoTimestamp() }));
+}
+function readWaveLog(wavesFile) {
+  const entries = (readFileIfPresent(wavesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
+    const entry = jsonObjectOf(line);
+    return entry === void 0 ? [] : [entry];
+  });
+  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
+}
+function wavesWidenedIn(entries) {
+  return entries.reduce((waves, entry) => {
+    const wave = waveOf(entry);
+    if (wave !== void 0) return [...waves, wave];
+    const widening = wideningOf(entry);
+    if (widening === void 0) return waves;
+    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
+    return waves.map((record) => record === widened ? widenedWave(record, widening.slice, widening.files) : record);
+  }, []);
+}
+function widenedWave(wave, slice, files) {
+  return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? withPlannedFiles(member, files) : member) };
+}
+function withPlannedFiles(member, files) {
+  return { ...member, files: [.../* @__PURE__ */ new Set([...member.files, ...files])] };
+}
+function plannedFilesWideningRefusal(wave, slice, files) {
+  const member = wave.slices.find((candidate) => candidate.slice === slice);
+  if (member === void 0) return `slice ${slice} is not in ${wave.wave}`;
+  if (member.place !== "main") return `slice ${slice} is placed in a worktree, and only a main member's planned files are widened`;
+  return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated);
+}
+function newestWaveNamed(log, wave) {
+  return log.waves.filter((record) => record.wave === wave).at(-1);
+}
+function newestWave(log) {
+  return log.waves.at(-1);
+}
+function placementRefusal(members, generated) {
+  const mainMembers = members.filter((member) => member.place === "main");
+  for (const { slice, files } of mainMembers) {
+    const manifest = files.find((file) => WORKTREE_ONLY_FILES.includes(path3.posix.basename(file)));
+    if (manifest !== void 0) return `slice ${slice} is placed main and plans ${manifest}, which only a worktree member may touch`;
+  }
+  const sources = mainMembers.map(({ slice, files }) => ({ slice, files: files.filter((file) => !isGeneratedOutput(file, generated)) }));
+  for (const [index, first] of sources.entries()) {
+    for (const second of sources.slice(index + 1)) {
+      const shared = first.files.find((file) => second.files.includes(file));
+      if (shared !== void 0) return `slices ${first.slice} and ${second.slice} are both placed main and both plan ${shared}`;
+    }
+  }
+  return void 0;
+}
+var WORKTREE_ONLY_FILES = [
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb"
+];
+function isGeneratedOutput(file, generated) {
+  return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
+}
+function wildcardPatternOf(pathspec) {
+  const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
+  return new RegExp(`^${source}$`);
+}
+var WILDCARDS = { "*": ".*", "?": "." };
+function launchTokenRefusal(log, wave, token, slices) {
+  if (slices.length === 0) return "a token lists at least one slice";
+  if (log.tokens.some((registered) => registered.wave === wave.wave && registered.token === token)) {
+    return `token ${token} is already registered`;
+  }
+  const repeated = slices.find((slice, index) => slices.indexOf(slice) !== index);
+  if (repeated !== void 0) return `slice ${repeated} is listed twice`;
+  const unknown = slices.find((slice) => !wave.slices.some((member) => member.slice === slice));
+  if (unknown !== void 0) return `slice ${unknown} is not in ${wave.wave}`;
+  if (slices.length === 1) return void 0;
+  if (slices.length > BATCH_MAX_SLICES) return `a batch holds at most ${BATCH_MAX_SLICES} slices, not ${slices.length}`;
+  const high = wave.slices.find((member) => member.risk === "high" && slices.includes(member.slice));
+  return high === void 0 ? void 0 : `slice ${high.slice} is high risk and is verified solo`;
+}
+function waveOf(fields) {
+  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
+  if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  if (!isNullableText(start) || !isNullableText(branch)) return void 0;
+  if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return void 0;
+  const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time } : void 0;
+}
+function isRecordedKnobs(knobs) {
+  if (knobs === null) return true;
+  if (typeof knobs !== "object") return false;
+  const recorded = knobs;
+  return KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob]));
+}
+function isTextList(value) {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+function wideningOf(fields) {
+  const { kind, wave, slice, files, session, time } = fields;
+  if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return void 0;
+  if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return void 0;
+  return { kind, wave, slice, files, session, time };
+}
+function isNullableText(value) {
+  return value === void 0 || value === null || typeof value === "string";
+}
+function recordedWaveSliceOf(member) {
+  if (typeof member !== "object" || member === null) return void 0;
+  const { slice, risk, place = "worktree", files = [] } = member;
+  const knownRisk = SLICE_RISKS.find((value) => value === risk);
+  const knownPlace = MEMBER_PLACES.find((value) => value === place);
+  if (typeof slice !== "string" || knownRisk === void 0 || knownPlace === void 0) return void 0;
+  if (!isTextList(files)) return void 0;
+  return { slice, risk: knownRisk, place: knownPlace, files };
+}
+function tokenOf(fields) {
+  const { kind, wave, token, slices, session, time } = fields;
+  if (kind !== "token" || typeof wave !== "string" || typeof token !== "string") return void 0;
+  if (typeof session !== "string" || typeof time !== "string") return void 0;
+  if (!Array.isArray(slices) || !slices.every((slice) => typeof slice === "string")) return void 0;
+  return { kind, wave, token, slices, session, time };
+}
+
+// core/src/verdict/launch.ts
+var LAUNCH_RISKS = ["low", "high", "none"];
+var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
+var LAUNCH_ROUTES = ["inline", "fresh", "continued"];
+var DEFAULT_LAUNCH_ROUTE = "fresh";
+var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
+function launchesFileFor(stateFile) {
+  return path4.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+function launchPathOf(route, child) {
+  const knownRoute = LAUNCH_ROUTES.find((value) => value === route);
+  if (knownRoute === void 0 || child !== void 0 && !isSliceId(child)) return void 0;
+  if (knownRoute === "continued") return child === void 0 ? void 0 : { route: knownRoute, child };
+  return { route: knownRoute, child: child ?? null };
+}
+function launchKnobRefusal(launch, knobs) {
+  if (launch.route === "inline" && launch.risk === "high" && knobs.inline_high === "off") {
+    return `${knobRecord("inline_high")}=off in the model profile sends every high-risk slice to an applier \u2014 launch ${launch.slice} fresh`;
+  }
+  if (launch.route === "continued" && knobs.continue_fixes === "off") {
+    const fresh = `launch ${launch.slice} fresh rather than continuing ${launch.child}`;
+    return `${knobRecord("continue_fixes")}=off in the model profile makes every fix round a fresh launch \u2014 ${fresh}`;
+  }
+  return void 0;
+}
+function appendLaunch(launchesFile, launch) {
+  return appendJsonLine(launchesFile, launch.session ?? "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
+}
+function appendApplierDone(launchesFile, done) {
+  return appendJsonLine(launchesFile, done.session ?? "", () => ({
+    kind: "applier-done",
+    ...done,
+    time: isoTimestamp()
+  }));
+}
+function readLaunchLog(launchesFile) {
+  return (readFileIfPresent(launchesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
+    const fields = jsonObjectOf(line);
+    const entry = fields === void 0 ? void 0 : launchOf(fields) ?? applierDoneOf(fields);
+    return entry === void 0 ? [] : [entry];
+  });
+}
+function launchOf(fields) {
+  const { kind, slice, model, effort, risk, change, session, route, child, time } = fields;
+  if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
+  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
+  const launchPath = launchPathOf(
+    typeof route === "string" ? route : DEFAULT_LAUNCH_ROUTE,
+    typeof child === "string" ? child : void 0
+  );
+  if (knownEffort === void 0 || knownRisk === void 0 || launchPath === void 0) return void 0;
+  const recordedSession = typeof session === "string" ? session : null;
+  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: recordedSession, ...launchPath, time };
+}
+function applierDoneOf(fields) {
+  const { kind, slice, child, outcome, change, session, time } = fields;
+  if (kind !== "applier-done" || typeof slice !== "string" || typeof child !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
+  if (knownOutcome === void 0) return void 0;
+  return { kind, slice, child, outcome: knownOutcome, change, session: typeof session === "string" ? session : null, time };
+}
+
+// core/src/prose/routes.ts
+var VERIFIER_AGENT = "oso-verifier";
+var APPLIER_AGENT_BY_TIER = {
+  light: "oso-applier-light",
+  default: "oso-applier",
+  strong: "oso-applier-strong"
+};
+var APPLIER_ROLE = {
+  id: APPLIER_AGENT_BY_TIER.default,
+  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+};
+var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
+  id: APPLIER_AGENT_BY_TIER[tier],
+  sharesBodyOf: APPLIER_ROLE.id,
+  claude: null,
+  opencode: { ...APPLIER_ROLE.opencode, description: `The ${APPLIER_ROLE.id} on the ${tier} tier's model; not for direct use.` }
+}));
+var AGENT_ROLES = [
+  APPLIER_ROLE,
+  ...APPLIER_TIER_VARIANTS,
+  {
+    id: VERIFIER_AGENT,
+    claude: { description: "Independently verifies one implemented slice \u2014 or one merged wave at its integration gate \u2014 against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /plan and /debug orchestrators after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-debt-sweep",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
+  },
+  {
+    id: "oso-doubt-pass",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the doubt-pass skill: attacks a candidate ledger using only intent, surface map, and bare decisions, and never edits.", denies: ["glob", "grep", "edit", "shell", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-security-reviewer",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the security-pass skill: reviews the supplied change surface as a judge and never edits, commits, or asks back.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-triage",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the triage skill: establishes read-only attribution for one red plan-wave check and never diagnoses or fixes beyond it.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  }
+];
+
+// core/src/install/opencode-config.ts
+var EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH = [
+  { pattern: "*", verdict: "allow" },
+  { pattern: ".config/opencode/**", verdict: "deny" },
+  { pattern: "**/.config/opencode/**", verdict: "deny" },
+  { pattern: ".opencode/**", verdict: "deny" },
+  { pattern: "**/.opencode/**", verdict: "deny" },
+  { pattern: ".git/**", verdict: "deny" },
+  { pattern: "**/.git/**", verdict: "deny" },
+  { pattern: ".local/state/oso-code/**", verdict: "deny" },
+  { pattern: "**/.local/state/oso-code/**", verdict: "deny" }
+];
+var EDIT_CONTROL_BOUNDING_A_REACH = `edit denied on ${EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH.filter(
+  (rule) => rule.verdict === "deny"
+).map((rule) => rule.pattern).join(" ")}`;
+var PATH_SEPARATOR = "/";
+var SURFACE_AT_ANY_DEPTH_PREFIX = "**/";
+var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
+var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
+  applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
+  verifier: [VERIFIER_AGENT],
+  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"]
+};
+var OPENCODE_AGENTS_THE_PROFILE_DRIVES = Object.values(OPENCODE_AGENTS_PER_PROFILE_ROLE).flat();
+var SURFACES_THE_EDIT_CONTROL_DENIES = [
+  ...new Set(
+    EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH.filter((rule) => rule.verdict === "deny").map(
+      (rule) => literalHeadOf(withoutAnyDepthPrefix(rule.pattern))
+    )
+  )
+];
+function withoutAnyDepthPrefix(named) {
+  return named.startsWith(SURFACE_AT_ANY_DEPTH_PREFIX) ? named.slice(SURFACE_AT_ANY_DEPTH_PREFIX.length) : named;
+}
+function literalHeadOf(pattern) {
+  const wildcard = pattern.indexOf("*");
+  const head = wildcard === -1 ? pattern : pattern.slice(0, wildcard);
+  return head.endsWith(PATH_SEPARATOR) ? head.slice(0, -PATH_SEPARATOR.length) : head;
+}
+
+// core/src/install/profile.ts
+var EFFORTS = LAUNCH_EFFORTS.filter((effort) => effort !== "default");
+var ProfileMirrorRefusedError = class extends Error {
+  constructor(mirror, reason) {
+    super(`the profile mirror at ${mirror} is refused: ${reason}`);
+    this.name = "ProfileMirrorRefusedError";
+  }
+};
+function readProfileKnobs(stateFile) {
+  const file = profileFileFor(stateFile);
+  const content = mirrorContentAt(file);
+  return content === void 0 ? DEFAULT_KNOBS : knobsOfMirror(file, content);
+}
+function mirrorContentAt(file) {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "absent" ? void 0 : read.content;
+}
+function knobsOfMirror(mirror, content) {
+  return knobsOf(
+    (knob) => soleRecordOf(mirror, content, knobRecord(knob)),
+    (knob, word, reason) => new ProfileMirrorRefusedError(mirror, `${knobRecord(knob)}=${word} ${reason}`)
+  );
+}
+function knobsOf(wordOf, refused) {
+  const valueOf = (knob) => {
+    const word = wordOf(knob);
+    if (word === void 0) return DEFAULT_KNOBS[knob];
+    const vocabulary = KNOB_VOCABULARIES[knob];
+    const value = vocabulary.find((candidate) => String(candidate) === word);
+    if (value === void 0) throw refused(knob, word, `names no value \u2014 the values are ${vocabulary.join(", ")}`);
+    return value;
+  };
+  return { concurrency_cap: valueOf("concurrency_cap"), inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
+}
+function soleRecordOf(mirror, content, key) {
+  const records = stateRecords(content, key);
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  return records[0];
+}
+function soleRecordRefusal(mirror, key, records) {
+  const found = records === 0 ? `${key} names no record` : `${key} names ${records} records`;
+  return new ProfileMirrorRefusedError(mirror, `${found} \u2014 exactly one ${key}= record would have passed`);
+}
+var NAMES_NO_EFFORT = `names no effort \u2014 the efforts are ${EFFORTS.join(", ")}`;
+
 // core/src/scan/changed-lines.ts
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import path from "node:path";
+import { lstatSync as lstatSync2, readFileSync as readFileSync2, realpathSync as realpathSync2 } from "node:fs";
+import path5 from "node:path";
 var ScanFailure = class extends Error {
 };
 var MAX_GIT_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -52,27 +1039,27 @@ function readTree(repositoryRoot, paths) {
 function worktreeTextOf(repositoryRoot, file) {
   try {
     const target = confinedRegularFile(repositoryRoot, file);
-    const content = readFileSync(target);
+    const content = readFileSync2(target);
     if (content.includes(NUL_BYTE)) return { kind: "unreadable", failure: { file, cause: "binary content contains NUL byte" } };
     return { kind: "read", text: content.toString("utf8") };
   } catch (error) {
-    return { kind: "unreadable", failure: { file, cause: causeOf(error) } };
+    return { kind: "unreadable", failure: { file, cause: causeOf2(error) } };
   }
 }
 function confinedRegularFile(repositoryRoot, file) {
-  const target = path.resolve(repositoryRoot, file);
-  const relative = path.relative(repositoryRoot, target);
-  if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+  const target = path5.resolve(repositoryRoot, file);
+  const relative = path5.relative(repositoryRoot, target);
+  if (relative === "" || relative === ".." || relative.startsWith(`..${path5.sep}`) || path5.isAbsolute(relative)) {
     throw new Error(`path escapes repository root: ${file}`);
   }
-  const segments = relative.split(path.sep);
+  const segments = relative.split(path5.sep);
   let current = repositoryRoot;
   for (const [index, segment] of segments.entries()) {
-    current = path.join(current, segment);
-    const stats = lstatSync(current);
-    if (stats.isSymbolicLink()) throw new Error(`path uses a symbolic link: ${path.relative(repositoryRoot, current)}`);
+    current = path5.join(current, segment);
+    const stats = lstatSync2(current);
+    if (stats.isSymbolicLink()) throw new Error(`path uses a symbolic link: ${path5.relative(repositoryRoot, current)}`);
     if (index < segments.length - 1 && !stats.isDirectory()) {
-      throw new Error(`path ancestor is not a directory: ${path.relative(repositoryRoot, current)}`);
+      throw new Error(`path ancestor is not a directory: ${path5.relative(repositoryRoot, current)}`);
     }
     if (index === segments.length - 1 && !stats.isFile()) throw new Error(`path is not a regular file: ${file}`);
   }
@@ -81,9 +1068,9 @@ function confinedRegularFile(repositoryRoot, file) {
 function repositoryRootOf(cwd) {
   const root = gitOutput(cwd, ["rev-parse", "--show-toplevel"]).trim();
   try {
-    return realpathSync(root);
+    return realpathSync2(root);
   } catch (error) {
-    throw new ScanFailure(`repository root ${root} could not be read: ${causeOf(error)}`);
+    throw new ScanFailure(`repository root ${root} could not be read: ${causeOf2(error)}`);
   }
 }
 function resolveTree(cwd, ref) {
@@ -216,7 +1203,7 @@ function diffTargetPath(rawTarget) {
   }
   return rawTarget.slice(DIFF_TARGET_PATH_PREFIX.length);
 }
-function causeOf(error) {
+function causeOf2(error) {
   if (error instanceof Error) {
     const code = "code" in error && typeof error.code === "string" ? `${error.code}: ` : "";
     return `${code}${error.message}`;
@@ -225,7 +1212,7 @@ function causeOf(error) {
 }
 
 // core/src/scan/languages.ts
-import path2 from "node:path";
+import path6 from "node:path";
 var LANGUAGE_BY_EXTENSION = {
   ".ts": "typescript",
   ".mts": "typescript",
@@ -241,7 +1228,7 @@ var LANGUAGE_BY_EXTENSION = {
 var COMMENT_SCAN_LANGUAGES = [...new Set(Object.values(LANGUAGE_BY_EXTENSION))];
 var REFERENCE_COUNT_LANGUAGES = ["typescript", "javascript"];
 function languageOf(file) {
-  return LANGUAGE_BY_EXTENSION[path2.posix.extname(file)];
+  return LANGUAGE_BY_EXTENSION[path6.posix.extname(file)];
 }
 function partitionByLanguage(files, accepted) {
   const read = [];
@@ -915,684 +1902,6 @@ function asJsLiteral(character) {
   return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
 }
 
-// core/src/verdict/grammar.ts
-var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
-var VERDICT_SHAPES = ["valid", "malformed"];
-var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
-var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
-function isSliceId(value) {
-  return SLICE_ID.test(value);
-}
-var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
-
-// core/src/verdict/launch.ts
-import path5 from "node:path";
-
-// core/src/state/store.ts
-import { execFileSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import {
-  accessSync,
-  appendFileSync,
-  constants,
-  lstatSync as lstatSync2,
-  mkdirSync,
-  readdirSync,
-  readFileSync as readFileSync2,
-  realpathSync as realpathSync2,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from "node:fs";
-import { homedir } from "node:os";
-import path3 from "node:path";
-var LockTimeoutError = class extends Error {
-  sessionId;
-  constructor(sessionId) {
-    super(`could not acquire lock for session ${sessionId}`);
-    this.name = "LockTimeoutError";
-    this.sessionId = sessionId;
-  }
-};
-var JournalAppendError = class extends Error {
-  journalFile;
-  constructor(journalFile, options) {
-    super(`cannot append the milestone to ${journalFile}`, options);
-    this.name = "JournalAppendError";
-    this.journalFile = journalFile;
-  }
-};
-var StateFileUnreadableError = class extends Error {
-  stateFile;
-  constructor(stateFile, cause) {
-    super(`cannot read state at ${stateFile}: ${cause}`);
-    this.name = "StateFileUnreadableError";
-    this.stateFile = stateFile;
-  }
-};
-var GatesOwnedElsewhereError = class extends Error {
-  constructor(owner) {
-    super(
-      `the gates are owned by session ${owner} \u2014 that session releases them with \`oso-state --session ${owner} close\`, or \`oso-state --session <id> clear\` resets them if it is gone`
-    );
-    this.name = "GatesOwnedElsewhereError";
-  }
-};
-var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
-var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
-var TOKEN_MAX_LENGTH = 128;
-var LOCK_STALE_SECONDS = 30;
-var LOCK_MAX_TRIES = 200;
-var LOCK_RETRY_MS = 50;
-var EVENTS_SCHEMA_VERSION = 2;
-var COMMAND_HEAD_BYTES = 120;
-function sha256Hex(value) {
-  return createHash("sha256").update(value).digest("hex");
-}
-function stateRootDirectory() {
-  const configured = process.env["OSO_STATE_DIR"];
-  if (configured !== void 0 && configured !== "") return configured;
-  return path3.join(homeDirectory(), ".local", "state", "oso-code");
-}
-function repositoryIdentityFor(cwd) {
-  const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
-}
-function stateFileFor(cwd) {
-  return path3.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
-}
-function repositoryIdFor(stateFile) {
-  return path3.basename(stateFile, ".state");
-}
-function journalFileFor(cwd) {
-  const stateFile = stateFileFor(cwd);
-  const autoChange = readValue(stateFile, "auto_change") ?? "";
-  const change = CHANGE_SLUG_PATTERN.test(autoChange) ? autoChange : "run";
-  return path3.join(runsDirectoryOf(stateFile), `${change}.log`);
-}
-function runsRootDirectory() {
-  return path3.join(stateRootDirectory(), "runs");
-}
-function runsDirectoryOf(stateFile) {
-  return path3.join(runsRootDirectory(), repositoryIdFor(stateFile));
-}
-function sessionRunDirectoryOf(repository, sessionId) {
-  return path3.join(runsRootDirectory(), repository, sessionId);
-}
-function inFlightRegistryOf(stateFile, sessionId) {
-  return sessionRunEntryOf(stateFile, sessionId, "in-flight");
-}
-function watchPidFileOf(stateFile, sessionId) {
-  return sessionRunEntryOf(stateFile, sessionId, "watch.pid");
-}
-function sessionRunEntryOf(stateFile, sessionId, entry) {
-  return path3.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
-}
-function denyPatternsFileFor(stateFile) {
-  return path3.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
-}
-var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
-function isNameToken(value) {
-  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
-}
-function isModelToken(value) {
-  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && MODEL_TOKEN_PATTERN.test(value);
-}
-function stateRecords(content, key) {
-  const prefix = `${key}=`;
-  return content.split("\n").filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length));
-}
-function stateValue(content, key) {
-  return stateRecords(content, key).join("\n");
-}
-function recordedStateValue(content, key) {
-  const value = stateValue(content, key);
-  return value === "" ? null : value;
-}
-function holdsMode(content) {
-  return stateRecords(content, "mode").length > 0;
-}
-function foreignOwner(content, sessionId) {
-  const owner = stateValue(content, "session");
-  return owner === "" || owner === sessionId ? void 0 : owner;
-}
-function foreignGateOwner(stateFile, sessionId) {
-  const read = readStateFile(stateFile);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
-  if (read.kind === "absent" || !holdsMode(read.content)) return void 0;
-  return foreignOwner(read.content, sessionId);
-}
-function refuseGateWritesByAForeignSession(stateFile, sessionId) {
-  const owner = foreignGateOwner(stateFile, sessionId);
-  if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
-}
-function readValue(stateFile, key) {
-  const content = readFileIfPresent(stateFile, "skip");
-  if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
-  return stateValue(content, key);
-}
-function readStateFile(stateFile) {
-  try {
-    if (!statSync(stateFile).isFile()) return { kind: "unreadable", cause: `not a regular file: ${stateFile}` };
-    return { kind: "ok", content: readFileSync2(stateFile, "utf8") };
-  } catch (error) {
-    if (isErrnoException(error) && error.code === "ENOENT") return { kind: "absent" };
-    return { kind: "unreadable", cause: causeOf2(error) };
-  }
-}
-function readFileIfPresent(file, whenUnreadable = "throw") {
-  const read = readStateFile(file);
-  if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
-  return read.kind === "ok" ? read.content : void 0;
-}
-function jsonObjectOf(text) {
-  try {
-    const parsed = JSON.parse(text);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function writeStatePairs(stateFile, pairs, ownerSession, removedKeys = []) {
-  const directory = path3.dirname(stateFile);
-  const read = readStateFile(stateFile);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
-  const existing = read.kind === "ok" ? read.content : "";
-  const staleKeys = pairsRewriteGreen(pairs) ? [...removedKeys, "green_slice"] : removedKeys;
-  let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
-  for (const pair of [...pairs, `session=${ownerSession}`]) {
-    const [key, value] = splitPair(pair);
-    lines = lines.filter((line) => line.key !== key);
-    lines.push({ key, value });
-  }
-  const content = serializeStateLines(lines);
-  renameSync(createTempFile(directory, content), stateFile);
-  return content;
-}
-function pairsRewriteGreen(pairs) {
-  const keys = pairs.map((pair) => splitPair(pair)[0]);
-  return keys.includes("verify_green") && !keys.includes("green_slice");
-}
-function logSet(sessionId, pairs) {
-  logEvent({ event: `set:${pairs.join(" ")}`, session: sessionId });
-}
-function clearStateFile(stateFile) {
-  rmSync(stateFile, { force: true });
-}
-function removeStateKeys(stateFile, content, keys) {
-  const kept = parseStateLines(content).filter((line) => !keys.includes(line.key));
-  if (kept.every((line) => line.key === "session")) {
-    clearStateFile(stateFile);
-    return;
-  }
-  renameSync(createTempFile(path3.dirname(stateFile), serializeStateLines(kept)), stateFile);
-}
-function isSymlink(target) {
-  const stats = lstatOrUndefined(target);
-  return stats !== void 0 && stats.isSymbolicLink();
-}
-function isDirectory(target) {
-  const stats = statOrUndefined(target);
-  return stats !== void 0 && stats.isDirectory();
-}
-function entriesOfDirectory(directory) {
-  try {
-    return readdirSync(directory).sort();
-  } catch (error) {
-    if (isErrnoException(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) return [];
-    throw error;
-  }
-}
-function isRegularNonSymlinkFile(target) {
-  const stats = lstatOrUndefined(target);
-  return stats !== void 0 && stats.isFile();
-}
-function isReadableRegularFile(target) {
-  if (!isRegularNonSymlinkFile(target)) return false;
-  try {
-    accessSync(target, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function isPrivateRegularFile(target) {
-  if (process.platform === "win32") return isReadableRegularFile(target);
-  if (!isReadableRegularFile(target)) return false;
-  return (statSync(target).mode & 511) === 384;
-}
-function writeFileAtomically(directory, finalPath, content, tempPrefix) {
-  mkdirSync(directory, { recursive: true });
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const candidate = path3.join(directory, `${tempPrefix}${randomBytes(3).toString("hex")}`);
-    try {
-      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
-    } catch (error) {
-      if (isErrnoException(error) && error.code === "EEXIST") continue;
-      throw error;
-    }
-    renameSync(candidate, finalPath);
-    return;
-  }
-  throw new Error(`could not create a temp file under ${directory}`);
-}
-function withLock(stateFile, sessionId, run) {
-  const release = acquireLock(stateFile, sessionId);
-  try {
-    return run();
-  } finally {
-    release();
-  }
-}
-function appendJournal(journalFile, text) {
-  try {
-    const line = `${isoTimestamp()} ${text}
-`;
-    withOwnerOnlyUmask(() => {
-      mkdirSync(path3.dirname(journalFile), { recursive: true });
-      appendFileSync(journalFile, line);
-    });
-  } catch (error) {
-    throw new JournalAppendError(journalFile, { cause: error });
-  }
-}
-function eventsLogFile() {
-  return path3.join(stateRootDirectory(), "events.jsonl");
-}
-function logEvent(entry) {
-  const line = serializeEvent(entry);
-  const eventsLog = eventsLogFile();
-  try {
-    mkdirSync(path3.dirname(eventsLog), { recursive: true });
-    withOwnerOnlyUmask(() => appendFileSync(eventsLog, `${line}
-`));
-    return true;
-  } catch {
-    process.stderr.write(`${line}
-`);
-    return false;
-  }
-}
-function homeDirectoryFrom(platform, environment) {
-  if (platform === "win32") {
-    const profile = environment["USERPROFILE"] ?? homedir();
-    if (profile === "") throw new Error("USERPROFILE is not set");
-    return profile;
-  }
-  const home = environment["HOME"];
-  if (home === void 0 || home === "") throw new Error("HOME is not set");
-  return home;
-}
-function homeDirectory() {
-  return homeDirectoryFrom(process.platform, process.env);
-}
-function gitCommonDirectory(cwd) {
-  try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    });
-    return output.replace(/\n+$/, "");
-  } catch {
-    return "";
-  }
-}
-function causeOf2(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-function parseStateLines(content) {
-  return content.split("\n").filter((line) => line !== "").map((line) => {
-    const [key, value] = splitPair(line);
-    return { key, value };
-  });
-}
-function serializeStateLines(lines) {
-  if (lines.length === 0) return "";
-  return `${lines.map((line) => `${line.key}=${line.value}`).join("\n")}
-`;
-}
-function splitPair(pair) {
-  const eq = pair.indexOf("=");
-  return eq === -1 ? [pair, ""] : [pair.slice(0, eq), pair.slice(eq + 1)];
-}
-function createTempFile(directory, content) {
-  mkdirSync(directory, { recursive: true });
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const candidate = path3.join(directory, `.tmp.${randomBytes(4).toString("hex")}`);
-    try {
-      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
-      return candidate;
-    } catch (error) {
-      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
-    }
-  }
-  throw new Error(`could not create a temp file under ${directory}`);
-}
-function acquireLock(stateFile, sessionId) {
-  const lockDir = `${stateFile}.lock`;
-  let tries = 0;
-  let reclaimed = false;
-  for (; ; ) {
-    try {
-      mkdirSync(lockDir);
-      return () => rmSync(lockDir, { recursive: true, force: true });
-    } catch (error) {
-      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
-    }
-    if (!reclaimed && lockIsStale(lockDir)) {
-      rmSync(lockDir, { recursive: true, force: true });
-      reclaimed = true;
-      continue;
-    }
-    tries += 1;
-    if (tries > LOCK_MAX_TRIES) throw new LockTimeoutError(sessionId);
-    sleepSync(LOCK_RETRY_MS);
-  }
-}
-function lockIsStale(lockDir) {
-  const stats = statSync(lockDir, { throwIfNoEntry: false });
-  if (stats === void 0) return false;
-  const heldForSeconds = (Date.now() - stats.mtimeMs) / 1e3;
-  return heldForSeconds >= LOCK_STALE_SECONDS;
-}
-function sleepSync(milliseconds) {
-  const signal = new Int32Array(new SharedArrayBuffer(4));
-  Atomics.wait(signal, 0, 0, milliseconds);
-}
-function withOwnerOnlyUmask(run) {
-  const previous = process.umask(63);
-  try {
-    return run();
-  } finally {
-    process.umask(previous);
-  }
-}
-function isoTimestamp() {
-  return (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-function lstatOrUndefined(target) {
-  try {
-    return lstatSync2(target);
-  } catch {
-    return void 0;
-  }
-}
-function statOrUndefined(target) {
-  try {
-    return statSync(target);
-  } catch {
-    return void 0;
-  }
-}
-function serializeEvent(entry) {
-  const client = path3.basename(process.env["CLAUDE_CODE_EXECPATH"] ?? "");
-  const fields = [
-    `"ts":"${jsonEscape(isoTimestamp())}"`,
-    `"event":"${jsonEscape(entry.event)}"`,
-    `"command":"${jsonEscape(commandHead(entry.command ?? ""))}"`,
-    `"session":"${jsonEscape(entry.session)}"`,
-    `"client":"${jsonEscape(client)}"`,
-    `"schema":${EVENTS_SCHEMA_VERSION}`
-  ];
-  if (entry.gate !== void 0 && entry.gate !== "") fields.push(`"gate":"${jsonEscape(entry.gate)}"`);
-  if (entry.hookEvent !== void 0 && entry.hookEvent !== "") fields.push(`"hook_event":"${jsonEscape(entry.hookEvent)}"`);
-  return `{${fields.join(",")}}`;
-}
-function jsonEscape(value) {
-  let out = "";
-  for (const character of value) {
-    out += escapedJsonCharacter(character);
-  }
-  return out;
-}
-function escapedJsonCharacter(character) {
-  switch (character) {
-    case "\\":
-      return "\\\\";
-    case '"':
-      return '\\"';
-    case "\n":
-      return "\\n";
-    case "	":
-      return "\\t";
-    case "\r":
-      return "\\r";
-    case "\b":
-      return "\\b";
-    case "\f":
-      return "\\f";
-    default: {
-      const codePoint = character.codePointAt(0) ?? 0;
-      return codePoint >= 1 && codePoint <= 31 ? `\\u${codePoint.toString(16).padStart(4, "0")}` : character;
-    }
-  }
-}
-function commandHead(command) {
-  const buffer = Buffer.from(command, "utf8");
-  if (buffer.length <= COMMAND_HEAD_BYTES) return command;
-  const boundaryByte = buffer[COMMAND_HEAD_BYTES];
-  let end = COMMAND_HEAD_BYTES;
-  if (boundaryByte !== void 0 && (boundaryByte & 192) === 128) {
-    while (end > 0 && ((buffer[end - 1] ?? 0) & 192) === 128) end -= 1;
-    if (end > 0) end -= 1;
-  }
-  return buffer.subarray(0, end).toString("utf8");
-}
-function isErrnoException(error) {
-  return error instanceof Error && "code" in error;
-}
-
-// core/src/verdict/record.ts
-import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
-import path4 from "node:path";
-var VERIFIER_ROLE = "verifier";
-var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
-var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
-var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
-var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
-var RECHECK_PASS = "recheck-pass";
-function verdictsFileFor(stateFile) {
-  return path4.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
-}
-function appendMarker(verdictsFile, marker) {
-  return appendJsonLine(verdictsFile, marker.session, () => ({
-    kind: marker.kind,
-    slice: marker.slice,
-    session: marker.session,
-    change: marker.change,
-    time: isoTimestamp(),
-    ...marker.wave === void 0 ? {} : { wave: marker.wave }
-  }));
-}
-function newlyArmedSliceOf(preWriteSlice, written) {
-  const slice = written.get("active_slice");
-  if (slice === void 0 || slice === "none" || slice === preWriteSlice) return void 0;
-  return written.get("verify_green") === "false" ? slice : void 0;
-}
-function readVerdicts(verdictsFile) {
-  const lines = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "");
-  const entries = lines.flatMap((line) => {
-    const entry = logEntryOf(line);
-    return entry === void 0 ? [] : [entry];
-  });
-  return { entries, skippedLines: lines.length - entries.length };
-}
-function verifierRecordsSinceArm(entries, slice) {
-  return newestArmingOf(entries, slice).filter(isVerifierRecord);
-}
-function newestArmingOf(entries, slice) {
-  if (slice === null) return [];
-  return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
-}
-function isMarkerOf(kind, entry) {
-  return "kind" in entry && entry.kind === kind;
-}
-function isRecheckPass(entry) {
-  return "kind" in entry && entry.kind === RECHECK_PASS;
-}
-function isVerifierRecord(entry) {
-  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
-}
-function armingsOf(entries) {
-  const everyArming = [];
-  const armMarkers = [];
-  const newestArmingOfSlice = /* @__PURE__ */ new Map();
-  for (const entry of entries) {
-    if (isMarkerOf("arm", entry)) {
-      const arming = [];
-      everyArming.push(arming);
-      armMarkers.push(entry);
-      newestArmingOfSlice.set(entry.slice, arming);
-      continue;
-    }
-    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
-  }
-  return { everyArming, armMarkers, newestArmingOfSlice };
-}
-function appendJsonLine(jsonlFile, session, lineOf) {
-  try {
-    const line = `${JSON.stringify(lineOf())}
-`;
-    withOwnerOnlyUmask(() => {
-      mkdirSync2(path4.dirname(jsonlFile), { recursive: true });
-      appendFileSync2(jsonlFile, line);
-    });
-    return true;
-  } catch (error) {
-    logEvent({ event: TELEMETRY_WRITE_FAILED, session, command: causeOf2(error) });
-    return false;
-  }
-}
-function logEntryOf(line) {
-  const parsed = jsonObjectOf(line);
-  if (parsed === void 0) return void 0;
-  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
-  if ("kind" in parsed) return markerOf(parsed);
-  return verdictRecordOf(parsed);
-}
-function markerOf(fields) {
-  const { slice, session, change, time, wave } = fields;
-  const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
-  if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
-  if (wave !== void 0 && !isText(wave)) return void 0;
-  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
-}
-function recheckPassOf(fields) {
-  const { slice, session, change, verdict_attempt, time } = fields;
-  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
-  if (typeof verdict_attempt !== "number") return void 0;
-  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
-}
-function verdictRecordOf(fields) {
-  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
-  const { findings, bar_rechecks } = fields;
-  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
-  if (!isHostName(host) || typeof attempt !== "number") return void 0;
-  if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
-  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
-  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
-  if (recorded === void 0 || shape === void 0) return void 0;
-  if (batch !== void 0 && typeof batch !== "number") return void 0;
-  if (findings !== void 0 && !isFindingList(findings)) return void 0;
-  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
-  return {
-    time,
-    host,
-    session,
-    change,
-    slice,
-    attempt,
-    role,
-    model,
-    verdict: recorded,
-    verdict_shape: shape,
-    escalated,
-    ...batch === void 0 ? {} : { batch },
-    ...findings === void 0 ? {} : { findings },
-    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
-  };
-}
-function isFindingList(value) {
-  return Array.isArray(value) && value.every(isFinding);
-}
-function isFinding(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { finding, recheck } = value;
-  return isText(finding) && (recheck === void 0 || isCommand(recheck));
-}
-function isCommand(value) {
-  return isText(value) && value.trim() !== "";
-}
-var HOST_NAMES = { claude: true, opencode: true };
-function isHostName(value) {
-  return isText(value) && Object.hasOwn(HOST_NAMES, value);
-}
-function isText(value) {
-  return typeof value === "string";
-}
-function isTextOrNull(value) {
-  return value === null || typeof value === "string";
-}
-
-// core/src/verdict/launch.ts
-var LAUNCH_RISKS = ["low", "high", "none"];
-var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
-var LAUNCH_ROUTES = ["inline", "fresh", "continued"];
-var DEFAULT_LAUNCH_ROUTE = "fresh";
-var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
-function launchesFileFor(stateFile) {
-  return path5.join(runsDirectoryOf(stateFile), "launches.jsonl");
-}
-function launchPathOf(route, child) {
-  const knownRoute = LAUNCH_ROUTES.find((value) => value === route);
-  if (knownRoute === void 0 || child !== void 0 && !isSliceId(child)) return void 0;
-  if (knownRoute === "continued") return child === void 0 ? void 0 : { route: knownRoute, child };
-  return { route: knownRoute, child: child ?? null };
-}
-function appendLaunch(launchesFile, launch) {
-  return appendJsonLine(launchesFile, launch.session ?? "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
-}
-function appendApplierDone(launchesFile, done) {
-  return appendJsonLine(launchesFile, done.session ?? "", () => ({
-    kind: "applier-done",
-    ...done,
-    time: isoTimestamp()
-  }));
-}
-function readLaunchLog(launchesFile) {
-  return (readFileIfPresent(launchesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const fields = jsonObjectOf(line);
-    const entry = fields === void 0 ? void 0 : launchOf(fields) ?? applierDoneOf(fields);
-    return entry === void 0 ? [] : [entry];
-  });
-}
-function launchOf(fields) {
-  const { kind, slice, model, effort, risk, change, session, route, child, time } = fields;
-  if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return void 0;
-  if (change !== null && typeof change !== "string") return void 0;
-  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
-  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
-  const launchPath = launchPathOf(
-    typeof route === "string" ? route : DEFAULT_LAUNCH_ROUTE,
-    typeof child === "string" ? child : void 0
-  );
-  if (knownEffort === void 0 || knownRisk === void 0 || launchPath === void 0) return void 0;
-  const recordedSession = typeof session === "string" ? session : null;
-  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: recordedSession, ...launchPath, time };
-}
-function applierDoneOf(fields) {
-  const { kind, slice, child, outcome, change, session, time } = fields;
-  if (kind !== "applier-done" || typeof slice !== "string" || typeof child !== "string" || typeof time !== "string") return void 0;
-  if (change !== null && typeof change !== "string") return void 0;
-  const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
-  if (knownOutcome === void 0) return void 0;
-  return { kind, slice, child, outcome: knownOutcome, change, session: typeof session === "string" ? session : null, time };
-}
-
 // core/src/verdict/command.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 function commandFailureOf(command, directory, output) {
@@ -1625,145 +1934,6 @@ function changedPathsIn(directory, pathspecs) {
   const run = gitIn(directory, argv);
   if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
   return run.stdout.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), untracked: entry.startsWith("??") }));
-}
-
-// core/src/verdict/wave.ts
-import path6 from "node:path";
-var SLICE_RISKS = ["low", "high"];
-var MEMBER_PLACES = ["main", "worktree"];
-var BATCH_MAX_SLICES = 3;
-function isBatchSize(sliceCount) {
-  return sliceCount >= 2;
-}
-function wavesFileFor(stateFile) {
-  return path6.join(runsDirectoryOf(stateFile), "waves.jsonl");
-}
-function appendWave(wavesFile, wave) {
-  return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", generated: [], ...wave, time: isoTimestamp() }));
-}
-function appendPlannedFilesWidening(wavesFile, widening) {
-  return appendJsonLine(wavesFile, widening.session, () => ({ kind: "files", ...widening, time: isoTimestamp() }));
-}
-function appendLaunchToken(wavesFile, token) {
-  return appendJsonLine(wavesFile, token.session, () => ({ kind: "token", ...token, time: isoTimestamp() }));
-}
-function readWaveLog(wavesFile) {
-  const entries = (readFileIfPresent(wavesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const entry = jsonObjectOf(line);
-    return entry === void 0 ? [] : [entry];
-  });
-  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
-}
-function wavesWidenedIn(entries) {
-  return entries.reduce((waves, entry) => {
-    const wave = waveOf(entry);
-    if (wave !== void 0) return [...waves, wave];
-    const widening = wideningOf(entry);
-    if (widening === void 0) return waves;
-    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
-    return waves.map((record) => record === widened ? widenedWave(record, widening.slice, widening.files) : record);
-  }, []);
-}
-function widenedWave(wave, slice, files) {
-  return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? withPlannedFiles(member, files) : member) };
-}
-function withPlannedFiles(member, files) {
-  return { ...member, files: [.../* @__PURE__ */ new Set([...member.files, ...files])] };
-}
-function plannedFilesWideningRefusal(wave, slice, files) {
-  const member = wave.slices.find((candidate) => candidate.slice === slice);
-  if (member === void 0) return `slice ${slice} is not in ${wave.wave}`;
-  if (member.place !== "main") return `slice ${slice} is placed in a worktree, and only a main member's planned files are widened`;
-  return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated);
-}
-function newestWaveNamed(log, wave) {
-  return log.waves.filter((record) => record.wave === wave).at(-1);
-}
-function newestWave(log) {
-  return log.waves.at(-1);
-}
-function placementRefusal(members, generated) {
-  const mainMembers = members.filter((member) => member.place === "main");
-  for (const { slice, files } of mainMembers) {
-    const manifest = files.find((file) => WORKTREE_ONLY_FILES.includes(path6.posix.basename(file)));
-    if (manifest !== void 0) return `slice ${slice} is placed main and plans ${manifest}, which only a worktree member may touch`;
-  }
-  const sources = mainMembers.map(({ slice, files }) => ({ slice, files: files.filter((file) => !isGeneratedOutput(file, generated)) }));
-  for (const [index, first] of sources.entries()) {
-    for (const second of sources.slice(index + 1)) {
-      const shared = first.files.find((file) => second.files.includes(file));
-      if (shared !== void 0) return `slices ${first.slice} and ${second.slice} are both placed main and both plan ${shared}`;
-    }
-  }
-  return void 0;
-}
-var WORKTREE_ONLY_FILES = [
-  "package.json",
-  "package-lock.json",
-  "npm-shrinkwrap.json",
-  "yarn.lock",
-  "pnpm-lock.yaml",
-  "bun.lock",
-  "bun.lockb"
-];
-function isGeneratedOutput(file, generated) {
-  return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
-}
-function wildcardPatternOf(pathspec) {
-  const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
-  return new RegExp(`^${source}$`);
-}
-var WILDCARDS = { "*": ".*", "?": "." };
-function launchTokenRefusal(log, wave, token, slices) {
-  if (slices.length === 0) return "a token lists at least one slice";
-  if (log.tokens.some((registered) => registered.wave === wave.wave && registered.token === token)) {
-    return `token ${token} is already registered`;
-  }
-  const repeated = slices.find((slice, index) => slices.indexOf(slice) !== index);
-  if (repeated !== void 0) return `slice ${repeated} is listed twice`;
-  const unknown = slices.find((slice) => !wave.slices.some((member) => member.slice === slice));
-  if (unknown !== void 0) return `slice ${unknown} is not in ${wave.wave}`;
-  if (slices.length === 1) return void 0;
-  if (slices.length > BATCH_MAX_SLICES) return `a batch holds at most ${BATCH_MAX_SLICES} slices, not ${slices.length}`;
-  const high = wave.slices.find((member) => member.risk === "high" && slices.includes(member.slice));
-  return high === void 0 ? void 0 : `slice ${high.slice} is high risk and is verified solo`;
-}
-function waveOf(fields) {
-  const { kind, wave, slices, generated = [], session, change, start, branch, time } = fields;
-  if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
-  if (change !== null && typeof change !== "string") return void 0;
-  if (!isNullableText(start) || !isNullableText(branch)) return void 0;
-  if (!Array.isArray(slices) || !isTextList(generated)) return void 0;
-  const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
-}
-function isTextList(value) {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
-}
-function wideningOf(fields) {
-  const { kind, wave, slice, files, session, time } = fields;
-  if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return void 0;
-  if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return void 0;
-  return { kind, wave, slice, files, session, time };
-}
-function isNullableText(value) {
-  return value === void 0 || value === null || typeof value === "string";
-}
-function recordedWaveSliceOf(member) {
-  if (typeof member !== "object" || member === null) return void 0;
-  const { slice, risk, place = "worktree", files = [] } = member;
-  const knownRisk = SLICE_RISKS.find((value) => value === risk);
-  const knownPlace = MEMBER_PLACES.find((value) => value === place);
-  if (typeof slice !== "string" || knownRisk === void 0 || knownPlace === void 0) return void 0;
-  if (!isTextList(files)) return void 0;
-  return { slice, risk: knownRisk, place: knownPlace, files };
-}
-function tokenOf(fields) {
-  const { kind, wave, token, slices, session, time } = fields;
-  if (kind !== "token" || typeof wave !== "string" || typeof token !== "string") return void 0;
-  if (typeof session !== "string" || typeof time !== "string") return void 0;
-  if (!Array.isArray(slices) || !slices.every((slice) => typeof slice === "string")) return void 0;
-  return { kind, wave, token, slices, session, time };
 }
 
 // core/src/verdict/worktrees.ts
@@ -3058,7 +3228,8 @@ route is inline when the orchestrator writes the slice itself, fresh (the
 default) for a new child and continued for a child resumed by its id, which a
 continued launch must name. applier-done records the outcome of a child's
 report once it was read. Both record the session --session names, or none
-without it. Any other argument list is refused with this usage.
+without it. Any other argument list is refused with this usage. wave start and
+applier-launch are also refused when they break the model profile's knobs.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
@@ -3374,16 +3545,17 @@ function runWave(sessionId, remaining) {
   if (subverb === "files") return runWaveFiles(sessionId, wave, rest);
   if (subverb !== "start") throw new UsageError();
   const startArguments = waveStartArgumentsOf(rest);
-  const start = waveStartOf(wave, startArguments);
+  const stateFile = stateFileFor(process.cwd());
+  const knobs = readProfileKnobs(stateFile);
+  const start = waveStartOf(wave, startArguments, knobs);
   if ("refusal" in start) throw new RefusedError("wave start", start.refusal);
   const { members } = start;
-  const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
     const checkout = mainCheckoutStateOf(process.cwd());
     const generated = startArguments.generated;
-    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, generated, session: sessionId, change, ...checkout })) {
+    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, generated, session: sessionId, change, ...checkout, knobs })) {
       throw new RefusedError("wave start", "the wave record could not be written");
     }
     for (const { slice } of members) {
@@ -3427,7 +3599,7 @@ function waveStartArgumentsOf(rest) {
   return { generated, pairs };
 }
 var WAVE_MEMBER_SHAPE = "<slice>=<low|high>[@<main|worktree>[:<file>,...]]";
-function waveStartOf(wave, { generated, pairs }) {
+function waveStartOf(wave, { generated, pairs }, knobs) {
   if (!isNameToken(wave)) return { refusal: `${wave} is not a wave name` };
   if (pairs.length === 0) return { refusal: `a wave lists at least one ${WAVE_MEMBER_SHAPE}` };
   const parsed = pairs.map(waveMemberOf);
@@ -3436,7 +3608,7 @@ function waveStartOf(wave, { generated, pairs }) {
   const members = parsed.flatMap((member) => member ?? []);
   const repeated = members.find(({ slice }, index) => members.findIndex((other) => other.slice === slice) !== index);
   if (repeated !== void 0) return { refusal: `slice ${repeated.slice} is listed twice` };
-  const refusal = placementRefusal(members, generated);
+  const refusal = waveWidthRefusal(members.length, knobs) ?? placementRefusal(members, generated);
   return refusal === void 0 ? { members } : { refusal };
 }
 function waveMemberOf(pair) {
@@ -3522,6 +3694,8 @@ function runApplierLaunch(session, remaining) {
     throw new UsageError();
   }
   const stateFile = stateFileFor(process.cwd());
+  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
+  if (refusal !== void 0) throw new RefusedError("applier-launch", refusal);
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
   if (!appendLaunch(launchesFileFor(stateFile), launch)) {

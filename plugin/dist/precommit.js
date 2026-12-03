@@ -503,6 +503,14 @@ function isTextOrNull(value) {
 import path3 from "node:path";
 var SLICE_RISKS = ["low", "high"];
 var MEMBER_PLACES = ["main", "worktree"];
+var CONCURRENCY_CAPS = [1, 2, 3, 4];
+var KNOB_SWITCHES = ["on", "off"];
+var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
+var KNOB_VOCABULARIES = {
+  concurrency_cap: CONCURRENCY_CAPS,
+  inline_high: KNOB_SWITCHES,
+  continue_fixes: KNOB_SWITCHES
+};
 function wavesFileFor(stateFile) {
   return path3.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
@@ -541,13 +549,19 @@ function wildcardPatternOf(pathspec) {
 }
 var WILDCARDS = { "*": ".*", "?": "." };
 function waveOf(fields) {
-  const { kind, wave, slices, generated = [], session, change, start, branch, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
   if (!isNullableText(start) || !isNullableText(branch)) return void 0;
-  if (!Array.isArray(slices) || !isTextList(generated)) return void 0;
+  if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time } : void 0;
+}
+function isRecordedKnobs(knobs) {
+  if (knobs === null) return true;
+  if (typeof knobs !== "object") return false;
+  const recorded = knobs;
+  return KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob]));
 }
 function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
