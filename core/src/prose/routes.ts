@@ -174,7 +174,7 @@ export const SKILL_STUBS: readonly SkillStub[] = [
   },
   {
     id: "triage",
-    description: { opencode: "Attribution judge for a check that went red inside a plan wave. Launched by the plan orchestrator's wave loop when the integration gate or a mid-wave check fails on something no slice's diff plainly explains — an orchestrator instrument, never a general debugging entry point. Answers ONE question from read-only git evidence — does this breakage belong to the wave under execution, or does it predate WAVE START, the commit that wave's worktrees were cut from. It judges only — never edits, never fixes, never commits, never asks back; the fix is the operator's call and the debug mode is where they take it." },
+    description: { opencode: "Attribution judge for a check that went red inside a plan wave. Launched by the plan orchestrator's wave loop when the integration gate or a mid-wave check fails on something no slice's diff plainly explains — an orchestrator instrument, never a general debugging entry point. Answers ONE question from read-only git evidence — does this breakage belong to the wave under execution, or does it predate WAVE START, the main checkout's HEAD when the wave was armed. It judges only — never edits, never fixes, never commits, never asks back; the fix is the operator's call and the debug mode is where they take it." },
     argumentHint: { opencode: "[failing check + its evidence verbatim] [+ the wave's slices] [+ WAVE START]" },
     disableModelInvocation: false,
     referenceHosts: ["opencode"],

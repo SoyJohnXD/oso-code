@@ -37,7 +37,7 @@ The two delegates the body names — `oso-applier`, `oso-verifier` — are agent
 
 ## Delegation-wait binding
 
-`${CLAUDE_SKILL_DIR}/../_shared/references/claude.md`'s **Making a launch wait** section is the single Claude Code binding for how a delegation's report arrives on this host and for the watchdog an unattended run starts while one is in flight. Here that rule reaches §4's applier and verifier, and §5's debt-cleanup applier. Its **The model a launch carries** section binds the `model` parameter each of those launches passes.
+`${CLAUDE_SKILL_DIR}/../_shared/references/claude.md`'s **Making a launch wait** section is the single Claude Code binding for how a delegation's report arrives on this host and for the watchdog an unattended run starts while one is in flight. Here that rule reaches §4's applier and verifier, and §5's debt-cleanup applier. Its **The model a launch carries** section binds the `model` parameter each of those launches passes. A round-1 fix continuation reaches the same applier with `SendMessage` to its recorded agent id; one that fails goes fresh with the reason.
 
 ## Front-surface binding
 

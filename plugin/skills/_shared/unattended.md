@@ -10,7 +10,8 @@ What that policy will not answer costs this change, never the chain: `oso-state 
 
 - **§6 step 2, an applier's `blocked`** — the policy answers each question in the operator's place, recorded the same way; a question it will not answer sets the change aside.
 - **§6 step 3, a finding grounded in one of §2 step 6's four rules** — ESCALATE is the question this routine queues, and the change is set aside on it.
-- **A merge conflict** whose resolution would pick between two ledger decisions — `_shared/waves.md`'s exit-2 route sets the change aside on it.
+- **A merge conflict** the orchestrator resolves itself under `_shared/waves.md`'s exit-2 route. The change is set aside only when that resolution must pick between two ledger decisions, or an integration gate still red after the resolution.
+- **Integrate exits 3 and 1** follow `_shared/waves.md`'s routes: diagnose and retry once, or reconcile from git and re-run. Neither sets the change aside by itself.
 - **§6 step 3, the fix-round cap** — the diagnosis is automatic in every mode and the policy takes the re-slice, recorded; granting rounds or accepting a residual sets the change aside.
 - **§7's entry** — the MACHINE ENTRY CONDITION stands in for the operator's word: the change's LAST slice goes green and is committed and marked `[x]`, or the last wave's integration gate passes.
 - **§7 step 3, conformance triage** — amendment is never the policy's to pick: it sets the change aside. A code-diverged fix the policy can justify on the evidence proceeds.
@@ -23,6 +24,7 @@ What that policy will not answer costs this change, never the chain: `oso-state 
 - The disposition is RECORDED in that ledger and in the index row's `NEXT:` line, and ARMED on the runtime state: `oso-state set auto=running auto_change=<change-slug>` at the flip that arms it, `auto=parked` at the park below, `auto=done` at §7's close. `mode=plan` runs throughout, the same three keys §5 and §6 already write.
 - A host whose delivery contract carves an unattended run out of its turn-ending rule reads that marker, and arms its rails for an unwatched run on the same value — the reference file names both.
 - Every milestone this run reports under `_shared/reporting.md` is ALSO appended full-text with `oso-state journal "<the milestone as it was written>"`, the per-change journal `auto_change` names. After a compaction mid-run the position is re-read from the `oso/index` row's `NEXT:` line, from `oso-state show` and from that journal. §0's own resume path is the resume path of a parked run.
+- Under AUTO, narrowing the remaining waves to width 1 is automatic and journaled, never a question.
 - What answers a decision in the operator's place while AUTO is on is the ROADMAP mode's own §2 autonomy policy, read at THIS change's scale — its three tiers, its irreversibility bar and its never-solo list entire. This change's own frozen ledger answers first.
 - An operator MESSAGE while AUTO is on disarms nothing: an answer to a queued question is consumed as operator input, a comment is attended, and the run continues under AUTO; only an explicit resume instruction — "retomo yo" and its kin — hands the flow back.
 - Wherever `plan/SKILL.md` reads "under a ROADMAP", a change executing under its own AUTO disposition reads the same way, with exactly TWO substitutions and no third. What a child queues for that mode's §5, this run queues for its OWN final report — the three parts §7 delivers at the run's end. Where the ROADMAP mode's chain arms the next child behind a set-aside one, this run PARKS.

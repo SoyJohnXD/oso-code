@@ -40,6 +40,15 @@ const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
 const TRIAGE_SKILL = "plugin/skills/triage/SKILL.md";
 const TRIAGE_FLOWS = [TRIAGE_SKILL, "opencode/skills/oso-triage/SKILL.md"];
 const VERIFIER_CONTRACTS = [VERIFIER_BODY, "plugin/agents/oso-verifier.md", "opencode/agents/oso-verifier.md"];
+const ROADMAP_SKILL = "plugin/skills/roadmap/SKILL.md";
+const UNATTENDED = "plugin/skills/_shared/unattended.md";
+const TRIAGE_BODY = "core/src/prose/agents/oso-triage/body.md";
+const ROADMAP_DEBUG_QUICK_FLOWS = ["roadmap", "debug", "quick"].flatMap((flow) => [
+  `plugin/skills/${flow}/SKILL.md`,
+  `plugin/skills/${flow}/references/claude.md`,
+  `core/src/prose/skills/${flow}/opencode.md`,
+  `core/src/prose/skills/${flow}/references/opencode.md`,
+]);
 
 function contractFiles(roleId: string): string[] {
   return AGENT_ROLES.filter((role) => role.id === roleId).flatMap((role) => [
@@ -306,6 +315,39 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "a red debug fix round continues the same applier on each host, registers the continuation, and goes fresh one tier up on round 2",
+    targets: [
+      {
+        files: DEBUG_FLOWS,
+        tokens: ["`oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`", "`continue_fixes: off`", "ONE TIER UP"],
+      },
+      { files: ["plugin/skills/debug/references/claude.md"], tokens: ["`SendMessage`"] },
+      { files: ["core/src/prose/skills/debug/references/opencode.md", "opencode/skills/oso-debug/references/opencode.md"], tokens: ["`session`", "`oso_wave`"] },
+    ],
+  },
+  {
+    contract: "the roadmap narrows the remaining waves to width 1 when waves degrade",
+    targets: [{ files: [ROADMAP_SKILL], tokens: ["narrow the remaining waves to width 1"] }],
+  },
+  {
+    contract: "unattended runs set a child aside only on a D30 escalation and narrow the remaining waves to width 1 without asking",
+    targets: [
+      {
+        files: [UNATTENDED],
+        tokens: ["two ledger decisions, or an integration gate still red after the resolution", "narrowing the remaining waves to width 1 is automatic"],
+      },
+    ],
+  },
+  {
+    contract: "triage judges against the main checkout's HEAD when the wave was armed, the commit any worktree member was cut from",
+    targets: [
+      {
+        files: [...TRIAGE_FLOWS, TRIAGE_BODY],
+        tokens: ["the main checkout's HEAD when the wave was armed", "the commit any worktree member was cut from"],
+      },
+    ],
+  },
+  {
     contract: "triage receives the failing check of the orchestrator's scripted gate",
     targets: [
       { files: [WAVES], tokens: ["the scripted gate's failing check with its exit code and output verbatim"] },
@@ -380,7 +422,7 @@ describe("the plan flow runs in waves and names no execution mode", () => {
     assert.equal(existsSync(path.join(repositoryRoot, RETIRED_PARALLEL)), false);
   });
 
-  for (const file of [...PLAN_FLOWS, WAVES, "plugin/skills/plan/references/claude.md", ...PLAN_OPENCODE_BINDINGS]) {
+  for (const file of [...PLAN_FLOWS, WAVES, "plugin/skills/plan/references/claude.md", ...PLAN_OPENCODE_BINDINGS, ...ROADMAP_DEBUG_QUICK_FLOWS]) {
     test(`${file} carries no SEQUENTIAL or PARALLEL mode, no mode override and no unresolvable conflict`, () => {
       const text = readFromTree(file);
       assert.doesNotMatch(text, /\b(SEQUENTIAL|PARALLEL)\b|execution mode|NEVER RESOLVES/);
