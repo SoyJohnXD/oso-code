@@ -1,5 +1,5 @@
 import { type ChangedPath, changedPathsIn, gitIn, gitReadIn } from "./git.ts";
-import { isGeneratedOutput, type WaveRecord, type WaveSlice } from "./wave.ts";
+import { isGeneratedOutput, memberBranchLabel, type WaveRecord, type WaveSlice } from "./wave.ts";
 import { type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
 
 type IntegrationTarget = Readonly<{ cwd: string; change: string; wave: string; regeneration: Readonly<{ generated: readonly string[] }> | null }>;
@@ -66,7 +66,7 @@ function recordedStartOf({ change, wave, regeneration }: IntegrationTarget, reco
   if (record.start === null || record.branch === null) return { refusal: `${wave} records no start commit or branch` };
   const mismatch = generatedMismatchRefusalOf(record, regeneration);
   if (mismatch !== undefined) return mismatch;
-  const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: `oso/${change}/${slice}` }));
+  const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: memberBranchLabel(change, slice) }));
   const mainMembers = record.slices.filter(({ place }) => place === "main");
   return { start: record.start, branch: record.branch, members, mainMembers, generated: record.generated };
 }

@@ -1,10 +1,11 @@
 import path from "node:path";
-import { gitIn, gitReadIn } from "../verdict/git.ts";
+import { collapsedWhitespace } from "../state/store.ts";
+import { gitIn, gitReadIn, statusEntriesOf } from "../verdict/git.ts";
 import { memberGreenReceipt, openWindowSliceOf } from "../verdict/receipt.ts";
 import { verdictsFileFor } from "../verdict/record.ts";
-import { isGeneratedOutput, wavesFileFor, type WaveRecord, type WaveSlice } from "../verdict/wave.ts";
+import { isGeneratedOutput, memberBranchLabel, wavesFileFor, type WaveRecord, type WaveSlice } from "../verdict/wave.ts";
 import { worktreeListingIn } from "../verdict/worktrees.ts";
-import { armedWaveIn, isMemberBranch, memberBranchLabel } from "./wave-membership.ts";
+import { armedWaveIn, isMemberBranch } from "./wave-membership.ts";
 
 export type CommitPlace = Readonly<{ cwd: string; repositoryOptions: readonly string[] }>;
 
@@ -48,7 +49,7 @@ export function integrationCommitVerdict(stateFile: string, stateContent: string
   if ("failure" in site) return { kind: "unadmitted", reason: `the committing tree could not be read (${site.failure})` };
   if (!isSameTree(site.tree, site.main)) return NOT_AN_INTEGRATION_COMMIT;
   const mergeHead = gitReadIn(place.cwd, [...place.repositoryOptions, "rev-parse", "-q", "--verify", "MERGE_HEAD"]);
-  if (mergeHead.kind === "failed") return { kind: "unadmitted", reason: `MERGE_HEAD could not be read (${oneLine(mergeHead.message)})` };
+  if (mergeHead.kind === "failed") return { kind: "unadmitted", reason: `MERGE_HEAD could not be read (${collapsedWhitespace(mergeHead.message)})` };
   const branches = memberBranchesOf(place, wave);
   if ("failure" in branches) return { kind: "unadmitted", reason: branches.failure };
   if (mergeHead.kind === "value") {
@@ -124,7 +125,7 @@ function regenerationVerdict(wave: WaveRecord, place: CommitPlace, branches: rea
     if (landing.length === 0) return { kind: "unadmitted", reason: `slice ${slice} has no branch ${memberBranchLabel(wave.change, slice)}` };
     for (const { branch, tip } of landing) {
       const landed = gitIn(place.cwd, [...place.repositoryOptions, "merge-base", "--is-ancestor", tip, "HEAD"]);
-      if (!landed.succeeded) return { kind: "unadmitted", reason: landed.message === "" ? `${branch} is not in HEAD` : oneLine(landed.message) };
+      if (!landed.succeeded) return { kind: "unadmitted", reason: landed.message === "" ? `${branch} is not in HEAD` : collapsedWhitespace(landed.message) };
     }
   }
   return ADMITTED;
@@ -132,19 +133,19 @@ function regenerationVerdict(wave: WaveRecord, place: CommitPlace, branches: rea
 
 function commitSiteOf({ cwd, repositoryOptions }: CommitPlace): CommitSite | Failure {
   const tree = gitReadIn(cwd, [...repositoryOptions, "rev-parse", "--show-toplevel"]);
-  if (tree.kind !== "value") return { failure: tree.kind === "failed" ? oneLine(tree.message) : `git names no work tree for ${cwd}` };
+  if (tree.kind !== "value") return { failure: tree.kind === "failed" ? collapsedWhitespace(tree.message) : `git names no work tree for ${cwd}` };
   const listing = worktreeListingIn(cwd, repositoryOptions);
-  if ("failure" in listing) return { failure: oneLine(listing.failure) };
+  if ("failure" in listing) return { failure: collapsedWhitespace(listing.failure) };
   const main = listing.worktrees[0]?.path;
   if (main === undefined) return { failure: `git lists no worktree in ${cwd}` };
   const branch = gitReadIn(cwd, [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"]);
-  if (branch.kind === "failed") return { failure: oneLine(branch.message) };
+  if (branch.kind === "failed") return { failure: collapsedWhitespace(branch.message) };
   return { tree: tree.value, main, branch: branch.kind === "value" ? branch.value : undefined };
 }
 
 function memberBranchesOf(place: CommitPlace, wave: WaveRecord): readonly MemberBranch[] | Failure {
   const listed = gitIn(place.cwd, [...place.repositoryOptions, "for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads/oso/"]);
-  if (!listed.succeeded) return { failure: `git for-each-ref failed: ${oneLine(listed.message)}` };
+  if (!listed.succeeded) return { failure: `git for-each-ref failed: ${collapsedWhitespace(listed.message)}` };
   return listed.stdout
     .split("\n")
     .filter((line) => line !== "")
@@ -157,28 +158,20 @@ function memberBranchesOf(place: CommitPlace, wave: WaveRecord): readonly Member
 
 function pendingPathsIn(place: CommitPlace): PendingPaths | Failure {
   const status = gitIn(place.cwd, [...place.repositoryOptions, "--no-optional-locks", "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]);
-  if (!status.succeeded) return { failure: `git status failed: ${oneLine(status.message)}` };
-  const entries = status.stdout.split("\0").filter((entry) => entry !== "");
+  if (!status.succeeded) return { failure: `git status failed: ${collapsedWhitespace(status.message)}` };
+  const entries = statusEntriesOf(status.stdout);
   return {
-    staged: entries.filter((entry) => !" ?".includes(entry[0] ?? " ")).map(pathOfStatusEntry),
-    pending: entries.filter((entry) => entry[1] !== " ").map(pathOfStatusEntry),
+    staged: entries.filter(({ index }) => !" ?".includes(index)).map(({ path: file }) => file),
+    pending: entries.filter(({ worktree }) => worktree !== " ").map(({ path: file }) => file),
   };
-}
-
-function pathOfStatusEntry(entry: string): string {
-  return entry.slice(3);
 }
 
 function gitPathsIn(place: CommitPlace, argv: readonly string[]): Readonly<{ paths: readonly string[] }> | Failure {
   const run = gitIn(place.cwd, [...place.repositoryOptions, ...argv]);
-  if (!run.succeeded) return { failure: `git ${argv[0] ?? ""} failed: ${oneLine(run.message)}` };
+  if (!run.succeeded) return { failure: `git ${argv[0] ?? ""} failed: ${collapsedWhitespace(run.message)}` };
   return { paths: run.stdout.split("\0").filter((file) => file !== "") };
 }
 
 function isSameTree(first: string, second: string): boolean {
   return path.resolve(first) === path.resolve(second);
-}
-
-function oneLine(message: string): string {
-  return message.trim().replace(/\s+/g, " ");
 }

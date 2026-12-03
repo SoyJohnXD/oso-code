@@ -141,9 +141,25 @@ export function newestWaveNamed(log: WaveLog, wave: string): WaveRecord | undefi
   return log.waves.filter((record) => record.wave === wave).at(-1);
 }
 
+export const SLICE_BRANCH_FAMILY = "oso";
+
+export function memberBranchLabel(change: string | null, slice: string): string {
+  return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
+}
+
 export function newestWave(log: WaveLog): WaveRecord | undefined {
   return log.waves.at(-1);
 }
+
+const WORKTREE_ONLY_FILES: readonly string[] = [
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb",
+];
 
 export function placementRefusal(members: readonly WaveSlice[], generated: readonly string[]): string | undefined {
   const mainMembers = members.filter((member) => member.place === "main");
@@ -161,26 +177,16 @@ export function placementRefusal(members: readonly WaveSlice[], generated: reado
   return undefined;
 }
 
-const WORKTREE_ONLY_FILES: readonly string[] = [
-  "package.json",
-  "package-lock.json",
-  "npm-shrinkwrap.json",
-  "yarn.lock",
-  "pnpm-lock.yaml",
-  "bun.lock",
-  "bun.lockb",
-];
-
 export function isGeneratedOutput(file: string, generated: readonly string[]): boolean {
   return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
 }
+
+const WILDCARDS: Readonly<Record<string, string>> = { "*": ".*", "?": "." };
 
 function wildcardPatternOf(pathspec: string): RegExp {
   const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
   return new RegExp(`^${source}$`);
 }
-
-const WILDCARDS: Readonly<Record<string, string>> = { "*": ".*", "?": "." };
 
 export function launchTokenRefusal(log: WaveLog, wave: WaveRecord, token: string, slices: readonly string[]): string | undefined {
   if (slices.length === 0) return "a token lists at least one slice";

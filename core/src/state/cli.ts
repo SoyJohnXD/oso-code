@@ -10,6 +10,7 @@ import {
   APPLIER_OUTCOMES,
   appendApplierDone,
   appendLaunch,
+  isChildId,
   DEFAULT_LAUNCH_ROUTE,
   LAUNCH_EFFORTS,
   LAUNCH_RISKS,
@@ -606,7 +607,7 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
 
 function runApplierDone(session: string | null, remaining: readonly string[]): number {
   const [slice, child, outcome, ...rest] = remaining;
-  if (rest.length > 0 || slice === undefined || child === undefined || !isSliceId(slice) || !isSliceId(child)) {
+  if (rest.length > 0 || slice === undefined || child === undefined || !isSliceId(slice) || !isChildId(child)) {
     throw new UsageError();
   }
   const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);

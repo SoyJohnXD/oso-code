@@ -28,8 +28,14 @@ export function changedPathsIn(directory: string, pathspecs: readonly string[]):
   const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
   const run = gitIn(directory, argv);
   if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
-  return run.stdout
+  return statusEntriesOf(run.stdout).map(({ path, index, worktree }) => ({ path, untracked: index === "?" && worktree === "?" }));
+}
+
+export type StatusEntry = Readonly<{ path: string; index: string; worktree: string }>;
+
+export function statusEntriesOf(porcelainZ: string): readonly StatusEntry[] {
+  return porcelainZ
     .split("\0")
     .filter((entry) => entry !== "")
-    .map((entry) => ({ path: entry.slice(3), untracked: entry.startsWith("??") }));
+    .map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
 }

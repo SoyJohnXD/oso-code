@@ -53,9 +53,13 @@ export function launchesFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "launches.jsonl");
 }
 
+export function isChildId(value: string): boolean {
+  return isSliceId(value);
+}
+
 export function launchPathOf(route: string, child: string | undefined): LaunchPath | undefined {
   const knownRoute = LAUNCH_ROUTES.find((value) => value === route);
-  if (knownRoute === undefined || (child !== undefined && !isSliceId(child))) return undefined;
+  if (knownRoute === undefined || (child !== undefined && !isChildId(child))) return undefined;
   if (knownRoute === "continued") return child === undefined ? undefined : { route: knownRoute, child };
   return { route: knownRoute, child: child ?? null };
 }

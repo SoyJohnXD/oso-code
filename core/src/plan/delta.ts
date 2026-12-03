@@ -4,7 +4,7 @@ import {
   PLAN_MODE_FEEDBACK_HEADING,
   sliceLabelOpening,
 } from "../state/plan.ts";
-import { sha256Hex } from "../state/store.ts";
+import { collapsedWhitespace, sha256Hex } from "../state/store.ts";
 
 export class PlanDeltaError extends Error {}
 
@@ -168,10 +168,6 @@ function alignedSegment(
   const onlyWhitespaceDiffers = collapsedWhitespace(baseSection.body) === collapsedWhitespace(nextSection.body);
   const kind = onlyWhitespaceDiffers ? "format-only" : "changed";
   return { kind, lines: sequenceDiffOf(linesOf(baseSection.body), linesOf(nextSection.body)), ...fields };
-}
-
-function collapsedWhitespace(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
 }
 
 function linesOf(body: string): string[] {
