@@ -1,34 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import type { Finding } from "../../src/verdict/grammar.ts";
 import { CLI_SUBJECT, linesOf } from "../support/state-cli.ts";
-import { STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox, withStateSandbox } from "../support/state-sandbox.ts";
+import { type StateSandbox, withStateSandbox } from "../support/state-sandbox.ts";
+import { type Repository, repositoryIn } from "../support/state-repository.ts";
 
 const SESSION = "ses-recheck";
 const SEQUENTIAL_STATE = `mode=plan\nactive_slice=1\nverify_green=false\nsession=${SESSION}\n`;
 const WAVE_STATE = `mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=${SESSION}\n`;
 const SEQUENTIAL_GREEN = ["--session", SESSION, "set", "mode=plan", "active_slice=none", "verify_green=true"];
 const WAVE_WINDOW = ["--session", SESSION, "set", "mode=plan", "active_slice=wave-1", "verify_green=true", "green_slice=s1"];
-
-type Repository = Readonly<{ directory: string; stateFile: string; verdictsFile: string; wavesFile: string }>;
-
-function repositoryIn(sandbox: StateSandbox): Repository {
-  const directory = sandbox.seedGitRepository("project");
-  const commonDirectory = spawnSync("git", ["-C", directory, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    encoding: "utf8",
-  }).stdout.trim();
-  const key = createHash("sha256").update(commonDirectory).digest("hex");
-  return {
-    directory,
-    stateFile: `${STATE_ROOT_THESE_TESTS_SPELL}/${key}.state`,
-    verdictsFile: `${STATE_ROOT_THESE_TESTS_SPELL}/runs/${key}/verdicts.jsonl`,
-    wavesFile: `${STATE_ROOT_THESE_TESTS_SPELL}/runs/${key}/waves.jsonl`,
-  };
-}
 
 function armMarker(slice: string, wave?: string): string {
   return JSON.stringify({ kind: "arm", slice, session: SESSION, change: "alpha", time: "2026-09-01T10:00:00Z", ...(wave === undefined ? {} : { wave }) });

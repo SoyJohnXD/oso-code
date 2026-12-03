@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { describe, test } from "node:test";
-import { repositoryRoot } from "../support/state-sandbox.ts";
-import { readTrackedText, trackedRepositoryFiles } from "../support/tracked-files.ts";
+import { skillSources, textOf } from "../support/skill-sources.ts";
 
 const CLOSING = "plugin/skills/_shared/closing.md";
 const PLAN = "plugin/skills/plan/SKILL.md";
@@ -11,11 +8,6 @@ const QUICK = "plugin/skills/quick/SKILL.md";
 const DEBUG = "plugin/skills/debug/SKILL.md";
 
 const CLOSING_CLAUSES = ["HARD CAP three", "offer AND recommend", "RE-RUN the security-pass judge", "Never treat the missing review as clean"];
-
-const skillSources = (): string[] =>
-  trackedRepositoryFiles().filter((file) => file.startsWith("plugin/skills/") && file.endsWith(".md") && !file.endsWith("/references/opencode.md"));
-
-const textOf = (file: string): string => (existsSync(path.join(repositoryRoot, file)) ? readTrackedText(file).text : "");
 
 describe("the security offer and the debt-sweep cap live in one shared file that plan, quick and debug point to", () => {
   test("every closing clause is stated in _shared/closing.md and in no other skill source", () => {
@@ -39,7 +31,7 @@ describe("the security offer and the debt-sweep cap live in one shared file that
     assert.match(textOf(CLOSING), /touched auth, payments or a data model \(schema, migration or persisted type\)/);
     assert.match(textOf(QUICK), /touched auth, payments or a data model, run `_shared\/closing\.md`'s security offer/);
     assert.match(textOf(DEBUG), /touched auth, payments or a data model, run `_shared\/closing\.md`'s security offer/);
-    assert.match(textOf(PLAN), /auth, payments or data-model\), run `_shared\/closing\.md`'s security offer/);
+    assert.match(textOf(PLAN), /an auth, payments or data-model derived category, run `_shared\/closing\.md`'s security offer/);
   });
 });
 

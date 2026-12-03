@@ -1,30 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { CLI_SUBJECT, linesOf } from "../support/state-cli.ts";
-import { STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox, withStateSandbox } from "../support/state-sandbox.ts";
+import { type StateSandbox, withStateSandbox } from "../support/state-sandbox.ts";
+import { type Repository, repositoryIn } from "../support/state-repository.ts";
 
 const SESSION = "ses-debug-recheck";
 const DEBUG_FIX_STATE = `mode=debug\nactive_slice=fix\nverify_green=false\nsession=${SESSION}\n`;
 const DEBUG_GREEN = ["--session", SESSION, "set", "mode=debug", "active_slice=none", "verify_green=true"];
-
-type Repository = Readonly<{ directory: string; stateFile: string; verdictsFile: string }>;
-
-function repositoryIn(sandbox: StateSandbox): Repository {
-  const directory = sandbox.seedGitRepository("project");
-  const commonDirectory = spawnSync("git", ["-C", directory, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-    encoding: "utf8",
-  }).stdout.trim();
-  const key = createHash("sha256").update(commonDirectory).digest("hex");
-  return {
-    directory,
-    stateFile: `${STATE_ROOT_THESE_TESTS_SPELL}/${key}.state`,
-    verdictsFile: `${STATE_ROOT_THESE_TESTS_SPELL}/runs/${key}/verdicts.jsonl`,
-  };
-}
 
 function seedDebugFail(sandbox: StateSandbox, repository: Repository): void {
   const arm = { kind: "arm", slice: "fix", session: SESSION, change: "bug-1", time: "2026-12-03T10:00:00Z" };

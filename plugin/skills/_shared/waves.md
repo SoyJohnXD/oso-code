@@ -1,4 +1,4 @@
-### Waves — the wave loop
+# Waves — the wave loop
 
 Every slice runs inside a WAVE (§4), a set of slices with no edge between any two of them — a slice alone is a wave of width 1. One wave goes from arming to integration here before the next one arms; two waves are never in flight at once.
 

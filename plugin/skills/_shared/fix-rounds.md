@@ -1,4 +1,4 @@
-### Fix rounds — after a verifier `fail`
+# Fix rounds — after a verifier `fail`
 
 The one loop the PLAN and DEBUG modes run when a verifier fails a slice. Two terms carry the difference between them:
 

@@ -45,7 +45,7 @@ The commit and edits gates are this plugin's own hooks, armed on `CLAUDE_CODE_SE
 Three gates in `dist/gate.js`, dispatched by `hooks/hooks.json`, read the `auto` marker the AUTO disposition writes:
 
 - the autocontinue gate — the `Stop` net, bound in the shared host file's **The unattended run** section.
-- the reanchor gate — `SessionStart` with `source=compact`: points the fresh context at the position `_shared/waves.md`'s **Compaction** lists, and the `NEXT:` line.
+- the reanchor gate — `SessionStart` with `source=compact`: points the fresh context at `oso-state show`, the position `_shared/waves.md`'s **Compaction** lists, and the `NEXT:` line.
 - the production-deploy gate — a `PreToolUse` rail armed only while the marker is running, denying a production deploy and a push off the run's own branch.
 
 The marker is the flow's to write, never a gate's.

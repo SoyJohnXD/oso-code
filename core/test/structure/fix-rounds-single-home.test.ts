@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { describe, test } from "node:test";
-import { repositoryRoot } from "../support/state-sandbox.ts";
-import { readTrackedText, trackedRepositoryFiles } from "../support/tracked-files.ts";
+import { skillSources, textOf } from "../support/skill-sources.ts";
 
 const FIX_ROUNDS = "plugin/skills/_shared/fix-rounds.md";
 const DEBUG = "plugin/skills/debug/SKILL.md";
@@ -12,11 +9,6 @@ const WAVES = "plugin/skills/_shared/waves.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 
 const FIX_LOOP_CLAUSES = ["ONE TIER UP", "FRESH DELTA verifier", "`oso-state mark empty-result`", "dated `Operator ruling` amendment"];
-
-const skillSources = (): string[] =>
-  trackedRepositoryFiles().filter((file) => file.startsWith("plugin/skills/") && file.endsWith(".md") && !file.endsWith("/references/opencode.md"));
-
-const textOf = (file: string): string => (existsSync(path.join(repositoryRoot, file)) ? readTrackedText(file).text : "");
 
 describe("the fix loop lives in one shared file that plan and debug both read", () => {
   test("every fix-loop clause is stated in _shared/fix-rounds.md and in no other skill source", () => {
