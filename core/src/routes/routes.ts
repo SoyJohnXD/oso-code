@@ -119,6 +119,13 @@ export const GATE_ROWS = [
     mechanism: { claude: "subprocess", opencode: "execute.before" },
   },
   {
+    gate: "wakeup",
+    event: "PreToolUse",
+    script: "block-timed-wait",
+    wiring: { claude: "wired", opencode: "none" },
+    mechanism: { claude: "subprocess", opencode: "none" },
+  },
+  {
     gate: "reanchor",
     event: "SessionStart",
     script: "reanchor-after-compact.sh",
@@ -150,6 +157,8 @@ const TOOL_ROWS: readonly ToolRow[] = [
   { gate: "edits", names: { claude: "mcp__fallow__fix_apply", opencode: "fallow_fix_apply" }, capability: "write", mandated: "no" },
   { gate: "edits", names: { claude: "none", opencode: "patch" }, capability: "write", mandated: "no" },
   { gate: "proddeploy", names: { claude: "Bash", opencode: "shell" }, capability: "write", mandated: "no" },
+  { gate: "wakeup", names: { claude: "ScheduleWakeup", opencode: "none" }, capability: "write", mandated: "no" },
+  { gate: "wakeup", names: { claude: "CronCreate", opencode: "none" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "shell" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "patch" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "subagent" }, capability: "write", mandated: "no" },
