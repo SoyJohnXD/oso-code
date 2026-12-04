@@ -1,8 +1,6 @@
+import { assistantEntriesIn, blocksOf, type ContentBlock } from "./transcript.ts";
+
 export type Clarity = Readonly<{ bare_codes: number; mechanics: number; midrun_words: number; final_words: number }>;
-
-type TranscriptEntry = Readonly<{ type?: string; isSidechain?: boolean; message?: { content?: unknown } }>;
-
-type ContentBlock = Readonly<{ type?: string; text?: string; name?: string; input?: { command?: unknown } }>;
 
 const CODE_ALLOWLIST: ReadonlySet<string> = new Set(["S3", "EC2", "MP3", "MP4", "A4", "H1", "H2", "H3", "H4", "H5", "H6", "IE11"]);
 
@@ -26,17 +24,9 @@ export function measureClarity(transcript: string): Clarity {
 }
 
 function mainSessionBlocks(transcript: string): ContentBlock[] {
-  return transcript
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as TranscriptEntry)
-    .filter((entry) => entry.type === "assistant" && entry.isSidechain !== true)
-    .flatMap(contentOf);
-}
-
-function contentOf(entry: TranscriptEntry): ContentBlock[] {
-  const content = entry.message?.content;
-  return Array.isArray(content) ? (content as ContentBlock[]) : [];
+  return assistantEntriesIn(transcript)
+    .filter((entry) => entry.isSidechain !== true)
+    .flatMap((entry) => blocksOf(entry.message));
 }
 
 function journalTextsOf(block: ContentBlock): string[] {

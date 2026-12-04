@@ -1,6 +1,6 @@
 # Milestone reporting
 
-Shared contract for what the orchestrator tells the operator while `/plan`, `/quick`, `/debug` and `/roadmap` run. Every milestone obeys the output style's Clarity rules: no bare internal code, no narrated mechanics, the oso terms in its glossary's plain words.
+Shared contract for what the orchestrator tells the operator while `/plan`, `/quick`, `/debug` and `/roadmap` run. Every milestone obeys the Clarity rules your host loads — the Oso output style on Claude Code, the global rules on OpenCode: no bare internal code, no narrated mechanics, the oso terms in its glossary's plain words.
 
 ## Milestones
 

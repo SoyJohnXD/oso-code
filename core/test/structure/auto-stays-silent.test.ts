@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { readTrackedText } from "../support/tracked-files.ts";
+import { textOf } from "../support/skill-sources.ts";
 
 const REPORTING = "plugin/skills/_shared/reporting.md";
 const UNATTENDED = "plugin/skills/_shared/unattended.md";
@@ -10,8 +10,6 @@ const ROADMAP = "plugin/skills/roadmap/SKILL.md";
 const ROADMAP_CLAUDE_REFERENCE = "plugin/skills/roadmap/references/claude.md";
 const ROADMAP_OPENCODE_REFERENCE = "core/src/prose/skills/roadmap/references/opencode.md";
 const UNATTENDED_CONTRACTS = [REPORTING, UNATTENDED, CLAUDE_BINDING, OPENCODE_BINDING, ROADMAP];
-
-const textOf = (file: string): string => readTrackedText(file).text;
 
 function unattendedParagraphsOf(file: string): string[] {
   return textOf(file)

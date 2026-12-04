@@ -46,13 +46,19 @@ function flat(text: string): string {
   return text.replace(/\s+/g, " ");
 }
 
-function clarityOf(text: string): string {
-  const start = text.indexOf("\n## Clarity\n");
-  assert.notEqual(start, -1, `${OUTPUT_STYLE} has no "## Clarity" section`);
+function clarityOf(file: string, level: string): string {
+  const text = readTrackedText(file).text;
+  const start = text.indexOf(`\n${level} Clarity\n`);
+  assert.notEqual(start, -1, `${file} has no "${level} Clarity" section`);
   const rest = text.slice(start + 1);
-  const next = rest.indexOf("\n## ", 1);
+  const next = rest.indexOf(`\n${level} `, 1);
   return next === -1 ? rest : rest.slice(0, next);
 }
+
+const CLARITY_HOMES: readonly (readonly [file: string, level: string])[] = [
+  [OUTPUT_STYLE, "##"],
+  [OPENCODE_GLOBAL, "#"],
+];
 
 function backstopBullet(text: string): { index: number; line: string } {
   const lines = text.split("\n");
@@ -61,45 +67,51 @@ function backstopBullet(text: string): { index: number; line: string } {
   return { index, line: lines[index] ?? "" };
 }
 
-describe("the output style's Clarity section", () => {
-  const section = clarityOf(readTrackedText(OUTPUT_STYLE).text);
-  const prose = flat(section);
+for (const [file, level] of CLARITY_HOMES) {
+  describe(`${file}'s Clarity section`, () => {
+    const section = clarityOf(file, level);
+    const prose = flat(section);
 
-  test("states the no-bare-codes rule for every conversation", () => {
-    for (const phrase of NO_BARE_CODES) assert.ok(prose.includes(phrase), `Clarity lacks "${phrase}"`);
-  });
-
-  test("states the no-mechanics rule and the one allowed instruction", () => {
-    for (const phrase of NO_MECHANICS) assert.ok(prose.includes(phrase), `Clarity lacks "${phrase}"`);
-  });
-
-  test("states the message order: what happened, what it means, what is needed, detail last", () => {
-    for (const phrase of MESSAGE_ORDER) assert.ok(prose.includes(phrase), `Clarity lacks "${phrase}"`);
-  });
-
-  test("scopes the glossary to oso-code's own terms and keeps the slice and ola terms", () => {
-    assert.ok(prose.includes(DOMAIN_SCOPE), "Clarity lacks the domain-scope sentence");
-    assert.ok(prose.includes("quality gate"), "Clarity lacks the Sonar quality gate example");
-    for (const term of KEPT_TERMS) assert.ok(prose.includes(term), `Clarity does not keep "${term}"`);
-  });
-
-  for (const [term, rendering] of GLOSSARY) {
-    test(`maps "${term}" to "${rendering}" on one line`, () => {
-      const lines = section.split("\n");
-      assert.ok(
-        lines.some((line) => line.includes(term) && line.includes(`"${rendering}"`)),
-        `Clarity has no line mapping "${term}" to "${rendering}"`,
-      );
+    test("states the no-bare-codes rule for every conversation", () => {
+      for (const phrase of NO_BARE_CODES) assert.ok(prose.includes(phrase), `Clarity lacks "${phrase}"`);
     });
-  }
 
-  test("maps the four judges by function to their Spanish renderings", () => {
-    for (const rendering of JUDGE_RENDERINGS) assert.ok(prose.includes(`"${rendering}"`), `Clarity lacks "${rendering}"`);
-  });
+    test("states the no-mechanics rule and the one allowed instruction", () => {
+      for (const phrase of NO_MECHANICS) assert.ok(prose.includes(phrase), `Clarity lacks "${phrase}"`);
+    });
 
-  test("keeps the output style free of the turn-end marker, so the single home stays claude-global", () => {
-    assert.equal(/\bthe TUI\b/.test(readTrackedText(OUTPUT_STYLE).text), false);
+    test("states the message order: what happened, what it means, what is needed, detail last", () => {
+      for (const phrase of MESSAGE_ORDER) assert.ok(prose.includes(phrase), `Clarity lacks "${phrase}"`);
+    });
+
+    test("scopes the glossary to oso-code's own terms and keeps the slice and ola terms", () => {
+      assert.ok(prose.includes(DOMAIN_SCOPE), "Clarity lacks the domain-scope sentence");
+      assert.ok(prose.includes("quality gate"), "Clarity lacks the Sonar quality gate example");
+      for (const term of KEPT_TERMS) assert.ok(prose.includes(term), `Clarity does not keep "${term}"`);
+    });
+
+    for (const [term, rendering] of GLOSSARY) {
+      test(`maps "${term}" to "${rendering}" on one line`, () => {
+        const lines = section.split("\n");
+        assert.ok(
+          lines.some((line) => line.includes(term) && line.includes(`"${rendering}"`)),
+          `Clarity has no line mapping "${term}" to "${rendering}"`,
+        );
+      });
+    }
+
+    test("maps the four judges by function to their Spanish renderings", () => {
+      for (const rendering of JUDGE_RENDERINGS) assert.ok(prose.includes(`"${rendering}"`), `Clarity lacks "${rendering}"`);
+    });
   });
+}
+
+test("keeps the output style free of the turn-end marker, so the single home stays claude-global", () => {
+  assert.equal(/\bthe TUI\b/.test(readTrackedText(OUTPUT_STYLE).text), false);
+});
+
+test("the milestone contract points at the Clarity rules each host loads", () => {
+  assert.ok(flat(readTrackedText("plugin/skills/_shared/reporting.md").text).includes("the Clarity rules your host loads — the Oso output style on Claude Code, the global rules on OpenCode"));
 });
 
 describe("both global rule files carry the clarity backstop beside the short-answers bullet", () => {

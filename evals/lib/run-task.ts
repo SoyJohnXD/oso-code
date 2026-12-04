@@ -3,6 +3,7 @@ import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { measureClarity, type Clarity } from "./clarity.ts";
+import { assistantEntriesIn, blocksOf, type ContentBlock } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
 
@@ -289,7 +290,7 @@ function mainTranscriptPath(configDir: string, result: ClaudeResult | null): str
 }
 
 function countAssistantMessages(transcript: string): number {
-  const ids = assistantMessagesIn(transcript).flatMap((message) => (message.id === undefined ? [] : [message.id]));
+  const ids = assistantEntriesIn(transcript).flatMap((entry) => (entry.message.id === undefined ? [] : [entry.message.id]));
   return new Set(ids).size;
 }
 
@@ -307,21 +308,9 @@ function timedWaitsFromTranscripts(configDir: string): number | null {
 }
 
 function countTimedWaitCalls(transcript: string): number {
-  return assistantMessagesIn(transcript)
-    .flatMap((message) => (Array.isArray(message.content) ? (message.content as ContentBlock[]) : []))
+  return assistantEntriesIn(transcript)
+    .flatMap((entry) => blocksOf(entry.message))
     .filter(isTimedWaitCall).length;
-}
-
-type AssistantMessage = { id?: string; content?: unknown };
-type ContentBlock = { type?: string; name?: string };
-
-function assistantMessagesIn(transcript: string): AssistantMessage[] {
-  return transcript
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as { type?: string; message?: AssistantMessage })
-    .filter((entry) => entry.type === "assistant")
-    .map((entry) => entry.message ?? {});
 }
 
 function isTimedWaitCall(block: ContentBlock): boolean {

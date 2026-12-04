@@ -79,7 +79,7 @@ Exit: every surface, core lens and derived category is questioned or marked N/A.
 
 ## 3. Decision rounds
 
-Goal: execution needs zero assumptions after this phase. The battery generates the questions; the table below is an audit floor only. Present the surface map as a turn-ending message before the first round, with no approval gate, as a plain summary: what the change touches, grouped by area, a few lines each, and each N/A in one line with its reason. The evidence — paths, lines, explorer output — stays in the map and the ledger; a file reaches the screen only when a question rests on a fact in it.
+Goal: execution needs zero assumptions after this phase. The battery generates the questions; the table below is an audit floor only. Present the surface map as a turn-ending message before the first round, with no approval gate, as a plain summary: what the change touches, grouped by area, a few lines each, and each N/A in one line with its reason. The evidence — paths, lines, explorer output — stays in the map and the ledger; a file reaches the screen only when a question rests on a fact in it, named in one phrase, and the rest only on request.
 
 Run rounds until every core lens and derived category is decided or marked N/A with a reason:
 

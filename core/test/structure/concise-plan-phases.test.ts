@@ -1,19 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { readTrackedText } from "../support/tracked-files.ts";
+import { textOf } from "../support/skill-sources.ts";
 
 const PLAN = "plugin/skills/plan/SKILL.md";
 const QUICK = "plugin/skills/quick/SKILL.md";
 const DEBUG = "plugin/skills/debug/SKILL.md";
-
-const textOf = (file: string): string => readTrackedText(file).text;
 
 describe("the flows present their phases to the operator in plain, short form", () => {
   test("the surface map reaches the screen as a plain summary and keeps its evidence in the record", () => {
     const plan = textOf(PLAN);
     assert.match(plan, /as a plain summary: what the change touches, grouped by area, a few lines each/);
     assert.match(plan, /The evidence — paths, lines, explorer output — stays in the map and the ledger/);
-    assert.match(plan, /a file reaches the screen only when a question rests on a fact in it/);
+    assert.match(plan, /a file reaches the screen only when a question rests on a fact in it, named in one phrase, and the rest only on request/);
   });
 
   test("judge findings reach the operator grouped in every flow", () => {
