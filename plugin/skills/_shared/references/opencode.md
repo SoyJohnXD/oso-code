@@ -15,15 +15,17 @@ Host binding for the shared concerns that bind no single wrapper: `../front-surf
 
 ## Native agent files, no card
 
-Spawning a role runs one of this host's own native agent files — the seven subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the milestone text and the returned message. The contract at `../reporting.md` is therefore this host's WHOLE visibility layer, not a complement to a native affordance, and it is delivered exactly as every other operator-facing content on this host.
+Spawning a role runs one of this host's own native agent files — the eight subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the milestone text and the returned message. The contract at `../reporting.md` is therefore this host's WHOLE visibility layer, not a complement to a native affordance, and it is delivered exactly as every other operator-facing content on this host.
 
 The model a launch runs on is written into those same agent files at install: `oso install --host opencode`, run from the same project directory `oso profile set` was run in, renders the profile's tier for each role into the `agent.<role>.model` key the installer owns, so the model clause the neutral body carries is already resolved when a role is spawned, the spawn passes no model of its own, and the Launching milestone names the model that installed key holds.
 
 An applier launch targets the variant agent of its slice's tier: `oso-applier-light`, `oso-applier` or `oso-applier-strong`, each pinned at install to its tier's model, with the effort riding that model's `#variant`. A wave's applier child names its slice, and `oso_wave` opens the variant its recorded risk routes to through the profile. Each applier launch is registered before it runs with `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" applier-launch <slice> <model> <effort> <risk>`.
 
+`oso_wave` does not block: it returns each child's session id at once — the child id `applier-launch` records — and each child's report arrives later as a message in the calling session. While children are in flight, keep working on your own slice and wait only with no own work and no unread report; read every report before anything moves, then record it with `applier-done`. A call carries at most 4 children, and the main checkout is accepted for a single applier child and for any verifier child or batch packet. A fix continuation is a new `oso_wave` call whose child names that session id in `session`, which continues the same child; one that fails goes fresh with the reason.
+
 ## Milestones ride the stream, and the record that carries them
 
-On this host a milestone never ends the turn, in any run, attended or unattended: the text is written and the next tool call follows in the same turn. A Launching milestone that ended the turn would stall the launch behind an operator "go" nobody owes it.
+On this host a milestone never ends the turn, in any run, attended or unattended: the text is written and the next tool call follows in the same turn. While children are in flight, each progress milestone is also appended with `oso-state journal`. A Launching milestone that ended the turn would stall the launch behind an operator "go" nobody owes it.
 
 What still ends the turn, as plain text with no tool call after it: a question or decision for the operator, a blocker that needs them, the plan document before `oso_plan_approve`, the PARK and the FINAL REPORT.
 

@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "^(?:Bash)$|^(?:Edit|MultiEdit|Write|NotebookEdit|mcp__fallow__fix_apply)$|Bash|mcp__.*deploy.*",
+        "matcher": "^(?:Bash)$|^(?:Edit|MultiEdit|Write|NotebookEdit|mcp__fallow__fix_apply)$|Bash|mcp__.*deploy.*|^(?:ScheduleWakeup|CronCreate)$",
         "hooks": [
           {
             "type": "command",

@@ -14,7 +14,7 @@ const cliSource = path.join(repoRoot, "core", "src", "bin", "oso.ts");
 const cliBundle = path.join(repoRoot, "bootstrap", "oso.js");
 
 const USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso profile show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]]
+       oso profile show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>]
 
 arguments, per host and verb:
   claude    install  --yes --replace-claude-md --no-impeccable --no-git-hook

@@ -38,14 +38,18 @@ function handlersSpawnedFor(toolName: string): number {
     .reduce((count, group) => count + group.hooks.length, 0);
 }
 
-function bashPayload(command: string): string {
+function toolPayload(toolName: string, toolInput: Readonly<Record<string, unknown>>): string {
   return JSON.stringify({
     session_id: SESSION,
     cwd: "{cwd}",
     hook_event_name: "PreToolUse",
-    tool_name: "Bash",
-    tool_input: { command },
+    tool_name: toolName,
+    tool_input: toolInput,
   });
+}
+
+function bashPayload(command: string): string {
+  return toolPayload("Bash", { command });
 }
 
 type EnvelopeRunning = (command: string) => ReturnType<typeof spawnedEnvelope>;
@@ -90,13 +94,23 @@ describe("one PreToolUse process per tool call on Claude", () => {
     assert.deepEqual(groups[0]?.hooks[0]?.args?.at(-1), PRE_TOOL_USE_ROUTE);
   });
 
-  for (const toolName of ["Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "mcp__fallow__fix_apply", "mcp__vercel__deploy"]) {
+  for (const toolName of [
+    "Bash",
+    "Edit",
+    "MultiEdit",
+    "Write",
+    "NotebookEdit",
+    "mcp__fallow__fix_apply",
+    "mcp__vercel__deploy",
+    "ScheduleWakeup",
+    "CronCreate",
+  ]) {
     test(`a ${toolName} call spawns exactly one node process`, () => {
       assert.equal(handlersSpawnedFor(toolName), 1);
     });
   }
 
-  for (const toolName of ["Read", "TodoWrite", "Grep", "mcp__engram__mem_search"]) {
+  for (const toolName of ["Read", "TodoWrite", "Grep", "mcp__engram__mem_search", "Monitor"]) {
     test(`a ${toolName} call, which no gate matched before, still spawns nothing`, () => {
       assert.equal(handlersSpawnedFor(toolName), 0);
     });
@@ -169,5 +183,23 @@ describe("the combined PreToolUse route evaluates every gate in its own guard", 
       stdout: "",
       verdict: { kind: "allow" },
     });
+  });
+
+  test("a ScheduleWakeup through the combined route under an armed flow is refused by the timed-wait gate alone", () => {
+    const run = withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [STATE_FILE]: RED_AND_RUNNING });
+      return withHookEnvironment({ HOME: sandbox.home }, () =>
+        runGate(
+          [PRE_TOOL_USE_ROUTE],
+          spawnedEnvelope(sandbox.expandJson(toolPayload("ScheduleWakeup", { delaySeconds: 1200, prompt: "resume" })), process.env),
+        ),
+      );
+    });
+    assert.equal(run.verdict.kind, "deny");
+    assert.match(run.stdout, /"permissionDecision":"deny"/);
+    assert.deepEqual(
+      run.events.map((event) => event.gate),
+      [gateRow("wakeup").script],
+    );
   });
 });

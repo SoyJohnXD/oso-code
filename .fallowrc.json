@@ -7,12 +7,15 @@
     "core/src/bin/precommit.ts",
     "core/src/index.ts",
     "core/test/**/*.test.ts",
+    "evals/run.ts",
     "opencode/plugin/oso-code.ts",
     "opencode/plugin/oso/**/*.test.ts",
     "tools/*"
   ],
   "ignorePatterns": [
     "bootstrap/package.json",
+    "evals/package.json",
+    "evals/tasks/**",
     "plugin/bin/package.json",
     "tools/package.json"
   ],

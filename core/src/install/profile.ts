@@ -13,7 +13,15 @@ import {
   writeFileAtomically,
 } from "../state/store.ts";
 import { LAUNCH_EFFORTS, type LaunchEffort } from "../verdict/launch.ts";
-import type { SliceRisk } from "../verdict/wave.ts";
+import {
+  DEFAULT_KNOBS,
+  KNOB_NAMES,
+  KNOB_VOCABULARIES,
+  knobRecord,
+  type KnobName,
+  type ProfileKnobs,
+  type SliceRisk,
+} from "../verdict/wave.ts";
 import { JsonParseError, readJsonFile } from "./json.ts";
 import { installedAgentModels, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "./opencode-config.ts";
 import type { CommandOutcome } from "./report.ts";
@@ -32,7 +40,7 @@ type PresetName = Exclude<ProfileName, "custom">;
 export type RoleChoice = Readonly<{ tier: Tier; model: string | undefined; effort: Effort | undefined }>;
 type RolesOfProfile = Readonly<Record<Role, RoleChoice>>;
 export type RoleChoices = Partial<Record<Role, RoleChoice>>;
-type Profile = Readonly<{ name: ProfileName; roles: RolesOfProfile }>;
+type Profile = Readonly<{ name: ProfileName; roles: RolesOfProfile; knobs: ProfileKnobs }>;
 type LaunchTiers = Readonly<{ applier: Tier; verifier: Tier }>;
 type TierFloorBreach = Readonly<{ reason: string; role: Role; floor: Tier }>;
 
@@ -44,7 +52,7 @@ type ConfigReading = Readonly<{ kind: "read"; document: unknown } | { kind: "unr
 export type ProfileMirror = Readonly<{ file: string; repository: string; digest: string }>;
 
 export type ProfileReading = Readonly<
-  | { kind: "mirrored"; mirror: ProfileMirror; content: string; name: ProfileName; roles: RolesOfProfile }
+  | { kind: "mirrored"; mirror: ProfileMirror; content: string; name: ProfileName; roles: RolesOfProfile; knobs: ProfileKnobs }
   | { kind: "unmirrored"; mirror: ProfileMirror }
 >;
 
@@ -84,14 +92,15 @@ export function showProfile(workingDirectory: string, openCodeConfigFile: string
     keyedToLine(profile.mirror),
     unrankableModelSection(profileRolesOf(profile)),
     launchTierSection(profile),
+    knobSection(profile.kind === "mirrored" ? profile.knobs : DEFAULT_KNOBS),
     openCodeAgentModelSection(openCodeConfigFile, config, profile),
     openCodePromptSection(openCodeConfigFile, config),
   ];
   return { report: `oso profile show\n${sections.join("")}`, exitCode: 0 };
 }
 
-export function setProfile(workingDirectory: string, name: string, roleTokens: readonly string[]): CommandOutcome {
-  const profile = profileFrom(name, roleTokens);
+export function setProfile(workingDirectory: string, name: string, flagTokens: readonly string[]): CommandOutcome {
+  const profile = profileFrom(name, flagTokens);
   const mirror = mirrorFor(workingDirectory);
   const content = mirrorContentOf(profile);
   writeFileAtomically(path.dirname(mirror.file), mirror.file, content, ".profile.");
@@ -100,11 +109,23 @@ export function setProfile(workingDirectory: string, name: string, roleTokens: r
 
 export function readProfile(workingDirectory: string): ProfileReading {
   const mirror = mirrorFor(workingDirectory);
-  const read = readStateFile(mirror.file);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(mirror.file, read.cause);
-  if (read.kind === "absent") return { kind: "unmirrored", mirror };
-  const name = profileNameOfMirror(mirror.file, read.content);
-  return { kind: "mirrored", mirror, content: read.content, name, roles: roleChoicesOfMirror(mirror.file, read.content) };
+  const content = mirrorContentAt(mirror.file);
+  if (content === undefined) return { kind: "unmirrored", mirror };
+  const name = profileNameOfMirror(mirror.file, content);
+  const roles = roleChoicesOfMirror(mirror.file, content);
+  return { kind: "mirrored", mirror, content, name, roles, knobs: knobsOfMirror(mirror.file, content) };
+}
+
+export function readProfileKnobs(stateFile: string): ProfileKnobs {
+  const file = profileFileFor(stateFile);
+  const content = mirrorContentAt(file);
+  return content === undefined ? DEFAULT_KNOBS : knobsOfMirror(file, content);
+}
+
+function mirrorContentAt(file: string): string | undefined {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "absent" ? undefined : read.content;
 }
 
 export function launchTiersFor(profile: Profile, risk: SliceRisk | undefined): LaunchTiers {
@@ -161,6 +182,10 @@ function launchTierSection(profile: ProfileReading): string {
     return `${BLOCK_INDENT}${risk ?? "missing"} — applier ${applier}, verifier ${verifier}\n`;
   });
   return `launch tiers by slice risk:\n${lines.join("")}`;
+}
+
+function knobSection(knobs: ProfileKnobs): string {
+  return `knobs in effect: ${KNOB_NAMES.map((knob) => `${knob}=${knobs[knob]}`).join(" ")}\n`;
 }
 
 function openCodeAgentModelSection(configFile: string, config: ConfigReading, profile: ProfileReading): string {
@@ -254,6 +279,27 @@ function effortOfMirror(mirror: string, content: string, role: Role): Effort | u
   return declared;
 }
 
+function knobsOfMirror(mirror: string, content: string): ProfileKnobs {
+  return knobsOf(
+    (knob) => soleRecordOf(mirror, content, knobRecord(knob)),
+    (knob, word, reason) => new ProfileMirrorRefusedError(mirror, `${knobRecord(knob)}=${word} ${reason}`),
+  );
+}
+
+type KnobRefusal = (knob: KnobName, word: string, reason: string) => Error;
+
+function knobsOf(wordOf: (knob: KnobName) => string | undefined, refused: KnobRefusal): ProfileKnobs {
+  const valueOf = <Knob extends KnobName>(knob: Knob): ProfileKnobs[Knob] => {
+    const word = wordOf(knob);
+    if (word === undefined) return DEFAULT_KNOBS[knob];
+    const vocabulary = KNOB_VOCABULARIES[knob];
+    const value = vocabulary.find((candidate) => String(candidate) === word);
+    if (value === undefined) throw refused(knob, word, `names no value — the values are ${vocabulary.join(", ")}`);
+    return value;
+  };
+  return { concurrency_cap: valueOf("concurrency_cap"), inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
+}
+
 function soleRecordOf(mirror: string, content: string, key: string): string | undefined {
   const records = stateRecords(content, key);
   if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
@@ -271,11 +317,15 @@ function soleRecordRefusal(mirror: string, key: string, records: number): Profil
   return new ProfileMirrorRefusedError(mirror, `${found} — exactly one ${key}= record would have passed`);
 }
 
-function profileFrom(name: string, roleTokens: readonly string[]): Profile {
+function profileFrom(name: string, flagTokens: readonly string[]): Profile {
   if (!isProfileName(name)) throw new ProfileRefusedError(`${name} is not a profile name — the names are ${PROFILE_NAMES.join(", ")}`);
-  const chosen = roleChoicesFrom(roleTokens);
-  if (name === "custom") return { name, roles: customRoles(chosen) };
-  return { name, roles: presetRoles(name, chosen) };
+  const { roles: chosen, knobWords } = flagSettingsFrom(flagTokens);
+  const knobs = knobsOf(
+    (knob) => knobWords.get(knob),
+    (knob, word, reason) => new ProfileRefusedError(`${knobFlag(knob)} ${word} ${reason}`),
+  );
+  if (name === "custom") return { name, roles: customRoles(chosen), knobs };
+  return { name, roles: presetRoles(name, chosen), knobs };
 }
 
 function presetRoles(name: PresetName, chosen: RoleChoices): RolesOfProfile {
@@ -317,20 +367,42 @@ function missingRole(role: Role): ProfileRefusedError {
   return new ProfileRefusedError(`a custom profile names every role — ${roleFlag(role)} ${ROLE_VALUE_SHAPE} is missing`);
 }
 
-function roleChoicesFrom(tokens: readonly string[]): RoleChoices {
-  const chosen: RoleChoices = {};
+type FlagSettings = Readonly<{ roles: RoleChoices; knobWords: ReadonlyMap<KnobName, string> }>;
+
+function flagSettingsFrom(tokens: readonly string[]): FlagSettings {
+  const roles: RoleChoices = {};
+  const knobWords = new Map<KnobName, string>();
   for (let index = 0; index < tokens.length; index += 2) {
     const flag = tokens[index] as string;
+    const value = tokens[index + 1];
+    const knob = KNOB_NAMES.find((candidate) => flag === knobFlag(candidate));
+    if (knob !== undefined) {
+      if (knobWords.has(knob)) throw givenTwice(flag);
+      knobWords.set(knob, knobWordFrom(knob, flag, value));
+      continue;
+    }
     const role = roleOf(flag);
-    if (chosen[role] !== undefined) throw new ProfileRefusedError(`${flag} may be given only once`);
-    chosen[role] = roleChoiceFrom(flag, tokens[index + 1]);
+    if (roles[role] !== undefined) throw givenTwice(flag);
+    roles[role] = roleChoiceFrom(flag, value);
   }
-  return chosen;
+  return { roles, knobWords };
+}
+
+function givenTwice(flag: string): ProfileRefusedError {
+  return new ProfileRefusedError(`${flag} may be given only once`);
+}
+
+function knobWordFrom(knob: KnobName, flag: string, value: string | undefined): string {
+  if (value === undefined) throw new ProfileRefusedError(`${flag} takes <${KNOB_VOCABULARIES[knob].join("|")}> and was given nothing`);
+  return value;
 }
 
 function roleOf(flag: string): Role {
   const role = ROLES.find((candidate) => flag === roleFlag(candidate));
-  if (role === undefined) throw new ProfileRefusedError(`${flag} names no role — the roles are ${ROLES.map(roleFlag).join(", ")}`);
+  if (role === undefined) {
+    const flags = [...ROLES.map(roleFlag), ...KNOB_NAMES.map(knobFlag)].join(", ");
+    throw new ProfileRefusedError(`${flag} names no role or knob — the flags are ${flags}`);
+  }
   return role;
 }
 
@@ -358,11 +430,16 @@ function roleFlag(role: Role): string {
   return `--${role}`;
 }
 
+function knobFlag(knob: KnobName): string {
+  return `--${knob.replaceAll("_", "-")}`;
+}
+
 function mirrorContentOf(profile: Profile): string {
   const lines = [
     `${PROFILE_NAME_RECORD}=${profile.name}`,
     ...ROLES.flatMap((role) => roleLines(role, profile.roles[role])),
     "unattended.doom_loop=ask",
+    ...KNOB_NAMES.map((knob) => `${knobRecord(knob)}=${profile.knobs[knob]}`),
   ];
   return lines.map((line) => `${line}\n`).join("");
 }

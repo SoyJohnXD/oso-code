@@ -1930,11 +1930,6 @@ var AGENT_ROLES = [
     opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
-    id: "oso-integrator",
-    claude: { description: "Merges one wave of green, committed slice branches into the main checkout, then tears down their worktrees and deletes those branches. Never resolves a conflict, never judges. Launched by the /plan orchestrator \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Bash"] },
-    opencode: { description: "Merges one wave of green committed slice branches into the main checkout, then removes their worktrees and deletes their branches. Never resolves conflicts and never judges.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  },
-  {
     id: "oso-debt-sweep",
     claude: null,
     opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
@@ -2721,6 +2716,20 @@ var RISK_HIGH_DISCARDED = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
 var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
 
+// core/src/verdict/wave.ts
+var CONCURRENCY_CAPS = [1, 2, 3, 4];
+var KNOB_SWITCHES = ["on", "off"];
+var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
+var KNOB_VOCABULARIES = {
+  concurrency_cap: CONCURRENCY_CAPS,
+  inline_high: KNOB_SWITCHES,
+  continue_fixes: KNOB_SWITCHES
+};
+var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" };
+function knobRecord(knob) {
+  return `knobs.${knob}`;
+}
+
 // core/src/verdict/launch.ts
 var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
 
@@ -2761,14 +2770,15 @@ function showProfile(workingDirectory, openCodeConfigFile) {
     keyedToLine(profile.mirror),
     unrankableModelSection(profileRolesOf(profile)),
     launchTierSection(profile),
+    knobSection(profile.kind === "mirrored" ? profile.knobs : DEFAULT_KNOBS),
     openCodeAgentModelSection(openCodeConfigFile, config, profile),
     openCodePromptSection(openCodeConfigFile, config)
   ];
   return { report: `oso profile show
 ${sections.join("")}`, exitCode: 0 };
 }
-function setProfile(workingDirectory, name, roleTokens) {
-  const profile = profileFrom(name, roleTokens);
+function setProfile(workingDirectory, name, flagTokens) {
+  const profile = profileFrom(name, flagTokens);
   const mirror = mirrorFor(workingDirectory);
   const content = mirrorContentOf(profile);
   writeFileAtomically(path11.dirname(mirror.file), mirror.file, content, ".profile.");
@@ -2778,11 +2788,16 @@ ${content}${keyedToLine(mirror)}`, exitCode: 0 };
 }
 function readProfile(workingDirectory) {
   const mirror = mirrorFor(workingDirectory);
-  const read = readStateFile(mirror.file);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(mirror.file, read.cause);
-  if (read.kind === "absent") return { kind: "unmirrored", mirror };
-  const name = profileNameOfMirror(mirror.file, read.content);
-  return { kind: "mirrored", mirror, content: read.content, name, roles: roleChoicesOfMirror(mirror.file, read.content) };
+  const content = mirrorContentAt(mirror.file);
+  if (content === void 0) return { kind: "unmirrored", mirror };
+  const name = profileNameOfMirror(mirror.file, content);
+  const roles = roleChoicesOfMirror(mirror.file, content);
+  return { kind: "mirrored", mirror, content, name, roles, knobs: knobsOfMirror(mirror.file, content) };
+}
+function mirrorContentAt(file) {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "absent" ? void 0 : read.content;
 }
 function launchTiersFor(profile, risk) {
   const applier = applierTierFor(profile, risk);
@@ -2831,6 +2846,10 @@ function launchTierSection(profile) {
   });
   return `launch tiers by slice risk:
 ${lines.join("")}`;
+}
+function knobSection(knobs) {
+  return `knobs in effect: ${KNOB_NAMES.map((knob) => `${knob}=${knobs[knob]}`).join(" ")}
+`;
 }
 function openCodeAgentModelSection(configFile, config, profile) {
   const heading = `agent model keys the installed OpenCode config carries, read from ${configFile}:
@@ -2919,6 +2938,23 @@ function effortOfMirror(mirror, content, role) {
   if (!isEffort(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} ${NAMES_NO_EFFORT}`);
   return declared;
 }
+function knobsOfMirror(mirror, content) {
+  return knobsOf(
+    (knob) => soleRecordOf(mirror, content, knobRecord(knob)),
+    (knob, word, reason) => new ProfileMirrorRefusedError(mirror, `${knobRecord(knob)}=${word} ${reason}`)
+  );
+}
+function knobsOf(wordOf, refused) {
+  const valueOf = (knob) => {
+    const word = wordOf(knob);
+    if (word === void 0) return DEFAULT_KNOBS[knob];
+    const vocabulary = KNOB_VOCABULARIES[knob];
+    const value = vocabulary.find((candidate) => String(candidate) === word);
+    if (value === void 0) throw refused(knob, word, `names no value \u2014 the values are ${vocabulary.join(", ")}`);
+    return value;
+  };
+  return { concurrency_cap: valueOf("concurrency_cap"), inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
+}
 function soleRecordOf(mirror, content, key) {
   const records = stateRecords(content, key);
   if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
@@ -2933,11 +2969,15 @@ function soleRecordRefusal(mirror, key, records) {
   const found = records === 0 ? `${key} names no record` : `${key} names ${records} records`;
   return new ProfileMirrorRefusedError(mirror, `${found} \u2014 exactly one ${key}= record would have passed`);
 }
-function profileFrom(name, roleTokens) {
+function profileFrom(name, flagTokens) {
   if (!isProfileName(name)) throw new ProfileRefusedError(`${name} is not a profile name \u2014 the names are ${PROFILE_NAMES.join(", ")}`);
-  const chosen = roleChoicesFrom(roleTokens);
-  if (name === "custom") return { name, roles: customRoles(chosen) };
-  return { name, roles: presetRoles(name, chosen) };
+  const { roles: chosen, knobWords } = flagSettingsFrom(flagTokens);
+  const knobs = knobsOf(
+    (knob) => knobWords.get(knob),
+    (knob, word, reason) => new ProfileRefusedError(`${knobFlag(knob)} ${word} ${reason}`)
+  );
+  if (name === "custom") return { name, roles: customRoles(chosen), knobs };
+  return { name, roles: presetRoles(name, chosen), knobs };
 }
 function presetRoles(name, chosen) {
   const roleNamed = ROLES.find((role) => chosen[role] !== void 0);
@@ -2974,19 +3014,37 @@ function tierFloorBreachOf(chosen) {
 function missingRole(role) {
   return new ProfileRefusedError(`a custom profile names every role \u2014 ${roleFlag(role)} ${ROLE_VALUE_SHAPE} is missing`);
 }
-function roleChoicesFrom(tokens) {
-  const chosen = {};
+function flagSettingsFrom(tokens) {
+  const roles = {};
+  const knobWords = /* @__PURE__ */ new Map();
   for (let index = 0; index < tokens.length; index += 2) {
     const flag = tokens[index];
+    const value = tokens[index + 1];
+    const knob = KNOB_NAMES.find((candidate) => flag === knobFlag(candidate));
+    if (knob !== void 0) {
+      if (knobWords.has(knob)) throw givenTwice(flag);
+      knobWords.set(knob, knobWordFrom(knob, flag, value));
+      continue;
+    }
     const role = roleOf(flag);
-    if (chosen[role] !== void 0) throw new ProfileRefusedError(`${flag} may be given only once`);
-    chosen[role] = roleChoiceFrom(flag, tokens[index + 1]);
+    if (roles[role] !== void 0) throw givenTwice(flag);
+    roles[role] = roleChoiceFrom(flag, value);
   }
-  return chosen;
+  return { roles, knobWords };
+}
+function givenTwice(flag) {
+  return new ProfileRefusedError(`${flag} may be given only once`);
+}
+function knobWordFrom(knob, flag, value) {
+  if (value === void 0) throw new ProfileRefusedError(`${flag} takes <${KNOB_VOCABULARIES[knob].join("|")}> and was given nothing`);
+  return value;
 }
 function roleOf(flag) {
   const role = ROLES.find((candidate) => flag === roleFlag(candidate));
-  if (role === void 0) throw new ProfileRefusedError(`${flag} names no role \u2014 the roles are ${ROLES.map(roleFlag).join(", ")}`);
+  if (role === void 0) {
+    const flags = [...ROLES.map(roleFlag), ...KNOB_NAMES.map(knobFlag)].join(", ");
+    throw new ProfileRefusedError(`${flag} names no role or knob \u2014 the flags are ${flags}`);
+  }
   return role;
 }
 var ROLE_VALUE_SHAPE = "<tier>[:<model>][@<effort>]";
@@ -3010,11 +3068,15 @@ function roleChoiceFrom(flag, value) {
 function roleFlag(role) {
   return `--${role}`;
 }
+function knobFlag(knob) {
+  return `--${knob.replaceAll("_", "-")}`;
+}
 function mirrorContentOf(profile) {
   const lines = [
     `${PROFILE_NAME_RECORD}=${profile.name}`,
     ...ROLES.flatMap((role) => roleLines(role, profile.roles[role])),
-    "unattended.doom_loop=ask"
+    "unattended.doom_loop=ask",
+    ...KNOB_NAMES.map((knob) => `${knobRecord(knob)}=${profile.knobs[knob]}`)
   ];
   return lines.map((line) => `${line}
 `).join("");
@@ -4306,7 +4368,7 @@ var EVERY_DECLARED_FLAG = new Set(
 );
 var PROFILE_VERB = "profile";
 var USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]]
+       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>]
 
 arguments, per host and verb:
 ${HOSTS.flatMap((host) => VERBS.map((verb) => `  ${host.padEnd(9)} ${verb.padEnd(8)} ${argumentSummary(FLAGS_PER_HOST_AND_VERB[host][verb])}`)).join("\n")}
@@ -4350,9 +4412,9 @@ function dispatch(argv, repositoryRoot2) {
   return outcome.exitCode;
 }
 function runProfile(argv, workingDirectory) {
-  const [subverb, name, ...roleTokens] = argv;
+  const [subverb, name, ...flagTokens] = argv;
   if (subverb === "show" && argv.length === 1) return showProfile(workingDirectory, renderedOpenCodeConfigFile());
-  if (subverb === "set" && name !== void 0) return setProfile(workingDirectory, name, roleTokens);
+  if (subverb === "set" && name !== void 0) return setProfile(workingDirectory, name, flagTokens);
   throw new UsageError();
 }
 function renderedOpenCodeConfigFile() {

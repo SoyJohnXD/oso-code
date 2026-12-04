@@ -1,5 +1,6 @@
-import { commitGateArmedFor, currentBranchOf, otherSliceBranchRefusal, untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
-import { readArmedState, sanitizeSession, unusableStateMessage } from "../gates/preflight.ts";
+import { untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
+import { armedFlowOwnedBy, readArmedState, sanitizeSession, unusableStateMessage } from "../gates/preflight.ts";
+import { integrationCommitVerdict, windowCommitRefusal } from "../gates/wave-commit.ts";
 import { gateErrorText } from "../hosts/hook-run.ts";
 import { logEvent, stateFileFor, type LoggedEvent } from "../state/store.ts";
 
@@ -19,14 +20,14 @@ function preCommitRun(cwd: string, marker: string): PreCommitRun {
   if (state.kind === "unusable") {
     return aborted(unusableStateMessage(stateFile, session), "state-unreadable", session);
   }
-  if (!commitGateArmedFor(state.content, session)) return COMMIT_PROCEEDS;
-  if (verifyIsGreen(state.content)) return windowBinding(state.content, cwd, session);
-  return aborted(untilGreenMessage(state.content), "commit-denied", session);
-}
-
-function windowBinding(stateContent: string, cwd: string, session: string): PreCommitRun {
-  const refusal = otherSliceBranchRefusal(stateContent, () => currentBranchOf(cwd));
-  return refusal === undefined ? COMMIT_PROCEEDS : aborted(refusal, "commit-denied", session);
+  if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
+  if (verifyIsGreen(state.content)) {
+    const refusal = windowCommitRefusal(stateFile, state.content, cwd);
+    return refusal === undefined ? COMMIT_PROCEEDS : aborted(refusal, "commit-denied", session);
+  }
+  const integration = integrationCommitVerdict(stateFile, state.content, { cwd, repositoryOptions: [] }, "final");
+  if (integration.kind === "admitted") return COMMIT_PROCEEDS;
+  return aborted(untilGreenMessage(state.content, integration.reason), "commit-denied", session);
 }
 
 function commitMarkerIn(environment: Readonly<Record<string, string | undefined>>): string {

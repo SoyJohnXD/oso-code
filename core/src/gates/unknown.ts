@@ -3,14 +3,11 @@ import type { GateOutcome, HookEnvelope } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
 import { opencodePathsFor } from "../install/opencode.ts";
 import { openCodeInstallTargets } from "../install/opencode-install-layout.ts";
-import { homeDirectoryFrom, stateFileFor } from "../state/store.ts";
+import { homeDirectoryFrom } from "../state/store.ts";
 import { planAwaitsItsSlice, sliceArmingRemedy } from "./edits.ts";
 import {
   denied,
-  deniedForUnusableState,
-  hookSessionId,
-  payloadUnparseable,
-  readArmedState,
+  sessionStateFor,
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
@@ -26,13 +23,9 @@ function judgeUnknownTool({ envelope, argv }: GateRequest): GateOutcome {
   const configured = readAllowlist(argv);
   if (configured.kind === "misconfigured") return configurationError(configured.cause);
 
-  const session = hookSessionId(envelope);
-  if (session === "") return payloadUnparseable();
-
-  const stateFile = stateFileFor(envelope.cwd);
-  const state = readArmedState(stateFile);
-  if (state.kind === "absent") return ALLOWED;
-  if (state.kind === "unusable") return deniedForUnusableState("unknown", stateFile, session);
+  const state = sessionStateFor("unknown", envelope);
+  if (state.kind === "settled") return state.outcome;
+  const { session, content } = state;
 
   const toolName = envelope.toolName;
   if (RELEASE_SHAPED_TOOL.test(toolName)) return deniedAsRelease(toolName, session);
@@ -40,7 +33,7 @@ function judgeUnknownTool({ envelope, argv }: GateRequest): GateOutcome {
   const harnessTarget = harnessTreeTargetOf(envelope);
   if (harnessTarget !== undefined) return deniedAsHarnessWrite(toolName, harnessTarget, session);
 
-  if (!planAwaitsItsSlice(state.content, session)) return ALLOWED;
+  if (!planAwaitsItsSlice(content, session)) return ALLOWED;
   if (TOOL_NAME.test(toolName) && allowlistCarries(configured.allowlist, toolName)) return ALLOWED;
   return deniedUntilASliceIsArmed(toolName, session);
 }

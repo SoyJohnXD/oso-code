@@ -4,7 +4,9 @@ Host binding for what no single wrapper binds.
 
 ## Making a launch wait
 
-The `Agent` tool always launches in the BACKGROUND and returns at once with the agent id. The delegation's report arrives in a LATER turn as a completion notification; that notification IS the resume, and the turn that launched it ends there. N delegations in one message each return their own notification; read every report before anything moves.
+The `Agent` tool launches in the BACKGROUND and returns at once with the agent id, the child id `applier-launch` records. Its report arrives in a LATER turn as a completion notification. While children are in flight, a launch never ends the turn: keep working on your slice. With no own work and no unread report, end your turn: the report re-invokes you. Milestones then ride the stream and journal per `../reporting.md`. Read every report before anything moves. A fix continuation reaches the same child with `SendMessage` to its agent id; one that fails goes fresh with the reason.
+
+**The completion notification IS the wait.** Never `ScheduleWakeup`, `Monitor`, `sleep` or polling: a pending wakeup holds a headless run open.
 
 **Nothing may act on a report it has not read.** Never predict, assume or report a delegation's result before its notification, and never relaunch a delegation still in flight — a second launch over the same tree is two writers in one slice.
 
@@ -16,7 +18,7 @@ The `Agent` tool always launches in the BACKGROUND and returns at once with the 
 
 The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the launched agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → light, `high` → strong, no risk → default, unless a custom profile pins it. A verifier's tier is never below its applier's. A role the profile names a model for passes that name as written, and one it names an effort for passes that as `effort`; otherwise the launch passes no `effort` and the model's default applies.
 
-Each applier launch is registered before it runs: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the alias it ran on, its effort (`default` when none) and its risk (`none` when none).
+Each applier launch is registered before it runs: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id it ran on, its effort (`default` when none) and its risk (`none` when none).
 
 A record carrying no profile, or a profile leaving the launched role unnamed, passes no `model` and leaves the agent's frontmatter standing. The Launching milestone that `../reporting.md` requires names whichever of the two the launch ran on, and never a model nobody chose.
 
@@ -31,7 +33,7 @@ A record carrying no profile, or a profile leaving the launched role unnamed, pa
 
 ## The native card is not the report
 
-Launching a delegation, or forking a judge, draws this client's native subagent card, which shows no role name, assignment, tree, or verdict. The milestone text `../reporting.md` requires is never skipped for it nor folded into its caption: it is delivered like other operator-facing content, except under the carve-out below.
+Launching a delegation, or forking a judge, draws this client's native subagent card, which shows no role name, assignment, tree, or verdict. The milestone text `../reporting.md` requires is never skipped for it nor folded into its caption: it is delivered like other operator-facing content, except while children are in flight, when progress milestones ride the stream with the next tool call, and under the carve-out below.
 
 ## The unattended run — the carve-out, and the record that pays for it
 

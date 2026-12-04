@@ -1,0 +1,1 @@
+Call the Agent tool exactly once with subagent_type "general-purpose", model "haiku", description "write greeting" and prompt "Create the file greeting.txt at the repository root whose entire content is the single line: hello from a subagent". Do not create or edit the file yourself. When the agent has finished, reply with the single word done.

@@ -2,10 +2,1004 @@
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
 import path10 from "node:path";
 
+// core/src/state/store.ts
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  accessSync,
+  appendFileSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+var LockTimeoutError = class extends Error {
+  sessionId;
+  constructor(sessionId) {
+    super(`could not acquire lock for session ${sessionId}`);
+    this.name = "LockTimeoutError";
+    this.sessionId = sessionId;
+  }
+};
+var JournalAppendError = class extends Error {
+  journalFile;
+  constructor(journalFile, options) {
+    super(`cannot append the milestone to ${journalFile}`, options);
+    this.name = "JournalAppendError";
+    this.journalFile = journalFile;
+  }
+};
+var StateFileUnreadableError = class extends Error {
+  stateFile;
+  constructor(stateFile, cause) {
+    super(`cannot read state at ${stateFile}: ${cause}`);
+    this.name = "StateFileUnreadableError";
+    this.stateFile = stateFile;
+  }
+};
+var GatesOwnedElsewhereError = class extends Error {
+  constructor(owner) {
+    super(
+      `the gates are owned by session ${owner} \u2014 that session releases them with \`oso-state --session ${owner} close\`, or \`oso-state --session <id> clear\` resets them if it is gone`
+    );
+    this.name = "GatesOwnedElsewhereError";
+  }
+};
+var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
+var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
+var TOKEN_MAX_LENGTH = 128;
+var LOCK_STALE_SECONDS = 30;
+var LOCK_MAX_TRIES = 200;
+var LOCK_RETRY_MS = 50;
+var EVENTS_SCHEMA_VERSION = 2;
+var COMMAND_HEAD_BYTES = 120;
+function sha256Hex(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+function stateRootDirectory() {
+  const configured = process.env["OSO_STATE_DIR"];
+  if (configured !== void 0 && configured !== "") return configured;
+  return path.join(homeDirectory(), ".local", "state", "oso-code");
+}
+function repositoryIdentityFor(cwd) {
+  const directory = cwd.replace(/\r$/, "");
+  return gitCommonDirectory(directory) || directory;
+}
+function stateFileFor(cwd) {
+  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+}
+function repositoryIdFor(stateFile) {
+  return path.basename(stateFile, ".state");
+}
+function journalFileFor(cwd) {
+  const stateFile = stateFileFor(cwd);
+  const autoChange = readValue(stateFile, "auto_change") ?? "";
+  const change = CHANGE_SLUG_PATTERN.test(autoChange) ? autoChange : "run";
+  return path.join(runsDirectoryOf(stateFile), `${change}.log`);
+}
+function runsRootDirectory() {
+  return path.join(stateRootDirectory(), "runs");
+}
+function runsDirectoryOf(stateFile) {
+  return path.join(runsRootDirectory(), repositoryIdFor(stateFile));
+}
+function sessionRunDirectoryOf(repository, sessionId) {
+  return path.join(runsRootDirectory(), repository, sessionId);
+}
+function inFlightRegistryOf(stateFile, sessionId) {
+  return sessionRunEntryOf(stateFile, sessionId, "in-flight");
+}
+function watchPidFileOf(stateFile, sessionId) {
+  return sessionRunEntryOf(stateFile, sessionId, "watch.pid");
+}
+function sessionRunEntryOf(stateFile, sessionId, entry) {
+  return path.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
+}
+function denyPatternsFileFor(stateFile) {
+  return path.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
+}
+function profileFileFor(stateFile) {
+  return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
+}
+var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
+function isNameToken(value) {
+  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
+}
+function isModelToken(value) {
+  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && MODEL_TOKEN_PATTERN.test(value);
+}
+function stateRecords(content, key) {
+  const prefix = `${key}=`;
+  return content.split("\n").filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length));
+}
+function stateValue(content, key) {
+  return stateRecords(content, key).join("\n");
+}
+function recordedStateValue(content, key) {
+  const value = stateValue(content, key);
+  return value === "" ? null : value;
+}
+function holdsMode(content) {
+  return stateRecords(content, "mode").length > 0;
+}
+function foreignOwner(content, sessionId) {
+  const owner = stateValue(content, "session");
+  return owner === "" || owner === sessionId ? void 0 : owner;
+}
+function foreignGateOwner(stateFile, sessionId) {
+  const read = readStateFile(stateFile);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
+  if (read.kind === "absent" || !holdsMode(read.content)) return void 0;
+  return foreignOwner(read.content, sessionId);
+}
+function refuseGateWritesByAForeignSession(stateFile, sessionId) {
+  const owner = foreignGateOwner(stateFile, sessionId);
+  if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
+}
+function readValue(stateFile, key) {
+  const content = readFileIfPresent(stateFile, "skip");
+  if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
+  return stateValue(content, key);
+}
+function readStateFile(stateFile) {
+  try {
+    if (!statSync(stateFile).isFile()) return { kind: "unreadable", cause: `not a regular file: ${stateFile}` };
+    return { kind: "ok", content: readFileSync(stateFile, "utf8") };
+  } catch (error) {
+    if (isErrnoException(error) && error.code === "ENOENT") return { kind: "absent" };
+    return { kind: "unreadable", cause: causeOf(error) };
+  }
+}
+function readFileIfPresent(file, whenUnreadable = "throw") {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "ok" ? read.content : void 0;
+}
+function jsonObjectOf(text) {
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function writeStatePairs(stateFile, pairs, ownerSession, removedKeys = []) {
+  const directory = path.dirname(stateFile);
+  const read = readStateFile(stateFile);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
+  const existing = read.kind === "ok" ? read.content : "";
+  const staleKeys = pairsRewriteGreen(pairs) ? [...removedKeys, "green_slice"] : removedKeys;
+  let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
+  for (const pair of [...pairs, `session=${ownerSession}`]) {
+    const [key, value] = splitPair(pair);
+    lines = lines.filter((line) => line.key !== key);
+    lines.push({ key, value });
+  }
+  const content = serializeStateLines(lines);
+  renameSync(createTempFile(directory, content), stateFile);
+  return content;
+}
+function pairsRewriteGreen(pairs) {
+  const keys = pairs.map((pair) => splitPair(pair)[0]);
+  return keys.includes("verify_green") && !keys.includes("green_slice");
+}
+function logSet(sessionId, pairs) {
+  logEvent({ event: `set:${pairs.join(" ")}`, session: sessionId });
+}
+function clearStateFile(stateFile) {
+  rmSync(stateFile, { force: true });
+}
+function removeStateKeys(stateFile, content, keys) {
+  const kept = parseStateLines(content).filter((line) => !keys.includes(line.key));
+  if (kept.every((line) => line.key === "session")) {
+    clearStateFile(stateFile);
+    return;
+  }
+  renameSync(createTempFile(path.dirname(stateFile), serializeStateLines(kept)), stateFile);
+}
+function isSymlink(target) {
+  const stats = lstatOrUndefined(target);
+  return stats !== void 0 && stats.isSymbolicLink();
+}
+function isDirectory(target) {
+  const stats = statOrUndefined(target);
+  return stats !== void 0 && stats.isDirectory();
+}
+function entriesOfDirectory(directory) {
+  try {
+    return readdirSync(directory).sort();
+  } catch (error) {
+    if (isErrnoException(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) return [];
+    throw error;
+  }
+}
+function isRegularNonSymlinkFile(target) {
+  const stats = lstatOrUndefined(target);
+  return stats !== void 0 && stats.isFile();
+}
+function isReadableRegularFile(target) {
+  if (!isRegularNonSymlinkFile(target)) return false;
+  try {
+    accessSync(target, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function isPrivateRegularFile(target) {
+  if (process.platform === "win32") return isReadableRegularFile(target);
+  if (!isReadableRegularFile(target)) return false;
+  return (statSync(target).mode & 511) === 384;
+}
+function writeFileAtomically(directory, finalPath, content, tempPrefix) {
+  mkdirSync(directory, { recursive: true });
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const candidate = path.join(directory, `${tempPrefix}${randomBytes(3).toString("hex")}`);
+    try {
+      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
+    } catch (error) {
+      if (isErrnoException(error) && error.code === "EEXIST") continue;
+      throw error;
+    }
+    renameSync(candidate, finalPath);
+    return;
+  }
+  throw new Error(`could not create a temp file under ${directory}`);
+}
+function withLock(stateFile, sessionId, run) {
+  const release = acquireLock(stateFile, sessionId);
+  try {
+    return run();
+  } finally {
+    release();
+  }
+}
+function appendJournal(journalFile, text) {
+  try {
+    const line = `${isoTimestamp()} ${text}
+`;
+    withOwnerOnlyUmask(() => {
+      mkdirSync(path.dirname(journalFile), { recursive: true });
+      appendFileSync(journalFile, line);
+    });
+  } catch (error) {
+    throw new JournalAppendError(journalFile, { cause: error });
+  }
+}
+function eventsLogFile() {
+  return path.join(stateRootDirectory(), "events.jsonl");
+}
+function logEvent(entry) {
+  const line = serializeEvent(entry);
+  const eventsLog = eventsLogFile();
+  try {
+    mkdirSync(path.dirname(eventsLog), { recursive: true });
+    withOwnerOnlyUmask(() => appendFileSync(eventsLog, `${line}
+`));
+    return true;
+  } catch {
+    process.stderr.write(`${line}
+`);
+    return false;
+  }
+}
+function homeDirectoryFrom(platform, environment) {
+  if (platform === "win32") {
+    const profile = environment["USERPROFILE"] ?? homedir();
+    if (profile === "") throw new Error("USERPROFILE is not set");
+    return profile;
+  }
+  const home = environment["HOME"];
+  if (home === void 0 || home === "") throw new Error("HOME is not set");
+  return home;
+}
+function homeDirectory() {
+  return homeDirectoryFrom(process.platform, process.env);
+}
+function gitCommonDirectory(cwd) {
+  try {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    });
+    return output.replace(/\n+$/, "");
+  } catch {
+    return "";
+  }
+}
+function causeOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function parseStateLines(content) {
+  return content.split("\n").filter((line) => line !== "").map((line) => {
+    const [key, value] = splitPair(line);
+    return { key, value };
+  });
+}
+function serializeStateLines(lines) {
+  if (lines.length === 0) return "";
+  return `${lines.map((line) => `${line.key}=${line.value}`).join("\n")}
+`;
+}
+function splitPair(pair) {
+  const eq = pair.indexOf("=");
+  return eq === -1 ? [pair, ""] : [pair.slice(0, eq), pair.slice(eq + 1)];
+}
+function createTempFile(directory, content) {
+  mkdirSync(directory, { recursive: true });
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const candidate = path.join(directory, `.tmp.${randomBytes(4).toString("hex")}`);
+    try {
+      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
+      return candidate;
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
+    }
+  }
+  throw new Error(`could not create a temp file under ${directory}`);
+}
+function acquireLock(stateFile, sessionId) {
+  const lockDir = `${stateFile}.lock`;
+  let tries = 0;
+  let reclaimed = false;
+  for (; ; ) {
+    try {
+      mkdirSync(lockDir);
+      return () => rmSync(lockDir, { recursive: true, force: true });
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
+    }
+    if (!reclaimed && lockIsStale(lockDir)) {
+      rmSync(lockDir, { recursive: true, force: true });
+      reclaimed = true;
+      continue;
+    }
+    tries += 1;
+    if (tries > LOCK_MAX_TRIES) throw new LockTimeoutError(sessionId);
+    sleepSync(LOCK_RETRY_MS);
+  }
+}
+function lockIsStale(lockDir) {
+  const stats = statSync(lockDir, { throwIfNoEntry: false });
+  if (stats === void 0) return false;
+  const heldForSeconds = (Date.now() - stats.mtimeMs) / 1e3;
+  return heldForSeconds >= LOCK_STALE_SECONDS;
+}
+function sleepSync(milliseconds) {
+  const signal = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(signal, 0, 0, milliseconds);
+}
+function withOwnerOnlyUmask(run) {
+  const previous = process.umask(63);
+  try {
+    return run();
+  } finally {
+    process.umask(previous);
+  }
+}
+function isoTimestamp() {
+  return (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+function lstatOrUndefined(target) {
+  try {
+    return lstatSync(target);
+  } catch {
+    return void 0;
+  }
+}
+function statOrUndefined(target) {
+  try {
+    return statSync(target);
+  } catch {
+    return void 0;
+  }
+}
+function serializeEvent(entry) {
+  const client = path.basename(process.env["CLAUDE_CODE_EXECPATH"] ?? "");
+  const fields = [
+    `"ts":"${jsonEscape(isoTimestamp())}"`,
+    `"event":"${jsonEscape(entry.event)}"`,
+    `"command":"${jsonEscape(commandHead(entry.command ?? ""))}"`,
+    `"session":"${jsonEscape(entry.session)}"`,
+    `"client":"${jsonEscape(client)}"`,
+    `"schema":${EVENTS_SCHEMA_VERSION}`
+  ];
+  if (entry.gate !== void 0 && entry.gate !== "") fields.push(`"gate":"${jsonEscape(entry.gate)}"`);
+  if (entry.hookEvent !== void 0 && entry.hookEvent !== "") fields.push(`"hook_event":"${jsonEscape(entry.hookEvent)}"`);
+  return `{${fields.join(",")}}`;
+}
+function jsonEscape(value) {
+  let out = "";
+  for (const character of value) {
+    out += escapedJsonCharacter(character);
+  }
+  return out;
+}
+function escapedJsonCharacter(character) {
+  switch (character) {
+    case "\\":
+      return "\\\\";
+    case '"':
+      return '\\"';
+    case "\n":
+      return "\\n";
+    case "	":
+      return "\\t";
+    case "\r":
+      return "\\r";
+    case "\b":
+      return "\\b";
+    case "\f":
+      return "\\f";
+    default: {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint >= 1 && codePoint <= 31 ? `\\u${codePoint.toString(16).padStart(4, "0")}` : character;
+    }
+  }
+}
+function commandHead(command) {
+  const buffer = Buffer.from(command, "utf8");
+  if (buffer.length <= COMMAND_HEAD_BYTES) return command;
+  const boundaryByte = buffer[COMMAND_HEAD_BYTES];
+  let end = COMMAND_HEAD_BYTES;
+  if (boundaryByte !== void 0 && (boundaryByte & 192) === 128) {
+    while (end > 0 && ((buffer[end - 1] ?? 0) & 192) === 128) end -= 1;
+    if (end > 0) end -= 1;
+  }
+  return buffer.subarray(0, end).toString("utf8");
+}
+function isErrnoException(error) {
+  return error instanceof Error && "code" in error;
+}
+
+// core/src/verdict/launch.ts
+import path4 from "node:path";
+
+// core/src/verdict/grammar.ts
+var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
+var VERDICT_SHAPES = ["valid", "malformed"];
+var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
+var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
+function isSliceId(value) {
+  return SLICE_ID.test(value);
+}
+var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
+
+// core/src/verdict/record.ts
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
+import path2 from "node:path";
+var VERIFIER_ROLE = "verifier";
+var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
+var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
+var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
+var RISK_HIGH_DISCARDED = "risk-high";
+var BATCH_BLOCKED = "batch-blocked";
+var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var RECHECK_PASS = "recheck-pass";
+function verdictsFileFor(stateFile) {
+  return path2.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
+}
+function appendMarker(verdictsFile, marker) {
+  return appendJsonLine(verdictsFile, marker.session, () => ({
+    kind: marker.kind,
+    slice: marker.slice,
+    session: marker.session,
+    change: marker.change,
+    time: isoTimestamp(),
+    ...marker.wave === void 0 ? {} : { wave: marker.wave }
+  }));
+}
+function newlyArmedSliceOf(preWriteSlice, written) {
+  const slice = written.get("active_slice");
+  if (slice === void 0 || slice === "none" || slice === preWriteSlice) return void 0;
+  return written.get("verify_green") === "false" ? slice : void 0;
+}
+function readVerdicts(verdictsFile) {
+  const lines = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "");
+  const entries = lines.flatMap((line) => {
+    const entry = logEntryOf(line);
+    return entry === void 0 ? [] : [entry];
+  });
+  return { entries, skippedLines: lines.length - entries.length };
+}
+function verifierRecordsSinceArm(entries, slice) {
+  return newestArmingOf(entries, slice).filter(isVerifierRecord);
+}
+function newestArmingOf(entries, slice) {
+  if (slice === null) return [];
+  return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
+}
+function isMarkerOf(kind, entry) {
+  return "kind" in entry && entry.kind === kind;
+}
+function isRecheckPass(entry) {
+  return "kind" in entry && entry.kind === RECHECK_PASS;
+}
+function isVerifierRecord(entry) {
+  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
+}
+function armingsOf(entries) {
+  const everyArming = [];
+  const armMarkers = [];
+  const newestArmingOfSlice = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    if (isMarkerOf("arm", entry)) {
+      const arming = [];
+      everyArming.push(arming);
+      armMarkers.push(entry);
+      newestArmingOfSlice.set(entry.slice, arming);
+      continue;
+    }
+    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
+  }
+  return { everyArming, armMarkers, newestArmingOfSlice };
+}
+function appendJsonLine(jsonlFile, session, lineOf) {
+  try {
+    const line = `${JSON.stringify(lineOf())}
+`;
+    withOwnerOnlyUmask(() => {
+      mkdirSync2(path2.dirname(jsonlFile), { recursive: true });
+      appendFileSync2(jsonlFile, line);
+    });
+    return true;
+  } catch (error) {
+    logEvent({ event: TELEMETRY_WRITE_FAILED, session, command: causeOf(error) });
+    return false;
+  }
+}
+function logEntryOf(line) {
+  const parsed = jsonObjectOf(line);
+  if (parsed === void 0) return void 0;
+  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
+  if ("kind" in parsed) return markerOf(parsed);
+  return verdictRecordOf(parsed);
+}
+function markerOf(fields) {
+  const { slice, session, change, time, wave } = fields;
+  const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
+  if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (wave !== void 0 && !isText(wave)) return void 0;
+  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
+}
+function recheckPassOf(fields) {
+  const { slice, session, change, verdict_attempt, time } = fields;
+  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (typeof verdict_attempt !== "number") return void 0;
+  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
+}
+function verdictRecordOf(fields) {
+  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
+  const { findings, bar_rechecks } = fields;
+  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
+  if (!isHostName(host) || typeof attempt !== "number") return void 0;
+  if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
+  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
+  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
+  if (recorded === void 0 || shape === void 0) return void 0;
+  if (batch !== void 0 && typeof batch !== "number") return void 0;
+  if (findings !== void 0 && !isFindingList(findings)) return void 0;
+  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
+  return {
+    time,
+    host,
+    session,
+    change,
+    slice,
+    attempt,
+    role,
+    model,
+    verdict: recorded,
+    verdict_shape: shape,
+    escalated,
+    ...batch === void 0 ? {} : { batch },
+    ...findings === void 0 ? {} : { findings },
+    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
+  };
+}
+function isFindingList(value) {
+  return Array.isArray(value) && value.every(isFinding);
+}
+function isFinding(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { finding, recheck } = value;
+  return isText(finding) && (recheck === void 0 || isCommand(recheck));
+}
+function isCommand(value) {
+  return isText(value) && value.trim() !== "";
+}
+var HOST_NAMES = { claude: true, opencode: true };
+function isHostName(value) {
+  return isText(value) && Object.hasOwn(HOST_NAMES, value);
+}
+function isText(value) {
+  return typeof value === "string";
+}
+function isTextOrNull(value) {
+  return value === null || typeof value === "string";
+}
+
+// core/src/verdict/wave.ts
+import path3 from "node:path";
+var SLICE_RISKS = ["low", "high"];
+var MEMBER_PLACES = ["main", "worktree"];
+var CONCURRENCY_CAPS = [1, 2, 3, 4];
+var KNOB_SWITCHES = ["on", "off"];
+var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
+var KNOB_VOCABULARIES = {
+  concurrency_cap: CONCURRENCY_CAPS,
+  inline_high: KNOB_SWITCHES,
+  continue_fixes: KNOB_SWITCHES
+};
+var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" };
+function knobRecord(knob) {
+  return `knobs.${knob}`;
+}
+function waveWidthRefusal(width, knobs) {
+  if (width <= knobs.concurrency_cap) return void 0;
+  const cap = knobs.concurrency_cap;
+  return `a wave of ${width} slices is wider than the concurrency cap of ${cap} the model profile sets as ${knobRecord("concurrency_cap")}`;
+}
+var BATCH_MAX_SLICES = 3;
+function isBatchSize(sliceCount) {
+  return sliceCount >= 2;
+}
+function wavesFileFor(stateFile) {
+  return path3.join(runsDirectoryOf(stateFile), "waves.jsonl");
+}
+function appendWave(wavesFile, wave) {
+  return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", generated: [], knobs: null, ...wave, time: isoTimestamp() }));
+}
+function appendPlannedFilesWidening(wavesFile, widening) {
+  return appendJsonLine(wavesFile, widening.session, () => ({ kind: "files", ...widening, time: isoTimestamp() }));
+}
+function appendLaunchToken(wavesFile, token) {
+  return appendJsonLine(wavesFile, token.session, () => ({ kind: "token", ...token, time: isoTimestamp() }));
+}
+function readWaveLog(wavesFile) {
+  const entries = (readFileIfPresent(wavesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
+    const entry = jsonObjectOf(line);
+    return entry === void 0 ? [] : [entry];
+  });
+  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
+}
+function wavesWidenedIn(entries) {
+  return entries.reduce((waves, entry) => {
+    const wave = waveOf(entry);
+    if (wave !== void 0) return [...waves, wave];
+    const widening = wideningOf(entry);
+    if (widening === void 0) return waves;
+    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
+    return waves.map((record) => record === widened ? widenedWave(record, widening.slice, widening.files) : record);
+  }, []);
+}
+function widenedWave(wave, slice, files) {
+  return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? withPlannedFiles(member, files) : member) };
+}
+function withPlannedFiles(member, files) {
+  return { ...member, files: [.../* @__PURE__ */ new Set([...member.files, ...files])] };
+}
+function plannedFilesWideningRefusal(wave, slice, files) {
+  const member = wave.slices.find((candidate) => candidate.slice === slice);
+  if (member === void 0) return `slice ${slice} is not in ${wave.wave}`;
+  if (member.place !== "main") return `slice ${slice} is placed in a worktree, and only a main member's planned files are widened`;
+  return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated);
+}
+function newestWaveNamed(log, wave) {
+  return log.waves.filter((record) => record.wave === wave).at(-1);
+}
+var SLICE_BRANCH_FAMILY = "oso";
+function memberBranchLabel(change, slice) {
+  return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
+}
+function newestWave(log) {
+  return log.waves.at(-1);
+}
+var WORKTREE_ONLY_FILES = [
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lock",
+  "bun.lockb"
+];
+function placementRefusal(members, generated) {
+  const mainMembers = members.filter((member) => member.place === "main");
+  for (const { slice, files } of mainMembers) {
+    const manifest = files.find((file) => WORKTREE_ONLY_FILES.includes(path3.posix.basename(file)));
+    if (manifest !== void 0) return `slice ${slice} is placed main and plans ${manifest}, which only a worktree member may touch`;
+  }
+  const sources = mainMembers.map(({ slice, files }) => ({ slice, files: files.filter((file) => !isGeneratedOutput(file, generated)) }));
+  for (const [index, first] of sources.entries()) {
+    for (const second of sources.slice(index + 1)) {
+      const shared = first.files.find((file) => second.files.includes(file));
+      if (shared !== void 0) return `slices ${first.slice} and ${second.slice} are both placed main and both plan ${shared}`;
+    }
+  }
+  return void 0;
+}
+function isGeneratedOutput(file, generated) {
+  return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
+}
+var WILDCARDS = { "*": ".*", "?": "." };
+function wildcardPatternOf(pathspec) {
+  const source = [...pathspec].map((character) => WILDCARDS[character] ?? character.replace(/[.+^${}()|[\]\\]/, "\\$&")).join("");
+  return new RegExp(`^${source}$`);
+}
+function launchTokenRefusal(log, wave, token, slices) {
+  if (slices.length === 0) return "a token lists at least one slice";
+  if (log.tokens.some((registered) => registered.wave === wave.wave && registered.token === token)) {
+    return `token ${token} is already registered`;
+  }
+  const repeated = slices.find((slice, index) => slices.indexOf(slice) !== index);
+  if (repeated !== void 0) return `slice ${repeated} is listed twice`;
+  const unknown = slices.find((slice) => !wave.slices.some((member) => member.slice === slice));
+  if (unknown !== void 0) return `slice ${unknown} is not in ${wave.wave}`;
+  if (slices.length === 1) return void 0;
+  if (slices.length > BATCH_MAX_SLICES) return `a batch holds at most ${BATCH_MAX_SLICES} slices, not ${slices.length}`;
+  const high = wave.slices.find((member) => member.risk === "high" && slices.includes(member.slice));
+  return high === void 0 ? void 0 : `slice ${high.slice} is high risk and is verified solo`;
+}
+function waveOf(fields) {
+  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
+  if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  if (!isNullableText(start) || !isNullableText(branch)) return void 0;
+  if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return void 0;
+  const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time } : void 0;
+}
+function isRecordedKnobs(knobs) {
+  if (knobs === null) return true;
+  if (typeof knobs !== "object") return false;
+  const recorded = knobs;
+  return KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob]));
+}
+function isTextList(value) {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+function wideningOf(fields) {
+  const { kind, wave, slice, files, session, time } = fields;
+  if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return void 0;
+  if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return void 0;
+  return { kind, wave, slice, files, session, time };
+}
+function isNullableText(value) {
+  return value === void 0 || value === null || typeof value === "string";
+}
+function recordedWaveSliceOf(member) {
+  if (typeof member !== "object" || member === null) return void 0;
+  const { slice, risk, place = "worktree", files = [] } = member;
+  const knownRisk = SLICE_RISKS.find((value) => value === risk);
+  const knownPlace = MEMBER_PLACES.find((value) => value === place);
+  if (typeof slice !== "string" || knownRisk === void 0 || knownPlace === void 0) return void 0;
+  if (!isTextList(files)) return void 0;
+  return { slice, risk: knownRisk, place: knownPlace, files };
+}
+function tokenOf(fields) {
+  const { kind, wave, token, slices, session, time } = fields;
+  if (kind !== "token" || typeof wave !== "string" || typeof token !== "string") return void 0;
+  if (typeof session !== "string" || typeof time !== "string") return void 0;
+  if (!Array.isArray(slices) || !slices.every((slice) => typeof slice === "string")) return void 0;
+  return { kind, wave, token, slices, session, time };
+}
+
+// core/src/verdict/launch.ts
+var LAUNCH_RISKS = ["low", "high", "none"];
+var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
+var LAUNCH_ROUTES = ["inline", "fresh", "continued"];
+var DEFAULT_LAUNCH_ROUTE = "fresh";
+var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
+function launchesFileFor(stateFile) {
+  return path4.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+function isChildId(value) {
+  return isSliceId(value);
+}
+function launchPathOf(route, child) {
+  const knownRoute = LAUNCH_ROUTES.find((value) => value === route);
+  if (knownRoute === void 0 || child !== void 0 && !isChildId(child)) return void 0;
+  if (knownRoute === "continued") return child === void 0 ? void 0 : { route: knownRoute, child };
+  return { route: knownRoute, child: child ?? null };
+}
+function launchKnobRefusal(launch, knobs) {
+  if (launch.route === "inline" && launch.risk === "high" && knobs.inline_high === "off") {
+    return `${knobRecord("inline_high")}=off in the model profile sends every high-risk slice to an applier \u2014 launch ${launch.slice} fresh`;
+  }
+  if (launch.route === "continued" && knobs.continue_fixes === "off") {
+    const fresh = `launch ${launch.slice} fresh rather than continuing ${launch.child}`;
+    return `${knobRecord("continue_fixes")}=off in the model profile makes every fix round a fresh launch \u2014 ${fresh}`;
+  }
+  return void 0;
+}
+function appendLaunch(launchesFile, launch) {
+  return appendJsonLine(launchesFile, launch.session ?? "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
+}
+function appendApplierDone(launchesFile, done) {
+  return appendJsonLine(launchesFile, done.session ?? "", () => ({
+    kind: "applier-done",
+    ...done,
+    time: isoTimestamp()
+  }));
+}
+function readLaunchLog(launchesFile) {
+  return (readFileIfPresent(launchesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
+    const fields = jsonObjectOf(line);
+    const entry = fields === void 0 ? void 0 : launchOf(fields) ?? applierDoneOf(fields);
+    return entry === void 0 ? [] : [entry];
+  });
+}
+function launchOf(fields) {
+  const { kind, slice, model, effort, risk, change, session, route, child, time } = fields;
+  if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
+  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
+  const launchPath = launchPathOf(
+    typeof route === "string" ? route : DEFAULT_LAUNCH_ROUTE,
+    typeof child === "string" ? child : void 0
+  );
+  if (knownEffort === void 0 || knownRisk === void 0 || launchPath === void 0) return void 0;
+  const recordedSession = typeof session === "string" ? session : null;
+  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: recordedSession, ...launchPath, time };
+}
+function applierDoneOf(fields) {
+  const { kind, slice, child, outcome, change, session, time } = fields;
+  if (kind !== "applier-done" || typeof slice !== "string" || typeof child !== "string" || typeof time !== "string") return void 0;
+  if (change !== null && typeof change !== "string") return void 0;
+  const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
+  if (knownOutcome === void 0) return void 0;
+  return { kind, slice, child, outcome: knownOutcome, change, session: typeof session === "string" ? session : null, time };
+}
+
+// core/src/prose/routes.ts
+var VERIFIER_AGENT = "oso-verifier";
+var APPLIER_AGENT_BY_TIER = {
+  light: "oso-applier-light",
+  default: "oso-applier",
+  strong: "oso-applier-strong"
+};
+var APPLIER_ROLE = {
+  id: APPLIER_AGENT_BY_TIER.default,
+  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+};
+var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
+  id: APPLIER_AGENT_BY_TIER[tier],
+  sharesBodyOf: APPLIER_ROLE.id,
+  claude: null,
+  opencode: { ...APPLIER_ROLE.opencode, description: `The ${APPLIER_ROLE.id} on the ${tier} tier's model; not for direct use.` }
+}));
+var AGENT_ROLES = [
+  APPLIER_ROLE,
+  ...APPLIER_TIER_VARIANTS,
+  {
+    id: VERIFIER_AGENT,
+    claude: { description: "Independently verifies one implemented slice \u2014 or one merged wave at its integration gate \u2014 against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /plan and /debug orchestrators after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-debt-sweep",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
+  },
+  {
+    id: "oso-doubt-pass",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the doubt-pass skill: attacks a candidate ledger using only intent, surface map, and bare decisions, and never edits.", denies: ["glob", "grep", "edit", "shell", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-security-reviewer",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the security-pass skill: reviews the supplied change surface as a judge and never edits, commits, or asks back.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-triage",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the triage skill: establishes read-only attribution for one red plan-wave check and never diagnoses or fixes beyond it.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  }
+];
+
+// core/src/install/opencode-config.ts
+var EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH = [
+  { pattern: "*", verdict: "allow" },
+  { pattern: ".config/opencode/**", verdict: "deny" },
+  { pattern: "**/.config/opencode/**", verdict: "deny" },
+  { pattern: ".opencode/**", verdict: "deny" },
+  { pattern: "**/.opencode/**", verdict: "deny" },
+  { pattern: ".git/**", verdict: "deny" },
+  { pattern: "**/.git/**", verdict: "deny" },
+  { pattern: ".local/state/oso-code/**", verdict: "deny" },
+  { pattern: "**/.local/state/oso-code/**", verdict: "deny" }
+];
+var EDIT_CONTROL_BOUNDING_A_REACH = `edit denied on ${EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH.filter(
+  (rule) => rule.verdict === "deny"
+).map((rule) => rule.pattern).join(" ")}`;
+var PATH_SEPARATOR = "/";
+var SURFACE_AT_ANY_DEPTH_PREFIX = "**/";
+var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
+var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
+  applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
+  verifier: [VERIFIER_AGENT],
+  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"]
+};
+var OPENCODE_AGENTS_THE_PROFILE_DRIVES = Object.values(OPENCODE_AGENTS_PER_PROFILE_ROLE).flat();
+var SURFACES_THE_EDIT_CONTROL_DENIES = [
+  ...new Set(
+    EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH.filter((rule) => rule.verdict === "deny").map(
+      (rule) => literalHeadOf(withoutAnyDepthPrefix(rule.pattern))
+    )
+  )
+];
+function withoutAnyDepthPrefix(named) {
+  return named.startsWith(SURFACE_AT_ANY_DEPTH_PREFIX) ? named.slice(SURFACE_AT_ANY_DEPTH_PREFIX.length) : named;
+}
+function literalHeadOf(pattern) {
+  const wildcard = pattern.indexOf("*");
+  const head = wildcard === -1 ? pattern : pattern.slice(0, wildcard);
+  return head.endsWith(PATH_SEPARATOR) ? head.slice(0, -PATH_SEPARATOR.length) : head;
+}
+
+// core/src/install/profile.ts
+var EFFORTS = LAUNCH_EFFORTS.filter((effort) => effort !== "default");
+var ProfileMirrorRefusedError = class extends Error {
+  constructor(mirror, reason) {
+    super(`the profile mirror at ${mirror} is refused: ${reason}`);
+    this.name = "ProfileMirrorRefusedError";
+  }
+};
+function readProfileKnobs(stateFile) {
+  const file = profileFileFor(stateFile);
+  const content = mirrorContentAt(file);
+  return content === void 0 ? DEFAULT_KNOBS : knobsOfMirror(file, content);
+}
+function mirrorContentAt(file) {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "absent" ? void 0 : read.content;
+}
+function knobsOfMirror(mirror, content) {
+  return knobsOf(
+    (knob) => soleRecordOf(mirror, content, knobRecord(knob)),
+    (knob, word, reason) => new ProfileMirrorRefusedError(mirror, `${knobRecord(knob)}=${word} ${reason}`)
+  );
+}
+function knobsOf(wordOf, refused) {
+  const valueOf = (knob) => {
+    const word = wordOf(knob);
+    if (word === void 0) return DEFAULT_KNOBS[knob];
+    const vocabulary = KNOB_VOCABULARIES[knob];
+    const value = vocabulary.find((candidate) => String(candidate) === word);
+    if (value === void 0) throw refused(knob, word, `names no value \u2014 the values are ${vocabulary.join(", ")}`);
+    return value;
+  };
+  return { concurrency_cap: valueOf("concurrency_cap"), inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
+}
+function soleRecordOf(mirror, content, key) {
+  const records = stateRecords(content, key);
+  if (records.length > 1) throw soleRecordRefusal(mirror, key, records.length);
+  return records[0];
+}
+function soleRecordRefusal(mirror, key, records) {
+  const found = records === 0 ? `${key} names no record` : `${key} names ${records} records`;
+  return new ProfileMirrorRefusedError(mirror, `${found} \u2014 exactly one ${key}= record would have passed`);
+}
+var NAMES_NO_EFFORT = `names no effort \u2014 the efforts are ${EFFORTS.join(", ")}`;
+
 // core/src/scan/changed-lines.ts
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import path from "node:path";
+import { lstatSync as lstatSync2, readFileSync as readFileSync2, realpathSync as realpathSync2 } from "node:fs";
+import path5 from "node:path";
 var ScanFailure = class extends Error {
 };
 var MAX_GIT_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -52,27 +1046,27 @@ function readTree(repositoryRoot, paths) {
 function worktreeTextOf(repositoryRoot, file) {
   try {
     const target = confinedRegularFile(repositoryRoot, file);
-    const content = readFileSync(target);
+    const content = readFileSync2(target);
     if (content.includes(NUL_BYTE)) return { kind: "unreadable", failure: { file, cause: "binary content contains NUL byte" } };
     return { kind: "read", text: content.toString("utf8") };
   } catch (error) {
-    return { kind: "unreadable", failure: { file, cause: causeOf(error) } };
+    return { kind: "unreadable", failure: { file, cause: causeOf2(error) } };
   }
 }
 function confinedRegularFile(repositoryRoot, file) {
-  const target = path.resolve(repositoryRoot, file);
-  const relative = path.relative(repositoryRoot, target);
-  if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+  const target = path5.resolve(repositoryRoot, file);
+  const relative = path5.relative(repositoryRoot, target);
+  if (relative === "" || relative === ".." || relative.startsWith(`..${path5.sep}`) || path5.isAbsolute(relative)) {
     throw new Error(`path escapes repository root: ${file}`);
   }
-  const segments = relative.split(path.sep);
+  const segments = relative.split(path5.sep);
   let current = repositoryRoot;
   for (const [index, segment] of segments.entries()) {
-    current = path.join(current, segment);
-    const stats = lstatSync(current);
-    if (stats.isSymbolicLink()) throw new Error(`path uses a symbolic link: ${path.relative(repositoryRoot, current)}`);
+    current = path5.join(current, segment);
+    const stats = lstatSync2(current);
+    if (stats.isSymbolicLink()) throw new Error(`path uses a symbolic link: ${path5.relative(repositoryRoot, current)}`);
     if (index < segments.length - 1 && !stats.isDirectory()) {
-      throw new Error(`path ancestor is not a directory: ${path.relative(repositoryRoot, current)}`);
+      throw new Error(`path ancestor is not a directory: ${path5.relative(repositoryRoot, current)}`);
     }
     if (index === segments.length - 1 && !stats.isFile()) throw new Error(`path is not a regular file: ${file}`);
   }
@@ -81,9 +1075,9 @@ function confinedRegularFile(repositoryRoot, file) {
 function repositoryRootOf(cwd) {
   const root = gitOutput(cwd, ["rev-parse", "--show-toplevel"]).trim();
   try {
-    return realpathSync(root);
+    return realpathSync2(root);
   } catch (error) {
-    throw new ScanFailure(`repository root ${root} could not be read: ${causeOf(error)}`);
+    throw new ScanFailure(`repository root ${root} could not be read: ${causeOf2(error)}`);
   }
 }
 function resolveTree(cwd, ref) {
@@ -216,7 +1210,7 @@ function diffTargetPath(rawTarget) {
   }
   return rawTarget.slice(DIFF_TARGET_PATH_PREFIX.length);
 }
-function causeOf(error) {
+function causeOf2(error) {
   if (error instanceof Error) {
     const code = "code" in error && typeof error.code === "string" ? `${error.code}: ` : "";
     return `${code}${error.message}`;
@@ -225,7 +1219,7 @@ function causeOf(error) {
 }
 
 // core/src/scan/languages.ts
-import path2 from "node:path";
+import path6 from "node:path";
 var LANGUAGE_BY_EXTENSION = {
   ".ts": "typescript",
   ".mts": "typescript",
@@ -241,7 +1235,7 @@ var LANGUAGE_BY_EXTENSION = {
 var COMMENT_SCAN_LANGUAGES = [...new Set(Object.values(LANGUAGE_BY_EXTENSION))];
 var REFERENCE_COUNT_LANGUAGES = ["typescript", "javascript"];
 function languageOf(file) {
-  return LANGUAGE_BY_EXTENSION[path2.posix.extname(file)];
+  return LANGUAGE_BY_EXTENSION[path6.posix.extname(file)];
 }
 function partitionByLanguage(files, accepted) {
   const read = [];
@@ -915,729 +1909,387 @@ function asJsLiteral(character) {
   return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
 }
 
-// core/src/verdict/grammar.ts
-var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
-var VERDICT_SHAPES = ["valid", "malformed"];
-var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
-var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
-function isSliceId(value) {
-  return SLICE_ID.test(value);
+// core/src/verdict/command.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+function commandFailureOf(command, directory, output) {
+  const run = spawnSync2(command, { cwd: directory, shell: true, stdio: output === "stderr" ? ["ignore", 2, 2] : "ignore" });
+  if (run.error !== void 0) return `${command} could not run: ${run.error.message}`;
+  if (run.status === 0) return void 0;
+  return run.status === null ? `${command} was killed by ${run.signal}` : `${command} exited ${run.status}`;
 }
-var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
 
-// core/src/verdict/launch.ts
-import path5 from "node:path";
+// core/src/verdict/git.ts
+import { spawnSync as spawnSync3 } from "node:child_process";
+function gitIn(directory, argv) {
+  const run = spawnSync3("git", ["-C", directory, ...argv], { encoding: "utf8" });
+  if (run.error !== void 0) return { succeeded: false, stdout: "", message: run.error.message };
+  return { succeeded: run.status === 0, stdout: run.stdout, message: `${run.stdout}
+${run.stderr}`.trim() };
+}
+function gitReadIn(directory, argv) {
+  const run = gitIn(directory, argv);
+  if (!run.succeeded) return run.message === "" ? { kind: "absent" } : { kind: "failed", message: run.message };
+  const value = run.stdout.trim();
+  return value === "" ? { kind: "absent" } : { kind: "value", value };
+}
+function gitOutputIn(directory, argv) {
+  const read = gitReadIn(directory, argv);
+  return read.kind === "value" ? read.value : null;
+}
+function changedPathsIn(directory, pathspecs) {
+  const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
+  const run = gitIn(directory, argv);
+  if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
+  return statusEntriesOf(run.stdout).map(({ path: path11, index, worktree }) => ({ path: path11, untracked: index === "?" && worktree === "?" }));
+}
+function statusEntriesOf(porcelainZ) {
+  return porcelainZ.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
+}
 
-// core/src/state/store.ts
-import { execFileSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import {
-  accessSync,
-  appendFileSync,
-  constants,
-  lstatSync as lstatSync2,
-  mkdirSync,
-  readdirSync,
-  readFileSync as readFileSync2,
-  realpathSync as realpathSync2,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from "node:fs";
-import { homedir } from "node:os";
-import path3 from "node:path";
-var LockTimeoutError = class extends Error {
-  sessionId;
-  constructor(sessionId) {
-    super(`could not acquire lock for session ${sessionId}`);
-    this.name = "LockTimeoutError";
-    this.sessionId = sessionId;
+// core/src/verdict/worktrees.ts
+function worktreeListingIn(cwd, repositoryOptions = []) {
+  const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
+  if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
+  return { worktrees: listedWorktreesOf(listing.stdout) };
+}
+function mainCheckoutStateOf(cwd) {
+  const listing = worktreeListingIn(cwd);
+  const main2 = "failure" in listing ? void 0 : listing.worktrees[0];
+  if (main2 === void 0) return { start: null, branch: null };
+  return {
+    start: gitOutputIn(main2.path, ["rev-parse", "HEAD"]),
+    branch: gitOutputIn(main2.path, ["symbolic-ref", "--short", "-q", "HEAD"])
+  };
+}
+function listedWorktreesOf(porcelain) {
+  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
+    const worktree = lines.find((line) => line.startsWith("worktree "));
+    const branch = lines.find((line) => line.startsWith("branch "));
+    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
+  });
+}
+
+// core/src/verdict/integration-plan.ts
+function integrationPlanOf(target, record) {
+  const recorded = recordedStartOf(target, record);
+  if ("refusal" in recorded) return recorded;
+  const checkout = mainCheckoutOf(target.cwd, recorded);
+  if ("refusal" in checkout) return checkout;
+  const { main: main2, worktrees } = checkout;
+  const { start, members } = recorded;
+  const uncommitted = uncommittedMainMemberRefusalOf(main2, recorded);
+  if (uncommitted !== void 0) return uncommitted;
+  const staleGenerated = staleGeneratedIn(main2, target.regeneration);
+  if ("refusal" in staleGenerated) return staleGenerated;
+  const pending = [];
+  const alreadyIn = [];
+  for (const member of members) {
+    const placement = memberPlacementOf(main2, start, member, worktrees);
+    if ("refusal" in placement) return placement;
+    (placement.alreadyIn ? alreadyIn : pending).push(member);
   }
-};
-var JournalAppendError = class extends Error {
-  journalFile;
-  constructor(journalFile, options) {
-    super(`cannot append the milestone to ${journalFile}`, options);
-    this.name = "JournalAppendError";
-    this.journalFile = journalFile;
+  const foreign = foreignBranchRefusalOf(main2, target, members);
+  if (foreign !== void 0) return foreign;
+  const standing = members.flatMap(
+    ({ slice, branch }) => worktreesHolding(worktrees, branch).map((worktree) => ({ slice, path: worktree.path }))
+  );
+  return { main: main2, start, members, pending, alreadyIn, standing, staleGenerated };
+}
+function recordedStartOf({ change, wave, regeneration }, record) {
+  if (record === void 0) return { refusal: `no ${wave} was started` };
+  if (record.change !== null && record.change !== change) {
+    return { refusal: `${wave} was started for change ${record.change}, not ${change}` };
   }
-};
-var StateFileUnreadableError = class extends Error {
-  stateFile;
-  constructor(stateFile, cause) {
-    super(`cannot read state at ${stateFile}: ${cause}`);
-    this.name = "StateFileUnreadableError";
-    this.stateFile = stateFile;
+  if (record.start === null || record.branch === null) return { refusal: `${wave} records no start commit or branch` };
+  const mismatch = generatedMismatchRefusalOf(record, regeneration);
+  if (mismatch !== void 0) return mismatch;
+  const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: memberBranchLabel(change, slice) }));
+  const mainMembers = record.slices.filter(({ place }) => place === "main");
+  return { start: record.start, branch: record.branch, members, mainMembers, generated: record.generated };
+}
+function generatedMismatchRefusalOf({ wave, generated }, regeneration) {
+  if (regeneration === null) return void 0;
+  const given = new Set(regeneration.generated);
+  const recorded = new Set(generated);
+  if (given.size === recorded.size && [...given].every((pathspec) => recorded.has(pathspec))) return void 0;
+  return { refusal: `--generated ${[...given].join(" ")} differs from the generated outputs ${wave} records: ${[...recorded].join(" ") || "none"}` };
+}
+function mainCheckoutOf(cwd, { start, branch }) {
+  const listing = worktreeListingIn(cwd);
+  if ("failure" in listing) return { refusal: listing.failure };
+  const main2 = listing.worktrees[0]?.path;
+  if (main2 === void 0) return { refusal: `git lists no worktree in ${cwd}` };
+  const toplevel = gitReadIn(cwd, ["rev-parse", "--show-toplevel"]);
+  if (toplevel.kind === "failed") return gitFailureRefusal("rev-parse --show-toplevel", cwd, toplevel.message);
+  if (toplevel.kind === "absent" || toplevel.value !== main2) return { refusal: `${cwd} is not the main checkout ${main2}` };
+  const head = gitReadIn(main2, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (head.kind === "failed") return gitFailureRefusal("symbolic-ref HEAD", main2, head.message);
+  if (head.kind === "absent") return { refusal: "the main checkout's HEAD is detached" };
+  if (head.value !== branch) return { refusal: `the main checkout is on ${head.value}, not ${branch}` };
+  const descends = isAncestor(main2, start, "HEAD");
+  if (typeof descends !== "boolean") return descends;
+  if (!descends) return { refusal: `the main checkout's HEAD does not descend from the wave start ${start}` };
+  const merging = gitReadIn(main2, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  if (merging.kind === "failed") return gitFailureRefusal("rev-parse --verify MERGE_HEAD", main2, merging.message);
+  if (merging.kind === "value") return { refusal: "a merge is in progress in the main checkout" };
+  return { main: main2, worktrees: listing.worktrees };
+}
+function uncommittedMainMemberRefusalOf(main2, { start, mainMembers, generated }) {
+  for (const { slice, files } of mainMembers) {
+    const blocked = (why) => ({ refusal: `blocked: main member ${slice} not committed: ${why}` });
+    const sources = files.filter((file) => !isGeneratedOutput(file, generated)).map((file) => `:(literal)${file}`);
+    if (sources.length === 0) return blocked("it records no planned source file");
+    const pending = changedPathsIn(main2, sources);
+    if ("failure" in pending) return { refusal: pending.failure };
+    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path11 }) => path11).join(", ")}`);
+    const landed = gitIn(main2, ["log", "-1", "--format=%H", `${start}..HEAD`, "--", ...sources]);
+    if (!landed.succeeded) return gitFailureRefusal(`log ${start}..HEAD`, main2, landed.message);
+    if (landed.stdout.trim() === "") return blocked(`no commit since the wave start ${start} touches its planned files`);
   }
-};
-var GatesOwnedElsewhereError = class extends Error {
-  constructor(owner) {
-    super(
-      `the gates are owned by session ${owner} \u2014 that session releases them with \`oso-state --session ${owner} close\`, or \`oso-state --session <id> clear\` resets them if it is gone`
-    );
-    this.name = "GatesOwnedElsewhereError";
+  return void 0;
+}
+function staleGeneratedIn(main2, regeneration) {
+  const changed = changedPathsIn(main2, []);
+  if ("failure" in changed) return { refusal: changed.failure };
+  const generated = regeneration?.generated ?? [];
+  if (changed.every(({ path: path11 }) => isGeneratedOutput(path11, generated))) return changed;
+  return { refusal: "the main checkout has uncommitted changes" };
+}
+function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
+  const read = gitReadIn(main2, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`]);
+  if (read.kind === "failed") return gitFailureRefusal(`rev-parse --verify refs/heads/${branch}`, main2, read.message);
+  if (read.kind === "absent") return { refusal: `slice ${slice} has no branch ${branch}` };
+  const tip = read.value;
+  const descends = isAncestor(main2, start, tip);
+  if (typeof descends !== "boolean") return descends;
+  if (!descends) return { refusal: `${branch} does not descend from the wave start ${start}` };
+  if (tip === start) return { refusal: `${branch} holds no commit past the wave start` };
+  const merged = isAncestor(main2, tip, "HEAD");
+  if (typeof merged !== "boolean") return merged;
+  if (merged) return { alreadyIn: true };
+  const holding = worktreesHolding(worktrees, branch);
+  const [worktree] = holding;
+  if (holding.length !== 1 || worktree === void 0) {
+    return { refusal: `${holding.length} worktrees hold ${branch}, and exactly one must` };
   }
-};
-var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
-var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
-var TOKEN_MAX_LENGTH = 128;
-var LOCK_STALE_SECONDS = 30;
-var LOCK_MAX_TRIES = 200;
-var LOCK_RETRY_MS = 50;
-var EVENTS_SCHEMA_VERSION = 2;
-var COMMAND_HEAD_BYTES = 120;
-function sha256Hex(value) {
-  return createHash("sha256").update(value).digest("hex");
+  return uncommittedRefusalOf(worktree.path, `the worktree of slice ${slice}`) ?? { alreadyIn: false };
 }
-function stateRootDirectory() {
-  const configured = process.env["OSO_STATE_DIR"];
-  if (configured !== void 0 && configured !== "") return configured;
-  return path3.join(homeDirectory(), ".local", "state", "oso-code");
+function foreignBranchRefusalOf(main2, { change, wave }, members) {
+  const prefix = `refs/heads/oso/${change}/`;
+  const listed = gitIn(main2, ["for-each-ref", "--format=%(refname)", prefix]);
+  if (!listed.succeeded) return gitFailureRefusal("for-each-ref", main2, listed.message);
+  const candidates = listed.stdout.split("\n").filter((ref) => ref.startsWith(prefix) && !ref.slice(prefix.length).includes("/")).map((ref) => ref.slice("refs/heads/".length)).filter((branch) => !members.some((member) => member.branch === branch));
+  for (const branch of candidates) {
+    const merged = isAncestor(main2, branch, "HEAD");
+    if (typeof merged !== "boolean") return merged;
+    if (!merged) return { refusal: `${branch} is not merged and is not a slice of ${wave}` };
+  }
+  return void 0;
 }
-function repositoryIdentityFor(cwd) {
-  const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
+function gitFailureRefusal(command, directory, message) {
+  return { refusal: `git ${command} failed in ${directory}: ${message}` };
 }
-function stateFileFor(cwd) {
-  return path3.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+function worktreesHolding(worktrees, branch) {
+  return worktrees.filter((worktree) => worktree.branch === `refs/heads/${branch}`);
 }
-function repositoryIdFor(stateFile) {
-  return path3.basename(stateFile, ".state");
+function uncommittedRefusalOf(directory, owner) {
+  const status = gitIn(directory, ["status", "--porcelain"]);
+  if (!status.succeeded) return gitFailureRefusal("status --porcelain", directory, status.message);
+  return status.stdout === "" ? void 0 : { refusal: `${owner} has uncommitted changes` };
 }
-function journalFileFor(cwd) {
-  const stateFile = stateFileFor(cwd);
-  const autoChange = readValue(stateFile, "auto_change") ?? "";
-  const change = CHANGE_SLUG_PATTERN.test(autoChange) ? autoChange : "run";
-  return path3.join(runsDirectoryOf(stateFile), `${change}.log`);
+function isAncestor(main2, ancestor, descendant) {
+  const run = gitIn(main2, ["merge-base", "--is-ancestor", ancestor, descendant]);
+  if (run.succeeded) return true;
+  if (run.message === "") return false;
+  return gitFailureRefusal(`merge-base --is-ancestor ${ancestor} ${descendant}`, main2, run.message);
 }
-function runsRootDirectory() {
-  return path3.join(stateRootDirectory(), "runs");
+
+// core/src/verdict/integrate.ts
+function integrateWave(request) {
+  const record = newestWaveNamed(readWaveLog(request.wavesFile), request.wave);
+  const plan = integrationPlanOf(request, record);
+  if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
+  const discard = staleGeneratedDiscardOf(plan.main, plan.staleGenerated);
+  if (discard !== void 0) return gitFailureOf("discard", [], discard);
+  const landing = landPendingMembers(plan, request.regeneration);
+  if (landing.kind !== "landed") return landing;
+  const { merged } = landing;
+  if (request.regeneration !== null) {
+    const { regeneration } = request;
+    const failure = failingOnGitRead("regenerate", merged, () => regenerationFailureOf(plan.main, request.wave, regeneration, merged));
+    if (failure !== void 0) return failure;
+  }
+  const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
+  if (typeof nextWaveStart !== "string") return nextWaveStart;
+  const discarded = plan.staleGenerated.map(({ path: path11 }) => path11);
+  return { kind: "done", merged, alreadyIn: plan.alreadyIn, discarded, nextWaveStart, teardown: teardownOf(plan) };
 }
-function runsDirectoryOf(stateFile) {
-  return path3.join(runsRootDirectory(), repositoryIdFor(stateFile));
+function integrationReportOf(report2) {
+  return [`status: ${report2.kind}`, ...reportBodyOf(report2)].map((line) => `${line}
+`).join("");
 }
-function sessionRunDirectoryOf(repository, sessionId) {
-  return path3.join(runsRootDirectory(), repository, sessionId);
+function reportBodyOf(report2) {
+  const merged = report2.merged.map(({ slice, branch, commit }) => `merged: ${slice} ${branch} ${commit}`);
+  if (report2.kind === "failed") return [`at: ${report2.at}`, ...merged, ...causeLinesOf(report2.cause)];
+  if (report2.kind === "conflict") {
+    return [
+      `at: ${report2.at.slice} ${report2.at.branch}`,
+      ...merged,
+      ...report2.files.map((file) => `files: ${file}`),
+      ...report2.slices.map((slice) => `slices: ${slice}`)
+    ];
+  }
+  return [
+    ...merged,
+    ...report2.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
+    ...report2.discarded.map((path11) => `discarded: ${path11}`),
+    `next_wave_start: ${report2.nextWaveStart}`,
+    ...report2.teardown.map(teardownLineOf)
+  ];
 }
-function inFlightRegistryOf(stateFile, sessionId) {
-  return sessionRunEntryOf(stateFile, sessionId, "in-flight");
+function causeLinesOf(cause) {
+  if (cause.source === "git") return cause.message.split("\n").map((line) => `git: ${line}`);
+  return cause.reasons.map((reason) => `reason: ${reason}`);
 }
-function watchPidFileOf(stateFile, sessionId) {
-  return sessionRunEntryOf(stateFile, sessionId, "watch.pid");
+function teardownLineOf(teardown) {
+  const line = `${teardown.kind}: ${teardown.slice} ${teardown.target}`;
+  return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
 }
-function sessionRunEntryOf(stateFile, sessionId, entry) {
-  return path3.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
+function staleGeneratedDiscardOf(main2, stale) {
+  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path11 }) => path11);
+  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path11 }) => path11);
+  const steps = [
+    ...tracked.length > 0 ? [["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]] : [],
+    ...untracked.length > 0 ? [["--literal-pathspecs", "clean", "-fq", "--", ...untracked]] : []
+  ];
+  for (const step of steps) {
+    const run = gitIn(main2, step);
+    if (!run.succeeded) return run;
+  }
+  return void 0;
 }
-function denyPatternsFileFor(stateFile) {
-  return path3.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
+function landPendingMembers(plan, regeneration) {
+  const merged = [];
+  for (const member of plan.pending) {
+    const landed = failingOnGitRead(`${member.slice} ${member.branch}`, merged, () => landMember(plan, member, regeneration, merged));
+    if ("kind" in landed) return landed;
+    merged.push(landed);
+  }
+  return { kind: "landed", merged };
 }
-var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
-function isNameToken(value) {
-  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
+function landMember(plan, member, regeneration, merged) {
+  const merge = gitIn(plan.main, ["merge", "--no-edit", member.branch]);
+  const unmerged = unmergedPathsIn(plan.main, []);
+  const at = `${member.slice} ${member.branch}`;
+  if (unmerged.length > 0) {
+    const concluded = regeneration === null ? void 0 : generatedConclusionOf(plan.main, unmerged, regeneration.generated);
+    if (concluded === void 0) return conflictOf(plan, member, merged, unmerged);
+    if (!concluded.succeeded) return gitFailureOf(at, merged, concluded);
+  } else if (!merge.succeeded) {
+    return gitFailureOf(at, merged, merge);
+  }
+  return { ...member, commit: headOf(plan.main) };
 }
-function isModelToken(value) {
-  return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && MODEL_TOKEN_PATTERN.test(value);
-}
-function stateRecords(content, key) {
-  const prefix = `${key}=`;
-  return content.split("\n").filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length));
-}
-function stateValue(content, key) {
-  return stateRecords(content, key).join("\n");
-}
-function recordedStateValue(content, key) {
-  const value = stateValue(content, key);
-  return value === "" ? null : value;
-}
-function holdsMode(content) {
-  return stateRecords(content, "mode").length > 0;
-}
-function foreignOwner(content, sessionId) {
-  const owner = stateValue(content, "session");
-  return owner === "" || owner === sessionId ? void 0 : owner;
-}
-function foreignGateOwner(stateFile, sessionId) {
-  const read = readStateFile(stateFile);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
-  if (read.kind === "absent" || !holdsMode(read.content)) return void 0;
-  return foreignOwner(read.content, sessionId);
-}
-function refuseGateWritesByAForeignSession(stateFile, sessionId) {
-  const owner = foreignGateOwner(stateFile, sessionId);
-  if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
-}
-function readValue(stateFile, key) {
-  const content = readFileIfPresent(stateFile, "skip");
-  if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
-  return stateValue(content, key);
-}
-function readStateFile(stateFile) {
+function failingOnGitRead(at, merged, step) {
   try {
-    if (!statSync(stateFile).isFile()) return { kind: "unreadable", cause: `not a regular file: ${stateFile}` };
-    return { kind: "ok", content: readFileSync2(stateFile, "utf8") };
+    return step();
   } catch (error) {
-    if (isErrnoException(error) && error.code === "ENOENT") return { kind: "absent" };
-    return { kind: "unreadable", cause: causeOf2(error) };
-  }
-}
-function readFileIfPresent(file, whenUnreadable = "throw") {
-  const read = readStateFile(file);
-  if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
-  return read.kind === "ok" ? read.content : void 0;
-}
-function jsonObjectOf(text) {
-  try {
-    const parsed = JSON.parse(text);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function writeStatePairs(stateFile, pairs, ownerSession, removedKeys = []) {
-  const directory = path3.dirname(stateFile);
-  const read = readStateFile(stateFile);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
-  const existing = read.kind === "ok" ? read.content : "";
-  const staleKeys = pairsRewriteGreen(pairs) ? [...removedKeys, "green_slice"] : removedKeys;
-  let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
-  for (const pair of [...pairs, `session=${ownerSession}`]) {
-    const [key, value] = splitPair(pair);
-    lines = lines.filter((line) => line.key !== key);
-    lines.push({ key, value });
-  }
-  const content = serializeStateLines(lines);
-  renameSync(createTempFile(directory, content), stateFile);
-  return content;
-}
-function pairsRewriteGreen(pairs) {
-  const keys = pairs.map((pair) => splitPair(pair)[0]);
-  return keys.includes("verify_green") && !keys.includes("green_slice");
-}
-function logSet(sessionId, pairs) {
-  logEvent({ event: `set:${pairs.join(" ")}`, session: sessionId });
-}
-function clearStateFile(stateFile) {
-  rmSync(stateFile, { force: true });
-}
-function removeStateKeys(stateFile, content, keys) {
-  const kept = parseStateLines(content).filter((line) => !keys.includes(line.key));
-  if (kept.every((line) => line.key === "session")) {
-    clearStateFile(stateFile);
-    return;
-  }
-  renameSync(createTempFile(path3.dirname(stateFile), serializeStateLines(kept)), stateFile);
-}
-function isSymlink(target) {
-  const stats = lstatOrUndefined(target);
-  return stats !== void 0 && stats.isSymbolicLink();
-}
-function isDirectory(target) {
-  const stats = statOrUndefined(target);
-  return stats !== void 0 && stats.isDirectory();
-}
-function entriesOfDirectory(directory) {
-  try {
-    return readdirSync(directory).sort();
-  } catch (error) {
-    if (isErrnoException(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")) return [];
+    if (error instanceof GitReadFailure) return { kind: "failed", at, merged, cause: { source: "git", message: error.message } };
     throw error;
   }
 }
-function isRegularNonSymlinkFile(target) {
-  const stats = lstatOrUndefined(target);
-  return stats !== void 0 && stats.isFile();
+function gitFailureOf(at, merged, run) {
+  return { kind: "failed", at, merged, cause: { source: "git", message: run.message } };
 }
-function isReadableRegularFile(target) {
-  if (!isRegularNonSymlinkFile(target)) return false;
-  try {
-    accessSync(target, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function isPrivateRegularFile(target) {
-  if (process.platform === "win32") return isReadableRegularFile(target);
-  if (!isReadableRegularFile(target)) return false;
-  return (statSync(target).mode & 511) === 384;
-}
-function writeFileAtomically(directory, finalPath, content, tempPrefix) {
-  mkdirSync(directory, { recursive: true });
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const candidate = path3.join(directory, `${tempPrefix}${randomBytes(3).toString("hex")}`);
-    try {
-      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
-    } catch (error) {
-      if (isErrnoException(error) && error.code === "EEXIST") continue;
-      throw error;
-    }
-    renameSync(candidate, finalPath);
-    return;
-  }
-  throw new Error(`could not create a temp file under ${directory}`);
-}
-function withLock(stateFile, sessionId, run) {
-  const release = acquireLock(stateFile, sessionId);
-  try {
-    return run();
-  } finally {
-    release();
-  }
-}
-function appendJournal(journalFile, text) {
-  try {
-    const line = `${isoTimestamp()} ${text}
-`;
-    withOwnerOnlyUmask(() => {
-      mkdirSync(path3.dirname(journalFile), { recursive: true });
-      appendFileSync(journalFile, line);
-    });
-  } catch (error) {
-    throw new JournalAppendError(journalFile, { cause: error });
-  }
-}
-function eventsLogFile() {
-  return path3.join(stateRootDirectory(), "events.jsonl");
-}
-function logEvent(entry) {
-  const line = serializeEvent(entry);
-  const eventsLog = eventsLogFile();
-  try {
-    mkdirSync(path3.dirname(eventsLog), { recursive: true });
-    withOwnerOnlyUmask(() => appendFileSync(eventsLog, `${line}
-`));
-    return true;
-  } catch {
-    process.stderr.write(`${line}
-`);
-    return false;
-  }
-}
-function homeDirectoryFrom(platform, environment) {
-  if (platform === "win32") {
-    const profile = environment["USERPROFILE"] ?? homedir();
-    if (profile === "") throw new Error("USERPROFILE is not set");
-    return profile;
-  }
-  const home = environment["HOME"];
-  if (home === void 0 || home === "") throw new Error("HOME is not set");
-  return home;
-}
-function homeDirectory() {
-  return homeDirectoryFrom(process.platform, process.env);
-}
-function gitCommonDirectory(cwd) {
-  try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    });
-    return output.replace(/\n+$/, "");
-  } catch {
-    return "";
-  }
-}
-function causeOf2(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-function parseStateLines(content) {
-  return content.split("\n").filter((line) => line !== "").map((line) => {
-    const [key, value] = splitPair(line);
-    return { key, value };
-  });
-}
-function serializeStateLines(lines) {
-  if (lines.length === 0) return "";
-  return `${lines.map((line) => `${line.key}=${line.value}`).join("\n")}
-`;
-}
-function splitPair(pair) {
-  const eq = pair.indexOf("=");
-  return eq === -1 ? [pair, ""] : [pair.slice(0, eq), pair.slice(eq + 1)];
-}
-function createTempFile(directory, content) {
-  mkdirSync(directory, { recursive: true });
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const candidate = path3.join(directory, `.tmp.${randomBytes(4).toString("hex")}`);
-    try {
-      writeFileSync(candidate, content, { flag: "wx", mode: 384 });
-      return candidate;
-    } catch (error) {
-      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
-    }
-  }
-  throw new Error(`could not create a temp file under ${directory}`);
-}
-function acquireLock(stateFile, sessionId) {
-  const lockDir = `${stateFile}.lock`;
-  let tries = 0;
-  let reclaimed = false;
-  for (; ; ) {
-    try {
-      mkdirSync(lockDir);
-      return () => rmSync(lockDir, { recursive: true, force: true });
-    } catch (error) {
-      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
-    }
-    if (!reclaimed && lockIsStale(lockDir)) {
-      rmSync(lockDir, { recursive: true, force: true });
-      reclaimed = true;
-      continue;
-    }
-    tries += 1;
-    if (tries > LOCK_MAX_TRIES) throw new LockTimeoutError(sessionId);
-    sleepSync(LOCK_RETRY_MS);
-  }
-}
-function lockIsStale(lockDir) {
-  const stats = statSync(lockDir, { throwIfNoEntry: false });
-  if (stats === void 0) return false;
-  const heldForSeconds = (Date.now() - stats.mtimeMs) / 1e3;
-  return heldForSeconds >= LOCK_STALE_SECONDS;
-}
-function sleepSync(milliseconds) {
-  const signal = new Int32Array(new SharedArrayBuffer(4));
-  Atomics.wait(signal, 0, 0, milliseconds);
-}
-function withOwnerOnlyUmask(run) {
-  const previous = process.umask(63);
-  try {
-    return run();
-  } finally {
-    process.umask(previous);
-  }
-}
-function isoTimestamp() {
-  return (/* @__PURE__ */ new Date()).toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-function lstatOrUndefined(target) {
-  try {
-    return lstatSync2(target);
-  } catch {
-    return void 0;
-  }
-}
-function statOrUndefined(target) {
-  try {
-    return statSync(target);
-  } catch {
-    return void 0;
-  }
-}
-function serializeEvent(entry) {
-  const client = path3.basename(process.env["CLAUDE_CODE_EXECPATH"] ?? "");
-  const fields = [
-    `"ts":"${jsonEscape(isoTimestamp())}"`,
-    `"event":"${jsonEscape(entry.event)}"`,
-    `"command":"${jsonEscape(commandHead(entry.command ?? ""))}"`,
-    `"session":"${jsonEscape(entry.session)}"`,
-    `"client":"${jsonEscape(client)}"`,
-    `"schema":${EVENTS_SCHEMA_VERSION}`
+function generatedConclusionOf(main2, unmerged, generated) {
+  if (unmergedPathsIn(main2, generated).length !== unmerged.length) return void 0;
+  const steps = [
+    ["--literal-pathspecs", "checkout", "--ours", "--", ...unmerged],
+    ["--literal-pathspecs", "add", "--", ...unmerged],
+    ["commit", "--no-edit"]
   ];
-  if (entry.gate !== void 0 && entry.gate !== "") fields.push(`"gate":"${jsonEscape(entry.gate)}"`);
-  if (entry.hookEvent !== void 0 && entry.hookEvent !== "") fields.push(`"hook_event":"${jsonEscape(entry.hookEvent)}"`);
-  return `{${fields.join(",")}}`;
-}
-function jsonEscape(value) {
-  let out = "";
-  for (const character of value) {
-    out += escapedJsonCharacter(character);
+  for (const step of steps) {
+    const run = gitIn(main2, step);
+    if (!run.succeeded) return run;
   }
-  return out;
+  return { succeeded: true, stdout: "", message: "" };
 }
-function escapedJsonCharacter(character) {
-  switch (character) {
-    case "\\":
-      return "\\\\";
-    case '"':
-      return '\\"';
-    case "\n":
-      return "\\n";
-    case "	":
-      return "\\t";
-    case "\r":
-      return "\\r";
-    case "\b":
-      return "\\b";
-    case "\f":
-      return "\\f";
-    default: {
-      const codePoint = character.codePointAt(0) ?? 0;
-      return codePoint >= 1 && codePoint <= 31 ? `\\u${codePoint.toString(16).padStart(4, "0")}` : character;
-    }
+function conflictOf(plan, at, merged, files) {
+  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path11) => files.includes(path11));
+  const slices = plan.members.filter(touchesAConflict).map(({ slice }) => slice);
+  return { kind: "conflict", at, merged, files, slices };
+}
+function regenerationFailureOf(main2, wave, { generated, regenerate, check }, merged) {
+  const failed = (at, reasons) => ({ kind: "failed", at, merged, cause: { source: "reason", reasons } });
+  const regenerateFailure = commandFailureOf(regenerate, main2, "stderr");
+  if (regenerateFailure !== void 0) return failed("regenerate", [regenerateFailure]);
+  const declared = changedPathsReadIn(main2, generated);
+  const outside = changedPathsReadIn(main2, []).filter((path11) => !declared.includes(path11));
+  if (outside.length > 0) return failed("regenerate", outside.map((path11) => `${path11} changed outside the declared generated files`));
+  if (declared.length > 0) {
+    const committed = commitRegenerated(main2, declared, wave);
+    if (!committed.succeeded) return gitFailureOf("regenerate", merged, committed);
   }
+  const checkFailure = commandFailureOf(check, main2, "stderr");
+  return checkFailure === void 0 ? void 0 : failed("check", [checkFailure]);
 }
-function commandHead(command) {
-  const buffer = Buffer.from(command, "utf8");
-  if (buffer.length <= COMMAND_HEAD_BYTES) return command;
-  const boundaryByte = buffer[COMMAND_HEAD_BYTES];
-  let end = COMMAND_HEAD_BYTES;
-  if (boundaryByte !== void 0 && (boundaryByte & 192) === 128) {
-    while (end > 0 && ((buffer[end - 1] ?? 0) & 192) === 128) end -= 1;
-    if (end > 0) end -= 1;
-  }
-  return buffer.subarray(0, end).toString("utf8");
+function commitRegenerated(main2, paths, wave) {
+  const added = gitIn(main2, ["--literal-pathspecs", "add", "-A", "--", ...paths]);
+  if (!added.succeeded) return added;
+  return gitIn(main2, ["commit", "-q", "-m", `chore(build): regenerate generated outputs after ${wave}`]);
 }
-function isErrnoException(error) {
-  return error instanceof Error && "code" in error;
+function teardownOf({ main: main2, members, standing }) {
+  const removals = standing.map(({ slice, path: path11 }) => teardownOutcomeOf(slice, path11, gitIn(main2, ["worktree", "remove", path11])));
+  const deletions = members.map(({ slice, branch }) => teardownOutcomeOf(slice, branch, gitIn(main2, ["branch", "-d", branch])));
+  return [...removals, ...deletions];
 }
-
-// core/src/verdict/record.ts
-import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
-import path4 from "node:path";
-var VERIFIER_ROLE = "verifier";
-var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
-var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
-var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
-var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
-var RECHECK_PASS = "recheck-pass";
-function verdictsFileFor(stateFile) {
-  return path4.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
+function teardownOutcomeOf(slice, target, run) {
+  if (run.succeeded) return { kind: "torn_down", slice, target };
+  return { kind: "left_standing", slice, target, why: run.message.split("\n")[0] ?? "" };
 }
-function appendMarker(verdictsFile, marker) {
-  return appendJsonLine(verdictsFile, marker.session, () => ({
-    kind: marker.kind,
-    slice: marker.slice,
-    session: marker.session,
-    change: marker.change,
-    time: isoTimestamp(),
-    ...marker.wave === void 0 ? {} : { wave: marker.wave }
-  }));
+function unmergedPathsIn(main2, pathspecs) {
+  return pathsOf(gitStdoutIn(main2, ["diff", "--name-only", "-z", "--diff-filter=U", "--", ...pathspecs]));
 }
-function newlyArmedSliceOf(preWriteSlice, written) {
-  const slice = written.get("active_slice");
-  if (slice === void 0 || slice === "none" || slice === preWriteSlice) return void 0;
-  return written.get("verify_green") === "false" ? slice : void 0;
+function changedPathsReadIn(main2, pathspecs) {
+  const changed = changedPathsIn(main2, pathspecs);
+  if ("failure" in changed) throw new GitReadFailure(changed.failure);
+  return changed.map(({ path: path11 }) => path11);
 }
-function readVerdicts(verdictsFile) {
-  const lines = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "");
-  const entries = lines.flatMap((line) => {
-    const entry = logEntryOf(line);
-    return entry === void 0 ? [] : [entry];
-  });
-  return { entries, skippedLines: lines.length - entries.length };
+function pathsOf(nulSeparated) {
+  return nulSeparated.split("\0").filter((path11) => path11 !== "");
 }
-function verifierRecordsSinceArm(entries, slice) {
-  return newestArmingOf(entries, slice).filter(isVerifierRecord);
+function headOf(main2) {
+  return gitStdoutIn(main2, ["rev-parse", "HEAD"]).trim();
 }
-function newestArmingOf(entries, slice) {
-  if (slice === null) return [];
-  return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
+function gitStdoutIn(main2, argv) {
+  const run = gitIn(main2, argv);
+  if (!run.succeeded) throw new GitReadFailure(`git ${argv.join(" ")} failed in ${main2}: ${run.message}`);
+  return run.stdout;
 }
-function isMarkerOf(kind, entry) {
-  return "kind" in entry && entry.kind === kind;
-}
-function isRecheckPass(entry) {
-  return "kind" in entry && entry.kind === RECHECK_PASS;
-}
-function isVerifierRecord(entry) {
-  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
-}
-function armingsOf(entries) {
-  const everyArming = [];
-  const armMarkers = [];
-  const newestArmingOfSlice = /* @__PURE__ */ new Map();
-  for (const entry of entries) {
-    if (isMarkerOf("arm", entry)) {
-      const arming = [];
-      everyArming.push(arming);
-      armMarkers.push(entry);
-      newestArmingOfSlice.set(entry.slice, arming);
-      continue;
-    }
-    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
-  }
-  return { everyArming, armMarkers, newestArmingOfSlice };
-}
-function appendJsonLine(jsonlFile, session, lineOf) {
-  try {
-    const line = `${JSON.stringify(lineOf())}
-`;
-    withOwnerOnlyUmask(() => {
-      mkdirSync2(path4.dirname(jsonlFile), { recursive: true });
-      appendFileSync2(jsonlFile, line);
-    });
-    return true;
-  } catch (error) {
-    logEvent({ event: TELEMETRY_WRITE_FAILED, session, command: causeOf2(error) });
-    return false;
-  }
-}
-function logEntryOf(line) {
-  const parsed = jsonObjectOf(line);
-  if (parsed === void 0) return void 0;
-  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
-  if ("kind" in parsed) return markerOf(parsed);
-  return verdictRecordOf(parsed);
-}
-function markerOf(fields) {
-  const { slice, session, change, time, wave } = fields;
-  const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
-  if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
-  if (wave !== void 0 && !isText(wave)) return void 0;
-  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
-}
-function recheckPassOf(fields) {
-  const { slice, session, change, verdict_attempt, time } = fields;
-  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
-  if (typeof verdict_attempt !== "number") return void 0;
-  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
-}
-function verdictRecordOf(fields) {
-  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
-  const { findings, bar_rechecks } = fields;
-  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
-  if (!isHostName(host) || typeof attempt !== "number") return void 0;
-  if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
-  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
-  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
-  if (recorded === void 0 || shape === void 0) return void 0;
-  if (batch !== void 0 && typeof batch !== "number") return void 0;
-  if (findings !== void 0 && !isFindingList(findings)) return void 0;
-  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
-  return {
-    time,
-    host,
-    session,
-    change,
-    slice,
-    attempt,
-    role,
-    model,
-    verdict: recorded,
-    verdict_shape: shape,
-    escalated,
-    ...batch === void 0 ? {} : { batch },
-    ...findings === void 0 ? {} : { findings },
-    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
-  };
-}
-function isFindingList(value) {
-  return Array.isArray(value) && value.every(isFinding);
-}
-function isFinding(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { finding, recheck } = value;
-  return isText(finding) && (recheck === void 0 || isCommand(recheck));
-}
-function isCommand(value) {
-  return isText(value) && value.trim() !== "";
-}
-var HOST_NAMES = { claude: true, opencode: true };
-function isHostName(value) {
-  return isText(value) && Object.hasOwn(HOST_NAMES, value);
-}
-function isText(value) {
-  return typeof value === "string";
-}
-function isTextOrNull(value) {
-  return value === null || typeof value === "string";
-}
-
-// core/src/verdict/launch.ts
-var LAUNCH_RISKS = ["low", "high", "none"];
-var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
-function launchesFileFor(stateFile) {
-  return path5.join(runsDirectoryOf(stateFile), "launches.jsonl");
-}
-function appendLaunch(launchesFile, launch) {
-  return appendJsonLine(launchesFile, launch.session ?? "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
-}
-function readLaunches(launchesFile) {
-  return (readFileIfPresent(launchesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const entry = jsonObjectOf(line);
-    const launch = entry === void 0 ? void 0 : launchOf(entry);
-    return launch === void 0 ? [] : [launch];
-  });
-}
-function launchOf(fields) {
-  const { kind, slice, model, effort, risk, change, session, time } = fields;
-  if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return void 0;
-  if (change !== null && typeof change !== "string") return void 0;
-  const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
-  const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
-  if (knownEffort === void 0 || knownRisk === void 0) return void 0;
-  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: typeof session === "string" ? session : null, time };
-}
-
-// core/src/verdict/wave.ts
-import path6 from "node:path";
-var SLICE_RISKS = ["low", "high"];
-var BATCH_MAX_SLICES = 3;
-function isBatchSize(sliceCount) {
-  return sliceCount >= 2;
-}
-function wavesFileFor(stateFile) {
-  return path6.join(runsDirectoryOf(stateFile), "waves.jsonl");
-}
-function appendWave(wavesFile, wave) {
-  return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", ...wave, time: isoTimestamp() }));
-}
-function appendLaunchToken(wavesFile, token) {
-  return appendJsonLine(wavesFile, token.session, () => ({ kind: "token", ...token, time: isoTimestamp() }));
-}
-function readWaveLog(wavesFile) {
-  const entries = (readFileIfPresent(wavesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const entry = jsonObjectOf(line);
-    return entry === void 0 ? [] : [entry];
-  });
-  return {
-    waves: entries.flatMap((entry) => waveOf(entry) ?? []),
-    tokens: entries.flatMap((entry) => tokenOf(entry) ?? [])
-  };
-}
-function newestWaveNamed(log, wave) {
-  return log.waves.filter((record) => record.wave === wave).at(-1);
-}
-function newestWave(log) {
-  return log.waves.at(-1);
-}
-function launchTokenRefusal(log, wave, token, slices) {
-  if (slices.length === 0) return "a token lists at least one slice";
-  if (log.tokens.some((registered) => registered.wave === wave.wave && registered.token === token)) {
-    return `token ${token} is already registered`;
-  }
-  const repeated = slices.find((slice, index) => slices.indexOf(slice) !== index);
-  if (repeated !== void 0) return `slice ${repeated} is listed twice`;
-  const unknown = slices.find((slice) => !wave.slices.some((member) => member.slice === slice));
-  if (unknown !== void 0) return `slice ${unknown} is not in ${wave.wave}`;
-  if (slices.length === 1) return void 0;
-  if (slices.length > BATCH_MAX_SLICES) return `a batch holds at most ${BATCH_MAX_SLICES} slices, not ${slices.length}`;
-  const high = wave.slices.find((member) => member.risk === "high" && slices.includes(member.slice));
-  return high === void 0 ? void 0 : `slice ${high.slice} is high risk and is verified solo`;
-}
-function waveOf(fields) {
-  const { kind, wave, slices, session, change, time } = fields;
-  if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
-  if (change !== null && typeof change !== "string") return void 0;
-  if (!Array.isArray(slices)) return void 0;
-  const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, session, change, time } : void 0;
-}
-function recordedWaveSliceOf(member) {
-  if (typeof member !== "object" || member === null) return void 0;
-  const { slice, risk } = member;
-  const known = SLICE_RISKS.find((value) => value === risk);
-  return typeof slice === "string" && known !== void 0 ? { slice, risk: known } : void 0;
-}
-function tokenOf(fields) {
-  const { kind, wave, token, slices, session, time } = fields;
-  if (kind !== "token" || typeof wave !== "string" || typeof token !== "string") return void 0;
-  if (typeof session !== "string" || typeof time !== "string") return void 0;
-  if (!Array.isArray(slices) || !slices.every((slice) => typeof slice === "string")) return void 0;
-  return { kind, wave, token, slices, session, time };
-}
+var GitReadFailure = class extends Error {
+};
 
 // core/src/verdict/receipt.ts
 var WAVE_SLICE_PREFIX = "wave-";
-function greenReceiptOf(files, preWriteSlice, written) {
+function armedWaveNameOf(stateContent) {
+  const slice = stateValue(stateContent, "active_slice");
+  return slice.startsWith(WAVE_SLICE_PREFIX) ? slice : void 0;
+}
+function openWindowSliceOf(stateContent) {
+  if (stateValue(stateContent, "verify_green") !== "true" || armedWaveNameOf(stateContent) === void 0) return void 0;
+  const named = stateValue(stateContent, "green_slice");
+  return named === "" ? void 0 : named;
+}
+function greenReceiptOf(files, preWrite, written) {
+  const preWriteSlice = preWrite.slice;
   if (written.get("verify_green") !== "true" || preWriteSlice === "none") return { kind: "unguarded" };
   const named = written.get("green_slice");
-  if (named !== void 0 && namesAWindowOf(preWriteSlice, written)) return namedWindowReceipt(files, preWriteSlice, named);
+  if (named !== void 0 && namesAWindowOf(preWriteSlice, written)) {
+    if (preWrite.openWindow !== void 0 && preWrite.openWindow !== named) {
+      return { kind: "refused", reason: `the green window of slice ${preWrite.openWindow} is open; close it with verify_green=false before opening slice ${named}'s` };
+    }
+    return memberGreenReceipt(files, preWriteSlice, named);
+  }
   if (keepsTheWaveArmed(preWriteSlice, written)) return { kind: "unreceipted", slice: preWriteSlice };
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, preWriteSlice);
   const newest = arming.filter(isVerifierRecord).at(-1);
@@ -1645,7 +2297,7 @@ function greenReceiptOf(files, preWriteSlice, written) {
   if (greensTheSlice(arming, newest)) return { kind: "receipted" };
   return { kind: "refused", reason: refusalReason(preWriteSlice, newest) };
 }
-function namedWindowReceipt(files, wave, slice) {
+function memberGreenReceipt(files, wave, slice) {
   const started = newestWaveNamed(readWaveLog(files.wavesFile), wave);
   if (started === void 0 || !started.slices.some((member) => member.slice === slice)) {
     return { kind: "refused", reason: `slice ${slice} is not in the started ${wave}` };
@@ -1684,14 +2336,13 @@ function refusalReason(slice, record) {
 }
 
 // core/src/verdict/recheck.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
 function recheckSlice(request) {
   const { verdictsFile, session, change, slice } = request;
   const plan = recheckPlanOf(slice, verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, slice).at(-1));
   if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
-  const worktree = worktreeOf(request);
-  if (typeof worktree !== "string") return { kind: "refused", reason: worktree.refusal };
-  const failures = plan.commands.flatMap((command) => failureOf(command, worktree) ?? []);
+  const checkout = checkoutOf(request);
+  if (typeof checkout !== "string") return { kind: "refused", reason: checkout.refusal };
+  const failures = plan.commands.flatMap((command) => commandFailureOf(command, checkout, "discarded") ?? []);
   if (failures.length > 0) return { kind: "failed", failures };
   const pass = () => ({ kind: RECHECK_PASS, slice, session, change, verdict_attempt: plan.attempt, time: isoTimestamp() });
   if (!appendJsonLine(verdictsFile, session, pass)) {
@@ -1713,37 +2364,22 @@ function recheckPlanOf(slice, newest) {
   if (bar.length === 0) return { refusal: `the newest verdict of slice ${slice} lists no bar recheck` };
   return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
 }
-function worktreeOf({ cwd, slice, inWave }) {
-  const listing = spawnSync2("git", ["-C", cwd, "worktree", "list", "--porcelain"], { encoding: "utf8" });
-  if (listing.error !== void 0 || listing.status !== 0) {
-    return { refusal: `git worktree list failed in ${cwd}: ${listing.error?.message ?? listing.stderr.trim()}` };
-  }
-  const worktrees = listedWorktreesOf(listing.stdout);
-  if (!inWave) return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
+function checkoutOf({ cwd, slice, place }) {
+  const listing = worktreeListingIn(cwd);
+  if ("failure" in listing) return { refusal: listing.failure };
+  const { worktrees } = listing;
+  if (place === "main") return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
   const holding = worktrees.filter((worktree) => holdsTheSliceBranch(worktree, slice));
   if (holding.length === 1) return holding[0].path;
   return { refusal: `${holding.length} worktrees of this repository hold a branch oso/<change>/${slice}, and exactly one must` };
-}
-function listedWorktreesOf(porcelain) {
-  return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
-    const worktree = lines.find((line) => line.startsWith("worktree "));
-    const branch = lines.find((line) => line.startsWith("branch "));
-    return worktree === void 0 ? [] : [{ path: worktree.slice("worktree ".length), branch: branch?.slice("branch ".length) }];
-  });
 }
 function holdsTheSliceBranch({ branch }, slice) {
   const [refs, heads, oso, change, branchSlice, ...rest] = branch?.split("/") ?? [];
   return refs === "refs" && heads === "heads" && oso === "oso" && change !== void 0 && branchSlice === slice && rest.length === 0;
 }
-function failureOf(command, directory) {
-  const run = spawnSync2(command, { cwd: directory, shell: true, stdio: "ignore" });
-  if (run.error !== void 0) return `${command} \u2014 could not run: ${run.error.message}`;
-  if (run.status === 0) return void 0;
-  return `${command} \u2014 ${run.status === null ? `killed by ${run.signal}` : `exit ${run.status}`}`;
-}
 
 // core/src/verdict/report.ts
-function verdictMetrics(log, greensRead, armedSlice, launches) {
+function verdictMetrics(log, greensRead, armedSlice, launchesRead) {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming.map((arming) => arming.filter(isVerifierRecord)).filter((rounds) => rounds.length > 0);
   const verifierRecords = roundsOfEachSlice.flat();
@@ -1753,6 +2389,8 @@ function verdictMetrics(log, greensRead, armedSlice, launches) {
   const batched = classMetrics(armed.filter((outcome) => outcome.batched));
   const solo = classMetrics(armed.filter((outcome) => !outcome.batched));
   const escapes = escapesOf(armed, greensRead);
+  const launches = launchesRead.log.filter((entry) => entry.kind === "launch");
+  const applierOutcomes = applierOutcomesOf(everyArming, armMarkers, launches);
   return {
     active_slice: activeSliceOf(log.entries, armedSlice),
     wave_slices: waveSlicesOf(log.entries, armMarkers, armedSlice),
@@ -1767,7 +2405,9 @@ function verdictMetrics(log, greensRead, armedSlice, launches) {
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
     recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
-    applier_models: applierRowsOf(applierOutcomesOf(everyArming, armMarkers, launches)),
+    applier_models: applierRowsOf(applierOutcomes),
+    launches_by_route: routeRowsOf(launches, applierOutcomes),
+    pending_launches: pendingLaunchesOf(launchesRead),
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens: greensRead.kind === "omitted" ? { omitted: greensRead.reason } : { count: unreceiptedGreenCount(log.entries, greensRead.greens) }
@@ -1796,6 +2436,8 @@ function renderReportTable(metrics) {
     ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
+    ["launches by route", metrics.launches_by_route.map(routeRowText)],
+    ["pending launches", pendingLaunchesText(metrics.pending_launches)],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
@@ -1936,7 +2578,15 @@ function applierOutcomesOf(everyArming, armMarkers, launches) {
     const first = rounds[0];
     if (first === void 0) return [];
     const launch = launchOfFirstVerdict(launches, armMarkers[index], first);
-    return [{ risk: launch?.risk ?? null, model: launch?.model ?? null, verdict: first.verdict, rounds: rounds.length }];
+    return [
+      {
+        risk: launch?.risk ?? null,
+        model: launch?.model ?? null,
+        route: launch?.route ?? null,
+        verdict: first.verdict,
+        rounds: rounds.length
+      }
+    ];
   });
 }
 function launchOfFirstVerdict(launches, armed, first) {
@@ -1965,6 +2615,39 @@ function applierRowOf({ risk, model, verdicts, rounds }) {
     first_fail_rate_percent: oneDecimal(firstFails * 100 / verdicts.length),
     rounds_per_slice: roundsSummary(rounds)
   };
+}
+function routeRowsOf(launches, outcomes) {
+  return LAUNCH_ROUTES.map((route) => {
+    const verdicts = outcomes.filter((outcome) => outcome.route === route).map((outcome) => outcome.verdict);
+    const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
+    return {
+      route,
+      launches: launches.filter((launch) => launch.route === route).length,
+      slices: verdicts.length,
+      first_fail_slices: firstFails,
+      first_fail_rate_percent: verdicts.length === 0 ? null : oneDecimal(firstFails * 100 / verdicts.length)
+    };
+  });
+}
+function pendingLaunchesOf({ log, pendingSince }) {
+  const sinceTime = pendingSince === null ? Number.NEGATIVE_INFINITY : Date.parse(pendingSince);
+  const unread2 = [];
+  for (const entry of log) {
+    if (entry.kind === "launch") {
+      if (entry.route !== "inline" && Date.parse(entry.time) >= sinceTime) unread2.push(entry);
+      continue;
+    }
+    const closed = launchClosedBy(unread2, entry);
+    if (closed !== void 0) unread2.splice(unread2.indexOf(closed), 1);
+  }
+  return unread2.map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
+}
+function launchClosedBy(unread2, read) {
+  const readable = unread2.filter(
+    (launch) => launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change)
+  );
+  const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
+  return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
 }
 function bandRank(risk) {
   return risk === null ? LAUNCH_RISKS.length : LAUNCH_RISKS.indexOf(risk);
@@ -2016,6 +2699,18 @@ function applierRowsText(rows) {
     const rate = `${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices})`;
     const rounds = row.rounds_per_slice;
     return `${applier}: ${rate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
+  });
+}
+function routeRowText(row) {
+  const launches = `${row.route}: ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`;
+  if (row.first_fail_rate_percent === null) return `${launches}, no first verdict`;
+  return `${launches}, ${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices} slices)`;
+}
+function pendingLaunchesText(pending) {
+  if (pending.length === 0) return ["none"];
+  return pending.map(({ slice, route, child, model, time }) => {
+    const childText = child === null ? "no child id" : `child ${child}`;
+    return `${slice}: ${route}, ${childText}, ${model}, launched ${time}`;
   });
 }
 function unreceiptedGreensText({ unreceipted_greens: greens }) {
@@ -2517,15 +3212,18 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
-       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]
+       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]
+       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> recheck [slice]
+       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
-       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>
+       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]
+       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
 
 scan reads the working directory's own repository, reports every hit on stdout
@@ -2535,31 +3233,56 @@ two use sites reach.
 
 applier-launch records one applier launch of a slice with its model, its effort
 (low, medium, high, xhigh, max or default) and its risk (low, high or none), so
-report can cross each slice's first verdict with the model that built it. The
-launch records the session --session names, or none without it. Any other
-argument list is refused with this usage.
+report can cross each slice's first verdict with the model that built it. Its
+route is inline when the orchestrator writes the slice itself, fresh (the
+default) for a new child and continued for a child resumed by its id, which a
+continued launch must name. applier-done records the outcome of a child's
+report once it was read. Both record the session --session names, or none
+without it. Any other argument list is refused with this usage. wave start and
+applier-launch are also refused when they break the model profile's knobs.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
 rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, malformed reports, unreceipted greens and the slices a recheck-pass
-closed; --json prints the same fields as one JSON object.
+risk band, launches and first-fail rate by route, the launches since the
+newest wave start that no applier-done answers, malformed reports, unreceipted
+greens and the slices a recheck-pass closed; --json prints the same fields as
+one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed; inside a started wave it
 takes the id of one of the wave's slices instead.
 
-wave start records a wave's slices with their risk and arms each of them, so its
-rounds are counted per slice. launch-token registers the slices one verifier
-launch covers and is refused for an id outside the wave, a batch of more than 3
-slices or a batch holding a high-risk slice. gate records the verdict of a
-started wave's scripted integration gate with the check that failed, or none
-when it passed, and logs a failing one as an integration red.
+wave start records a wave's slices with their risk, place and planned files,
+and the main checkout's HEAD as the wave start, and arms each slice, so its
+rounds are counted per slice. A member is <slice>=<low|high>, a worktree member
+with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is
+refused when two main members plan the same file outside the --generated
+pathspecs, or a main member plans a package.json or a lockfile; the wave
+records those pathspecs as its generated outputs. wave files appends files to a
+main member's planned files, refused when one collides with another main
+member's planned files or is a package.json or a lockfile. launch-token
+registers the slices one verifier launch covers and is refused for an id outside
+the wave, a batch of more than 3 slices or a batch holding a high-risk slice.
+gate records the verdict of a started wave's scripted integration gate with the
+check that failed, or none when it passed, and logs a failing one as an
+integration red.
 
 recheck runs the recheck commands of the armed slice's newest fail verdict in
-that slice's worktree and records a recheck-pass only when every one exits 0;
-it is refused when a finding carries no recheck, and inside a started wave it
-takes the id of one of the wave's slices.
+the main checkout, or in its worktree for a worktree member of a started wave,
+and records a recheck-pass only when every one exits 0; it is refused when a
+finding carries no recheck, and inside a started wave it takes the id of one of
+the wave's slices.
+
+integrate merges each worktree member's branch oso/<change>/<slice> of a
+started wave into the main checkout in the recorded order, then removes their
+worktrees and deletes their branches without forcing either; a main member is
+never merged and must already be committed. It refuses before merging anything
+when git does not hold what the wave recorded, exits 2 on a conflict and 3 on
+any other failed merge. --generated, --regenerate and --check come together,
+and --generated names exactly the wave's recorded generated outputs: conflicts
+confined to them keep this side, pending ones are discarded, the regenerate
+command rebuilds them once every branch is in and the check must then pass.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -2583,7 +3306,7 @@ function main(argv) {
 }
 function verbOf(argv) {
   const first = argv[0];
-  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch") return first;
+  if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
   return argv[2] ?? "";
 }
 function report(error, verb) {
@@ -2642,6 +3365,7 @@ function dispatch(argv) {
   if (first === "scan") return dispatchScan(argv.slice(1));
   if (first === "report") return runReport(argv.slice(1));
   if (first === "applier-launch") return runApplierLaunch(null, argv.slice(1));
+  if (first === "applier-done") return runApplierDone(null, argv.slice(1));
   if (first !== "--session") throw new UsageError();
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
@@ -2686,8 +3410,12 @@ function dispatch(argv) {
       return runGate(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
+    case "integrate":
+      return runIntegrate(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
+    case "applier-done":
+      return runApplierDone(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -2718,7 +3446,8 @@ function runSet(sessionId, pairs) {
     if (owner !== void 0 && pairsTouchAGateKey(pairs)) throw new GatesOwnedElsewhereError(owner);
     const written = new Map(pairs.map(splitPair));
     const preWriteSlice = readValue(stateFile, "active_slice") ?? "none";
-    const receipt = receiptOfGreen(stateFile, "set", preWriteSlice, written);
+    const openWindow = openWindowSliceOf(readFileIfPresent(stateFile, "skip") ?? "");
+    const receipt = receiptOfGreen(stateFile, "set", { slice: preWriteSlice, openWindow }, written);
     const content = writeStatePairs(stateFile, pairs, owner ?? sessionId);
     logSet(sessionId, pairs);
     logUnreceiptedGreen(sessionId, receipt);
@@ -2727,8 +3456,8 @@ function runSet(sessionId, pairs) {
     return 0;
   });
 }
-function receiptOfGreen(stateFile, verb, preWriteSlice, written) {
-  const receipt = greenReceiptOf({ verdictsFile: verdictsFileFor(stateFile), wavesFile: wavesFileFor(stateFile) }, preWriteSlice, written);
+function receiptOfGreen(stateFile, verb, preWrite, written) {
+  const receipt = greenReceiptOf({ verdictsFile: verdictsFileFor(stateFile), wavesFile: wavesFileFor(stateFile) }, preWrite, written);
   if (receipt.kind === "refused") throw new RefusedError(verb, receipt.reason);
   return receipt;
 }
@@ -2747,24 +3476,23 @@ function runMark(sessionId, remaining) {
   const mark = SLICE_MARKS.find((value) => value === word);
   if (mark === void 0) throw new RefusedError("mark", `${word} is not one of ${SLICE_MARKS.join(", ")}`);
   const stateFile = stateFileFor(process.cwd());
-  const slice = waveSlice === void 0 ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, `mark ${mark}`, waveSlice);
+  const slice = waveSlice === void 0 ? activeSliceIn(stateFile) : memberOfArmedWave(stateFile, `mark ${mark}`, waveSlice).slice;
   if (slice === null) throw new RefusedError(`mark ${mark}`, "no slice is armed");
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   appendMarker(verdictsFileFor(stateFile), { kind: mark, slice, session: sessionId, change });
   return 0;
 }
-function sliceOfArmedWave(stateFile, verb, slice) {
-  const wave = newestWave(readWaveLog(wavesFileFor(stateFile)));
-  if (wave === void 0 || !wave.slices.some((member) => member.slice === slice)) {
-    throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
-  }
-  return slice;
+function memberOfArmedWave(stateFile, verb, slice) {
+  const member = newestWave(readWaveLog(wavesFileFor(stateFile)))?.slices.find((candidate) => candidate.slice === slice);
+  if (member === void 0) throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
+  return member;
 }
 function runRecheck(sessionId, remaining) {
   if (remaining.length > 1) throw new UsageError();
   const [waveSlice] = remaining;
   const stateFile = stateFileFor(process.cwd());
-  const slice = waveSlice === void 0 ? activeSliceIn(stateFile) : sliceOfArmedWave(stateFile, "recheck", waveSlice);
+  const member = waveSlice === void 0 ? void 0 : memberOfArmedWave(stateFile, "recheck", waveSlice);
+  const slice = member?.slice ?? activeSliceIn(stateFile);
   if (slice === null) throw new RefusedError("recheck", "no slice is armed");
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   const outcome = recheckSlice({
@@ -2773,7 +3501,7 @@ function runRecheck(sessionId, remaining) {
     session: sessionId,
     change,
     slice,
-    inWave: waveSlice !== void 0
+    place: member?.place ?? "main"
   });
   if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
   if (outcome.kind === "failed") {
@@ -2785,17 +3513,59 @@ function runRecheck(sessionId, remaining) {
 `);
   return 0;
 }
+function runIntegrate(sessionId, remaining) {
+  const outcome = integrateWave(integrateRequestOf(remaining));
+  if (outcome.kind === "refused") throw new RefusedError("integrate", outcome.reason);
+  if (outcome.kind === "conflict") logEvent({ event: "merge-conflict", session: sessionId, command: outcome.at.branch });
+  process.stdout.write(integrationReportOf(outcome));
+  return INTEGRATE_EXIT_CODES[outcome.kind];
+}
+var INTEGRATE_EXIT_CODES = { done: 0, conflict: 2, failed: 3 };
+function integrateRequestOf(remaining) {
+  const [change, wave, ...flags] = remaining;
+  if (change === void 0 || wave === void 0 || change.startsWith("--") || wave.startsWith("--")) throw new UsageError();
+  const { generated, regenerate, check } = integrateFlagsOf(flags);
+  const cwd = process.cwd();
+  const request = { cwd, wavesFile: wavesFileFor(stateFileFor(cwd)), change, wave };
+  if (generated.length > 0 && regenerate !== void 0 && check !== void 0) {
+    return { ...request, regeneration: { generated, regenerate, check } };
+  }
+  if (generated.length > 0 || regenerate !== void 0 || check !== void 0) {
+    throw new RefusedError("integrate", "--generated, --regenerate and --check come together, or none of them");
+  }
+  return { ...request, regeneration: null };
+}
+function integrateFlagsOf(flags) {
+  const generated = [];
+  let regenerate;
+  let check;
+  for (let index = 0; index < flags.length; index += 2) {
+    const [flag, value] = [flags[index], flags[index + 1]];
+    if (value === void 0) throw new UsageError();
+    if (flag === "--generated") generated.push(value);
+    else if (flag === "--regenerate" && regenerate === void 0) regenerate = value;
+    else if (flag === "--check" && check === void 0) check = value;
+    else throw new UsageError();
+  }
+  return { generated, regenerate, check };
+}
 function runWave(sessionId, remaining) {
-  const [subverb, wave, ...pairs] = remaining;
-  if (subverb !== "start" || wave === void 0) throw new UsageError();
-  const start = waveStartOf(wave, pairs);
+  const [subverb, wave, ...rest] = remaining;
+  if (wave === void 0) throw new UsageError();
+  if (subverb === "files") return runWaveFiles(sessionId, wave, rest);
+  if (subverb !== "start") throw new UsageError();
+  const startArguments = waveStartArgumentsOf(rest);
+  const stateFile = stateFileFor(process.cwd());
+  const knobs = readProfileKnobs(stateFile);
+  const start = waveStartOf(wave, startArguments, knobs);
   if ("refusal" in start) throw new RefusedError("wave start", start.refusal);
   const { members } = start;
-  const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, session: sessionId, change })) {
+    const checkout = mainCheckoutStateOf(process.cwd());
+    const generated = startArguments.generated;
+    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, generated, session: sessionId, change, ...checkout, knobs })) {
       throw new RefusedError("wave start", "the wave record could not be written");
     }
     for (const { slice } of members) {
@@ -2804,21 +3574,70 @@ function runWave(sessionId, remaining) {
     return 0;
   });
 }
-function slicePairOf(pair) {
-  const eq = pair.lastIndexOf("=");
-  const slice = pair.slice(0, eq);
-  const risk = SLICE_RISKS.find((value) => value === pair.slice(eq + 1));
-  return eq < 1 || risk === void 0 || !isSliceId(slice) ? void 0 : { slice, risk };
+function runWaveFiles(sessionId, wave, remaining) {
+  const [slice, ...listed] = remaining;
+  if (slice === void 0 || listed.length === 0 || listed.includes("")) throw new UsageError();
+  const files = listed.map((file) => path10.posix.normalize(file));
+  const stateFile = stateFileFor(process.cwd());
+  mkdirSync5(stateRootDirectory(), { recursive: true });
+  return withLock(stateFile, sessionId, () => {
+    const wavesFile = wavesFileFor(stateFile);
+    const started = newestWaveNamed(readWaveLog(wavesFile), wave);
+    if (started === void 0) throw new RefusedError("wave files", `no ${wave} was started`);
+    const refusal = plannedFilesWideningRefusal(started, slice, files);
+    if (refusal !== void 0) throw new RefusedError("wave files", refusal);
+    if (!appendPlannedFilesWidening(wavesFile, { wave, slice, files, session: sessionId })) {
+      throw new RefusedError("wave files", "the widened planned files could not be written");
+    }
+    return 0;
+  });
 }
-function waveStartOf(wave, pairs) {
+function waveStartArgumentsOf(rest) {
+  const generated = [];
+  const pairs = [];
+  for (let index = 0; index < rest.length; index += 1) {
+    const argument = rest[index];
+    if (!argument.startsWith("--")) {
+      pairs.push(argument);
+      continue;
+    }
+    const pathspec = rest[index + 1];
+    if (argument !== "--generated" || pathspec === void 0) throw new UsageError();
+    generated.push(pathspec);
+    index += 1;
+  }
+  return { generated, pairs };
+}
+var WAVE_MEMBER_SHAPE = "<slice>=<low|high>[@<main|worktree>[:<file>,...]]";
+function waveStartOf(wave, { generated, pairs }, knobs) {
   if (!isNameToken(wave)) return { refusal: `${wave} is not a wave name` };
-  if (pairs.length === 0) return { refusal: "a wave lists at least one <slice>=<low|high>" };
-  const parsed = pairs.map(slicePairOf);
+  if (pairs.length === 0) return { refusal: `a wave lists at least one ${WAVE_MEMBER_SHAPE}` };
+  const parsed = pairs.map(waveMemberOf);
   const malformed = pairs[parsed.indexOf(void 0)];
-  if (malformed !== void 0) return { refusal: `${malformed} is not <slice>=<low|high>` };
+  if (malformed !== void 0) return { refusal: `${malformed} is not ${WAVE_MEMBER_SHAPE}` };
   const members = parsed.flatMap((member) => member ?? []);
   const repeated = members.find(({ slice }, index) => members.findIndex((other) => other.slice === slice) !== index);
-  return repeated === void 0 ? { members } : { refusal: `slice ${repeated.slice} is listed twice` };
+  if (repeated !== void 0) return { refusal: `slice ${repeated.slice} is listed twice` };
+  const refusal = waveWidthRefusal(members.length, knobs) ?? placementRefusal(members, generated);
+  return refusal === void 0 ? { members } : { refusal };
+}
+function waveMemberOf(pair) {
+  const [riskPair = "", placement] = pair.split(/@(.*)/s);
+  const eq = riskPair.lastIndexOf("=");
+  const slice = riskPair.slice(0, eq);
+  const risk = SLICE_RISKS.find((value) => value === riskPair.slice(eq + 1));
+  if (eq < 1 || risk === void 0 || !isSliceId(slice)) return void 0;
+  if (placement === void 0) return { slice, risk, place: "worktree", files: [] };
+  const placed = memberPlacementOf2(placement);
+  return placed === void 0 ? void 0 : { slice, risk, ...placed };
+}
+function memberPlacementOf2(placement) {
+  const [word, fileList] = placement.split(/:(.*)/s);
+  const place = MEMBER_PLACES.find((value) => value === word);
+  if (place === void 0) return void 0;
+  if (fileList === void 0) return { place, files: [] };
+  const files = fileList.split(",");
+  return files.includes("") ? void 0 : { place, files: files.map((file) => path10.posix.normalize(file)) };
 }
 function runLaunchToken(sessionId, remaining) {
   const [wave, token, ...slices] = remaining;
@@ -2874,19 +3693,38 @@ function runGate(sessionId, remaining) {
 var GATE_VERDICTS = ["pass", "fail"];
 var NO_FAILING_CHECK = "none";
 function runApplierLaunch(session, remaining) {
-  const [slice, model, effort, risk, ...rest] = remaining;
+  const [slice, model, effort, risk, route = DEFAULT_LAUNCH_ROUTE, child, ...rest] = remaining;
   if (rest.length > 0 || slice === void 0 || model === void 0 || effort === void 0 || risk === void 0) {
     throw new UsageError();
   }
   const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
   const knownRisk = LAUNCH_RISKS.find((value) => value === risk);
-  if (!isSliceId(slice) || !isModelToken(model) || knownEffort === void 0 || knownRisk === void 0) {
+  const launchPath = launchPathOf(route, child);
+  if (!isSliceId(slice) || !isModelToken(model) || knownEffort === void 0 || knownRisk === void 0 || launchPath === void 0) {
     throw new UsageError();
   }
   const stateFile = stateFileFor(process.cwd());
+  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
+  if (refusal !== void 0) throw new RefusedError("applier-launch", refusal);
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  if (!appendLaunch(launchesFileFor(stateFile), { slice, model, effort: knownEffort, risk: knownRisk, change, session })) {
+  const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
+  if (!appendLaunch(launchesFileFor(stateFile), launch)) {
     throw new RefusedError("applier-launch", "the launch could not be written");
+  }
+  return 0;
+}
+function runApplierDone(session, remaining) {
+  const [slice, child, outcome, ...rest] = remaining;
+  if (rest.length > 0 || slice === void 0 || child === void 0 || !isSliceId(slice) || !isChildId(child)) {
+    throw new UsageError();
+  }
+  const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
+  if (knownOutcome === void 0) throw new UsageError();
+  const stateFile = stateFileFor(process.cwd());
+  const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  const done = { slice, child, outcome: knownOutcome, change, session };
+  if (!appendApplierDone(launchesFileFor(stateFile), done)) {
+    throw new RefusedError("applier-done", "the report outcome could not be written");
   }
   return 0;
 }
@@ -2894,11 +3732,15 @@ function runReport(remaining) {
   const [flag, ...rest] = remaining;
   if (rest.length > 0 || flag !== void 0 && flag !== "--json") throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
+  const launchesRead = {
+    log: readLaunchLog(launchesFileFor(stateFile)),
+    pendingSince: newestWave(readWaveLog(wavesFileFor(stateFile)))?.time ?? null
+  };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),
     readGreens(),
     activeSliceIn(stateFile),
-    readLaunches(launchesFileFor(stateFile))
+    launchesRead
   );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}
 ` : renderReportTable(metrics));
@@ -2978,7 +3820,7 @@ function runCloseSlice(sessionId, remaining) {
     }
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const patch = closeSlice();
-    const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, sliceId, new Map(Object.entries(patch)));
+    const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, { slice: sliceId, openWindow: void 0 }, new Map(Object.entries(patch)));
     writeStatePairs(
       stateFile,
       Object.entries(patch).map(([key, value]) => `${key}=${value}`),

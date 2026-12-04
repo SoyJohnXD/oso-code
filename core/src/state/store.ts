@@ -133,6 +133,10 @@ export function profileFileFor(stateFile: string): string {
 
 export const MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 
+export function collapsedWhitespace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 export function isNameToken(value: string): boolean {
   return value.length >= 1 && value.length <= TOKEN_MAX_LENGTH && NAME_TOKEN_PATTERN.test(value);
 }

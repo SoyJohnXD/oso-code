@@ -18,6 +18,7 @@ import { STATEBIN_GATE } from "./statebin.ts";
 import { TEARDOWN_GATE } from "./teardown.ts";
 import { UNKNOWN_TOOL_GATE } from "./unknown.ts";
 import { VERSION_GATE } from "./version.ts";
+import { WAKEUP_GATE } from "./wakeup.ts";
 
 export type GateRun = HookRun & Readonly<{ verdict: GateVerdict; events: readonly LoggedEvent[] }>;
 
@@ -28,6 +29,7 @@ const PRE_TOOL_USE_GATES: readonly GateDefinition[] = [
   EDITS_GATE,
   UNKNOWN_TOOL_GATE,
   PROD_DEPLOY_GATE,
+  WAKEUP_GATE,
 ];
 
 const SESSION_START_GATES: readonly GateDefinition<Extract<GateVerdict, { kind: "allow" | "context" | "gateError" }>>[] =

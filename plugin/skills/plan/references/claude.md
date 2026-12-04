@@ -45,8 +45,8 @@ The commit and edits gates are this plugin's own hooks, armed on `CLAUDE_CODE_SE
 Three gates in `dist/gate.js`, dispatched by `hooks/hooks.json`, read the `auto` marker the AUTO disposition writes:
 
 - the autocontinue gate — the `Stop` net, bound in the shared host file's **The unattended run** section.
-- the reanchor gate — `SessionStart` with `source=compact`: hands the fresh context the three places the position lives — the `oso/index` row's `NEXT:` line, `oso-state show`, and the run journal.
-- the production-deploy gate — a `PreToolUse` rail armed only while the marker is running: a production deploy, and a push off the run's own branch, are denied. Taking the run back (`auto=done`) disarms it.
+- the reanchor gate — `SessionStart` with `source=compact`: points the fresh context at `oso-state show`, the position `_shared/waves.md`'s **Compaction** lists, and the `NEXT:` line.
+- the production-deploy gate — a `PreToolUse` rail armed only while the marker is running, denying a production deploy and a push off the run's own branch.
 
 The marker is the flow's to write, never a gate's.
 
@@ -58,7 +58,7 @@ The marker is the flow's to write, never a gate's.
 
 The QUICK and DEBUG modes are `oso-code:quick` and `oso-code:debug`, which the operator invokes — a mode is never model-invoked. The doubt-pass, debt-sweep, triage and security-pass judges are `oso-code:doubt-pass`, `oso-code:debt-sweep`, `oso-code:triage` and `oso-code:security-pass`, reached with the Skill tool; each one's frontmatter is what forks it.
 
-The three delegates the flow names — `oso-applier`, `oso-verifier`, `oso-integrator` — are agents, reached with the Agent tool, each launch carrying its own `model` parameter. An applier has no Skill tool of its own, so a front-surface slice hands it Impeccable's files as PATHS to read rather than a skill to invoke.
+The two delegates the flow names — `oso-applier` and `oso-verifier` — are agents, reached with the Agent tool, each launch carrying its own `model` parameter. An applier has no Skill tool of its own, so a front-surface slice hands it Impeccable's files as PATHS to read rather than a skill to invoke.
 
 ## The shared host file
 

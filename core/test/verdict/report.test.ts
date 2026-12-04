@@ -11,12 +11,15 @@ import {
 import {
   type GreensRead,
   integrationRedsIn,
+  type LaunchesRead,
   renderReportTable,
   unreceiptedGreensIn,
   type VerdictMetrics,
   verdictMetrics,
 } from "../../src/verdict/report.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
+
+const NO_LAUNCHES: LaunchesRead = { log: [], pendingSince: null };
 
 const FIXTURE = path.join(repositoryRoot, "core", "test", "fixtures", "verdicts", "report.jsonl");
 
@@ -34,7 +37,7 @@ const EVENTS = [
 
 describe("the verdict report reads the records after each arm marker of their slice", () => {
   const log = readVerdicts(FIXTURE);
-  const metrics = verdictMetrics(log, { kind: "read", greens: unreceiptedGreensIn(EVENTS), integrationReds: [] }, null, []);
+  const metrics = verdictMetrics(log, { kind: "read", greens: unreceiptedGreensIn(EVENTS), integrationReds: [] }, null, NO_LAUNCHES);
 
   test("two of four armings opened on a fail, so the first-fail rate is 50.0 %", () => {
     assert.equal(metrics.slices, 4);
@@ -64,7 +67,7 @@ describe("the verdict report reads the records after each arm marker of their sl
   });
 
   test("an events log that could not be read is omitted and the reason said", () => {
-    const omitted = verdictMetrics(log, { kind: "omitted", reason: "events.jsonl is absent" }, null, []);
+    const omitted = verdictMetrics(log, { kind: "omitted", reason: "events.jsonl is absent" }, null, NO_LAUNCHES);
     assert.deepEqual(omitted.unreceipted_greens, { omitted: "events.jsonl is absent" });
     assert.match(renderReportTable(omitted), /unreceipted greens\s+omitted: events\.jsonl is absent/);
   });
@@ -102,7 +105,7 @@ describe("the verdict report counts each arming of a reused slice id as its own 
     armedBy("beta", "2026-09-02T09:00:00Z"),
     verifiedBy("beta", "2026-09-02T09:05:00Z", "pass"),
   ];
-  const metrics = verdictMetrics({ entries, skippedLines: 0 }, { kind: "omitted", reason: "not read" }, null, []);
+  const metrics = verdictMetrics({ entries, skippedLines: 0 }, { kind: "omitted", reason: "not read" }, null, NO_LAUNCHES);
 
   test("slice 1 armed by alpha and re-armed by beta reads as two slices, one of them opened on a fail", () => {
     assert.equal(metrics.slices, 2);
@@ -125,7 +128,7 @@ describe("the report counts the armed slice's rounds since its arming and since 
   const notRead: GreensRead = { kind: "omitted", reason: "not read" };
 
   function metricsOf(entries: readonly VerdictLogEntry[], armedSlice: string | null): VerdictMetrics {
-    return verdictMetrics({ entries, skippedLines: 0 }, notRead, armedSlice, []);
+    return verdictMetrics({ entries, skippedLines: 0 }, notRead, armedSlice, NO_LAUNCHES);
   }
 
   test("an empty-result marker counts one round beside the verifier verdicts", () => {
@@ -216,7 +219,7 @@ describe("the report splits batched from solo armings, counts escapes and recomm
       ...waveOf("wave-2", ["3"], undefined, 10),
       { ...verifiedBy("gamma", "2026-09-03T10:40:00Z", "fail"), session: "ses-w", slice: "3" },
     ];
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, notRead, null, []);
+    const metrics = verdictMetrics({ entries, skippedLines: 0 }, notRead, null, NO_LAUNCHES);
     assert.equal(metrics.batched.slices, 2);
     assert.equal(metrics.batched.first_fail_rate_percent, 0);
     assert.equal(metrics.solo.slices, 1);
@@ -228,7 +231,7 @@ describe("the report splits batched from solo armings, counts escapes and recomm
   test("a wave with an integration red counts once, with the batched slices that passed in it", () => {
     const entries = [...waveOf("wave-1", ["1", "2"], 2, 0), ...waveOf("wave-2", ["3", "4"], 2, 20)];
     const greens: GreensRead = { kind: "read", greens: [], integrationReds: redAt(10) };
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, greens, null, []);
+    const metrics = verdictMetrics({ entries, skippedLines: 0 }, greens, null, NO_LAUNCHES);
     assert.deepEqual(metrics.escapes, { waves: 1, batched_slices: 2 });
     assert.match(
       renderReportTable(metrics),
@@ -237,19 +240,19 @@ describe("the report splits batched from solo armings, counts escapes and recomm
   });
 
   test("below 20 batched slices the recommendation says the sample is too small", () => {
-    const metrics = verdictMetrics({ entries: batchedWaves(9), skippedLines: 0 }, { kind: "read", greens: [], integrationReds: [] }, null, []);
+    const metrics = verdictMetrics({ entries: batchedWaves(9), skippedLines: 0 }, { kind: "read", greens: [], integrationReds: [] }, null, NO_LAUNCHES);
     assert.equal(metrics.recommendation, "none — sample too small: 18 of 20 batched slices needed");
   });
 
   test("20 batched slices with no escape and no worse first-fail rate keep batching", () => {
-    const metrics = verdictMetrics({ entries: batchedWaves(10), skippedLines: 0 }, { kind: "read", greens: [], integrationReds: [] }, null, []);
+    const metrics = verdictMetrics({ entries: batchedWaves(10), skippedLines: 0 }, { kind: "read", greens: [], integrationReds: [] }, null, NO_LAUNCHES);
     assert.match(metrics.recommendation, /^keep — /);
   });
 
   test("a rare batched escape above solo lowers the batch to 2", () => {
     const entries = [...batchedWaves(10), ...waveOf("solo-wave", ["s"], undefined, 50)];
     const greens: GreensRead = { kind: "read", greens: [], integrationReds: redAt(1) };
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, greens, null, []);
+    const metrics = verdictMetrics({ entries, skippedLines: 0 }, greens, null, NO_LAUNCHES);
     assert.equal(metrics.batched.escape_rate_percent, 10);
     assert.match(metrics.recommendation, /^lower batch to 2 — /);
   });
@@ -260,13 +263,13 @@ describe("the report splits batched from solo armings, counts escapes and recomm
       greens: [],
       integrationReds: [1, 3, 5].flatMap(redAt),
     };
-    const metrics = verdictMetrics({ entries: batchedWaves(10), skippedLines: 0 }, greens, null, []);
+    const metrics = verdictMetrics({ entries: batchedWaves(10), skippedLines: 0 }, greens, null, NO_LAUNCHES);
     assert.match(metrics.recommendation, /^revert — /);
   });
 
   test("the armed slice's wave lists each of its slices with its own rounds", () => {
     const entries = waveOf("wave-1", ["1", "2"], 2, 0);
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, notRead, "1", []);
+    const metrics = verdictMetrics({ entries, skippedLines: 0 }, notRead, "1", NO_LAUNCHES);
     assert.deepEqual(
       metrics.wave_slices.map((member) => [member.slice, member.rounds]),
       [["1", 1], ["2", 1]],

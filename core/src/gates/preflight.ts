@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GateOutcome, GateVerdict, HookEnvelope, PreToolUseVerdict } from "../hosts/envelope.ts";
+import { ALLOWED } from "../hosts/envelope.ts";
 import { GATE_BUNDLE, gateRow, type GateId } from "../routes/routes.ts";
-import { readFileIfPresent, readStateFile, stateValue } from "../state/store.ts";
+import { foreignOwner, holdsMode, readFileIfPresent, readStateFile, stateFileFor, stateValue } from "../state/store.ts";
 
 export { foreignOwner, holdsMode, stateRecords, stateSays, stateValue } from "../state/store.ts";
 
@@ -21,6 +22,10 @@ export type ArmedState =
   | { readonly kind: "absent" }
   | { readonly kind: "unusable" }
   | { readonly kind: "readable"; readonly content: string };
+
+export type SessionState =
+  | { readonly kind: "settled"; readonly outcome: GateOutcome }
+  | { readonly kind: "readable"; readonly session: string; readonly stateFile: string; readonly content: string };
 
 export type GateDenial = Readonly<{
   gate: GateId;
@@ -54,6 +59,21 @@ export function readArmedState(stateFile: string): ArmedState {
   if (read.kind === "absent") return { kind: "absent" };
   if (read.kind === "unreadable") return { kind: "unusable" };
   return { kind: "readable", content: read.content };
+}
+
+export function sessionStateFor(gate: GateId, envelope: HookEnvelope): SessionState {
+  const session = hookSessionId(envelope);
+  if (session === "") return { kind: "settled", outcome: payloadUnparseable() };
+
+  const stateFile = stateFileFor(envelope.cwd);
+  const state = readArmedState(stateFile);
+  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED };
+  if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
+  return { kind: "readable", session, stateFile, content: state.content };
+}
+
+export function armedFlowOwnedBy(stateContent: string, session: string): boolean {
+  return holdsMode(stateContent) && foreignOwner(stateContent, session) === undefined;
 }
 
 export function osoStateRemedy(session: string, verbAndArguments: string): string {

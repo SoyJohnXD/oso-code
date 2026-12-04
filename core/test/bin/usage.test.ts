@@ -31,40 +31,68 @@ const WATCH_PARAGRAPH =
   "without notice; each is named once across watches.\n";
 const SCAN_LINES =
   "       oso-state scan comments <ref>\n" + "       oso-state scan abstractions <ref>\n";
-const APPLIER_LAUNCH_LINE = "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk>\n";
+const APPLIER_LAUNCH_LINE =
+  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n" +
+  "       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>\n";
 const REPORT_LINE = "       oso-state report [--json]\n";
 const APPLIER_PARAGRAPH =
   "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
   "(low, medium, high, xhigh, max or default) and its risk (low, high or none), so\n" +
-  "report can cross each slice's first verdict with the model that built it. The\n" +
-  "launch records the session --session names, or none without it. Any other\n" +
-  "argument list is refused with this usage.\n";
+  "report can cross each slice's first verdict with the model that built it. Its\n" +
+  "route is inline when the orchestrator writes the slice itself, fresh (the\n" +
+  "default) for a new child and continued for a child resumed by its id, which a\n" +
+  "continued launch must name. applier-done records the outcome of a child's\n" +
+  "report once it was read. Both record the session --session names, or none\n" +
+  "without it. Any other argument list is refused with this usage. wave start and\n" +
+  "applier-launch are also refused when they break the model profile's knobs.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
-  "       oso-state --session <id> wave start <wave> <slice>=<low|high> [<slice>=<low|high> ...]\n" +
+  "       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]\n" +
+  "       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
-  "       oso-state --session <id> recheck [slice]\n";
+  "       oso-state --session <id> recheck [slice]\n" +
+  "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
   "rate, rounds per slice, escalated slices, verdicts by model, applier models by\n" +
-  "risk band, malformed reports, unreceipted greens and the slices a recheck-pass\n" +
-  "closed; --json prints the same fields as one JSON object.\n";
+  "risk band, launches and first-fail rate by route, the launches since the\n" +
+  "newest wave start that no applier-done answers, malformed reports, unreceipted\n" +
+  "greens and the slices a recheck-pass closed; --json prints the same fields as\n" +
+  "one JSON object.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +
   "takes the id of one of the wave's slices instead.\n" +
-  "\nwave start records a wave's slices with their risk and arms each of them, so its\n" +
-  "rounds are counted per slice. launch-token registers the slices one verifier\n" +
-  "launch covers and is refused for an id outside the wave, a batch of more than 3\n" +
-  "slices or a batch holding a high-risk slice. gate records the verdict of a\n" +
-  "started wave's scripted integration gate with the check that failed, or none\n" +
-  "when it passed, and logs a failing one as an integration red.\n" +
+  "\nwave start records a wave's slices with their risk, place and planned files,\n" +
+  "and the main checkout's HEAD as the wave start, and arms each slice, so its\n" +
+  "rounds are counted per slice. A member is <slice>=<low|high>, a worktree member\n" +
+  "with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is\n" +
+  "refused when two main members plan the same file outside the --generated\n" +
+  "pathspecs, or a main member plans a package.json or a lockfile; the wave\n" +
+  "records those pathspecs as its generated outputs. wave files appends files to a\n" +
+  "main member's planned files, refused when one collides with another main\n" +
+  "member's planned files or is a package.json or a lockfile. launch-token\n" +
+  "registers the slices one verifier launch covers and is refused for an id outside\n" +
+  "the wave, a batch of more than 3 slices or a batch holding a high-risk slice.\n" +
+  "gate records the verdict of a started wave's scripted integration gate with the\n" +
+  "check that failed, or none when it passed, and logs a failing one as an\n" +
+  "integration red.\n" +
   "\nrecheck runs the recheck commands of the armed slice's newest fail verdict in\n" +
-  "that slice's worktree and records a recheck-pass only when every one exits 0;\n" +
-  "it is refused when a finding carries no recheck, and inside a started wave it\n" +
-  "takes the id of one of the wave's slices.\n";
+  "the main checkout, or in its worktree for a worktree member of a started wave,\n" +
+  "and records a recheck-pass only when every one exits 0; it is refused when a\n" +
+  "finding carries no recheck, and inside a started wave it takes the id of one of\n" +
+  "the wave's slices.\n" +
+  "\nintegrate merges each worktree member's branch oso/<change>/<slice> of a\n" +
+  "started wave into the main checkout in the recorded order, then removes their\n" +
+  "worktrees and deletes their branches without forcing either; a main member is\n" +
+  "never merged and must already be committed. It refuses before merging anything\n" +
+  "when git does not hold what the wave recorded, exits 2 on a conflict and 3 on\n" +
+  "any other failed merge. --generated, --regenerate and --check come together,\n" +
+  "and --generated names exactly the wave's recorded generated outputs: conflicts\n" +
+  "confined to them keep this side, pending ones are discarded, the regenerate\n" +
+  "command rebuilds them once every branch is in and the check must then pass.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +
   "and exits 0 whether or not it found any. comments flags the inline comments the\n" +
@@ -86,7 +114,7 @@ const TS_USAGE = BASH_USAGE.replace(
 
 test(
   "the CLI's usage text names the set, get, show, clear, event, plan and journal verbs " +
-    "plus close-slice, deny-pattern add, scan, close, watch, report, mark and recheck",
+    "plus close-slice, deny-pattern add, scan, close, watch, report, mark, recheck and integrate",
   () => {
     const result = spawnSync(
       process.execPath,

@@ -27,6 +27,7 @@ Fast, guided iteration for small changes. The operator steers; you keep the bar 
 - `_shared/references/<host>.md` — read ALWAYS by this flow: **Making a launch wait**, **The model a launch carries**, **The native card is not the report** and **The unattended run**.
 - `_shared/reporting.md` — read ALWAYS by this flow: the milestone contract every judge and delegation reports under.
 - `_shared/rubric.md` — read at the first edit: §3's Debt markers bar binds you at write time.
+- `_shared/closing.md` — read ALWAYS by this flow: the security offer §4 closes through.
 - `_shared/front-surface.md` — read when the change touches front surface.
 - `_shared/didactic.md` — read when the explanation depth is didactic: the didactic register.
 
@@ -61,13 +62,7 @@ Before touching code, recommend the PLAN mode instead when any of these hold:
 
 Say why in one sentence and let the operator decide. If they choose to continue here, continue without further pushback.
 
-These fire before the operator decides — they are your rationalizations, not their call:
-
-| Trap | Reality |
-| --- | --- |
-| 'it's small enough if I squint' | If the size is arguable, the PLAN trigger already fired. |
-| 'the operator chose to continue once, so the check is settled for everything that follows' | Scope that grows mid-flow re-triggers the check — a past yes never covers new files. |
-| 'success is sort of visually verifiable' | 'Sort of' is not verifiable — name the concrete screen state, command output, or passing test. |
+If the size is arguable, the trigger already fired. Scope that grows mid-flow re-triggers the check — a past yes never covers new files. "Sort of" visually verifiable is not verifiable: name the concrete screen state, command output, or passing test.
 
 ## 3. Iterate
 
@@ -77,7 +72,7 @@ Read the echo `set` prints: a non-zero exit, or an echo that does not carry the 
 State outlives this session: if the operator walks away mid-flow, run `oso-state close`, or the stale green rides over the next unrelated work in the repository.
 
 - Work in small increments that each produce a visible result (run the app, run the affected test, show output).
-- **No inline comments** — quick has no applier to coach, so the rubric's Debt markers bar binds YOU at write time. Names and structure carry the meaning, the language's standard public-API doc form is the only exception, and a decision the operator made goes in your reply to them and in the close's session summary, never into a source file.
+- **No inline comments** — quick has no applier to coach, so the rubric's Debt markers bar binds YOU at write time. Names and structure carry the meaning, the only exceptions are the language's standard public-API doc form and a verified builder-inserted annotation in a registered generated output, and a decision the operator made goes in your reply to them and in the close's session summary, never into a source file.
 - **Front surface** — when the change touches front surface, increments follow the project's `DESIGN.md`/`PRODUCT.md` when they exist.
 - **Design reference** — quick is inline, so before iterating it READS those docs itself plus the installed Impeccable skill's `SKILL.md` and its `reference/` playbook directory.
 - **Missing design docs** — a NEW front page or feature in a project with no `PRODUCT.md`/`DESIGN.md` FIRST invokes the Impeccable skill with `init` (new front — the brand/audience questions happen with the operator) or with `document` (existing pages — generates `DESIGN.md` from the code).
@@ -92,20 +87,14 @@ Every judge invoked below (quality-pass, and security-pass when offered) and eve
 
 1. Invoke the quality-pass judge on the touched code. On `Quality Pass: blocked`, present the findings it could not resolve to the operator with options and tradeoffs, apply the operator's decision the same way its own Apply step does, and re-run the judge until it returns `Quality Pass: passed`.
 2. Zero warnings: the project's own checks — discovered from the project — must be clean before declaring done. When the change touched front surface, the pinned design detector joins these checks, run on the touched surfaces under the detect-gate contract in `_shared/front-surface.md`: the pin is resolved by that file's recipe when the front work starts, and both numerals land in the close's session summary (step 5). A detector that cannot run for environment reasons, or a pin that cannot be resolved at all, is named as skipped there rather than silently dropped.
-   Refuse the dodges that fake a clean close:
-
-   | Trap | Reality |
-   | --- | --- |
-   | 'this project has no checks' | Name what you searched — package.json scripts, Makefile, CI config — before concluding none exist. |
-   | 'the warnings were already there before my change' | 'Already there' is not clean — the close bar is zero warnings, not a smaller count than before. |
-   | 'it's only a warning, not an error' | The gate is zero warnings — a warning left standing is a fail. |
+   The bar is zero warnings: a warning left standing is a fail, whether it predates your change or is only a warning. When no checks seem to exist, name what you searched — package.json scripts, Makefile, CI config — before concluding none do.
 3. **Design audit (front surface only).** When the change touched front surface, after the checks above are clean and before the commit gate unlocks, invoke the Impeccable skill with `audit <touched surfaces>` and run its loop under the exit bar, fix route and residual rules in `_shared/front-surface.md`. Two things in that loop are quick's own. Step 2 declared the project's checks clean BEFORE this ran, so a fix landed here re-runs those checks to zero warnings before step 4 unlocks. And everything that file has the mode record — an accepted residual, a P2 or P3 still open at exit — goes in the close's session summary (step 5).
 4. When the quality pass returns `Quality Pass: passed` — and the design audit, if it ran, met its exit bar or the operator accepted its residual (step 3) — unlock the commit gate:
    `oso-state set mode=quick active_slice=none verify_green=true`
    Nothing may edit code after this write. A path that has to — an accepted security fix below, a late tweak — re-reds the flag (`oso-state set mode=quick active_slice=none verify_green=false`), re-runs the project's checks to zero warnings, and only then unlocks again: green is never left standing over an edit the checks have not seen.
 5. Save to engram only: a session summary with a rich title (descriptive, with domain keywords, so it surfaces on first search), plus any non-obvious discovery or convention learned. Cite any related topic keys literally (`oso/{change}/plan`) — never dash wiki-links like `[[oso-x-plan]]`. Do not save iterations or progress. Engram content and titles are written in English; Oso narrates them in Spanish when the operator asks.
 
-Before any commit — if the change touched data models, auth, or payments (the §2 trigger vocabulary), offer AND recommend a security review. On acceptance invoke the security-pass judge — it runs the review in its own fresh, isolated context — with NO base ref in its ARGUMENTS, since quick tracks no branch model, and relay the returned markdown report to the operator verbatim. Fixes the operator accepts go through the `oso-applier` agent as judge findings, never inline, then RE-RUN the security-pass judge until it returns `Security Pass: clean`. That fix runs on the model the profile names for its role, named in the Launching milestone. On `Security Pass: findings`, the operator decides between fixing through that same loop and explicitly accepting the residual. On `Security Pass: blocked` the review never ran at all — resolve what it names missing with the operator and invoke the security-pass judge again fresh; never treat the missing review as clean. The operator decides, declining proceeds. The review reads the PENDING working-tree diff — after commit there is nothing left to review.
+Before any commit — if the change touched auth, payments or a data model, run `_shared/closing.md`'s security offer, with no base ref.
 
 This flow lands no commit of its own — a commit per slice is the PLAN mode's, and quick has no slices. Never push or open a PR unless the operator asks.
 

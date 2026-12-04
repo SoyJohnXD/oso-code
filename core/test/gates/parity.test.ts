@@ -22,10 +22,10 @@ provedSomething(
 );
 
 const PORTED_GATES =
-  "autocontinue,commit,edits,proddeploy,reanchor,stale,statebin,teardown,unknown,version";
+  "autocontinue,commit,edits,proddeploy,reanchor,stale,statebin,teardown,unknown,version,wakeup";
 
 provedSomething(
-  `all ten ported gates carry fixtures, not ${gatesCovered.join(", ")}`,
+  `all eleven ported gates carry fixtures, not ${gatesCovered.join(", ")}`,
   gatesCovered.join(",") === PORTED_GATES,
   `the gate fixtures cover ${gatesCovered.join(", ")} rather than every ported gate`,
 );

@@ -1,0 +1,123 @@
+{
+  "gate": "wakeup",
+  "cases": [
+    {
+      "name": "timed-wait gate: a ScheduleWakeup under this session's armed plan flow is refused with the end-your-turn remedy",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=test-session\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"ScheduleWakeup\",\"tool_input\":{\"delaySeconds\":1200,\"prompt\":\"resume\",\"reason\":\"fallback heartbeat\",\"noop\":true}}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"permissionDecision\":\"deny\"",
+            "completion notification is the wait",
+            "end your turn"
+          ]
+        },
+        "stderr": "",
+        "events_appended": [
+          {
+            "event": "timed-wait-denied",
+            "command": "ScheduleWakeup"
+          }
+        ]
+      }
+    },
+    {
+      "name": "timed-wait gate: a CronCreate under this session's armed quick flow is refused",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=quick\nactive_slice=none\nverify_green=false\nsession=test-session\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"CronCreate\",\"tool_input\":{\"cron\":\"7 * * * *\",\"prompt\":\"resume\",\"recurring\":true}}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"permissionDecision\":\"deny\"",
+            "CronCreate is refused"
+          ]
+        },
+        "stderr": "",
+        "events_appended": [
+          {
+            "event": "timed-wait-denied",
+            "command": "CronCreate"
+          }
+        ]
+      }
+    },
+    {
+      "name": "timed-wait gate: a ScheduleWakeup with no state file is allowed",
+      "argv": [],
+      "env": {},
+      "state_before": {},
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"ScheduleWakeup\",\"tool_input\":{\"delaySeconds\":1200,\"prompt\":\"resume\",\"reason\":\"fallback heartbeat\",\"noop\":true}}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "timed-wait gate: a ScheduleWakeup while another session owns the flow is allowed",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=other-session\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"ScheduleWakeup\",\"tool_input\":{\"delaySeconds\":1200,\"prompt\":\"resume\",\"reason\":\"fallback heartbeat\",\"noop\":true}}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "timed-wait gate: a ScheduleWakeup with state but no armed mode is allowed",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "session=test-session\nauto=done\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"ScheduleWakeup\",\"tool_input\":{\"delaySeconds\":1200,\"prompt\":\"resume\",\"reason\":\"fallback heartbeat\",\"noop\":true}}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "timed-wait gate: a ScheduleWakeup over an unreadable state path is refused",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": {
+          "kind": "directory"
+        }
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"ScheduleWakeup\",\"tool_input\":{\"delaySeconds\":1200,\"prompt\":\"resume\",\"reason\":\"fallback heartbeat\",\"noop\":true}}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"permissionDecision\":\"deny\"",
+            "cannot be read"
+          ]
+        },
+        "stderr": ""
+      }
+    }
+  ]
+}

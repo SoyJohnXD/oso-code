@@ -88,10 +88,10 @@ describe("every rendered shared-layer reference equals a fresh, deterministic re
   }
 });
 
-describe("plugin/agents/ never gains a fourth file", () => {
-  test("exactly three roles carry a claude spec", () => {
+describe("plugin/agents/ never gains a third file", () => {
+  test("exactly two roles carry a claude spec", () => {
     const claudeRoles = AGENT_ROLES.filter((role) => role.claude !== null);
-    assert.equal(claudeRoles.length, 3);
+    assert.equal(claudeRoles.length, 2);
   });
 });
 

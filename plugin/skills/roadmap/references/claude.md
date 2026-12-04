@@ -4,7 +4,7 @@
 
 The Claude Code TUI drops assistant text that precedes a tool call in the same turn. Operator-facing content — the queue as it is planned, the approval document, the presence phase, and the context behind a decision: intent, surface map, findings, reconciliations, recommendations — ENDS the turn as plain chat text, where the operator replies; the tool call comes in a LATER turn.
 
-One exception stands, and `${CLAUDE_SKILL_DIR}/../_shared/references/claude.md`'s **The unattended run** section states it whole: §5's three stopping moments still end the turn regardless.
+One exception stands, and `${CLAUDE_SKILL_DIR}/../_shared/references/claude.md`'s **The unattended run** section states it whole: §5's stops — its final report and its park — still end the turn regardless.
 
 ## Question rounds
 
@@ -29,7 +29,7 @@ Wherever the flow names a file as `_shared/<file>.md`, it is spelled `${CLAUDE_S
 §4 reaches for three host spellings, all written there where the child itself reads them, so one spelling per host cannot drift into two:
 
 - **The state command** — every `oso-state <verb> …` §4 instructs, its `set roadmap={roadmap}`, and its `set roadmap=none` included, runs under the prefix that file's own **The state command** section spells. Spelled bare, without that prefix, the command exits on its usage message and writes nothing at all.
-- **The worktree root** — `<worktree root>`, the SECOND place §4's bar reads before every arming, is the session-sanitized path that file's own **The worktree root** section spells.
+- **The worktree root** — `<worktree root>`, the place §4's bar reads besides the tree before every arming, is the session-sanitized path that file's own **The worktree root** section spells.
 - **The unattended rails** — the three hooks §4's `auto=running` arms on this host, named one by one in that file's own **What the unattended marker arms on this host** section: the `Stop` net that pushes the chain on, the `SessionStart` re-anchor after a compaction, and the production-boundary rail that stands while the marker does.
 
 ## Reporting binding

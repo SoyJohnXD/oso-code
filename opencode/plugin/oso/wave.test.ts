@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  launchWave,
   messageOf,
   pinnedSessionTransport,
-  runWave,
   type SessionTransport,
-  type WaveChildResult,
+  type WaveChildReport,
+  type WaveChildStart,
+  type WaveRequest,
 } from "./wave.ts";
 
 const COMMIT_ENV = {
@@ -75,6 +77,33 @@ async function withWavePair(fn: (pair: WavePair) => void | Promise<void>): Promi
   }
 }
 
+type WaveOutcome = WaveChildStart | WaveChildReport;
+
+async function waveOutcomes(request: Omit<WaveRequest, "rail">): Promise<WaveOutcome[]> {
+  const reports: WaveChildReport[] = [];
+  const starts = await launchWave({
+    ...request,
+    rail: {
+      expect: () => {},
+      deliver: async (report) => {
+        reports.push(report);
+      },
+    },
+  });
+  const launched = starts.filter((start) => start.outcome === "launched").length;
+  for (let tick = 0; reports.length < launched; tick += 1) {
+    assert.ok(tick < 1_000, `${launched} reports were expected and ${reports.length} arrived`);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  return starts.map((start) => reports.find((report) => report.sessionID === start.sessionID) ?? start);
+}
+
+function withoutReader(transport: Omit<SessionTransport, "find">): SessionTransport {
+  return { ...transport, find: async ({ sessionID }) => {
+    throw new Error(`no session record for ${sessionID}`);
+  } };
+}
+
 interface TransportLog {
   created: Array<{ directory: string; title: string; parentSessionID: string; hostAgent: string }>;
   prompted: Array<{ sessionID: string; directory: string; hostAgent: string; prompt: string }>;
@@ -99,12 +128,19 @@ function recordingTransport(
       opened.set(id, { directory: request.directory, hostAgent: request.hostAgent });
       return { id, directory: request.directory };
     },
-    prompt: async (request) => {
+    find: async ({ sessionID }) => {
+      const child = opened.get(sessionID);
+      if (child === undefined) {
+        throw new Error(`no session record for ${sessionID}`);
+      }
+      return { id: sessionID, directory: child.directory, parentSessionID: "ses-root", hostAgent: child.hostAgent };
+    },
+    send: async (request) => {
       const child = opened.get(request.sessionID) ?? { directory: "", hostAgent: "" };
       log.prompted.push({ ...request, ...child });
       log.order.push(`prompt:${request.sessionID}`);
-      return reply({ sessionID: request.sessionID, hostAgent: child.hostAgent });
     },
+    awaitReply: async ({ sessionID }) => reply({ sessionID, hostAgent: opened.get(sessionID)?.hostAgent ?? "" }),
     interrupt: async (request) => {
       log.order.push(`interrupt:${request.sessionID}`);
     },
@@ -112,7 +148,7 @@ function recordingTransport(
   return { transport, log };
 }
 
-function resultFor(results: readonly WaveChildResult[], worktree: string): WaveChildResult {
+function resultFor(results: readonly WaveOutcome[], worktree: string): WaveOutcome {
   const found = results.find((result) => result.worktree === worktree);
   assert.ok(found, `no result for ${worktree}`);
   return found;
@@ -128,7 +164,7 @@ test("an applier and a verifier each run in a session pinned to their own worktr
   await withWavePair(async (pair) => {
     const { transport, log } = recordingTransport(async ({ hostAgent }) =>
       hostAgent === "oso-applier" ? "files: a.ts\nstatus: done\n" : "verdict: pass\n");
-    const results = await runWave({
+    const results = await waveOutcomes({
       launches: [
         { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build slice a" },
         { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify slice a" },
@@ -169,7 +205,7 @@ test("the verifier child's prompt carries the three-block package under one head
     const { transport, log } = recordingTransport(async ({ hostAgent }) =>
       hostAgent === "oso-applier" ? applierReport : "verdict: pass\n");
 
-    await runWave({
+    await waveOutcomes({
       launches: [
         { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build slice a" },
         { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify slice a", applierProof: proofBlock },
@@ -191,7 +227,7 @@ test("an applier child handed applier_proof is blocked by the field's name befor
   await withWavePair(async (pair) => {
     const proofBlock = "proof:\n  - criterion: the field reaches a verifier child only";
     const { transport, log } = recordingTransport(async () => "verdict: pass\n");
-    const results = await runWave({
+    const results = await waveOutcomes({
       launches: [
         { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build slice a", applierProof: proofBlock },
         { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify slice a", applierProof: proofBlock },
@@ -217,7 +253,7 @@ test("the readiness barrier opens every child session before any child is prompt
       async () => "status: done\n",
       (directory) => (directory === pair.applierWorktree ? 30 : 0),
     );
-    await runWave({
+    await waveOutcomes({
       launches: [
         { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "slow" },
         { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "fast" },
@@ -242,7 +278,7 @@ test("a path that is not a worktree of this project is blocked before any sessio
       { repoDir: strangerRepo, root: strangerRoot, name: "child-x", branch: "oso/wave/x" },
     );
     const { transport, log } = recordingTransport(async () => "status: done\n");
-    const results = await runWave({
+    const results = await waveOutcomes({
       launches: [
         { worktree: pair.repoDir, agent: "applier", hostAgent: "oso-applier", prompt: "the main checkout is not a worktree" },
         { worktree: strangerWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "another repository" },
@@ -259,7 +295,7 @@ test("a path that is not a worktree of this project is blocked before any sessio
     assert.deepEqual(log.created, []);
     assert.deepEqual(log.prompted, []);
     assert.equal(results.every((result) => result.outcome === "blocked"), true);
-    assert.match(results[0]!.outcome === "blocked" ? results[0]!.reason : "", /is not a git worktree, it is root/);
+    assert.match(results[0]!.outcome === "blocked" ? results[0]!.reason : "", /is the main checkout, which an applier child may run in only as the single applier child of a call/);
     assert.match(results[1]!.outcome === "blocked" ? results[1]!.reason : "", /belongs to .*, not to this project/);
     assert.match(results[2]!.outcome === "blocked" ? results[2]!.reason : "", /is not an absolute path/);
   });
@@ -268,15 +304,15 @@ test("a path that is not a worktree of this project is blocked before any sessio
 test("a host that opens the child somewhere else is blocked instead of prompted", async () => {
   await withWavePair(async (pair) => {
     const prompted: string[] = [];
-    const transport: SessionTransport = {
+    const transport = withoutReader({
       create: async (request) => ({ id: "ses-drifted", directory: `${request.directory}-elsewhere` }),
-      prompt: async (request) => {
+      send: async (request) => {
         prompted.push(request.sessionID);
-        return "status: done\n";
       },
+      awaitReply: async () => "status: done\n",
       interrupt: async () => {},
-    };
-    const results = await runWave({
+    });
+    const results = await waveOutcomes({
       launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build" }],
       transport,
       projectDirectory: pair.repoDir,
@@ -295,14 +331,15 @@ test("a host that opens the child somewhere else is blocked instead of prompted"
 test("a child that outlives its bound is aborted and comes back blocked, never as a verdict", async () => {
   await withWavePair(async (pair) => {
     const interrupted: Array<{ sessionID: string }> = [];
-    const transport: SessionTransport = {
+    const transport = withoutReader({
       create: async (request) => ({ id: "ses-runaway", directory: request.directory }),
-      prompt: () => new Promise<string>(() => {}),
+      send: async () => {},
+      awaitReply: () => new Promise<string>(() => {}),
       interrupt: async (request) => {
         interrupted.push(request);
       },
-    };
-    const results = await runWave({
+    });
+    const results = await waveOutcomes({
       launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "never replies" }],
       transport,
       projectDirectory: pair.repoDir,
@@ -318,16 +355,17 @@ test("a child that outlives its bound is aborted and comes back blocked, never a
 
 test("a child whose abort also fails names both failures and never loses the cause", async () => {
   await withWavePair(async (pair) => {
-    const transport: SessionTransport = {
+    const transport = withoutReader({
       create: async (request) => ({ id: "ses-stuck", directory: request.directory }),
-      prompt: async () => {
+      send: async () => {},
+      awaitReply: async () => {
         throw new Error("the child turn exploded");
       },
       interrupt: async () => {
         throw new Error("abort refused");
       },
-    };
-    const results = await runWave({
+    });
+    const results = await waveOutcomes({
       launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "explodes" }],
       transport,
       projectDirectory: pair.repoDir,
@@ -342,17 +380,18 @@ test("a child whose abort also fails names both failures and never loses the cau
 
 test("a blocked child leaves its siblings reporting intact", async () => {
   await withWavePair(async (pair) => {
-    const transport: SessionTransport = {
+    const transport = withoutReader({
       create: async (request) => {
         if (request.directory === pair.verifierWorktree) {
           throw new Error("the host refused the session");
         }
         return { id: "ses-a", directory: request.directory };
       },
-      prompt: async () => "status: done\n",
+      send: async () => {},
+      awaitReply: async () => "status: done\n",
       interrupt: async () => {},
-    };
-    const results = await runWave({
+    });
+    const results = await waveOutcomes({
       launches: [
         { worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build" },
         { worktree: pair.verifierWorktree, agent: "verifier", hostAgent: "oso-verifier", prompt: "verify" },
@@ -375,7 +414,7 @@ test("a blocked child leaves its siblings reporting intact", async () => {
 test("a child that reports without a verdict line is never read as a verdict", async () => {
   await withWavePair(async (pair) => {
     const { transport } = recordingTransport(async () => "I finished the work.\n");
-    const results = await runWave({
+    const results = await waveOutcomes({
       launches: [{ worktree: pair.applierWorktree, agent: "applier", hostAgent: "oso-applier", prompt: "build" }],
       transport,
       projectDirectory: pair.repoDir,
@@ -401,7 +440,7 @@ function childSessionHost(messagesOf: () => unknown[], calls: Array<Record<strin
     wait: async (input: Record<string, unknown>) => {
       calls.push({ call: "wait", ...input });
     },
-    get: async () => ({ id: "ses-host", location: { directory: "/wt/a" } }),
+    get: async () => ({ id: "ses-host", parentID: "ses-root", agent: "oso-applier", location: { directory: "/wt/a" } }),
     prompt: async (input: Record<string, unknown>) => {
       calls.push({ call: "prompt", ...input });
     },
@@ -425,7 +464,8 @@ test("pinnedSessionTransport opens the child under its parent, moves it to the w
 
   const created = await transport.create({ directory: "/wt/a", title: "oso-applier in /wt/a", parentSessionID: "ses-root", hostAgent: "oso-applier" });
   assert.deepEqual(created, { id: "ses-host", directory: "/wt/a" });
-  assert.equal(await transport.prompt({ sessionID: "ses-host", prompt: "build" }), "status: done");
+  await transport.send({ sessionID: "ses-host", prompt: "build" });
+  assert.equal(await transport.awaitReply({ sessionID: "ses-host" }), "status: done");
   await transport.interrupt({ sessionID: "ses-host" });
 
   assert.deepEqual(calls, [
@@ -438,6 +478,14 @@ test("pinnedSessionTransport opens the child under its parent, moves it to the w
   ]);
 });
 
+test("pinnedSessionTransport reads an existing child's parent, agent and pinned directory back", async () => {
+  const transport = pinnedSessionTransport(childSessionHost(() => []));
+  assert.deepEqual(
+    await transport.find({ sessionID: "ses-host" }),
+    { id: "ses-host", directory: "/wt/a", parentSessionID: "ses-root", hostAgent: "oso-applier" },
+  );
+});
+
 test("pinnedSessionTransport omits a parent id the wave never supplied", async () => {
   const calls: Array<Record<string, unknown>> = [];
   await pinnedSessionTransport(childSessionHost(() => [], calls)).create({ directory: "/wt/a", title: "t", parentSessionID: "", hostAgent: "oso-applier" });
@@ -447,7 +495,7 @@ test("pinnedSessionTransport omits a parent id the wave never supplied", async (
 test("a turn that ended failed fails loud and keeps the host's cause", async () => {
   const failed = [{ type: "user", text: "p" }, { type: "idle", outcome: "failed", error: { message: "Agent not found" } }];
   await assert.rejects(
-    () => pinnedSessionTransport(childSessionHost(() => failed)).prompt({ sessionID: "ses", prompt: "p" }),
+    () => pinnedSessionTransport(childSessionHost(() => failed)).awaitReply({ sessionID: "ses" }),
     /the child turn ended failed: Agent not found/,
   );
 });
@@ -455,7 +503,7 @@ test("a turn that ended failed fails loud and keeps the host's cause", async () 
 test("a turn the host never closed fails loud instead of parsing the previous turn's reply", async () => {
   const unfinished = [...FINISHED_TURN, { type: "user", text: "again" }];
   await assert.rejects(
-    () => pinnedSessionTransport(childSessionHost(() => unfinished)).prompt({ sessionID: "ses", prompt: "again" }),
+    () => pinnedSessionTransport(childSessionHost(() => unfinished)).awaitReply({ sessionID: "ses" }),
     /no end of turn/,
   );
 });
@@ -463,7 +511,7 @@ test("a turn the host never closed fails loud instead of parsing the previous tu
 test("a closed turn with no assistant reply fails loud instead of parsing to an empty verdict", async () => {
   const silent = [{ type: "user", text: "p" }, { type: "idle", outcome: "succeeded" }];
   await assert.rejects(
-    () => pinnedSessionTransport(childSessionHost(() => silent)).prompt({ sessionID: "ses", prompt: "p" }),
+    () => pinnedSessionTransport(childSessionHost(() => silent)).awaitReply({ sessionID: "ses" }),
     /no assistant reply/,
   );
 });
