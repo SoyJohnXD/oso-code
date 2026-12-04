@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { SESSION_MODEL } from "../../../evals/lib/run-task.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessChmodChangesFileMode, skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
-import { EVAL_TASKS, GIT_IDENTITY, gradeTask } from "./task-harness.ts";
+import { EVAL_TASKS, GIT_IDENTITY, gradeTask, INVERTED_TASKS } from "./task-harness.ts";
 
 const RUNNER = path.join(repositoryRoot, "evals", "run.ts");
 const SMOKE_TASK = path.join(repositoryRoot, "evals", "tasks", "smoke");
@@ -262,8 +262,9 @@ test("--baseline on a clean tree writes a baseline file for every task but smoke
   assert.equal(baseline["sha"], sha);
   assert.equal(baseline["partial"], false);
   const runs = baseline["runs"] as { task: string }[];
-  assert.equal(runs.length, EVAL_TASKS.length * 2);
-  assert.deepEqual([...new Set(runs.map((record) => record.task))].sort(), [...EVAL_TASKS].sort());
+  const baselineTasks = [...EVAL_TASKS, ...INVERTED_TASKS];
+  assert.equal(runs.length, baselineTasks.length * 2);
+  assert.deepEqual([...new Set(runs.map((record) => record.task))].sort(), [...baselineTasks].sort());
   assert.ok(!readFileSync(path.join(baselineDir, files[0]!), "utf8").includes(FAKE_TOKEN));
 });
 
@@ -271,4 +272,72 @@ test("the smoke task's check is red on its fixture and green on its reference so
   const grading = gradeTask("smoke");
   assert.notEqual(grading.onFixture.status, 0, grading.onFixture.output);
   assert.equal(grading.onReference.status, 0, grading.onReference.output);
+});
+
+const CLARITY_SESSION = "clarity-session";
+const CLARITY_ENTRIES = [
+  { type: "assistant", message: { content: [{ type: "text", text: "Reading the slice list now." }] } },
+  { type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: 'oso-state slice journal "D12 green window reached"' } }] } },
+  { type: "assistant", message: { content: [{ type: "text", text: "Plan ready for your review, two slices and one wave." }] } },
+];
+
+function clarityBody(): string {
+  return [
+    'import { mkdirSync } from "node:fs";',
+    'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    "mkdirSync(project, { recursive: true });",
+    `writeFileSync(\`\${project}/${CLARITY_SESSION}.jsonl\`, ${JSON.stringify(CLARITY_ENTRIES.map((entry) => JSON.stringify(entry)).join("\n") + "\n")});`,
+    'writeFileSync("greeting.txt", "hello from a subagent\\n");',
+    `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, session_id: CLARITY_SESSION }))});`,
+  ].join("\n");
+}
+
+test("each run reports clarity from its main transcript and the summary table shows the clarity columns", SCRIPT_FIXTURES, () => {
+  const run = runRunner(fakeClaude(clarityBody()), tokenFile());
+  const record = passingRecord(run);
+  assert.deepEqual(record["clarity"], { bare_codes: 1, mechanics: 1, midrun_words: 5, final_words: 10 });
+  assert.match(run.stdout, /codes\s+mech\s+midrun\s+reason/);
+});
+
+test("a run with no main transcript reports clarity as null", SCRIPT_FIXTURES, () => {
+  assert.equal(passingRecord(runRunner(fakeClaude(happyBody()), tokenFile()))["clarity"], null);
+});
+
+test("the sandbox config activates the Oso output style and the installed global rules", SCRIPT_FIXTURES, () => {
+  const body = [
+    'writeFileSync("seen-settings.json", readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    'writeFileSync("seen-claude.md", readFileSync(process.env.CLAUDE_CONFIG_DIR + "/CLAUDE.md", "utf8"));',
+    happyBody(),
+  ].join("\n");
+  const run = runRunner(fakeClaude(body), tokenFile());
+  passingRecord(run);
+  const work = path.join(run.outDir, "smoke-1", "work");
+  assert.deepEqual(JSON.parse(readFileSync(path.join(work, "seen-settings.json"), "utf8")), { outputStyle: "Oso" });
+  assert.equal(
+    readFileSync(path.join(work, "seen-claude.md"), "utf8"),
+    readFileSync(path.join(repositoryRoot, "bootstrap", "claude-global.md"), "utf8"),
+  );
+});
+
+test("--compare prints the compared file's means beside this run's, shows a dash where it has none, and changes no outcome", SCRIPT_FIXTURES, () => {
+  const compared = path.join(scratchDir("eval-compare-"), "baseline.json");
+  writeFileSync(compared, JSON.stringify({ runs: [{ task: "smoke", run: 1, outcome: "fail", reason: "older baseline" }] }));
+  const run = runRunner(fakeClaude(clarityBody()), tokenFile(), ["--compare", compared]);
+  passingRecord(run);
+  assert.match(run.stdout, /^task\s+codes\s+mech\s+midrun\s+final$/m);
+  assert.match(run.stdout, /^smoke\s+— vs 1\.0\s+— vs 1\.0\s+— vs 5\.0\s+— vs 10\.0$/m);
+});
+
+test("an unreadable --compare file is refused before any run is launched", SCRIPT_FIXTURES, () => {
+  const sentinel = path.join(scratchDir("fake-launch-"), "launched");
+  const launching = fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`);
+  const malformed = path.join(scratchDir("eval-compare-"), "baseline.json");
+  writeFileSync(malformed, "{ not json");
+  for (const compared of [path.join(scratchDir("eval-compare-"), "absent.json"), malformed]) {
+    const run = runRunner(launching, tokenFile(), ["--compare", compared]);
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /--compare/);
+    assert.equal(existsSync(sentinel), false, "a run was launched");
+    assert.equal(existsSync(path.join(run.outDir, "results.json")), false);
+  }
 });

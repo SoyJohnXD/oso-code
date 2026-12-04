@@ -15,6 +15,8 @@ export const GIT_IDENTITY = {
 
 export const EVAL_TASKS = ["a", "b", "c", "d"];
 
+export const INVERTED_TASKS = ["e"];
+
 export type CheckRun = Readonly<{ status: number | null; output: string }>;
 
 export type TaskGrading = Readonly<{ onFixture: CheckRun; onReference: CheckRun }>;

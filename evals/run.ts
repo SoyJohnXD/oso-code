@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import type { Clarity } from "./lib/clarity.ts";
 import { runTask, SESSION_MODEL, type RunRecord, type RunSettings } from "./lib/run-task.ts";
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -13,6 +14,12 @@ const TASKS_DIR = path.join(EVALS_DIR, "tasks");
 const BASELINES_DIR = path.join(MEASURED_REPO_ROOT, "evals", "baselines");
 const SMOKE_TASK = "smoke";
 const SPEND_CEILING_USD = 30;
+const CLARITY_COLUMNS: readonly Readonly<{ label: string; field: keyof Clarity }>[] = [
+  { label: "codes", field: "bare_codes" },
+  { label: "mech", field: "mechanics" },
+  { label: "midrun", field: "midrun_words" },
+  { label: "final", field: "final_words" },
+];
 
 type Measurement = Readonly<{
   model: string;
@@ -22,6 +29,8 @@ type Measurement = Readonly<{
   spent_usd: number;
   runs: readonly RunRecord[];
 }>;
+
+type ComparedRun = Readonly<{ task: string; clarity?: Clarity | null }>;
 
 class EvalSetupError extends Error {}
 
@@ -34,8 +43,10 @@ async function main(): Promise<void> {
       "timeout-ms": { type: "string", default: String(45 * 60_000) },
       out: { type: "string", default: path.join(EVALS_DIR, "results-local", new Date().toISOString().replace(/[:.]/g, "-")) },
       baseline: { type: "boolean", default: false },
+      compare: { type: "string" },
     },
   });
+  const comparison = values.compare === undefined ? undefined : readComparison(values.compare);
   if (values.baseline) refuseDirtyTree();
   const tasks = positionals.length > 0 ? positionals : defaultTasks(values.baseline);
   const missingTask = tasks.find((task) => !existsSync(path.join(TASKS_DIR, task, "prompt.md")));
@@ -57,6 +68,19 @@ async function main(): Promise<void> {
     process.stdout.write(`baseline written to ${baselineFile}\n`);
   }
   process.stdout.write(summaryTable(measurement));
+  if (comparison !== undefined) process.stdout.write(`\n${comparisonTable(measurement.runs, comparison)}\n`);
+}
+
+function readComparison(file: string): readonly ComparedRun[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new EvalSetupError(`--compare ${file} cannot be read as a results or baseline file: ${(error as Error).message}; no run was launched`);
+  }
+  const runs = typeof parsed === "object" && parsed !== null && "runs" in parsed ? parsed.runs : undefined;
+  if (!Array.isArray(runs)) throw new EvalSetupError(`--compare ${file} has no runs array; no run was launched`);
+  return runs as ComparedRun[];
 }
 
 function refuseDirtyTree(): void {
@@ -133,7 +157,7 @@ function commandOutput(command: string, args: readonly string[]): string {
 
 function summaryTable(measurement: Measurement): string {
   const shown = (value: number | null, render: (present: number) => string) => (value === null ? "—" : render(value));
-  const header = ["task", "run", "outcome", "wall", "turns", "waits", "tokens", "cost", "rounds", "reason"];
+  const header = ["task", "run", "outcome", "wall", "turns", "waits", "tokens", "cost", "rounds", "codes", "mech", "midrun", "reason"];
   const rows = measurement.runs.map((record) => [
     record.task,
     String(record.run),
@@ -144,12 +168,34 @@ function summaryTable(measurement: Measurement): string {
     shown(record.tokens, String),
     shown(record.cost_usd, (cost) => `$${cost.toFixed(2)}`),
     record.rounds === null ? "—" : `max ${record.rounds.max} / median ${record.rounds.median}`,
+    shown(record.clarity?.bare_codes ?? null, String),
+    shown(record.clarity?.mechanics ?? null, String),
+    shown(record.clarity?.midrun_words ?? null, String),
     record.reason,
   ]);
-  const widths = header.map((_, column) => Math.max(...[header, ...rows].map((row) => row[column]!.length)));
-  const lines = [header, ...rows].map((row) => row.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd());
   const footer = `${measurement.model} · ${measurement.cli_version} · spent $${measurement.spent_usd.toFixed(2)}${measurement.partial ? " · PARTIAL" : ""}`;
-  return `${[...lines, footer].join("\n")}\n`;
+  return `${[renderTable(header, rows), footer].join("\n")}\n`;
+}
+
+function comparisonTable(runs: readonly RunRecord[], compared: readonly ComparedRun[]): string {
+  const tasks = [...new Set(runs.map((record) => record.task))];
+  const header = ["task", ...CLARITY_COLUMNS.map((column) => column.label)];
+  const rows = tasks.map((task) => [
+    task,
+    ...CLARITY_COLUMNS.map(({ field }) => `${meanClarity(compared, task, field)} vs ${meanClarity(runs, task, field)}`),
+  ]);
+  return `clarity, mean per run: compared file vs this measurement\n${renderTable(header, rows)}`;
+}
+
+function meanClarity(records: readonly ComparedRun[], task: string, field: keyof Clarity): string {
+  const values = records.flatMap((record) => (record.task === task && record.clarity ? [record.clarity[field]] : []));
+  if (values.length === 0) return "—";
+  return (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1);
+}
+
+function renderTable(header: readonly string[], rows: readonly (readonly string[])[]): string {
+  const widths = header.map((_, column) => Math.max(...[header, ...rows].map((row) => row[column]!.length)));
+  return [header, ...rows].map((row) => row.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()).join("\n");
 }
 
 main().catch((error: unknown) => {

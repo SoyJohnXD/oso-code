@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { OUTCOMES, SESSION_MODEL } from "../../../evals/lib/run-task.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
-import { EVAL_TASKS } from "./task-harness.ts";
+import { EVAL_TASKS, INVERTED_TASKS } from "./task-harness.ts";
 
 const BASELINES = path.join(repositoryRoot, "evals", "baselines");
 const RUNS_PER_TASK = 2;
@@ -26,7 +26,7 @@ function newestBaseline(): Readonly<{ file: string; text: string }> {
   return { file, text: readFileSync(path.join(BASELINES, file), "utf8") };
 }
 
-test("the newest committed baseline is a complete 4x2 measurement named by its sha, model and CLI version", () => {
+test("the newest committed baseline is a complete two-run measurement of every execution task, named by its sha, model and CLI version", () => {
   const { file, text } = newestBaseline();
   const baseline = JSON.parse(text) as Baseline;
   assert.match(baseline.sha, /^[0-9a-f]{40}$/);
@@ -34,8 +34,9 @@ test("the newest committed baseline is a complete 4x2 measurement named by its s
   assert.equal(baseline.model, SESSION_MODEL);
   assert.match(baseline.cli_version, /\d+\.\d+\.\d+/);
   assert.equal(baseline.partial, false);
-  assert.equal(baseline.runs.length, EVAL_TASKS.length * RUNS_PER_TASK);
-  for (const task of EVAL_TASKS) {
+  const measuredTasks = [...EVAL_TASKS, ...INVERTED_TASKS.filter((task) => baseline.runs.some((run) => run.task === task))];
+  assert.equal(baseline.runs.length, measuredTasks.length * RUNS_PER_TASK);
+  for (const task of measuredTasks) {
     assert.equal(baseline.runs.filter((run) => run.task === task).length, RUNS_PER_TASK, `task ${task}`);
   }
   for (const run of baseline.runs) assert.ok((OUTCOMES as readonly string[]).includes(run.outcome), `${run.task}-${run.run}: ${run.outcome}`);
