@@ -3522,6 +3522,7 @@ function gitCallOnlyReports(command, verb) {
 }
 
 // core/src/gates/edits.ts
+import { realpathSync as realpathSync2 } from "node:fs";
 import path10 from "node:path";
 var EDITS_GATE = {
   gate: "edits",
@@ -3549,11 +3550,11 @@ function judgeEdits({ envelope }) {
 function waveCheckoutRefusal(stateFile, stateContent, envelope) {
   const armed = armedWaveIn(stateFile, stateContent);
   if (armed === void 0) return void 0;
-  const edited = path10.resolve(envelope.cwd, envelope.filePath);
+  const edited = canonicalLocation(path10.resolve(envelope.cwd, envelope.filePath));
   const listing = worktreeListingIn(envelope.cwd);
   if ("failure" in listing) return `oso-code: ${armed.name} is armed, but the repository's trees could not be listed (${listing.failure}), so the edit is refused.`;
   const main = listing.worktrees[0];
-  const owner = listing.worktrees.filter((worktree) => isWithin(worktree.path, edited)).sort((first, second) => second.path.length - first.path.length)[0];
+  const owner = listing.worktrees.filter((worktree) => isWithin(canonicalLocation(worktree.path), edited)).sort((first, second) => second.path.length - first.path.length)[0];
   if (owner === void 0 || owner === main) return void 0;
   const record = armed.record;
   const ownsIt = record !== void 0 && record.slices.some(
@@ -3561,6 +3562,18 @@ function waveCheckoutRefusal(stateFile, stateContent, envelope) {
   );
   if (ownsIt) return void 0;
   return `oso-code: ${armed.name} is armed, so edits land only in the main checkout ${main?.path ?? "(unlisted)"} or the worktree of one of its worktree members; ${edited} lies in the worktree ${owner.path}.`;
+}
+function canonicalLocation(location) {
+  try {
+    return realpathSync2.native(location);
+  } catch (error) {
+    const parent = path10.dirname(location);
+    if (!isMissingPath(error) || parent === location) throw error;
+    return path10.join(canonicalLocation(parent), path10.basename(location));
+  }
+}
+function isMissingPath(error) {
+  return isErrnoException(error) && (error.code === "ENOENT" || error.code === "ENOTDIR");
 }
 function isWithin(directory, location) {
   const relative = path10.relative(path10.resolve(directory), path10.resolve(location));

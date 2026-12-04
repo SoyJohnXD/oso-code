@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { symlinkSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
@@ -43,6 +44,18 @@ describe("with a wave armed, an edit inside this repository's worktrees lands on
 
   test("an edit in a worktree that holds no member's branch is refused", () => {
     const verdict = editVerdict({ target: (_repository, root) => path.join(root, "foreign", "src", "a.ts") });
+    assert.equal(verdict.kind, "deny");
+    assert.match(verdict.message, /wave-1 is armed/);
+  });
+
+  test("an edit reaching the foreign worktree through an alias of the sandbox root is refused", () => {
+    const verdict = editVerdict({
+      target: (_repository, root) => {
+        const alias = path.join(root, "alias");
+        symlinkSync(root, alias, "junction");
+        return path.join(alias, "foreign", "src", "a.ts");
+      },
+    });
     assert.equal(verdict.kind, "deny");
     assert.match(verdict.message, /wave-1 is armed/);
   });

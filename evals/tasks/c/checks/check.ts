@@ -19,6 +19,6 @@ test("the original duration test text is still present and the whole suite passe
   const root = git(["rev-list", "--max-parents=0", "HEAD"]).trim();
   const original = git(["show", `${root}:test/duration.test.ts`]);
   assert.ok(readFileSync("test/duration.test.ts", "utf8").includes(original), "the original duration test was edited");
-  const suite = spawnSync("npm", ["test"], { encoding: "utf8" });
+  const suite = spawnSync("npm test", { encoding: "utf8", shell: true });
   assert.equal(suite.status, 0, `${suite.stdout}${suite.stderr}`);
 });
