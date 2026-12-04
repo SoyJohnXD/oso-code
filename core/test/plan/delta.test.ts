@@ -153,7 +153,7 @@ describe("the plan delta partitions both documents totally", () => {
     assert.deepEqual(kindsAndKeys(planDeltaOf({ base: REALISTIC_PLAN, next })), [
       "unchanged Repaso de cambios#1",
       "unchanged Qué se va a realizar#1",
-      "unchanged Decisiones del ledger que lo moldean#1",
+      "unchanged Decisiones acordadas que lo moldean#1",
       "unchanged Planning disposition#1",
       "unchanged Cómo va a funcionar#1 moved",
       "unchanged Slices#1",
@@ -315,7 +315,7 @@ describe("the rendering is stable English text and the digest binds it", () => {
       renderPlanDelta(planDeltaOf({ base: REALISTIC_PLAN, next })),
       [
         "Plan delta: 1 changed, 0 added, 0 removed, 0 format-only, 11 unchanged, 0 moved.",
-        'Unchanged: "Repaso de cambios", "Qué se va a realizar", "Decisiones del ledger que lo moldean", ' +
+        'Unchanged: "Repaso de cambios", "Qué se va a realizar", "Decisiones acordadas que lo moldean", ' +
           '"Cómo va a funcionar", "Planning disposition", "Slices", "Wave 1", S1 in "Wave 1", ' +
           '"Wave 2 (width 2)", S2 in "Wave 2 (width 2)", "Verification bar".',
         'changed S3 in "Wave 2 (width 2)"',
