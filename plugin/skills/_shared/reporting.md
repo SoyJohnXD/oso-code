@@ -1,27 +1,27 @@
 # Milestone reporting
 
-Shared contract for what the orchestrator tells the operator while `/plan`, `/quick`, `/debug` and `/roadmap` run autonomously.
+Shared contract for what the orchestrator tells the operator while `/plan`, `/quick`, `/debug` and `/roadmap` run. Every milestone obeys the output style's Clarity rules: no bare internal code, no narrated mechanics, the oso terms in its glossary's plain words.
 
 ## Milestones
 
 Six moments, each reported AS IT HAPPENS — never batched, never deferred to a later summary:
 
-- **Arming** — before a slice or wave becomes active: name which slice (or `wave-<n>`) and its Goal in one line — what it delivers, never how; an armed slice or fix also names its route (inline or the applier) and why.
-- **Launching** — before a delegation's result comes back: name the role handed the work (`oso-applier`, `oso-verifier`, or the judge invoked), the assignment given to it in one clause, the tree it runs in — the worktree path, or the main checkout — and the model and effort it ran on. A batch verifier names its slices and their trees.
-- **Reading a verdict** — once applier or verifier returns: name the verdict — pass, fail, or blocked — plus the ONE fact that decided it: the failing check, the blocking question, the conflicting file. A batch reports one verdict per slice, each with its one deciding fact. Never a summary of the whole report.
-- **A judge's outcome** — once debt-sweep, the conformance axis, doubt-pass, security-pass, triage or quality-pass returns: name the verdict token(s) it ended on and, when findings exist, their count per axis — never the findings themselves, which travel their own route to the operator. The named residual below is reported at the close, never here.
-- **Closing** — once a slice or wave lands: name what shipped, the commit it landed as (or "no commit" and why, per the ledger's Verification row), what runs next, any named residual a judge's loop left behind, and an escalated slice or fix as such.
-- **A child's disposition** — the ROADMAP mode's alone: once one of its children ends, name the child, the word it ended on — CLOSED or SET ASIDE — the reason where it is SET ASIDE, and what the chain arms next or that it arms nothing. It reaches the session stream only, never interrupting an absent operator (`roadmap/SKILL.md` §5).
+- **Arming** — the slice by its number and Goal in one line (what it delivers, never how), or the wave and its slices; each names who writes it — you, or the subagent that implements, and why.
+- **Launching** — the slice handed off, who takes it (the subagent that implements, the slice's reviewer, or a judge named by its function), and the model it runs on. Its effort only when the model profile pins one for that role; its tree only when that is a worktree. A batch reviewer names its slices.
+- **Reading a verdict** — pass, fail or blocked, plus the ONE fact that decided it in plain words: the failing check, the blocking question, the conflicting file. A batch reports one verdict per slice.
+- **A judge's outcome** — what it concluded and how many findings, per kind. The findings themselves reach the operator grouped: how many, the ones you resolve yourself (one line each), and the ones that need them, each a question that stands on its own.
+- **Closing** — what shipped, its commit (or "no commit" and why, per the ledger's Verification row), what runs next, and any slice escalated or detail a judge left pending.
+- **A child's disposition** — the ROADMAP mode's alone: the child, the word it ended on — CLOSED or SET ASIDE, with the reason — and what the chain starts next (`roadmap/SKILL.md` §5).
 
 ## Length bound
 
-At most 3 lines per milestone, plain text, no header of its own, no restatement of the tool call that produced it and no paraphrase of a judge's full report.
+At most 2 lines per milestone, plain text, no header of its own, never a restatement of the tool call behind it or a paraphrase of a judge's full report.
 
 ## Two exceptions to the bound above, and the list is closed
 
-**The named residual**, which excepts the judge's-outcome count rule as well. A judge's loop may end with its lowest tier of findings still open; the mode that ran it NAMES what it left: the debt sweep's `nit` residual (`plan/SKILL.md` §7, `debug/SKILL.md` §5) and the design audit's P2/P3 residual (`_shared/front-surface.md`), each landing in that mode's own record. It reaches the operator VERBATIM at the close — every finding as the judge wrote it, never a count or a paraphrase — and that list alone is exempt from the bound. The loop's rounds are still reported as counts while it runs.
+**The named residual.** A judge's loop may end with its lowest tier of findings still open: the debt sweep's `nit` residual (`plan/SKILL.md` §7, `debug/SKILL.md` §5) and the design audit's P2/P3 residual (`_shared/front-surface.md`), each landing in that mode's own record. It reaches the operator WHOLE at the close — every finding kept and none merged, each said in plain words with the file it sits in — and that list alone is exempt from the bound. The loop's rounds are still reported as counts while it runs.
 
-**An absent-operator run's final report**, which excepts the bound alone: one report over everything the operator missed — what was decided for them and on what rationale, what was deferred and why, and what awaited their hand. TWO runs produce one: the ROADMAP mode's §5, over its whole queue, and a plan run under its own AUTO disposition (`plan/SKILL.md` §7), over the one change, at whichever end it reached — the close or the park. Every milestone in either run keeps its three lines, a child's disposition included; the ordered queue the roadmap's report heads is operator-facing content, never a milestone report.
+**An absent-operator run's final report** — one report over everything the operator missed, in three parts: what got done; what was decided for them, and why; what needs their hand — deferred questions, pendings, escalated slices, named residuals. TWO runs produce one: the ROADMAP mode's §5, over its whole queue, and a plan run under its own AUTO disposition (`plan/SKILL.md` §7), at whichever end it reached — the close or the park.
 
 ## The threshold for work the flow writes
 
@@ -29,9 +29,9 @@ Work touching one non-trivial file, or a mechanical edit of any breadth, is writ
 
 ## Delivery
 
-A milestone report is operator-facing content: it follows the delivery contract the reference file states — it ends the turn as plain text, never precedes a tool call in the same turn. What a host's UI surfaces alongside a launch is bound once per host under `_shared/references/claude.md` and `_shared/references/opencode.md`.
+An attended milestone follows the delivery contract the reference file states: it ends the turn as plain text. While children are in flight, progress milestones ride the stream with the next tool call instead. A host's reference file MAY carve out every run where text before a same-turn tool call stays on screen.
 
-While children are in flight, progress milestones do not end the turn: they ride the stream with the next tool call. A host's reference file MAY also carve out an UNATTENDED RUN, or every run where text before a same-turn tool call stays on screen, stating what marks it and what the stream then costs. Under either carve-out each milestone is ALSO appended full-text to the run's journal (`oso-state journal`), the record an operator reads on return and a compaction cannot take, while a question, a blocker, the park and the final report still end the turn, each handing the run back. Elsewhere every milestone ends the turn.
+An UNATTENDED RUN — the state carrying `auto=running` — writes NOTHING to the screen mid-run: each milestone goes only to the run's journal, appended full-text with `oso-state journal`, in the same plain words, and the final report is assembled from it. Only a blocker, carried by the park, and the final report reach the operator, each ending the turn. Ending a turn is delivery, never something to tell the operator. What a host's UI surfaces beside a launch is bound under `_shared/references/claude.md` and `_shared/references/opencode.md`.
 
 ## The model profile behind those launches
 
