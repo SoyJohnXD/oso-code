@@ -57,7 +57,17 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code
       - name: Validate plugin manifest (ubuntu only)
         if: runner.os == 'Linux'
-        run: claude plugin validate --strict plugin
+        shell: bash
+        # Strict, except for the one known warning: claude.ai refuses files in
+        # bin/, which Claude Code still loads. Any other warning fails the step.
+        run: |
+          out=$(claude plugin validate --strict plugin 2>&1) && { echo "$out"; exit 0; }
+          echo "$out"
+          claude plugin validate plugin > /dev/null
+          grep -qx '⚠ Found 1 warning:' <<< "$out" || exit 1
+          grep -q '❯ bin: claude.ai refuses' <<< "$out" || exit 1
+          if grep -q 'directory warning' <<< "$out"; then exit 1; fi
+          echo "::warning::Tolerated the known bin/ warning (blocks publishing on claude.ai only)."
       - name: Validate marketplace manifest (ubuntu only)
         if: runner.os == 'Linux'
         run: claude plugin validate --strict .
