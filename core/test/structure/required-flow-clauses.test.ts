@@ -109,7 +109,7 @@ const ROWS: readonly Row[] = [
   {
     contract: "every launch carries the model the profile names and the milestone names it",
     targets: [
-      { files: [REPORTING], tokens: ["and the model and effort it ran on"] },
+      { files: [REPORTING], tokens: ["and the model it runs on", "Its effort only when the model profile pins one"] },
       { files: [SHARED_CLAUDE_BINDING], tokens: ["The Launching milestone that `../reporting.md` requires names whichever of the two the launch ran on"] },
       { files: CLAUDE_BINDINGS, tokens: ["`model` parameter"] },
     ],

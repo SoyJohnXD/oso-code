@@ -6,7 +6,7 @@ Se cambia la firma del capturador de planes, que hoy tienen tres consumidores, c
 plantilla expand-contract que la propia §4 ofrece cuando el mapa de superficie encuentra
 un contrato con muchos consumidores.
 
-## Decisiones del ledger que lo moldean
+## Decisiones acordadas que lo moldean
 
 - C1-D7 — cada slice nombra su comprobación automática o dice por qué no hay ninguna.
 

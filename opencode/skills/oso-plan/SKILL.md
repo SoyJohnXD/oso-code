@@ -91,7 +91,7 @@ Exit: every surface, core lens and derived category is questioned or marked N/A.
 
 ## 3. Decision rounds
 
-Goal: execution needs zero assumptions after this phase. The battery generates the questions; the table below is an audit floor only. Present the surface map and its audited N/As as a turn-ending message before the first round; it has no approval gate.
+Goal: execution needs zero assumptions after this phase. The battery generates the questions; the table below is an audit floor only. Present the surface map as a turn-ending message before the first round, with no approval gate, as a plain summary: what the change touches, grouped by area, a few lines each, and each N/A in one line with its reason. The evidence — paths, lines, explorer output — stays in the map and the ledger; a file reaches the screen only when a question rests on a fact in it, named in one phrase, and the rest only on request.
 
 Run rounds until every core lens and derived category is decided or marked N/A with a reason:
 
@@ -119,7 +119,7 @@ Rules:
 - Record every decision, its rationale, and the alternatives rejected, in the ledger; a decision the operator delegates ("you pick") is recorded as delegated.
 - Before freeze, every ledger entry cites the in-scope item or Visible-outcome element it serves; an entry serving only a future need is a YAGNI candidate for the operator to cut or keep.
 - Freeze is a reconciliation gate. Before accepting "frozen", render the battery as a checklist — every question mapped to a decision, a delegated mark, or a reasoned N/A. State any still-open item as an explicit assumption ("If you freeze now, I will assume X → I'd pick Y because Z"); the operator answers it or freezes over it, recorded as delegated.
-- **Doubt pass** — offered and recommended when a derived category came from a migrations, security, or rollback surface; on decline, record `Doubt pass: N/A — no migration, security, or rollback surface` in §5. On acceptance, invoke the doubt-pass judge with ONLY the intent, surface map, and bare decisions — never the rationale. `Doubt Pass: clean` lets freeze proceed; `Doubt Pass: findings` reach the operator as text, less those the recorded rationale already answers; only a decision they leave goes to a question round; `Doubt Pass: blocked` — resolve what it names missing and invoke it again fresh. Re-run only after major ledger changes, hard cap 3 cycles; 2+ cycles with zero findings is doubt theater — name it and stop.
+- **Doubt pass** — offered and recommended when a derived category came from a migrations, security, or rollback surface; on decline, record `Doubt pass: N/A — no migration, security, or rollback surface` in §5. On acceptance, invoke the doubt-pass judge with ONLY the intent, surface map, and bare decisions — never the rationale. `Doubt Pass: clean` lets freeze proceed; `Doubt Pass: findings` reach the operator grouped as `_shared/reporting.md` states — the ones the recorded rationale already answers, one line each, and the ones left; only a decision they leave goes to a question round; `Doubt Pass: blocked` — resolve what it names missing and invoke it again fresh. Re-run only after major ledger changes, hard cap 3 cycles; 2+ cycles with zero findings is doubt theater — name it and stop.
 
 On freeze, save the ledger once: `mem_save(title: "oso/{change}/ledger — {human description}", topic_key: "oso/{change}/ledger", type: "architecture", capture_prompt: false, content: intent + surface map + scope + every ledger entry)`.
 
@@ -156,7 +156,7 @@ The full detail opens with a compact **Planning disposition**: Phase 1 intent ap
 Three sections, in the operator's language and depth, soft cap ~20 lines:
 
 1. **Qué se va a realizar** — the change in plain terms, one level above code.
-2. **Decisiones del ledger que lo moldean** — the frozen decisions that shaped this design, and why they matter.
+2. **Decisiones acordadas que lo moldean** — the frozen decisions that shaped this design, and why they matter.
 3. **Cómo va a funcionar** — how the pieces connect once the change is live.
 
 No confirmation loop and no question round. There is exactly ONE approval gate, named by the reference file: hand it the plan. A material change after presentation invalidates approval: re-present the complete plan and pass the gate again. That approval starts execution: cross the reference file's execution boundary and save:

@@ -5,7 +5,7 @@
 Se corrige la ortografía de tres archivos de documentación y se unifica el nombre del
 producto en las portadas. No hay código detrás de este cambio.
 
-## Decisiones del ledger que lo moldean
+## Decisiones acordadas que lo moldean
 
 - G2 — un documento bien formado nunca se encuentra con una guarda.
 

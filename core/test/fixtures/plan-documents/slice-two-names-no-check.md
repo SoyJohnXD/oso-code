@@ -5,7 +5,7 @@
 Se valida el documento del plan en el momento de capturarlo: cada slice tiene que nombrar
 la comprobación automática que falla sin ella, o declarar por qué no hay ninguna sensata.
 
-## Decisiones del ledger que lo moldean
+## Decisiones acordadas que lo moldean
 
 - C1-D7 — la validación vive en la captura, que es el único punto por el que pasan los tres hosts.
 - G2 — un documento bien formado nunca se encuentra con la guarda.

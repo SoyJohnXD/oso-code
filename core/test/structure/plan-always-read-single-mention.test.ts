@@ -26,8 +26,8 @@ describe("plan's always-read prose and its shared files say each thing once", ()
     assert.ok(restated.length <= 1, `restated in ${restated.join(", ")}`);
   });
 
-  test("the Launching milestone itself says every launch names its model and effort", () => {
-    assert.match(textOf(`${SKILLS}/_shared/reporting.md`), /\*\*Launching\*\*[^\n]*the model and effort it ran on/);
+  test("the Launching milestone itself says every launch names its model, and its effort only when the profile pins one", () => {
+    assert.match(textOf(`${SKILLS}/_shared/reporting.md`), /\*\*Launching\*\*[^\n]*the model it runs on\. Its effort only when the model profile pins one/);
   });
 
   test("gate-enforced refusals are a mention, not a restated rule", () => {

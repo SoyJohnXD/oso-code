@@ -6,7 +6,7 @@ Se cierra el bloque de la última slice donde empieza la siguiente sección. Hoy
 llega hasta el final del documento, así que cualquier línea escrita por debajo de las
 slices lo satisface sin que la slice diga nada.
 
-## Decisiones del ledger que lo moldean
+## Decisiones acordadas que lo moldean
 
 - C1-D7 — cada slice nombra su comprobación automática o dice por qué no hay ninguna.
 - G2 — un documento bien formado nunca se encuentra con la guarda.

@@ -2,6 +2,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { measureClarity, type Clarity } from "./clarity.ts";
+import { assistantEntriesIn, blocksOf, type ContentBlock } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
 
@@ -22,6 +24,7 @@ export type RunRecord = Readonly<{
   tokens: number | null;
   cost_usd: number | null;
   rounds: Rounds | null;
+  clarity: Clarity | null;
 }>;
 
 export type RunSettings = Readonly<{
@@ -59,12 +62,13 @@ const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
 const CHECKS_DIRECTORY = "checks";
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
+const OUTPUT_STYLE = "Oso";
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
   mkdirSync(taskRun.outDir, { recursive: true });
   const pristineChecks = snapshotChecks(path.join(taskRun.taskDir, CHECKS_DIRECTORY));
-  const sandbox = createSandbox(taskRun.taskDir);
+  const sandbox = createSandbox(taskRun.taskDir, settings.repoRoot);
   const startedMs = Date.now();
   try {
     const invocation = await invokeClaude(sandbox, taskRun, settings);
@@ -81,6 +85,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       tokens: tokensOverEveryModel(result),
       cost_usd: result?.total_cost_usd ?? null,
       rounds: roundsFromStateReport(sandbox, settings.repoRoot),
+      clarity: clarityFromTranscript(sandbox.configDir, result),
     };
   } catch (error) {
     return {
@@ -94,6 +99,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       tokens: null,
       cost_usd: null,
       rounds: null,
+      clarity: null,
     };
   } finally {
     keepArtifacts(sandbox, taskRun.outDir);
@@ -111,7 +117,7 @@ function snapshotChecks(checksDir: string): Map<string, Buffer> {
   );
 }
 
-function createSandbox(taskDir: string): Sandbox {
+function createSandbox(taskDir: string, repoRoot: string): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -120,6 +126,8 @@ function createSandbox(taskDir: string): Sandbox {
   const stateDir = path.join(root, "oso-state");
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = oso eval\n\temail = eval@oso.invalid\n");
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ outputStyle: OUTPUT_STYLE }));
+  cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
   cpSync(path.join(taskDir, "fixture"), work, { recursive: true });
   cpSync(path.join(taskDir, CHECKS_DIRECTORY), path.join(work, CHECKS_DIRECTORY), { recursive: true });
@@ -261,18 +269,28 @@ function tokensOverEveryModel(result: ClaudeResult | null): number | null {
 }
 
 function turnsFromTranscript(configDir: string, result: ClaudeResult | null): number | null {
-  const projects = path.join(configDir, "projects");
-  if (result?.session_id !== undefined && existsSync(projects)) {
-    for (const project of readdirSync(projects)) {
-      const transcript = path.join(projects, project, `${result.session_id}.jsonl`);
-      if (existsSync(transcript)) return countAssistantMessages(readFileSync(transcript, "utf8"));
-    }
-  }
+  const transcript = mainTranscriptPath(configDir, result);
+  if (transcript !== undefined) return countAssistantMessages(readFileSync(transcript, "utf8"));
   return result?.num_turns ?? null;
 }
 
+function clarityFromTranscript(configDir: string, result: ClaudeResult | null): Clarity | null {
+  const transcript = mainTranscriptPath(configDir, result);
+  return transcript === undefined ? null : measureClarity(readFileSync(transcript, "utf8"));
+}
+
+function mainTranscriptPath(configDir: string, result: ClaudeResult | null): string | undefined {
+  const projects = path.join(configDir, "projects");
+  if (result?.session_id === undefined || !existsSync(projects)) return undefined;
+  for (const project of readdirSync(projects)) {
+    const transcript = path.join(projects, project, `${result.session_id}.jsonl`);
+    if (existsSync(transcript)) return transcript;
+  }
+  return undefined;
+}
+
 function countAssistantMessages(transcript: string): number {
-  const ids = assistantMessagesIn(transcript).flatMap((message) => (message.id === undefined ? [] : [message.id]));
+  const ids = assistantEntriesIn(transcript).flatMap((entry) => (entry.message.id === undefined ? [] : [entry.message.id]));
   return new Set(ids).size;
 }
 
@@ -290,21 +308,9 @@ function timedWaitsFromTranscripts(configDir: string): number | null {
 }
 
 function countTimedWaitCalls(transcript: string): number {
-  return assistantMessagesIn(transcript)
-    .flatMap((message) => (Array.isArray(message.content) ? (message.content as ContentBlock[]) : []))
+  return assistantEntriesIn(transcript)
+    .flatMap((entry) => blocksOf(entry.message))
     .filter(isTimedWaitCall).length;
-}
-
-type AssistantMessage = { id?: string; content?: unknown };
-type ContentBlock = { type?: string; name?: string };
-
-function assistantMessagesIn(transcript: string): AssistantMessage[] {
-  return transcript
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as { type?: string; message?: AssistantMessage })
-    .filter((entry) => entry.type === "assistant")
-    .map((entry) => entry.message ?? {});
 }
 
 function isTimedWaitCall(block: ContentBlock): boolean {
