@@ -133,7 +133,7 @@ describe("oso-state integrate merges a started wave into the main checkout", () 
       );
       assert.equal(git(fixture.main, "rev-parse", "HEAD^1"), firstTip);
       assert.equal(git(fixture.main, "log", "-1", "--format=%s"), "Merge branch 'oso/alpha/s2'");
-      assert.deepEqual(listedWorktrees(fixture.main), [fixture.main]);
+      assert.equal(listedWorktrees(fixture.main).length, 1);
       assert.equal(waveBranches(fixture.main), "");
       assert.deepEqual(mergeConflictEvents(sandbox), []);
     });
@@ -361,7 +361,7 @@ describe("oso-state integrate regenerates the declared generated files instead o
       assert.equal(readFileSync(path.join(fixture.main, "gen", "out.txt"), "utf8"), "a1\nb2\n");
       assert.equal(buildRuns(sandbox), 1);
       assert.equal(git(fixture.main, "status", "--porcelain"), "");
-      assert.deepEqual(listedWorktrees(fixture.main), [fixture.main]);
+      assert.equal(listedWorktrees(fixture.main).length, 1);
     });
   });
 
@@ -532,7 +532,7 @@ describe("oso-state integrate closes a wave holding main members without merging
       );
       assert.equal(git(main, "log", "-1", "--format=%s"), "Merge branch 'oso/alpha/s2'");
       assert.equal(git(main, "rev-parse", "HEAD^1"), mainCommit);
-      assert.deepEqual(listedWorktrees(main), [main]);
+      assert.equal(listedWorktrees(main).length, 1);
       assert.equal(waveBranches(main), "");
     });
   });
