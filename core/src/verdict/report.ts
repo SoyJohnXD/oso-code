@@ -1,6 +1,6 @@
 import { RECORDED_VERDICTS, type RecordedVerdict } from "./grammar.ts";
 import { jsonObjectOf } from "../state/store.ts";
-import { type ApplierDoneRecord, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute } from "./launch.ts";
+import { type ApplierDoneRecord, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
@@ -59,6 +59,8 @@ export type ActiveSlice = Readonly<{
   rounds_since_diagnosis: number | null;
 }>;
 
+export type OverVerified = Readonly<{ slice: string; verdicts: number; launches: number }>;
+
 export type RoundsSummary = Readonly<{ max: number; median: number }>;
 
 export type ArmingClassMetrics = Readonly<{
@@ -85,6 +87,7 @@ export type VerdictMetrics = Readonly<{
   escapes: Escapes;
   recommendation: string;
   escalated_slices: number;
+  over_verified: readonly OverVerified[];
   recheck_closed_slices: number;
   verdicts_by_model: readonly ModelVerdicts[];
   applier_models: readonly ApplierRow[];
@@ -127,6 +130,7 @@ export function verdictMetrics(
     escapes,
     recommendation: recommendationOf(batched, solo, escapes),
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
+    over_verified: overVerifiedOf(everyArming, armMarkers, launches),
     recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
     applier_models: applierRowsOf(applierOutcomes),
@@ -163,6 +167,7 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["first-fail rate", [firstFailRateText(metrics)]],
     ["rounds per slice", [roundsText(metrics)]],
     ["escalated slices", [String(metrics.escalated_slices)]],
+    ["over-verified slices", overVerifiedText(metrics.over_verified)],
     ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
@@ -185,6 +190,8 @@ export function renderReportTable(metrics: VerdictMetrics): string {
 }
 
 export const INTEGRATION_RED = "integration-red";
+
+const MAX_VERDICTS_PER_LAUNCH = 2;
 
 const MIN_BATCHED_SLICES = 20;
 
@@ -349,6 +356,28 @@ type ApplierOutcome = Readonly<{
   verdict: RecordedVerdict;
   rounds: number;
 }>;
+
+function overVerifiedOf(
+  everyArming: readonly (readonly VerdictLogEntry[])[],
+  armMarkers: readonly Marker[],
+  launches: readonly LaunchRecord[],
+): OverVerified[] {
+  return everyArming.flatMap((arming, index) => {
+    const marker = armMarkers[index]!;
+    const verdicts = arming.filter(isVerifierRecord).length;
+    const launchCount = launchesSinceArming(launches, marker.time, marker.slice).length;
+    return launchCount > 0 && verdicts > launchCount * MAX_VERDICTS_PER_LAUNCH
+      ? [{ slice: marker.slice, verdicts, launches: launchCount }]
+      : [];
+  });
+}
+
+function overVerifiedText(rows: readonly OverVerified[]): readonly string[] {
+  if (rows.length === 0) return ["none"];
+  return rows.map(
+    (row) => `${row.slice}: ${row.verdicts} verdicts for ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`,
+  );
+}
 
 function applierOutcomesOf(
   everyArming: readonly (readonly VerdictLogEntry[])[],
