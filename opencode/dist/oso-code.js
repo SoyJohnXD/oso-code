@@ -394,8 +394,43 @@ function repositoryIdFor(stateFile) {
 function journalFileFor(cwd) {
   const stateFile = stateFileFor(cwd);
   const autoChange = readValue(stateFile, "auto_change") ?? "";
-  const change = CHANGE_SLUG_PATTERN.test(autoChange) ? autoChange : "run";
+  const change = slugOrUndefined(autoChange) ?? newestWaveChange(stateFile) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
+}
+function slugOrUndefined(candidate) {
+  return typeof candidate === "string" && CHANGE_SLUG_PATTERN.test(candidate) ? candidate : void 0;
+}
+function newestWaveChange(stateFile) {
+  const lines = (readFileIfPresent(path.join(runsDirectoryOf(stateFile), "waves.jsonl"), "skip") ?? "").split("\n");
+  for (const line of lines.reverse()) {
+    const record = jsonObjectOf(line);
+    if (record?.["kind"] === "wave") return slugOrUndefined(record["change"]);
+  }
+  return void 0;
+}
+var LIVE_AUTO_VALUES = ["running", "parked"];
+function isLiveAuto(content) {
+  return LIVE_AUTO_VALUES.includes(stateValue(content, "auto"));
+}
+function liveAutoMarkerOf(stateFile) {
+  return path.join(runsDirectoryOf(stateFile), "live-auto");
+}
+function syncLiveAutoMarker(stateFile, content) {
+  if (isLiveAuto(content)) {
+    const change = stateValue(content, "auto_change");
+    withOwnerOnlyUmask(
+      () => writeFileAtomically(runsDirectoryOf(stateFile), liveAutoMarkerOf(stateFile), change, ".live-auto.")
+    );
+  } else if (stateValue(content, "auto") === "done") {
+    clearLiveAutoMarker(stateFile);
+  }
+}
+function clearLiveAutoMarker(stateFile) {
+  rmSync(liveAutoMarkerOf(stateFile), { force: true });
+}
+function liveAutoChangeWithoutState(stateFile) {
+  if (readStateFile(stateFile).kind !== "absent") return void 0;
+  return readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
 }
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
@@ -1261,6 +1296,7 @@ function isTextOrNull(value) {
 import path5 from "node:path";
 var SLICE_RISKS = ["low", "high"];
 var MEMBER_PLACES = ["main", "worktree"];
+var NARROWING_CAUSES = ["conflict-twice", "gate-red-twice", "chain"];
 var CONCURRENCY_CAPS = [1, 2, 3, 4];
 var KNOB_SWITCHES = ["on", "off"];
 var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
@@ -1292,10 +1328,26 @@ function wavesWidenedIn(entries) {
     const wave = waveOf(entry);
     if (wave !== void 0) return [...waves, wave];
     const widening = wideningOf(entry);
-    if (widening === void 0) return waves;
-    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
-    return waves.map((record) => record === widened ? widenedWave(record, widening.slice, widening.files) : record);
+    if (widening !== void 0) return amendedNewest(waves, widening, (record) => widenedWave(record, widening.slice, widening.files));
+    const placement = placementOf(entry);
+    if (placement === void 0) return waves;
+    return amendedNewest(waves, placement, (record) => placedWave(record, placement.slice, placement.place));
   }, []);
+}
+function amendedNewest(waves, { wave, change }, amend) {
+  const newest = waves.filter((record) => record.wave === wave && (change === void 0 || record.change === change)).at(-1);
+  return waves.map((record) => record === newest ? amend(record) : record);
+}
+function placedWave(wave, slice, place) {
+  return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? { ...member, place } : member) };
+}
+function placementOf(fields) {
+  const { kind, wave, change, slice, place, session, time } = fields;
+  const knownPlace = MEMBER_PLACES.find((value) => value === place);
+  if (kind !== "place" || typeof wave !== "string" || typeof slice !== "string" || knownPlace === void 0) return void 0;
+  if (typeof session !== "string" || typeof time !== "string") return void 0;
+  if (change !== void 0 && change !== null && typeof change !== "string") return void 0;
+  return { kind, wave, change, slice, place: knownPlace, session, time };
 }
 function widenedWave(wave, slice, files) {
   return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? withPlannedFiles(member, files) : member) };
@@ -1319,13 +1371,15 @@ function wildcardPatternOf(pathspec) {
   return new RegExp(`^${source}$`);
 }
 function waveOf(fields) {
-  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, checkout, knobs = null, narrowed = null, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
-  if (!isNullableText(start) || !isNullableText(branch)) return void 0;
+  if (!isNullableText(start) || !isNullableText(branch) || !isNullableText(checkout)) return void 0;
   if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return void 0;
+  const knownCause = NARROWING_CAUSES.find((cause) => cause === narrowed) ?? null;
+  if (narrowed !== null && knownCause === null) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, checkout: checkout ?? null, knobs, narrowed: knownCause, time } : void 0;
 }
 function isRecordedKnobs(knobs) {
   if (knobs === null) return true;
@@ -1337,10 +1391,11 @@ function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 function wideningOf(fields) {
-  const { kind, wave, slice, files, session, time } = fields;
+  const { kind, wave, change, slice, files, session, time } = fields;
   if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return void 0;
+  if (change !== void 0 && change !== null && typeof change !== "string") return void 0;
   if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return void 0;
-  return { kind, wave, slice, files, session, time };
+  return { kind, wave, change, slice, files, session, time };
 }
 function isNullableText(value) {
   return value === void 0 || value === null || typeof value === "string";
@@ -1494,6 +1549,18 @@ function deniedForUnusableState(gate, stateFile, session) {
     message: unusableStateMessage(stateFile, session),
     event: "state-unreadable",
     session
+  });
+}
+function deniedForMissingLiveAuto(gate, stateFile, session, detail) {
+  const change = liveAutoChangeWithoutState(stateFile);
+  if (change === void 0) return void 0;
+  const named = change === "" ? "<change>" : change;
+  return denied({
+    gate,
+    message: `oso-code: an unattended run of this repository is still live in its journal, but its state is gone, so this call cannot be judged. Re-anchor from the run journal and re-arm the state (${osoStateRemedy(session, `set mode=plan auto=running auto_change=${named}`)}), then retry.`,
+    event: "state-missing-live-auto",
+    session,
+    detail
   });
 }
 function allowedWithResidueCounted(session, command) {
@@ -3398,6 +3465,15 @@ function worktreeListingIn(cwd, repositoryOptions = []) {
   if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
   return { worktrees: listedWorktreesOf(listing.stdout) };
 }
+var LOCAL_BRANCH_PREFIX = "refs/heads/";
+function runCheckoutOf(worktrees, run) {
+  if (run?.checkout !== void 0 && run.checkout !== null) {
+    const recorded = run.checkout;
+    return worktrees.find((worktree) => worktree.path === recorded);
+  }
+  const onBranch = run === void 0 || run.branch === null ? void 0 : worktrees.find((worktree) => worktree.branch === `${LOCAL_BRANCH_PREFIX}${run.branch}`);
+  return onBranch ?? worktrees[0];
+}
 function listedWorktreesOf(porcelain) {
   return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
     const worktree = lines.find((line) => line.startsWith("worktree "));
@@ -3408,14 +3484,14 @@ function listedWorktreesOf(porcelain) {
 
 // core/src/gates/wave-membership.ts
 var SLICE_BRANCH_SEGMENTS = 3;
-var LOCAL_BRANCH_PREFIX = "refs/heads/";
+var LOCAL_BRANCH_PREFIX2 = "refs/heads/";
 function armedWaveIn(stateFile, stateContent) {
   const name = armedWaveNameOf(stateContent);
   if (name === void 0) return void 0;
   return { name, record: newestWaveNamed(readWaveLog(wavesFileFor(stateFile)), name) };
 }
 function isMemberBranch(branch, change, slice) {
-  const local = branch.startsWith(LOCAL_BRANCH_PREFIX) ? branch.slice(LOCAL_BRANCH_PREFIX.length) : branch;
+  const local = branch.startsWith(LOCAL_BRANCH_PREFIX2) ? branch.slice(LOCAL_BRANCH_PREFIX2.length) : branch;
   const segments = local.split("/");
   if (segments.length !== SLICE_BRANCH_SEGMENTS || segments[0] !== SLICE_BRANCH_FAMILY) return false;
   return segments[2] === slice && (change === null || segments[1] === change);
@@ -3432,7 +3508,7 @@ function windowMembershipRefusal(stateFile, stateContent, place) {
 function integrationCommitVerdict(stateFile, stateContent, place, index) {
   const wave = armedWaveIn(stateFile, stateContent)?.record;
   if (wave === void 0) return NOT_AN_INTEGRATION_COMMIT;
-  const site = commitSiteOf(place);
+  const site = commitSiteOf(place, wave);
   if ("failure" in site) return { kind: "unadmitted", reason: `the committing tree could not be read (${site.failure})` };
   if (!isSameTree(site.tree, site.main)) return NOT_AN_INTEGRATION_COMMIT;
   const mergeHead = gitReadIn(place.cwd, [...place.repositoryOptions, "rev-parse", "-q", "--verify", "MERGE_HEAD"]);
@@ -3455,7 +3531,7 @@ function boundWindowOf(stateFile, stateContent) {
   return { wave: armed.record, member };
 }
 function sitePlacementRefusal({ wave, member }, place) {
-  const site = commitSiteOf(place);
+  const site = commitSiteOf(place, wave);
   if ("failure" in site) {
     return `oso-code: the green window names slice ${member.slice}, but the committing tree could not be read (${site.failure}), so the commit is refused.`;
   }
@@ -3499,12 +3575,12 @@ function regenerationVerdict(wave, place, branches) {
   }
   return ADMITTED;
 }
-function commitSiteOf({ cwd, repositoryOptions }) {
+function commitSiteOf({ cwd, repositoryOptions }, run) {
   const tree = gitReadIn(cwd, [...repositoryOptions, "rev-parse", "--show-toplevel"]);
   if (tree.kind !== "value") return { failure: tree.kind === "failed" ? collapsedWhitespace(tree.message) : `git names no work tree for ${cwd}` };
   const listing = worktreeListingIn(cwd, repositoryOptions);
   if ("failure" in listing) return { failure: collapsedWhitespace(listing.failure) };
-  const main = listing.worktrees[0]?.path;
+  const main = runCheckoutOf(listing.worktrees, run)?.path;
   if (main === void 0) return { failure: `git lists no worktree in ${cwd}` };
   const branch = gitReadIn(cwd, [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"]);
   if (branch.kind === "failed") return { failure: collapsedWhitespace(branch.message) };
@@ -3571,7 +3647,7 @@ function verifyIsGreen(stateContent) {
 var REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
 function judgeCommit({ envelope }) {
   const state = sessionStateFor("commit", envelope);
-  if (state.kind === "settled") return state.outcome;
+  if (state.kind === "settled") return commitWithoutState(envelope, state.outcome);
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   const repositoryOptions = [];
@@ -3596,6 +3672,13 @@ function judgeCommit({ envelope }) {
     session,
     detail: envelope.commandLine
   });
+}
+function commitWithoutState(envelope, settled) {
+  if (settled.verdict.kind !== "allow") return settled;
+  const session = hookSessionId(envelope);
+  const commitsSomething = lineVerdict(envelope.commandLine, judgeCommitLine) === "gated";
+  if (session === "" || !commitsSomething) return settled;
+  return deniedForMissingLiveAuto("commit", stateFileFor(envelope.cwd), session, envelope.commandLine) ?? settled;
 }
 function windowBindingOutcome({ stateFile, stateContent, session, commandLine }, places) {
   for (const place of places) {
@@ -3667,7 +3750,7 @@ function waveCheckoutRefusal(stateFile, stateContent, envelope) {
   const edited = canonicalLocation(path10.resolve(envelope.cwd, envelope.filePath));
   const listing = worktreeListingIn(envelope.cwd);
   if ("failure" in listing) return `oso-code: ${armed.name} is armed, but the repository's trees could not be listed (${listing.failure}), so the edit is refused.`;
-  const main = listing.worktrees[0];
+  const main = runCheckoutOf(listing.worktrees, armed.record);
   const owner = listing.worktrees.filter((worktree) => isWithin(canonicalLocation(worktree.path), edited)).sort((first, second) => second.path.length - first.path.length)[0];
   if (owner === void 0 || owner === main) return void 0;
   const record = armed.record;
@@ -4044,6 +4127,7 @@ function judgeCommandLine(boundary, command) {
     case "unread":
       return denyProductionBoundary(boundary, theLineIsPastWhatTheBoundaryReads(session), command);
     case "push":
+      if (runMarker === "orphaned") return denyProductionBoundary(boundary, "", command);
       if (runMarker !== "armed") return ALLOWED;
       return denied({
         gate: "proddeploy",
@@ -4092,6 +4176,10 @@ function denyUnreadableDenyPattern(boundary, pattern) {
 function deniedUnderTheBoundary(boundary, denial) {
   if (boundary.runMarker === "uncertain") {
     return deniedForUnusableState("proddeploy", boundary.stateFile, boundary.session);
+  }
+  if (boundary.runMarker === "orphaned") {
+    const missing = deniedForMissingLiveAuto("proddeploy", boundary.stateFile, boundary.session, denial.detail);
+    if (missing !== void 0) return missing;
   }
   return denied({ gate: "proddeploy", session: boundary.session, ...denial });
 }
@@ -4166,7 +4254,7 @@ function isRunBranchRefspec(refspec) {
 }
 function runMarkerOf(stateFile, session) {
   const state = readArmedState(stateFile);
-  if (state.kind === "absent") return "unmarked";
+  if (state.kind === "absent") return liveAutoChangeWithoutState(stateFile) === void 0 ? "unmarked" : "orphaned";
   if (state.kind === "unusable") return "uncertain";
   if (!readsAsStateRecords(state.content)) return "uncertain";
   if (stateValue(state.content, "session") !== session) return "unmarked";
@@ -4191,39 +4279,66 @@ var REANCHOR_GATE = {
   errorSubject: "the re-anchor gate",
   judge: judgeReanchor
 };
+var OWN_RUN_SOURCES = ["compact", "resume", "startup"];
+var OPENING_BY_SOURCE = {
+  compact: "oso-code: this session was compacted while a run was in flight \u2014 the window that held the position is gone, the run is not. Re-read the position before the next action, from what outlives a compaction:",
+  resume: "oso-code: this session was resumed while a run was in flight \u2014 the window that held the position is gone, the run is not. Re-read the position before the next action, from what outlives a session:",
+  startup: "oso-code: this session opened while a run of this repository was in flight \u2014 nothing in the window holds its position, the run does. Re-read the position before the next action, from what outlives a session:"
+};
 function judgeReanchor({ envelope }) {
-  if (envelope.source !== "compact") return ALLOWED;
+  if (!OWN_RUN_SOURCES.includes(envelope.source)) return ALLOWED;
   const sessionId = hookSessionId(envelope);
   if (sessionId === "") return ALLOWED;
   if (!isDirectory(envelope.cwd)) return ALLOWED;
   const stateFile = stateFileFor(envelope.cwd);
-  const runMarker = unattendedRunMarker(stateFile, sessionId);
-  if (runMarker === void 0) return ALLOWED;
-  let unattendedRun = false;
-  if (runMarker === "running") {
-    unattendedRun = true;
-  } else if (!sliceIsArmed(stateFile)) {
-    return ALLOWED;
+  const content = readFileIfPresent(stateFile, "skip");
+  if (content === void 0) return judgeMissingState(envelope, sessionId, stateFile);
+  const journalFile = journalFileFor(envelope.cwd);
+  const wavesFile = wavesFileFor(stateFile);
+  if (stateValue(content, "session") !== sessionId) {
+    if (envelope.source === "compact" || !isLiveAuto(content)) return ALLOWED;
+    const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile, wavesFile)];
+    return contextOutcome(lines);
   }
-  const context = reanchorContext(journalFileFor(envelope.cwd), wavesFileFor(stateFile), unattendedRun);
-  return { verdict: { kind: "context", additionalContext: context }, events: [] };
+  if (envelope.source === "startup" && !isLiveAuto(content)) return ALLOWED;
+  const runMarker = stateValue(content, "auto");
+  const unattendedRun = runMarker === "running";
+  if (!unattendedRun && !sliceIsArmed(content)) return ALLOWED;
+  const opening = OPENING_BY_SOURCE[envelope.source];
+  return contextOutcome([opening, ...positionLines(journalFile, wavesFile), ...closingLines(unattendedRun)]);
 }
-function unattendedRunMarker(stateFile, sessionId) {
-  const content = readFileIfPresent(stateFile, "skip");
-  if (content === void 0) return void 0;
-  if (stateValue(content, "session") !== sessionId) return void 0;
-  return stateValue(content, "auto");
+function judgeMissingState(envelope, sessionId, stateFile) {
+  const change = liveAutoChangeWithoutState(stateFile);
+  if (change === void 0) return ALLOWED;
+  const named = change === "" ? "<change>" : change;
+  const lines = [
+    `oso-code: an unattended run of this repository is still live in its journal, but its state is gone, so production deploys and commits are denied until it is re-armed. Re-arm it before anything else: oso-state --session ${sessionId} set mode=plan auto=running auto_change=${named}.`,
+    ...positionLines(journalFileFor(envelope.cwd), wavesFileFor(stateFile)),
+    ...closingLines(true)
+  ];
+  const context = { kind: "context", additionalContext: lines.join("\n") };
+  return { verdict: context, events: [{ event: "state-missing-live-auto", session: sessionId }] };
 }
-function sliceIsArmed(stateFile) {
-  const content = readFileIfPresent(stateFile, "skip");
-  if (content === void 0) return false;
+function foreignRunRoutes(content, sessionId) {
+  const change = stateValue(content, "auto_change");
+  const owner = stateValue(content, "session");
+  return [
+    `oso-code: an unattended run of this repository is still live (auto=${stateValue(content, "auto")}${change === "" ? "" : `, change ${change}`}), owned by session ${owner}, not by this one. Two routes:`,
+    `- resume it: \`oso-state --session ${sessionId} resume\` takes the state over for this session, then re-read the position as below and continue the run.`,
+    `- end it: \`oso-state --session ${sessionId} resume\`, then \`oso-state --session ${sessionId} set auto=done\` and \`oso-state --session ${sessionId} close\`.`,
+    "Re-read the position before the next action, from what outlives a session:"
+  ];
+}
+function contextOutcome(lines) {
+  return { verdict: { kind: "context", additionalContext: lines.join("\n") }, events: [] };
+}
+function sliceIsArmed(content) {
   if (stateValue(content, "mode") !== "plan") return false;
   const activeSlice = stateValue(content, "active_slice");
   return activeSlice !== "" && activeSlice !== "none";
 }
-function reanchorContext(journalFile, wavesFile, unattendedRun) {
+function positionLines(journalFile, wavesFile) {
   const lines = [
-    "oso-code: this session was compacted while a run was in flight \u2014 the window that held the position is gone, the run is not. Re-read the position before the next action, from what outlives a compaction:",
     "- the change position: mem_search oso/index, then mem_get_observation on the row it returns, and read its NEXT: line.",
     "- the arming: the Arming milestone in the run journal names the slice or wave, the plan topic and the decision IDs; the active plan slice is in the oso/<change>/plan topic, read with mem_search and mem_get_observation.",
     "- the run flags: oso-state show (mode, active_slice, verify_green, auto)."
@@ -4237,13 +4352,16 @@ function reanchorContext(journalFile, wavesFile, unattendedRun) {
     "- the work in progress: git diff <SLICE START>, SLICE START being the ref the arming names.",
     "- the rules: do not re-run a red check to rediscover it; it was journaled when it first went red. A lost applier report is re-requested from that child, and a re-request is not a launch. A file read before the compaction does not count as read."
   );
-  lines.push("Every milestone from here on is still appended with oso-state journal.");
+  return lines;
+}
+function closingLines(unattendedRun) {
+  const lines = ["Every milestone from here on is still appended with oso-state journal."];
   if (unattendedRun) {
     lines.push(
       "This run is unattended and still in flight: continue it now rather than waiting, and park it per the rules of its own flow if a decision needs the operator."
     );
   }
-  return lines.join("\n");
+  return lines;
 }
 
 // core/src/gates/stale.ts
@@ -4333,10 +4451,14 @@ var TEARDOWN_GATE = {
 function judgeTeardown({ envelope }) {
   const sessionId = hookSessionId(envelope);
   const ownState = stateArmedBy(sessionId);
-  removeWorktreesOf(sessionId, ownState);
   removeLegacyWaitMarks(stateFileFor(envelope.cwd));
-  dropInFlightRegistriesOf(sessionId);
-  dropStateFile(ownState);
+  if (ownState !== void 0 && holdsLiveAuto(ownState)) {
+    keepLiveRun(sessionId, ownState);
+  } else {
+    removeWorktreesOf(sessionId, ownState);
+    dropInFlightRegistriesOf(sessionId);
+    dropStateFile(ownState);
+  }
   clearOrphanedPendingOf(sanitizeSession(envelope.sessionId));
   clearRoadmapInFlightOf(sessionId);
   rotateAgedEventsLog();
@@ -4346,6 +4468,16 @@ function judgeTeardown({ envelope }) {
 function stateArmedBy(sessionId) {
   if (sessionId === "") return void 0;
   return stateFilesSorted().find((stateFile) => stateValueOf(stateFile, "session") === sessionId);
+}
+function holdsLiveAuto(stateFile) {
+  const read = readStateFile(stateFile);
+  return read.kind === "ok" && isLiveAuto(read.content);
+}
+function keepLiveRun(sessionId, stateFile) {
+  const read = readStateFile(stateFile);
+  if (read.kind === "ok") syncLiveAutoMarker(stateFile, read.content);
+  rmSync4(`${stateFile}.lock`, { recursive: true, force: true });
+  logEvent({ event: "teardown-kept-live-auto", session: sessionId, command: stateFile });
 }
 function removeWorktreesOf(sessionId, stateFile) {
   if (sessionId === "") return;
@@ -4382,6 +4514,7 @@ function clearOrphanedPendingOf(realSessionId) {
   if (realSessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
     if (stateValueOf(stateFile, "plan_approval_session") !== realSessionId) continue;
+    if (holdsLiveAuto(stateFile)) continue;
     const ownerSession = sanitizeSession(stateValueOf(stateFile, "session"));
     removeWorktreesOf(ownerSession, stateFile);
     dropStateFile(stateFile);
@@ -4393,6 +4526,7 @@ function clearRoadmapInFlightOf(sessionId) {
     if (stateValueOf(stateFile, "session") !== sessionId) continue;
     const roadmap = stateValueOf(stateFile, "roadmap");
     if (roadmap === "" || roadmap === "none") continue;
+    if (holdsLiveAuto(stateFile)) continue;
     removeWorktreesOf(sessionId, stateFile);
     dropStateFile(stateFile);
   }
@@ -4411,6 +4545,7 @@ function pruneAbandonedState(sessionId, ownState) {
     const abandonedId = sanitizeSession(stateValueOf(stateFile, "session"));
     removeWorktreesOf(abandonedId, stateFile);
     rmSync4(stateFile, { force: true });
+    clearLiveAutoMarker(stateFile);
   }
 }
 function olderThanDays(target, days) {
@@ -6563,6 +6698,14 @@ function runAdvisoryGate(route, input) {
   }
   return judged.verdict.kind === "context" ? { kind: "context", text: judged.verdict.additionalContext } : { kind: "silent" };
 }
+function runCreatedSessionAnchor(event, directory) {
+  const { sessionID = "", parentID = "" } = event.data ?? {};
+  const route = routeForGate(routes, "reanchor");
+  if (event.type !== "session.created" || sessionID === "" || parentID !== "" || route === void 0) {
+    return void 0;
+  }
+  return runAdvisoryGate(route, { sessionID, directory, moment: "startup" });
+}
 
 // opencode/plugin/oso/trace.ts
 var TRACE_SINK_ORDER = ["state", "log"];
@@ -7313,6 +7456,15 @@ function endSessions(directory) {
   releaseHeldRuns();
   sweepStaleWorktrees(directory);
 }
+function anchorCreatedSession(event, directory) {
+  const anchor = runCreatedSessionAnchor(event, directory);
+  const sessionID = event.data?.sessionID ?? "";
+  if (anchor?.kind === "context") {
+    queueSystemAdvice(pendingAdvice, sessionID, anchor.text);
+  } else if (anchor?.kind === "failed") {
+    recordTrace({ origin: "gate.reanchor", detail: anchor.detail, severity: "advisory", sessionID });
+  }
+}
 function followSessionEvents(ctx) {
   const closing = new AbortController();
   void (async () => {
@@ -7324,6 +7476,7 @@ function followSessionEvents(ctx) {
           busSessions.add(sessionID);
         }
         trackSessionEvent(sessionEvent);
+        anchorCreatedSession(sessionEvent, ctx.location.directory);
       }
     } catch (err) {
       if (!closing.signal.aborted) {

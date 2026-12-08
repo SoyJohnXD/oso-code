@@ -2,135 +2,6 @@
 var JSON_SPACE = "[\\t\\n\\v\\f\\r ]";
 var STOP_HOOK_ACTIVE = new RegExp(`"stop_hook_active"${JSON_SPACE}*:${JSON_SPACE}*true`);
 
-// core/src/shell/prefix-words.ts
-var COPROCESS_WORD = "coproc";
-var ENV_WORD = "env";
-var PREFIX_WORDS = /* @__PURE__ */ new Set([
-  ENV_WORD,
-  "command",
-  "builtin",
-  "exec",
-  "nice",
-  "nohup",
-  "time",
-  "timeout",
-  "stdbuf",
-  "sudo",
-  "doas",
-  "setsid",
-  "xargs",
-  "flock",
-  "ionice",
-  "chrt",
-  "taskset",
-  "unbuffer",
-  "then",
-  "else",
-  "elif",
-  "do",
-  "done",
-  "fi",
-  "in",
-  "until",
-  "while",
-  "if",
-  "for",
-  "case",
-  "esac",
-  "select",
-  "function",
-  "!",
-  COPROCESS_WORD
-]);
-var ENV_SPLIT_STRING_LONG_OPTION = "--split-string";
-var ENV_SPLIT_STRING_OPTIONS = ["-S", ENV_SPLIT_STRING_LONG_OPTION];
-var ENV_OPTIONS = {
-  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS],
-  takingAnAttachedValueOnly: [],
-  standingAlone: ["-i", "-0", "-v", "-"],
-  splitsFlagBundles: true
-};
-var FLOCK_COMMAND_OPTIONS = {
-  takingAValue: ["-c", "--command"],
-  takingAnAttachedValueOnly: [],
-  standingAlone: [],
-  splitsFlagBundles: false
-};
-var FLOCK_SHAPE = {
-  options: {
-    takingAValue: [
-      "-E",
-      "-w",
-      "--wait",
-      "--timeout",
-      "--conflict-exit-code",
-      ...FLOCK_COMMAND_OPTIONS.takingAValue
-    ],
-    takingAnAttachedValueOnly: [],
-    standingAlone: [
-      "-s",
-      "-x",
-      "-u",
-      "-n",
-      "-o",
-      "--shared",
-      "--exclusive",
-      "--unlock",
-      "--nonblock",
-      "--close",
-      "--verbose"
-    ],
-    splitsFlagBundles: true
-  },
-  operandGrammar: /^[\s\S]+$/
-};
-
-// core/src/shell/lexer.ts
-var SHELL_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "dash", "zsh", "ksh"]);
-var COMMAND_FLAG_READERS = /* @__PURE__ */ new Set([...SHELL_INTERPRETERS, "script"]);
-var CALLBACK_FLAG_READERS = /* @__PURE__ */ new Set(["mapfile", "readarray", "compgen", "complete"]);
-var SOURCING_BUILTINS = /* @__PURE__ */ new Set(["source", "."]);
-var EVAL_WORD = "eval";
-var REMOTE_SHELL_WORD = "ssh";
-var TERMINAL_MULTIPLEXER_WORD = "tmux";
-var TRAP_WORD = "trap";
-var ALIAS_WORD = "alias";
-var HISTORY_REPLAYING_WORD = "fc";
-var SHELL_WORDS_THIS_LEXER_READS = /* @__PURE__ */ new Set([
-  ...PREFIX_WORDS,
-  ...COMMAND_FLAG_READERS,
-  ...CALLBACK_FLAG_READERS,
-  ...SOURCING_BUILTINS,
-  EVAL_WORD,
-  REMOTE_SHELL_WORD,
-  TERMINAL_MULTIPLEXER_WORD,
-  TRAP_WORD,
-  ALIAS_WORD,
-  HISTORY_REPLAYING_WORD,
-  "{",
-  "}"
-]);
-
-// core/src/routes/routes.ts
-var BUNDLE_DIRECTORY = "dist";
-var GATE_BUNDLE = "gate.js";
-var PRECOMMIT_BUNDLE = "precommit.js";
-var OPENCODE_PLUGIN_BUNDLE = "opencode/dist/oso-code.js";
-var PLUGIN_BUNDLE_DIRECTORY = `plugin/${BUNDLE_DIRECTORY}`;
-var PLUGIN_BINARY_DIRECTORY = "plugin/bin";
-var BOOTSTRAP_DIRECTORY = "bootstrap";
-var PLUGIN_STATE_BUNDLE = `${PLUGIN_BUNDLE_DIRECTORY}/oso-state.js`;
-var PLUGIN_STATE_EXECUTABLE = `${PLUGIN_BINARY_DIRECTORY}/oso-state`;
-var BOOTSTRAP_BUNDLE = `${BOOTSTRAP_DIRECTORY}/oso.js`;
-var GENERATED_BUNDLES = [
-  PLUGIN_STATE_BUNDLE,
-  `${PLUGIN_BUNDLE_DIRECTORY}/${GATE_BUNDLE}`,
-  `${PLUGIN_BUNDLE_DIRECTORY}/${PRECOMMIT_BUNDLE}`,
-  PLUGIN_STATE_EXECUTABLE,
-  BOOTSTRAP_BUNDLE,
-  OPENCODE_PLUGIN_BUNDLE
-];
-
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -338,6 +209,135 @@ function isErrnoException(error) {
   return error instanceof Error && "code" in error;
 }
 
+// core/src/shell/prefix-words.ts
+var COPROCESS_WORD = "coproc";
+var ENV_WORD = "env";
+var PREFIX_WORDS = /* @__PURE__ */ new Set([
+  ENV_WORD,
+  "command",
+  "builtin",
+  "exec",
+  "nice",
+  "nohup",
+  "time",
+  "timeout",
+  "stdbuf",
+  "sudo",
+  "doas",
+  "setsid",
+  "xargs",
+  "flock",
+  "ionice",
+  "chrt",
+  "taskset",
+  "unbuffer",
+  "then",
+  "else",
+  "elif",
+  "do",
+  "done",
+  "fi",
+  "in",
+  "until",
+  "while",
+  "if",
+  "for",
+  "case",
+  "esac",
+  "select",
+  "function",
+  "!",
+  COPROCESS_WORD
+]);
+var ENV_SPLIT_STRING_LONG_OPTION = "--split-string";
+var ENV_SPLIT_STRING_OPTIONS = ["-S", ENV_SPLIT_STRING_LONG_OPTION];
+var ENV_OPTIONS = {
+  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS],
+  takingAnAttachedValueOnly: [],
+  standingAlone: ["-i", "-0", "-v", "-"],
+  splitsFlagBundles: true
+};
+var FLOCK_COMMAND_OPTIONS = {
+  takingAValue: ["-c", "--command"],
+  takingAnAttachedValueOnly: [],
+  standingAlone: [],
+  splitsFlagBundles: false
+};
+var FLOCK_SHAPE = {
+  options: {
+    takingAValue: [
+      "-E",
+      "-w",
+      "--wait",
+      "--timeout",
+      "--conflict-exit-code",
+      ...FLOCK_COMMAND_OPTIONS.takingAValue
+    ],
+    takingAnAttachedValueOnly: [],
+    standingAlone: [
+      "-s",
+      "-x",
+      "-u",
+      "-n",
+      "-o",
+      "--shared",
+      "--exclusive",
+      "--unlock",
+      "--nonblock",
+      "--close",
+      "--verbose"
+    ],
+    splitsFlagBundles: true
+  },
+  operandGrammar: /^[\s\S]+$/
+};
+
+// core/src/shell/lexer.ts
+var SHELL_INTERPRETERS = /* @__PURE__ */ new Set(["bash", "sh", "dash", "zsh", "ksh"]);
+var COMMAND_FLAG_READERS = /* @__PURE__ */ new Set([...SHELL_INTERPRETERS, "script"]);
+var CALLBACK_FLAG_READERS = /* @__PURE__ */ new Set(["mapfile", "readarray", "compgen", "complete"]);
+var SOURCING_BUILTINS = /* @__PURE__ */ new Set(["source", "."]);
+var EVAL_WORD = "eval";
+var REMOTE_SHELL_WORD = "ssh";
+var TERMINAL_MULTIPLEXER_WORD = "tmux";
+var TRAP_WORD = "trap";
+var ALIAS_WORD = "alias";
+var HISTORY_REPLAYING_WORD = "fc";
+var SHELL_WORDS_THIS_LEXER_READS = /* @__PURE__ */ new Set([
+  ...PREFIX_WORDS,
+  ...COMMAND_FLAG_READERS,
+  ...CALLBACK_FLAG_READERS,
+  ...SOURCING_BUILTINS,
+  EVAL_WORD,
+  REMOTE_SHELL_WORD,
+  TERMINAL_MULTIPLEXER_WORD,
+  TRAP_WORD,
+  ALIAS_WORD,
+  HISTORY_REPLAYING_WORD,
+  "{",
+  "}"
+]);
+
+// core/src/routes/routes.ts
+var BUNDLE_DIRECTORY = "dist";
+var GATE_BUNDLE = "gate.js";
+var PRECOMMIT_BUNDLE = "precommit.js";
+var OPENCODE_PLUGIN_BUNDLE = "opencode/dist/oso-code.js";
+var PLUGIN_BUNDLE_DIRECTORY = `plugin/${BUNDLE_DIRECTORY}`;
+var PLUGIN_BINARY_DIRECTORY = "plugin/bin";
+var BOOTSTRAP_DIRECTORY = "bootstrap";
+var PLUGIN_STATE_BUNDLE = `${PLUGIN_BUNDLE_DIRECTORY}/oso-state.js`;
+var PLUGIN_STATE_EXECUTABLE = `${PLUGIN_BINARY_DIRECTORY}/oso-state`;
+var BOOTSTRAP_BUNDLE = `${BOOTSTRAP_DIRECTORY}/oso.js`;
+var GENERATED_BUNDLES = [
+  PLUGIN_STATE_BUNDLE,
+  `${PLUGIN_BUNDLE_DIRECTORY}/${GATE_BUNDLE}`,
+  `${PLUGIN_BUNDLE_DIRECTORY}/${PRECOMMIT_BUNDLE}`,
+  PLUGIN_STATE_EXECUTABLE,
+  BOOTSTRAP_BUNDLE,
+  OPENCODE_PLUGIN_BUNDLE
+];
+
 // core/src/gates/preflight.ts
 function sanitizeSession(raw) {
   return raw.replace(/[^a-zA-Z0-9-]/g, "");
@@ -512,6 +512,7 @@ function isTextOrNull(value) {
 import path3 from "node:path";
 var SLICE_RISKS = ["low", "high"];
 var MEMBER_PLACES = ["main", "worktree"];
+var NARROWING_CAUSES = ["conflict-twice", "gate-red-twice", "chain"];
 var CONCURRENCY_CAPS = [1, 2, 3, 4];
 var KNOB_SWITCHES = ["on", "off"];
 var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
@@ -535,10 +536,26 @@ function wavesWidenedIn(entries) {
     const wave = waveOf(entry);
     if (wave !== void 0) return [...waves, wave];
     const widening = wideningOf(entry);
-    if (widening === void 0) return waves;
-    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
-    return waves.map((record) => record === widened ? widenedWave(record, widening.slice, widening.files) : record);
+    if (widening !== void 0) return amendedNewest(waves, widening, (record) => widenedWave(record, widening.slice, widening.files));
+    const placement = placementOf(entry);
+    if (placement === void 0) return waves;
+    return amendedNewest(waves, placement, (record) => placedWave(record, placement.slice, placement.place));
   }, []);
+}
+function amendedNewest(waves, { wave, change }, amend) {
+  const newest = waves.filter((record) => record.wave === wave && (change === void 0 || record.change === change)).at(-1);
+  return waves.map((record) => record === newest ? amend(record) : record);
+}
+function placedWave(wave, slice, place) {
+  return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? { ...member, place } : member) };
+}
+function placementOf(fields) {
+  const { kind, wave, change, slice, place, session, time } = fields;
+  const knownPlace = MEMBER_PLACES.find((value) => value === place);
+  if (kind !== "place" || typeof wave !== "string" || typeof slice !== "string" || knownPlace === void 0) return void 0;
+  if (typeof session !== "string" || typeof time !== "string") return void 0;
+  if (change !== void 0 && change !== null && typeof change !== "string") return void 0;
+  return { kind, wave, change, slice, place: knownPlace, session, time };
 }
 function widenedWave(wave, slice, files) {
   return { ...wave, slices: wave.slices.map((member) => member.slice === slice ? withPlannedFiles(member, files) : member) };
@@ -562,13 +579,15 @@ function wildcardPatternOf(pathspec) {
   return new RegExp(`^${source}$`);
 }
 function waveOf(fields) {
-  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, checkout, knobs = null, narrowed = null, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
-  if (!isNullableText(start) || !isNullableText(branch)) return void 0;
+  if (!isNullableText(start) || !isNullableText(branch) || !isNullableText(checkout)) return void 0;
   if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return void 0;
+  const knownCause = NARROWING_CAUSES.find((cause) => cause === narrowed) ?? null;
+  if (narrowed !== null && knownCause === null) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
-  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time } : void 0;
+  return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, checkout: checkout ?? null, knobs, narrowed: knownCause, time } : void 0;
 }
 function isRecordedKnobs(knobs) {
   if (knobs === null) return true;
@@ -580,10 +599,11 @@ function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 function wideningOf(fields) {
-  const { kind, wave, slice, files, session, time } = fields;
+  const { kind, wave, change, slice, files, session, time } = fields;
   if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return void 0;
+  if (change !== void 0 && change !== null && typeof change !== "string") return void 0;
   if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return void 0;
-  return { kind, wave, slice, files, session, time };
+  return { kind, wave, change, slice, files, session, time };
 }
 function isNullableText(value) {
   return value === void 0 || value === null || typeof value === "string";
@@ -653,6 +673,15 @@ function worktreeListingIn(cwd, repositoryOptions = []) {
   if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
   return { worktrees: listedWorktreesOf(listing.stdout) };
 }
+var LOCAL_BRANCH_PREFIX = "refs/heads/";
+function runCheckoutOf(worktrees, run2) {
+  if (run2?.checkout !== void 0 && run2.checkout !== null) {
+    const recorded = run2.checkout;
+    return worktrees.find((worktree) => worktree.path === recorded);
+  }
+  const onBranch = run2 === void 0 || run2.branch === null ? void 0 : worktrees.find((worktree) => worktree.branch === `${LOCAL_BRANCH_PREFIX}${run2.branch}`);
+  return onBranch ?? worktrees[0];
+}
 function listedWorktreesOf(porcelain) {
   return porcelain.split(/\n\n+/).map((block) => block.split("\n")).flatMap((lines) => {
     const worktree = lines.find((line) => line.startsWith("worktree "));
@@ -663,14 +692,14 @@ function listedWorktreesOf(porcelain) {
 
 // core/src/gates/wave-membership.ts
 var SLICE_BRANCH_SEGMENTS = 3;
-var LOCAL_BRANCH_PREFIX = "refs/heads/";
+var LOCAL_BRANCH_PREFIX2 = "refs/heads/";
 function armedWaveIn(stateFile, stateContent) {
   const name = armedWaveNameOf(stateContent);
   if (name === void 0) return void 0;
   return { name, record: newestWaveNamed(readWaveLog(wavesFileFor(stateFile)), name) };
 }
 function isMemberBranch(branch, change, slice) {
-  const local = branch.startsWith(LOCAL_BRANCH_PREFIX) ? branch.slice(LOCAL_BRANCH_PREFIX.length) : branch;
+  const local = branch.startsWith(LOCAL_BRANCH_PREFIX2) ? branch.slice(LOCAL_BRANCH_PREFIX2.length) : branch;
   const segments = local.split("/");
   if (segments.length !== SLICE_BRANCH_SEGMENTS || segments[0] !== SLICE_BRANCH_FAMILY) return false;
   return segments[2] === slice && (change === null || segments[1] === change);
@@ -691,7 +720,7 @@ function windowCommitRefusal(stateFile, stateContent, cwd) {
 function integrationCommitVerdict(stateFile, stateContent, place, index) {
   const wave = armedWaveIn(stateFile, stateContent)?.record;
   if (wave === void 0) return NOT_AN_INTEGRATION_COMMIT;
-  const site = commitSiteOf(place);
+  const site = commitSiteOf(place, wave);
   if ("failure" in site) return { kind: "unadmitted", reason: `the committing tree could not be read (${site.failure})` };
   if (!isSameTree(site.tree, site.main)) return NOT_AN_INTEGRATION_COMMIT;
   const mergeHead = gitReadIn(place.cwd, [...place.repositoryOptions, "rev-parse", "-q", "--verify", "MERGE_HEAD"]);
@@ -714,7 +743,7 @@ function boundWindowOf(stateFile, stateContent) {
   return { wave: armed.record, member };
 }
 function sitePlacementRefusal({ wave, member }, place) {
-  const site = commitSiteOf(place);
+  const site = commitSiteOf(place, wave);
   if ("failure" in site) {
     return `oso-code: the green window names slice ${member.slice}, but the committing tree could not be read (${site.failure}), so the commit is refused.`;
   }
@@ -769,12 +798,12 @@ function regenerationVerdict(wave, place, branches) {
   }
   return ADMITTED;
 }
-function commitSiteOf({ cwd, repositoryOptions }) {
+function commitSiteOf({ cwd, repositoryOptions }, run2) {
   const tree = gitReadIn(cwd, [...repositoryOptions, "rev-parse", "--show-toplevel"]);
   if (tree.kind !== "value") return { failure: tree.kind === "failed" ? collapsedWhitespace(tree.message) : `git names no work tree for ${cwd}` };
   const listing = worktreeListingIn(cwd, repositoryOptions);
   if ("failure" in listing) return { failure: collapsedWhitespace(listing.failure) };
-  const main = listing.worktrees[0]?.path;
+  const main = runCheckoutOf(listing.worktrees, run2)?.path;
   if (main === void 0) return { failure: `git lists no worktree in ${cwd}` };
   const branch = gitReadIn(cwd, [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"]);
   if (branch.kind === "failed") return { failure: collapsedWhitespace(branch.message) };
