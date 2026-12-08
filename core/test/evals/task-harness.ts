@@ -13,7 +13,7 @@ export const GIT_IDENTITY = {
   GIT_COMMITTER_EMAIL: "eval@oso.invalid",
 };
 
-export const EVAL_TASKS = ["a", "b", "c", "d"];
+export const EVAL_TASKS = ["a", "b", "c", "d", "f", "h"];
 
 export const INVERTED_TASKS = ["e"];
 

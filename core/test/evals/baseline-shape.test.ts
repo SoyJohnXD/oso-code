@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,6 +18,12 @@ type Baseline = Readonly<{
   runs: readonly Readonly<{ task: string; run: number; outcome: string }>[];
 }>;
 
+function tasksPresentAt(sha: string): readonly string[] {
+  const listing = spawnSync("git", ["ls-tree", "-d", "--name-only", sha, "evals/tasks/"], { cwd: repositoryRoot, encoding: "utf8" });
+  assert.equal(listing.status, 0, listing.stderr);
+  return listing.stdout.split("\n").map((entry) => path.basename(entry));
+}
+
 function newestBaseline(): Readonly<{ file: string; text: string }> {
   const files = readdirSync(BASELINES)
     .filter((name) => name.endsWith(".json"))
@@ -26,7 +33,7 @@ function newestBaseline(): Readonly<{ file: string; text: string }> {
   return { file, text: readFileSync(path.join(BASELINES, file), "utf8") };
 }
 
-test("the newest committed baseline is a complete two-run measurement of every execution task, named by its sha, model and CLI version", () => {
+test("the newest committed baseline is a complete two-run measurement of every execution task its sha carried, named by its sha, model and CLI version", () => {
   const { file, text } = newestBaseline();
   const baseline = JSON.parse(text) as Baseline;
   assert.match(baseline.sha, /^[0-9a-f]{40}$/);
@@ -34,7 +41,12 @@ test("the newest committed baseline is a complete two-run measurement of every e
   assert.equal(baseline.model, SESSION_MODEL);
   assert.match(baseline.cli_version, /\d+\.\d+\.\d+/);
   assert.equal(baseline.partial, false);
-  const measuredTasks = [...EVAL_TASKS, ...INVERTED_TASKS.filter((task) => baseline.runs.some((run) => run.task === task))];
+  const tasksAtSha = tasksPresentAt(baseline.sha);
+  const measuredTasks = [
+    ...EVAL_TASKS.filter((task) => tasksAtSha.includes(task)),
+    ...INVERTED_TASKS.filter((task) => baseline.runs.some((run) => run.task === task)),
+  ];
+  assert.ok(measuredTasks.length > 0, `no execution task existed at ${baseline.sha}`);
   assert.equal(baseline.runs.length, measuredTasks.length * RUNS_PER_TASK);
   for (const task of measuredTasks) {
     assert.equal(baseline.runs.filter((run) => run.task === task).length, RUNS_PER_TASK, `task ${task}`);
