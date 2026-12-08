@@ -4699,6 +4699,64 @@
           }
         ]
       }
+    },
+    {
+      "name": "commit gate: a commit is denied while the state is gone but the run journal shows an unattended run live",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/runs/{repo}/live-auto": "demo"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -m x\"}}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"permissionDecision\":\"deny\"",
+            "its state is gone",
+            "oso-state --session test-session set mode=plan auto=running auto_change=demo"
+          ]
+        },
+        "stderr": "",
+        "events_appended": [
+          {
+            "event": "state-missing-live-auto",
+            "command": "git commit -m x",
+            "session": "test-session"
+          }
+        ]
+      }
+    },
+    {
+      "name": "commit gate: a read-only git call is untouched while the state is gone and an unattended run is live",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/runs/{repo}/live-auto": "demo"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git status\"}}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "events_appended": []
+      }
+    },
+    {
+      "name": "commit gate: a commit is untouched when the state is gone and no unattended run ever armed here",
+      "argv": [],
+      "env": {},
+      "state_before": {},
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -m x\"}}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "events_appended": []
+      }
     }
   ]
 }

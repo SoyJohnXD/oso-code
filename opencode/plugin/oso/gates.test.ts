@@ -13,6 +13,7 @@ import {
   routeForGate,
   routes,
   runAdvisoryGate,
+  runCreatedSessionAnchor,
   runToolGate,
   type ToolExecuteInput,
   type ToolExecuteOutput,
@@ -293,6 +294,34 @@ test("teardown produces no advisory of its own", () => {
     const outcome = inHome(fixture, () =>
       runAdvisoryGate(gateOf("teardown"), { sessionID: ARMED_SLICE_SESSION, directory: fixture.repo, moment: "end" }));
     assert.equal(outcome.kind, "silent");
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("a session created over a live unattended run is handed the re-anchor, and over none stays silent", () => {
+  const fixture = makeFixture();
+  try {
+    const created = { type: "session.created", data: { sessionID: "ses-new" } };
+    arm(fixture, ["mode=plan", "active_slice=3", "auto=running", "auto_change=demo"]);
+    const anchor = inHome(fixture, () => runCreatedSessionAnchor(created, fixture.repo));
+    assert.equal(anchor?.kind, "context");
+    assert.match(anchor?.kind === "context" ? anchor.text : "", /a run of this repository was in flight/);
+    arm(fixture, ["auto=done"]);
+    assert.equal(inHome(fixture, () => runCreatedSessionAnchor(created, fixture.repo))?.kind, "silent");
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("only a primary session.created event is anchored", () => {
+  const fixture = makeFixture();
+  try {
+    arm(fixture, ["mode=plan", "active_slice=3", "auto=running", "auto_change=demo"]);
+    const child = { type: "session.created", data: { sessionID: "ses-child", parentID: "ses-new" } };
+    const idle = { type: "session.idle", data: { sessionID: "ses-new" } };
+    assert.equal(inHome(fixture, () => runCreatedSessionAnchor(child, fixture.repo)), undefined);
+    assert.equal(inHome(fixture, () => runCreatedSessionAnchor(idle, fixture.repo)), undefined);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }

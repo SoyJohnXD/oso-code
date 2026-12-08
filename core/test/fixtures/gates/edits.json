@@ -270,6 +270,22 @@
         },
         "stderr": ""
       }
+    },
+    {
+      "name": "slice gate: an edit stays free while the state is gone and an unattended run is live",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/runs/{repo}/live-auto": "demo"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"/tmp/x.ts\",\"old_string\":\"a\",\"new_string\":\"b\",\"replace_all\":false}}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "events_appended": []
+      }
     }
   ]
 }

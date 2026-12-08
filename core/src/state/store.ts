@@ -91,8 +91,51 @@ export function repositoryIdFor(stateFile: string): string {
 export function journalFileFor(cwd: string): string {
   const stateFile = stateFileFor(cwd);
   const autoChange = readValue(stateFile, "auto_change") ?? "";
-  const change = CHANGE_SLUG_PATTERN.test(autoChange) ? autoChange : "run";
+  const change = slugOrUndefined(autoChange) ?? newestWaveChange(stateFile) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
+}
+
+function slugOrUndefined(candidate: unknown): string | undefined {
+  return typeof candidate === "string" && CHANGE_SLUG_PATTERN.test(candidate) ? candidate : undefined;
+}
+
+function newestWaveChange(stateFile: string): string | undefined {
+  const lines = (readFileIfPresent(path.join(runsDirectoryOf(stateFile), "waves.jsonl"), "skip") ?? "").split("\n");
+  for (const line of lines.reverse()) {
+    const record = jsonObjectOf(line);
+    if (record?.["kind"] === "wave") return slugOrUndefined(record["change"]);
+  }
+  return undefined;
+}
+
+const LIVE_AUTO_VALUES = ["running", "parked"];
+
+export function isLiveAuto(content: string): boolean {
+  return LIVE_AUTO_VALUES.includes(stateValue(content, "auto"));
+}
+
+function liveAutoMarkerOf(stateFile: string): string {
+  return path.join(runsDirectoryOf(stateFile), "live-auto");
+}
+
+export function syncLiveAutoMarker(stateFile: string, content: string): void {
+  if (isLiveAuto(content)) {
+    const change = stateValue(content, "auto_change");
+    withOwnerOnlyUmask(() =>
+      writeFileAtomically(runsDirectoryOf(stateFile), liveAutoMarkerOf(stateFile), change, ".live-auto."),
+    );
+  } else if (stateValue(content, "auto") === "done") {
+    clearLiveAutoMarker(stateFile);
+  }
+}
+
+export function clearLiveAutoMarker(stateFile: string): void {
+  rmSync(liveAutoMarkerOf(stateFile), { force: true });
+}
+
+export function liveAutoChangeWithoutState(stateFile: string): string | undefined {
+  if (readStateFile(stateFile).kind !== "absent") return undefined;
+  return readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
 }
 
 export function runsRootDirectory(): string {

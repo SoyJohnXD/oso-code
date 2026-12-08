@@ -14,10 +14,11 @@ import {
 import { lexShellCommands, type LexRecord } from "../shell/lexer.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import { toolNamesFor } from "../routes/routes.ts";
-import { denyPatternsFileFor, readFileIfPresent, stateFileFor } from "../state/store.ts";
+import { denyPatternsFileFor, liveAutoChangeWithoutState, readFileIfPresent, stateFileFor } from "../state/store.ts";
 import {
   allowedWithResidueCounted,
   denied,
+  deniedForMissingLiveAuto,
   deniedForUnusableState,
   hookSessionId,
   osoStateRemedy,
@@ -29,7 +30,7 @@ import {
 } from "./preflight.ts";
 
 type ProductionJudgement = "production" | "push" | "residue";
-type RunMarker = "unmarked" | "uncertain" | "armed";
+type RunMarker = "unmarked" | "uncertain" | "armed" | "orphaned";
 type ProductionBoundary = Readonly<{ runMarker: RunMarker; stateFile: string; session: string }>;
 type BoundaryDenial = Readonly<{ message: string; event: string; detail: string }>;
 
@@ -97,6 +98,7 @@ function judgeCommandLine(boundary: ProductionBoundary, command: string): GateOu
     case "unread":
       return denyProductionBoundary(boundary, theLineIsPastWhatTheBoundaryReads(session), command);
     case "push":
+      if (runMarker === "orphaned") return denyProductionBoundary(boundary, "", command);
       if (runMarker !== "armed") return ALLOWED;
       return denied({
         gate: "proddeploy",
@@ -178,6 +180,10 @@ function denyUnreadableDenyPattern(boundary: ProductionBoundary, pattern: string
 function deniedUnderTheBoundary(boundary: ProductionBoundary, denial: BoundaryDenial): GateOutcome {
   if (boundary.runMarker === "uncertain") {
     return deniedForUnusableState("proddeploy", boundary.stateFile, boundary.session);
+  }
+  if (boundary.runMarker === "orphaned") {
+    const missing = deniedForMissingLiveAuto("proddeploy", boundary.stateFile, boundary.session, denial.detail);
+    if (missing !== undefined) return missing;
   }
   return denied({ gate: "proddeploy", session: boundary.session, ...denial });
 }
@@ -271,7 +277,7 @@ function isRunBranchRefspec(refspec: string): boolean {
 
 function runMarkerOf(stateFile: string, session: string): RunMarker {
   const state = readArmedState(stateFile);
-  if (state.kind === "absent") return "unmarked";
+  if (state.kind === "absent") return liveAutoChangeWithoutState(stateFile) === undefined ? "unmarked" : "orphaned";
   if (state.kind === "unusable") return "uncertain";
   if (!readsAsStateRecords(state.content)) return "uncertain";
   if (stateValue(state.content, "session") !== session) return "unmarked";

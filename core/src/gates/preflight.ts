@@ -4,7 +4,15 @@ import { fileURLToPath } from "node:url";
 import type { GateOutcome, GateVerdict, HookEnvelope, PreToolUseVerdict } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
 import { GATE_BUNDLE, gateRow, type GateId } from "../routes/routes.ts";
-import { foreignOwner, holdsMode, readFileIfPresent, readStateFile, stateFileFor, stateValue } from "../state/store.ts";
+import {
+  foreignOwner,
+  holdsMode,
+  liveAutoChangeWithoutState,
+  readFileIfPresent,
+  readStateFile,
+  stateFileFor,
+  stateValue,
+} from "../state/store.ts";
 
 export { foreignOwner, holdsMode, stateRecords, stateSays, stateValue } from "../state/store.ts";
 
@@ -110,6 +118,22 @@ export function deniedForUnusableState(gate: GateId, stateFile: string, session:
     message: unusableStateMessage(stateFile, session),
     event: "state-unreadable",
     session,
+  });
+}
+
+export function deniedForMissingLiveAuto(gate: GateId, stateFile: string, session: string, detail: string): GateOutcome | undefined {
+  const change = liveAutoChangeWithoutState(stateFile);
+  if (change === undefined) return undefined;
+  const named = change === "" ? "<change>" : change;
+  return denied({
+    gate,
+    message:
+      "oso-code: an unattended run of this repository is still live in its journal, but its state is gone, so " +
+      "this call cannot be judged. Re-anchor from the run journal and re-arm the state " +
+      `(${osoStateRemedy(session, `set mode=plan auto=running auto_change=${named}`)}), then retry.`,
+    event: "state-missing-live-auto",
+    session,
+    detail,
   });
 }
 

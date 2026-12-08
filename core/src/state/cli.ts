@@ -60,6 +60,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> get key
        oso-state --session <id> show
        oso-state --session <id> clear
+       oso-state --session <id> resume
        oso-state --session <id> close
        oso-state --session <id> close-slice <n>
        oso-state --session <id> event <type> [detail]
@@ -237,6 +238,8 @@ function dispatch(argv: readonly string[]): number {
       return runShow();
     case "clear":
       return runClear(sessionId);
+    case "resume":
+      return runResume(sessionId);
     case "close":
       return runClose(sessionId);
     case "close-slice":
@@ -305,16 +308,26 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
     const owner = store.foreignGateOwner(stateFile, sessionId);
     if (owner !== undefined && knownKeys.pairsTouchAGateKey(pairs)) throw new store.GatesOwnedElsewhereError(owner);
     const written = new Map(pairs.map(store.splitPair));
+    refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = store.readValue(stateFile, "active_slice") ?? "none";
     const openWindow = openWindowSliceOf(store.readFileIfPresent(stateFile, "skip") ?? "");
     const receipt = receiptOfGreen(stateFile, "set", { slice: preWriteSlice, openWindow }, written);
     const content = store.writeStatePairs(stateFile, pairs, owner ?? sessionId);
+    store.syncLiveAutoMarker(stateFile, content);
     store.logSet(sessionId, pairs);
     logUnreceiptedGreen(sessionId, receipt);
     markArming(stateFile, sessionId, newlyArmedSliceOf(preWriteSlice, written), content);
     process.stdout.write(content);
     return 0;
   });
+}
+
+function refuseAutoWithoutAChange(stateFile: string, written: ReadonlyMap<string, string>): void {
+  if (written.get("auto") !== "running") return;
+  const change = written.get("auto_change") ?? store.readValue(stateFile, "auto_change") ?? "";
+  if (change === "") {
+    throw new RefusedError("set", "auto=running needs auto_change, set already or in the same call (auto_change=<change-slug>)");
+  }
 }
 
 function receiptOfGreen(
@@ -685,7 +698,23 @@ function runClear(sessionId: string): number {
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     store.clearStateFile(stateFile);
+    store.clearLiveAutoMarker(stateFile);
     store.logEvent({ event: "clear", session: sessionId });
+    return 0;
+  });
+}
+
+function runResume(sessionId: string): number {
+  const stateFile = store.stateFileFor(process.cwd());
+  mkdirSync(store.stateRootDirectory(), { recursive: true });
+  return store.withLock(stateFile, sessionId, () => {
+    const read = store.readStateFile(stateFile);
+    if (read.kind === "unreadable") throw new store.StateFileUnreadableError(stateFile, read.cause);
+    if (read.kind === "absent" || !store.isLiveAuto(read.content)) {
+      throw new RefusedError("resume", "this repository holds no live unattended run to take over");
+    }
+    store.writeStatePairs(stateFile, [], sessionId);
+    store.logEvent({ event: "resume", session: sessionId });
     return 0;
   });
 }
@@ -767,6 +796,9 @@ function runJournal(remaining: readonly string[]): number {
   const text = remaining[0] as string;
   if (text === "") throw new UsageError();
   const journalFile = store.journalFileFor(process.cwd());
+  if (store.readStateFile(store.stateFileFor(process.cwd())).kind === "absent") {
+    store.logEvent({ event: "journal-state-missing", session: "", command: journalFile });
+  }
   if (text === "--path") {
     process.stdout.write(`${journalFile}\n`);
     return 0;

@@ -8,6 +8,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
 const cliSource = path.join(repoRoot, "core", "src", "bin", "oso-state.ts");
 
+const RESUME_LINE = "       oso-state --session <id> resume\n";
+
 const BASH_USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> get key
        oso-state --session <id> show
@@ -101,7 +103,7 @@ const SCAN_PARAGRAPH =
 
 const TS_USAGE = BASH_USAGE.replace(
   "       oso-state --session <id> clear\n",
-  `       oso-state --session <id> clear\n${CLOSE_LINE}${CLOSE_SLICE_LINE}`,
+  `       oso-state --session <id> clear\n${RESUME_LINE}${CLOSE_LINE}${CLOSE_SLICE_LINE}`,
 )
   .replace(
     "       oso-state --session <id> amend-plan <slice-id>\n",
