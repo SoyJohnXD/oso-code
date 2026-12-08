@@ -2,11 +2,29 @@
 
 The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, timed waits, tokens, cost and rounds, beside the outcome. Turns are the assistant messages of the main session transcript; subagent turns are left out. `timed_waits` counts the `ScheduleWakeup`, `CronCreate` and `Monitor` calls across every transcript of the run, the main session and its subagents, and is `null` when no transcript exists; the summary table shows it as `waits`.
 
+Every run also reports `agent_tokens`: the tokens of the main session and of its subagents, `{ main, subagents }`, read from the main transcript and the subagent transcripts under the sandbox config directory, each message counted once, and `null` when no main transcript exists. It sits beside the total `tokens`, which comes from the result's `modelUsage`; the summary table shows it as one column, `agents`, in `main/subagents` form.
+
 Every run also reports `clarity`: four counts of what the operator reads on screen, beside the verdict and never part of it. `bare_codes` counts codes such as `S1`, `D12` or `§3` in the operator-facing text and in the journal text, skipping the allowlisted tokens (`S3`, `EC2`, `MP3`, `MP4`, `A4`, `H1` to `H6`, `IE11`). `mechanics` counts mentions of internal mechanics (`turno`, `end my turn`, `green window`, `verify_green`, `active_slice`, `receipt`, `recibo`, `oso-state` and their Spanish equivalents) in the same two texts. `midrun_words` counts the words written in assistant text before the final message, and `final_words` the words of the final message. Journal text is the quoted argument of each `oso-state journal` Bash call of the main session. Subagent transcripts are left out. `clarity` is `null` when no main transcript exists; the summary table shows the first three as `codes`, `mech` and `midrun`.
 
-The suite is four tasks (`a`, `b`, `c`, `d`) at two runs each, sequential. Task `e` measures the first message of a `/plan` started from scratch: the intent, before any phase writes anything. Its check is inverted: it passes while the fixture stays untouched and fails once a run writes code. It is included in the baseline. The `smoke` task is a runner smoke check and is left out of the baseline.
+The suite is five tasks (`a`, `b`, `c`, `d`, `g`) at two runs each, sequential. Task `e` measures the first message of a `/plan` started from scratch: the intent, before any phase writes anything. Its check is inverted: it passes while the fixture stays untouched and fails once a run writes code. It is included in the baseline. The `smoke` task is a runner smoke check and is left out of the baseline.
 
 Each run's sandbox loads the Oso output style (`settings.json` in its config directory) and the global rules shipped in `bootstrap/claude-global.md` (as its `CLAUDE.md`), so the measurement sees the same contract an operator runs with.
+
+## Orchestrator model
+
+`--orchestrator-model <id>` sets the model of the session, passed to `claude` as `--model`; it defaults to the model the baselines were measured with. The chosen model is written as `model` in `results.json` and in a baseline file, so a measurement names the orchestrator it ran with.
+
+## Interruption tasks
+
+A task may carry a `task.json` beside its `prompt.md`:
+
+```json
+{ "interrupt": { "afterToolUse": "applier-launch", "resumePrompt": "Continue where you left off." } }
+```
+
+The runner watches the main transcript while the session runs. When an assistant message calls the tool named by `afterToolUse`, or runs a Bash command that holds `oso-state` and that word (an `oso-state` verb such as `applier-launch`), it kills the session's process group, then runs `claude -p <resumePrompt> --resume <session id>` in the same sandbox with the same flags, and grades after the resumed run. Wall time, turns and tokens sum both legs, each message counted once. `cost_usd` is the resumed leg's: the interrupted leg is killed before it reports a cost, so it is not included. The interrupted leg's output is kept as `claude-output-interrupted.json`. A session that ends before the trigger appears is graded as an ordinary run.
+
+Task `g` is the resume task: a two-wave `/plan` (greet and farewell, then salute) interrupted after the first applier launch of wave 1. Its check passes only when the code is correct, both waves are integrated, every wave record of the oso state still names the change, and the journal lines sit in the change's journal rather than in `run.log`. The check reads the oso state under `$OSO_STATE_DIR/runs/`. A task's `reference-state/` directory holds the synthetic state the harness test seeds when it grades the reference solution.
 
 ## Token
 
@@ -26,10 +44,10 @@ The runner refuses to start on a dirty git tree, so the sha names exactly what w
 
 ## Compare a later change
 
-Commit the change, then run the same four tasks with the default two runs and compare the `results.json` it writes against the committed baseline:
+Commit the change, then run the same tasks with the default two runs and compare the `results.json` it writes against the committed baseline:
 
 ```bash
-node --experimental-strip-types evals/run.ts a b c d
+node --experimental-strip-types evals/run.ts a b c d g
 ```
 
 A change is set aside if any task that passed 2/2 at baseline falls to 0/2, or if the total falls by more than 2 runs, or if any run reports `timed_waits` above 0. Tokens, time and clarity are reported beside that verdict, never folded into it.
@@ -50,4 +68,4 @@ The task prompts under `evals/tasks/` may still carry the retired SEQUENTIAL and
 
 ## Budget
 
-Each run is capped at `--max-budget-usd` (3.5 USD by default). A measurement has a 30 USD ceiling; the runner projects the spend before each run and launches none that would exceed it. A measurement cut short by the ceiling is marked `partial` and does not count.
+Each run is capped at `--max-budget-usd` (3.5 USD by default). A measurement has an 80 USD ceiling; the runner projects the spend before each run and launches none that would exceed it. A measurement cut short by the ceiling is marked `partial` and does not count.

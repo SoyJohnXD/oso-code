@@ -1,15 +1,18 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { measureClarity, type Clarity } from "./clarity.ts";
-import { assistantEntriesIn, blocksOf, type ContentBlock } from "./transcript.ts";
+import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
+import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
 
 export const OUTCOMES = ["pass", "fail", "timeout", "budget", "tampered", "error"] as const;
 
 type Outcome = (typeof OUTCOMES)[number];
+
+type AgentTokens = Readonly<{ main: number; subagents: number }>;
 
 type Rounds = Readonly<{ max: number; median: number }>;
 
@@ -22,6 +25,7 @@ export type RunRecord = Readonly<{
   turns: number | null;
   timed_waits: number | null;
   tokens: number | null;
+  agent_tokens: AgentTokens | null;
   cost_usd: number | null;
   rounds: Rounds | null;
   clarity: Clarity | null;
@@ -30,6 +34,7 @@ export type RunRecord = Readonly<{
 export type RunSettings = Readonly<{
   repoRoot: string;
   claudeBin: string;
+  orchestratorModel: string;
   token: string;
   maxBudgetUsd: number;
   timeoutMs: number;
@@ -56,6 +61,16 @@ type ClaudeResult = Readonly<{
   modelUsage?: Record<string, ModelUsage>;
 }>;
 
+type Interrupted = Readonly<{ sessionId: string; tokens: number }>;
+
+type Session = Readonly<{ ending: "exited" | "timed-out"; interrupted: Interrupted | null }>;
+
+type Leg = Readonly<{ args: readonly string[]; interruptAfter: string | undefined }>;
+
+type LegEnding = Readonly<{ ending: "exited" | "timed-out"; triggeredSession: string | undefined }>;
+
+type Transcripts = Readonly<{ main: readonly string[]; subagents: readonly string[] }>;
+
 type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv }>;
 
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
@@ -63,6 +78,9 @@ const CHECKS_DIRECTORY = "checks";
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
 const OUTPUT_STYLE = "Oso";
+const INTERRUPT_POLL_MS = 250;
+const OUTPUT_FILE = "claude-output.json";
+const INTERRUPTED_OUTPUT_FILE = "claude-output-interrupted.json";
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
@@ -71,21 +89,23 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   const sandbox = createSandbox(taskRun.taskDir, settings.repoRoot);
   const startedMs = Date.now();
   try {
-    const invocation = await invokeClaude(sandbox, taskRun, settings);
+    const session = await runSession(sandbox, taskRun, settings);
     const wallMs = Date.now() - startedMs;
     const result = readClaudeResult(taskRun.outDir);
-    const grade = gradeRun({ invocation, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
+    const grade = gradeRun({ invocation: session.ending, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
+    const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
     return {
       task: taskRun.task,
       run: taskRun.run,
       ...grade,
       wall_ms: wallMs,
-      turns: turnsFromTranscript(sandbox.configDir, result),
+      turns: turnsFromTranscripts(transcripts, result),
       timed_waits: timedWaitsFromTranscripts(sandbox.configDir),
-      tokens: tokensOverEveryModel(result),
+      tokens: tokensOverEveryModel(result, session.interrupted),
+      agent_tokens: agentTokensOf(transcripts),
       cost_usd: result?.total_cost_usd ?? null,
       rounds: roundsFromStateReport(sandbox, settings.repoRoot),
-      clarity: clarityFromTranscript(sandbox.configDir, result),
+      clarity: clarityFromTranscripts(transcripts),
     };
   } catch (error) {
     return {
@@ -97,6 +117,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       turns: null,
       timed_waits: null,
       tokens: null,
+      agent_tokens: null,
       cost_usd: null,
       rounds: null,
       clarity: null,
@@ -152,41 +173,68 @@ function runChecked(command: string, args: readonly string[], options: { cwd: st
   return run.stdout;
 }
 
-function invokeClaude(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<"exited" | "timed-out"> {
+async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
   const prompt = readFileSync(path.join(taskRun.taskDir, "prompt.md"), "utf8");
-  const args = [
-    "-p",
-    prompt,
+  const interrupt = readInterrupt(taskRun.taskDir);
+  const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings)], interruptAfter: interrupt?.afterToolUse });
+  if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null };
+  renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, INTERRUPTED_OUTPUT_FILE));
+  const interrupted = { sessionId: first.triggeredSession, tokens: interruptedTokens(sandbox.configDir, first.triggeredSession) };
+  const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings));
+  return { ending: resumed.ending, interrupted };
+}
+
+function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSettings): Leg {
+  return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings)], interruptAfter: undefined };
+}
+
+function sessionFlags(settings: RunSettings): string[] {
+  return [
     "--plugin-dir",
     path.join(settings.repoRoot, "plugin"),
     "--output-format",
     "json",
     "--model",
-    SESSION_MODEL,
+    settings.orchestratorModel,
     "--max-budget-usd",
     String(settings.maxBudgetUsd),
     "--dangerously-skip-permissions",
   ];
-  const stdout = openSync(path.join(taskRun.outDir, "claude-output.json"), "w");
-  const stderr = openSync(path.join(taskRun.outDir, "claude-stderr.txt"), "w");
+}
+
+function invokeClaude(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings, leg: Leg): Promise<LegEnding> {
+  const stdout = openSync(path.join(taskRun.outDir, OUTPUT_FILE), "w");
+  const stderr = openSync(path.join(taskRun.outDir, "claude-stderr.txt"), "a");
   const env = { ...sandbox.env, CLAUDE_CODE_OAUTH_TOKEN: settings.token };
   return new Promise((resolve, reject) => {
-    const child = spawn(settings.claudeBin, args, { cwd: sandbox.work, env, detached: true, stdio: ["ignore", stdout, stderr] });
+    const child = spawn(settings.claudeBin, [...leg.args], { cwd: sandbox.work, env, detached: true, stdio: ["ignore", stdout, stderr] });
     closeSync(stdout);
     closeSync(stderr);
     let timedOut = false;
+    let triggered: string | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child.pid);
     }, settings.timeoutMs);
-    child.once("error", (error) => {
+    const poller =
+      leg.interruptAfter === undefined
+        ? undefined
+        : setInterval(() => {
+            triggered = triggeredSession(sandbox.configDir, leg.interruptAfter!);
+            if (triggered !== undefined) killGroup(child.pid);
+          }, INTERRUPT_POLL_MS);
+    const stopWatching = () => {
       clearTimeout(timer);
+      clearInterval(poller);
+    };
+    child.once("error", (error) => {
+      stopWatching();
       reject(new Error(`${settings.claudeBin} could not start: ${error.message}`));
     });
     child.once("exit", () => {
-      clearTimeout(timer);
+      stopWatching();
       killGroup(child.pid);
-      resolve(timedOut ? "timed-out" : "exited");
+      resolve({ ending: timedOut ? "timed-out" : "exited", triggeredSession: timedOut ? undefined : triggered });
     });
   });
 }
@@ -254,10 +302,10 @@ function runCheck(sandbox: Sandbox, outDir: string): Grade {
   return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status ?? check.signal}` };
 }
 
-function tokensOverEveryModel(result: ClaudeResult | null): number | null {
+function tokensOverEveryModel(result: ClaudeResult | null, interrupted: Interrupted | null): number | null {
   const usages = Object.values(result?.modelUsage ?? {});
   if (usages.length === 0) return null;
-  return usages.reduce(
+  return (interrupted?.tokens ?? 0) + usages.reduce(
     (sum, usage) =>
       sum +
       (usage.inputTokens ?? 0) +
@@ -268,29 +316,50 @@ function tokensOverEveryModel(result: ClaudeResult | null): number | null {
   );
 }
 
-function turnsFromTranscript(configDir: string, result: ClaudeResult | null): number | null {
-  const transcript = mainTranscriptPath(configDir, result);
-  if (transcript !== undefined) return countAssistantMessages(readFileSync(transcript, "utf8"));
+function interruptedTokens(configDir: string, sessionId: string): number {
+  const transcripts = sessionTranscripts(configDir, [sessionId]);
+  return usageTokens([...transcripts.main, ...transcripts.subagents].map(readTranscript));
+}
+
+function agentTokensOf(transcripts: Transcripts): AgentTokens | null {
+  if (transcripts.main.length === 0) return null;
+  return { main: usageTokens(transcripts.main.map(readTranscript)), subagents: usageTokens(transcripts.subagents.map(readTranscript)) };
+}
+
+function turnsFromTranscripts(transcripts: Transcripts, result: ClaudeResult | null): number | null {
+  if (transcripts.main.length > 0) return countAssistantMessages(transcripts.main.map(readTranscript));
   return result?.num_turns ?? null;
 }
 
-function clarityFromTranscript(configDir: string, result: ClaudeResult | null): Clarity | null {
-  const transcript = mainTranscriptPath(configDir, result);
-  return transcript === undefined ? null : measureClarity(readFileSync(transcript, "utf8"));
+function clarityFromTranscripts(transcripts: Transcripts): Clarity | null {
+  return transcripts.main.length === 0 ? null : measureClarity(transcripts.main.map(readTranscript).join("\n"));
 }
 
-function mainTranscriptPath(configDir: string, result: ClaudeResult | null): string | undefined {
+function readTranscript(file: string): string {
+  return readFileSync(file, "utf8");
+}
+
+function sessionTranscripts(configDir: string, sessionIds: readonly (string | undefined)[]): Transcripts {
   const projects = path.join(configDir, "projects");
-  if (result?.session_id === undefined || !existsSync(projects)) return undefined;
+  if (!existsSync(projects)) return { main: [], subagents: [] };
+  const ids = [...new Set(sessionIds.filter((id): id is string => id !== undefined))];
+  const main: string[] = [];
+  const subagents: string[] = [];
   for (const project of readdirSync(projects)) {
-    const transcript = path.join(projects, project, `${result.session_id}.jsonl`);
-    if (existsSync(transcript)) return transcript;
+    for (const id of ids) {
+      const transcript = path.join(projects, project, `${id}.jsonl`);
+      if (existsSync(transcript)) main.push(transcript);
+      const subagentDir = path.join(projects, project, id, "subagents");
+      if (existsSync(subagentDir)) {
+        subagents.push(...readdirSync(subagentDir).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(subagentDir, name)));
+      }
+    }
   }
-  return undefined;
+  return { main, subagents };
 }
 
-function countAssistantMessages(transcript: string): number {
-  const ids = assistantEntriesIn(transcript).flatMap((entry) => (entry.message.id === undefined ? [] : [entry.message.id]));
+function countAssistantMessages(transcripts: readonly string[]): number {
+  const ids = transcripts.flatMap(assistantEntriesIn).flatMap((entry) => (entry.message.id === undefined ? [] : [entry.message.id]));
   return new Set(ids).size;
 }
 
