@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isoTimestamp, jsonObjectOf, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
 import { isSliceId } from "./grammar.ts";
-import { appendJsonLine } from "./record.ts";
+import { appendJsonLine, armingsOf, isMarkerOf, type VerdictLogEntry } from "./record.ts";
 import { knobRecord, type ProfileKnobs } from "./wave.ts";
 
 export const LAUNCH_RISKS = ["low", "high", "none"] as const;
@@ -120,4 +120,40 @@ function applierDoneOf(fields: Record<string, unknown>): ApplierDoneRecord | und
   const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
   if (knownOutcome === undefined) return undefined;
   return { kind, slice, child, outcome: knownOutcome, change, session: typeof session === "string" ? session : null, time };
+}
+
+const FIX_LAUNCH_CAP = 4;
+
+export const BLOCKED_STREAK_TO_ESCALATE = 2;
+
+export function launchesSinceArming(log: LaunchLog, armedAt: string | null, slice: string): LaunchRecord[] {
+  return log.filter(
+    (entry): entry is LaunchRecord =>
+      entry.kind === "launch" && entry.slice === slice && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt)),
+  );
+}
+
+export function newestArmTimeOf(entries: readonly VerdictLogEntry[], slice: string): string | null {
+  return armingsOf(entries).armMarkers.filter((marker) => marker.slice === slice).at(-1)?.time ?? null;
+}
+
+export function isEscalatedSinceArming(entries: readonly VerdictLogEntry[], slice: string): boolean {
+  const arming = armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
+  return arming.some((entry) => isMarkerOf("escalated", entry));
+}
+
+export function fixLaunchRefusal(log: LaunchLog, entries: readonly VerdictLogEntry[], slice: string): string | undefined {
+  if (isEscalatedSinceArming(entries, slice)) return undefined;
+  const fixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).length;
+  if (fixLaunches <= FIX_LAUNCH_CAP) return undefined;
+  return `slice ${slice} already has ${FIX_LAUNCH_CAP} fix launches — a further fix launch needs the slice escalated: record oso-state mark escalated ${slice} only when the operator grants more rounds, and under AUTO park the run`;
+}
+
+export function hasBlockedStreak(log: LaunchLog, armedAt: string | null, slice: string): boolean {
+  const reports = log.filter(
+    (entry): entry is ApplierDoneRecord =>
+      entry.kind === "applier-done" && entry.slice === slice && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt)),
+  );
+  const newest = reports.slice(-BLOCKED_STREAK_TO_ESCALATE);
+  return newest.length === BLOCKED_STREAK_TO_ESCALATE && newest.every((report) => report.outcome === "blocked");
 }

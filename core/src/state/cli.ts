@@ -10,13 +10,18 @@ import {
   APPLIER_OUTCOMES,
   appendApplierDone,
   appendLaunch,
+  BLOCKED_STREAK_TO_ESCALATE,
+  fixLaunchRefusal,
+  hasBlockedStreak,
   isChildId,
+  isEscalatedSinceArming,
   DEFAULT_LAUNCH_ROUTE,
   LAUNCH_EFFORTS,
   LAUNCH_RISKS,
   launchesFileFor,
   launchKnobRefusal,
   launchPathOf,
+  newestArmTimeOf,
   readLaunchLog,
 } from "../verdict/launch.ts";
 import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
@@ -597,6 +602,8 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
   const stateFile = store.stateFileFor(process.cwd());
   const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
   if (refusal !== undefined) throw new RefusedError("applier-launch", refusal);
+  const capRefusal = fixLaunchRefusal(readLaunchLog(launchesFileFor(stateFile)), readVerdicts(verdictsFileFor(stateFile)).entries, slice);
+  if (capRefusal !== undefined) throw new RefusedError("applier-launch", capRefusal);
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
   if (!appendLaunch(launchesFileFor(stateFile), launch)) {
@@ -618,7 +625,18 @@ function runApplierDone(session: string | null, remaining: readonly string[]): n
   if (!appendApplierDone(launchesFileFor(stateFile), done)) {
     throw new RefusedError("applier-done", "the report outcome could not be written");
   }
+  escalateOnBlockedStreak(stateFile, slice, change, session);
   return 0;
+}
+
+function escalateOnBlockedStreak(stateFile: string, slice: string, change: string | null, session: string | null): void {
+  const entries = readVerdicts(verdictsFileFor(stateFile)).entries;
+  const streak = hasBlockedStreak(readLaunchLog(launchesFileFor(stateFile)), newestArmTimeOf(entries, slice), slice);
+  if (!streak || isEscalatedSinceArming(entries, slice)) return;
+  if (!appendMarker(verdictsFileFor(stateFile), { kind: "escalated", slice, session: session ?? "", change })) {
+    throw new RefusedError("applier-done", "the escalation could not be written");
+  }
+  process.stdout.write(`oso-state: slice ${slice} escalated after ${BLOCKED_STREAK_TO_ESCALATE} consecutive blocked reports\n`);
 }
 
 function runReport(remaining: readonly string[]): number {
