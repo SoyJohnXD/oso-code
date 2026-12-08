@@ -33,23 +33,33 @@ import {
 } from "../verdict/record.ts";
 import {
   appendLaunchToken,
+  appendMemberPlacement,
   appendPlannedFilesWidening,
   appendWave,
   launchTokenRefusal,
+  mainMemberFilesRefusal,
   MEMBER_PLACES,
+  NARROWING_CAUSES,
+  type NarrowingCause,
   newestWave,
   newestWaveNamed,
   placementRefusal,
   plannedFilesWideningRefusal,
   type ProfileKnobs,
   readWaveLog,
+  restartedMembersOf,
   SLICE_RISKS,
+  type WaveRecord,
+  type WaveRestart,
   type WaveSlice,
   wavesFileFor,
+  waveRestartRefusal,
+  waveStartedFor,
   waveWidthRefusal,
+  workspacesDeclaredIn,
 } from "../verdict/wave.ts";
 import { type GreensRead, INTEGRATION_RED, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
-import { mainCheckoutStateOf } from "../verdict/worktrees.ts";
+import { checkoutRootOf, checkoutStateOf } from "../verdict/worktrees.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
 import * as store from "./store.ts";
@@ -71,7 +81,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]
-       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]
+       oso-state --session <id> wave start <wave> [--change <name>] [--narrowed <cause>] [--generated <pathspec> ...] <member> [<member> ...]
        oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
@@ -113,16 +123,23 @@ armed slice, and is refused when no slice is armed; inside a started wave it
 takes the id of one of the wave's slices instead.
 
 wave start records a wave's slices with their risk, place and planned files,
-and the main checkout's HEAD as the wave start, and arms each slice, so its
-rounds are counted per slice. A member is <slice>=<low|high>, a worktree member
-with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is
-refused when two main members plan the same file outside the --generated
-pathspecs, or a main member plans a package.json or a lockfile; the wave
-records those pathspecs as its generated outputs. wave files appends files to a
+and the HEAD and branch of the checkout it runs in as the wave start, and arms
+each slice, so its rounds are counted per slice. A member is
+<slice>=<low|high>@<main|worktree>[:<file>,...], and a member written without @
+is a main member, which names its planned files. It is refused when two main
+members plan the same file outside the --generated pathspecs, or a main member
+plans a lockfile or the package.json of the repository root or of a declared
+workspace; the wave records those pathspecs as its generated outputs. The wave
+belongs to --change, or to the state's auto_change, and --narrowed
+<conflict-twice|gate-red-twice|chain> records why the wave is narrower than the
+graph. Started again for the same change and wave, it keeps the stored record,
+its start and its verdicts, and only moves a member from main to a worktree or
+adds planned files. wave files appends files to a
 main member's planned files, refused when one collides with another main
-member's planned files or is a package.json or a lockfile. launch-token
-registers the slices one verifier launch covers and is refused for an id outside
-the wave, a batch of more than 3 slices or a batch holding a high-risk slice.
+member's planned files or is a lockfile or the package.json of the root or of
+a workspace. launch-token registers the slices one verifier launch covers and is
+refused for an id outside the wave, a batch of more than 3 slices or a batch
+holding a high-risk slice.
 gate records the verdict of a started wave's scripted integration gate with the
 check that failed, or none when it passed, and logs a failing one as an
 integration red.
@@ -386,6 +403,7 @@ function runRecheck(sessionId: string, remaining: readonly string[]): number {
     change,
     slice,
     place: member?.place ?? "main",
+    run: newestWave(readWaveLog(wavesFileFor(stateFile))),
   });
   if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
   if (outcome.kind === "failed") {
@@ -444,22 +462,48 @@ function runWave(sessionId: string, remaining: readonly string[]): number {
   const startArguments = waveStartArgumentsOf(rest);
   const stateFile = store.stateFileFor(process.cwd());
   const knobs = readProfileKnobs(stateFile);
-  const start = waveStartOf(wave, startArguments, knobs);
+  const workspaces = workspacesDeclaredIn(checkoutRootOf(process.cwd()) ?? process.cwd());
+  const start = waveStartOf(wave, startArguments, knobs, workspaces);
   if ("refusal" in start) throw new RefusedError("wave start", start.refusal);
-  const { members } = start;
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
-    const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-    const checkout = mainCheckoutStateOf(process.cwd());
-    const generated = startArguments.generated;
-    if (!appendWave(wavesFileFor(stateFile), { wave, slices: members, generated, session: sessionId, change, ...checkout, knobs })) {
+    const change = startArguments.change ?? store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+    const wavesFile = wavesFileFor(stateFile);
+    const stored = waveStartedFor(readWaveLog(wavesFile), wave, change);
+    if (stored !== undefined) return restartWave(sessionId, wavesFile, stored, { ...start, ...startArguments }, workspaces);
+    const checkout = checkoutStateOf(process.cwd());
+    const { generated, narrowed } = startArguments;
+    if (!appendWave(wavesFile, { wave, slices: start.members, generated, session: sessionId, change, ...checkout, knobs, narrowed })) {
       throw new RefusedError("wave start", "the wave record could not be written");
     }
-    for (const { slice } of members) {
+    for (const { slice } of start.members) {
       appendMarker(verdictsFileFor(stateFile), { kind: "arm", slice, session: sessionId, change, wave });
     }
     return 0;
   });
+}
+
+function restartWave(
+  sessionId: string,
+  wavesFile: string,
+  stored: WaveRecord,
+  requested: WaveRestart,
+  workspaces: readonly string[],
+): number {
+  const refusal = waveRestartRefusal(stored, requested, workspaces);
+  if (refusal !== undefined) throw new RefusedError("wave start", refusal);
+  const restarted = restartedMembersOf(stored, requested.members);
+  for (const member of restarted) {
+    const recorded = stored.slices.find(({ slice }) => slice === member.slice)!;
+    const added = member.files.filter((file) => !recorded.files.includes(file));
+    if (member.place !== recorded.place && !appendMemberPlacement(wavesFile, { wave: stored.wave, change: stored.change, slice: member.slice, place: member.place, session: sessionId })) {
+      throw new RefusedError("wave start", "the member placement could not be written");
+    }
+    if (added.length > 0 && !appendPlannedFilesWidening(wavesFile, { wave: stored.wave, change: stored.change, slice: member.slice, files: added, session: sessionId })) {
+      throw new RefusedError("wave start", "the widened planned files could not be written");
+    }
+  }
+  return 0;
 }
 
 function runWaveFiles(sessionId: string, wave: string, remaining: readonly string[]): number {
@@ -472,42 +516,60 @@ function runWaveFiles(sessionId: string, wave: string, remaining: readonly strin
     const wavesFile = wavesFileFor(stateFile);
     const started = newestWaveNamed(readWaveLog(wavesFile), wave);
     if (started === undefined) throw new RefusedError("wave files", `no ${wave} was started`);
-    const refusal = plannedFilesWideningRefusal(started, slice, files);
+    const refusal = plannedFilesWideningRefusal(started, slice, files, workspacesDeclaredIn(checkoutRootOf(process.cwd()) ?? process.cwd()));
     if (refusal !== undefined) throw new RefusedError("wave files", refusal);
-    if (!appendPlannedFilesWidening(wavesFile, { wave, slice, files, session: sessionId })) {
+    if (!appendPlannedFilesWidening(wavesFile, { wave, change: started.change, slice, files, session: sessionId })) {
       throw new RefusedError("wave files", "the widened planned files could not be written");
     }
     return 0;
   });
 }
 
-type WaveStartArguments = Readonly<{ generated: readonly string[]; pairs: readonly string[] }>;
+type WaveStartArguments = Readonly<{
+  generated: readonly string[];
+  pairs: readonly string[];
+  change: string | null;
+  narrowed: NarrowingCause | null;
+}>;
 
 function waveStartArgumentsOf(rest: readonly string[]): WaveStartArguments {
   const generated: string[] = [];
   const pairs: string[] = [];
+  let change: string | null = null;
+  let narrowed: NarrowingCause | null = null;
   for (let index = 0; index < rest.length; index += 1) {
     const argument = rest[index]!;
     if (!argument.startsWith("--")) {
       pairs.push(argument);
       continue;
     }
-    const pathspec = rest[index + 1];
-    if (argument !== "--generated" || pathspec === undefined) throw new UsageError();
-    generated.push(pathspec);
+    const value = rest[index + 1];
+    if (value === undefined) throw new UsageError();
+    if (argument === "--generated") generated.push(value);
+    else if (argument === "--change" && change === null) change = value;
+    else if (argument === "--narrowed" && narrowed === null) narrowed = narrowingCauseOf(value);
+    else throw new UsageError();
     index += 1;
   }
-  return { generated, pairs };
+  return { generated, pairs, change, narrowed };
+}
+
+function narrowingCauseOf(value: string): NarrowingCause {
+  const cause = NARROWING_CAUSES.find((candidate) => candidate === value);
+  if (cause === undefined) throw new RefusedError("wave start", `${value} is not a narrowing cause: ${NARROWING_CAUSES.join(", ")}`);
+  return cause;
 }
 
 const WAVE_MEMBER_SHAPE = "<slice>=<low|high>[@<main|worktree>[:<file>,...]]";
 
 function waveStartOf(
   wave: string,
-  { generated, pairs }: WaveStartArguments,
+  { generated, pairs, change }: WaveStartArguments,
   knobs: ProfileKnobs,
+  workspaces: readonly string[],
 ): Readonly<{ members: readonly WaveSlice[] }> | Readonly<{ refusal: string }> {
   if (!store.isNameToken(wave)) return { refusal: `${wave} is not a wave name` };
+  if (change !== null && !store.isNameToken(change)) return { refusal: `${change} is not a change name` };
   if (pairs.length === 0) return { refusal: `a wave lists at least one ${WAVE_MEMBER_SHAPE}` };
   const parsed = pairs.map(waveMemberOf);
   const malformed = pairs[parsed.indexOf(undefined)];
@@ -515,7 +577,7 @@ function waveStartOf(
   const members = parsed.flatMap((member) => member ?? []);
   const repeated = members.find(({ slice }, index) => members.findIndex((other) => other.slice === slice) !== index);
   if (repeated !== undefined) return { refusal: `slice ${repeated.slice} is listed twice` };
-  const refusal = waveWidthRefusal(members.length, knobs) ?? placementRefusal(members, generated);
+  const refusal = waveWidthRefusal(members.length, knobs) ?? mainMemberFilesRefusal(members) ?? placementRefusal(members, generated, workspaces);
   return refusal === undefined ? { members } : { refusal };
 }
 
@@ -525,7 +587,7 @@ function waveMemberOf(pair: string): WaveSlice | undefined {
   const slice = riskPair.slice(0, eq);
   const risk = SLICE_RISKS.find((value) => value === riskPair.slice(eq + 1));
   if (eq < 1 || risk === undefined || !isSliceId(slice)) return undefined;
-  if (placement === undefined) return { slice, risk, place: "worktree", files: [] };
+  if (placement === undefined) return { slice, risk, place: "main", files: [] };
   const placed = memberPlacementOf(placement);
   return placed === undefined ? undefined : { slice, risk, ...placed };
 }

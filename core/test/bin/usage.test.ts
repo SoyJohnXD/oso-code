@@ -49,7 +49,7 @@ const APPLIER_PARAGRAPH =
   "applier-launch are also refused when they break the model profile's knobs.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
-  "       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]\n" +
+  "       oso-state --session <id> wave start <wave> [--change <name>] [--narrowed <cause>] [--generated <pathspec> ...] <member> [<member> ...]\n" +
   "       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
@@ -68,16 +68,23 @@ const MARK_PARAGRAPH =
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +
   "takes the id of one of the wave's slices instead.\n" +
   "\nwave start records a wave's slices with their risk, place and planned files,\n" +
-  "and the main checkout's HEAD as the wave start, and arms each slice, so its\n" +
-  "rounds are counted per slice. A member is <slice>=<low|high>, a worktree member\n" +
-  "with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is\n" +
-  "refused when two main members plan the same file outside the --generated\n" +
-  "pathspecs, or a main member plans a package.json or a lockfile; the wave\n" +
-  "records those pathspecs as its generated outputs. wave files appends files to a\n" +
+  "and the HEAD and branch of the checkout it runs in as the wave start, and arms\n" +
+  "each slice, so its rounds are counted per slice. A member is\n" +
+  "<slice>=<low|high>@<main|worktree>[:<file>,...], and a member written without @\n" +
+  "is a main member, which names its planned files. It is refused when two main\n" +
+  "members plan the same file outside the --generated pathspecs, or a main member\n" +
+  "plans a lockfile or the package.json of the repository root or of a declared\n" +
+  "workspace; the wave records those pathspecs as its generated outputs. The wave\n" +
+  "belongs to --change, or to the state's auto_change, and --narrowed\n" +
+  "<conflict-twice|gate-red-twice|chain> records why the wave is narrower than the\n" +
+  "graph. Started again for the same change and wave, it keeps the stored record,\n" +
+  "its start and its verdicts, and only moves a member from main to a worktree or\n" +
+  "adds planned files. wave files appends files to a\n" +
   "main member's planned files, refused when one collides with another main\n" +
-  "member's planned files or is a package.json or a lockfile. launch-token\n" +
-  "registers the slices one verifier launch covers and is refused for an id outside\n" +
-  "the wave, a batch of more than 3 slices or a batch holding a high-risk slice.\n" +
+  "member's planned files or is a lockfile or the package.json of the root or of\n" +
+  "a workspace. launch-token registers the slices one verifier launch covers and is\n" +
+  "refused for an id outside the wave, a batch of more than 3 slices or a batch\n" +
+  "holding a high-risk slice.\n" +
   "gate records the verdict of a started wave's scripted integration gate with the\n" +
   "check that failed, or none when it passed, and logs a failing one as an\n" +
   "integration red.\n" +

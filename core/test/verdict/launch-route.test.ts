@@ -206,7 +206,7 @@ describe("oso-state report attributes launches by route and lists the unread one
         [STATE_FILE]: "mode=plan\nactive_slice=wave-1\nverify_green=false\nauto_change=alpha\n",
         [LAUNCHES_LOG]: `${JSON.stringify(olderLaunch)}\n`,
       });
-      const started = oso(sandbox, "wave", "start", "wave-1", "s1=low");
+      const started = oso(sandbox, "wave", "start", "wave-1", "s1=low@worktree");
       assert.equal(started.exit, 0, started.stderr);
       assert.equal(oso(sandbox, "applier-launch", "s1", "haiku", "low", "low", "fresh", "agent-1").exit, 0);
 
@@ -226,7 +226,7 @@ describe("oso-state report attributes launches by route and lists the unread one
         [STATE_FILE]: "mode=plan\nactive_slice=wave-1\nverify_green=false\nauto_change=alpha\n",
         [LAUNCHES_LOG]: `${JSON.stringify(legacyLaunch)}\n`,
       });
-      const started = oso(sandbox, "wave", "start", "wave-1", "s5=low");
+      const started = oso(sandbox, "wave", "start", "wave-1", "s5=low@worktree");
       assert.equal(started.exit, 0, started.stderr);
       assert.equal(oso(sandbox, "applier-launch", "s5", "haiku", "low", "low", "fresh", "agent-9").exit, 0);
       assert.equal(oso(sandbox, "applier-done", "s5", "agent-9", "done").exit, 0);

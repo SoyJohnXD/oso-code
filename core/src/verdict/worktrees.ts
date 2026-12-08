@@ -4,7 +4,7 @@ export type ListedWorktree = Readonly<{ path: string; branch: string | undefined
 
 export type WorktreeListing = Readonly<{ worktrees: readonly ListedWorktree[] }> | Readonly<{ failure: string }>;
 
-export type MainCheckoutState = Readonly<{ start: string | null; branch: string | null }>;
+export type MainCheckoutState = Readonly<{ start: string | null; branch: string | null; checkout: string | null }>;
 
 export function worktreeListingIn(cwd: string, repositoryOptions: readonly string[] = []): WorktreeListing {
   const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
@@ -12,14 +12,31 @@ export function worktreeListingIn(cwd: string, repositoryOptions: readonly strin
   return { worktrees: listedWorktreesOf(listing.stdout) };
 }
 
-export function mainCheckoutStateOf(cwd: string): MainCheckoutState {
-  const listing = worktreeListingIn(cwd);
-  const main = "failure" in listing ? undefined : listing.worktrees[0];
-  if (main === undefined) return { start: null, branch: null };
+export function checkoutRootOf(cwd: string): string | null {
+  return gitOutputIn(cwd, ["rev-parse", "--show-toplevel"]);
+}
+
+export function checkoutStateOf(cwd: string): MainCheckoutState {
+  const toplevel = checkoutRootOf(cwd);
+  if (toplevel === null) return { start: null, branch: null, checkout: null };
   return {
-    start: gitOutputIn(main.path, ["rev-parse", "HEAD"]),
-    branch: gitOutputIn(main.path, ["symbolic-ref", "--short", "-q", "HEAD"]),
+    checkout: toplevel,
+    start: gitOutputIn(toplevel, ["rev-parse", "HEAD"]),
+    branch: gitOutputIn(toplevel, ["symbolic-ref", "--short", "-q", "HEAD"]),
   };
+}
+
+const LOCAL_BRANCH_PREFIX = "refs/heads/";
+
+export type RecordedRun = Readonly<{ checkout?: string | null; branch: string | null }>;
+
+export function runCheckoutOf(worktrees: readonly ListedWorktree[], run: RecordedRun | undefined): ListedWorktree | undefined {
+  if (run?.checkout !== undefined && run.checkout !== null) {
+    const recorded = run.checkout;
+    return worktrees.find((worktree) => worktree.path === recorded);
+  }
+  const onBranch = run === undefined || run.branch === null ? undefined : worktrees.find((worktree) => worktree.branch === `${LOCAL_BRANCH_PREFIX}${run.branch}`);
+  return onBranch ?? worktrees[0];
 }
 
 function listedWorktreesOf(porcelain: string): ListedWorktree[] {
