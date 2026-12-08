@@ -10,6 +10,10 @@ export const MEMBER_PLACES = ["main", "worktree"] as const;
 
 export type MemberPlace = (typeof MEMBER_PLACES)[number];
 
+export const NARROWING_CAUSES = ["conflict-twice", "gate-red-twice", "chain"] as const;
+
+export type NarrowingCause = (typeof NARROWING_CAUSES)[number];
+
 export type WaveSlice = Readonly<{ slice: string; risk: SliceRisk; place: MemberPlace; files: readonly string[] }>;
 
 const CONCURRENCY_CAPS = [1, 2, 3, 4] as const;
@@ -52,7 +56,19 @@ export type WaveRecord = Readonly<{
   change: string | null;
   start: string | null;
   branch: string | null;
+  checkout: string | null;
   knobs: ProfileKnobs | null;
+  narrowed: NarrowingCause | null;
+  time: string;
+}>;
+
+export type MemberPlacement = Readonly<{
+  kind: "place";
+  wave: string;
+  change: string | null | undefined;
+  slice: string;
+  place: MemberPlace;
+  session: string;
   time: string;
 }>;
 
@@ -68,6 +84,7 @@ export type LaunchToken = Readonly<{
 export type PlannedFilesWidening = Readonly<{
   kind: "files";
   wave: string;
+  change: string | null | undefined;
   slice: string;
   files: readonly string[];
   session: string;
@@ -86,14 +103,18 @@ export function wavesFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 
-type WaveStart = Omit<WaveRecord, "kind" | "time" | "generated" | "knobs"> & Partial<Pick<WaveRecord, "generated" | "knobs">>;
+type WaveStart = Omit<WaveRecord, "kind" | "time" | "generated" | "knobs" | "narrowed"> & Partial<Pick<WaveRecord, "generated" | "knobs" | "narrowed">>;
 
 export function appendWave(wavesFile: string, wave: WaveStart): boolean {
-  return appendJsonLine<WaveRecord>(wavesFile, wave.session, () => ({ kind: "wave", generated: [], knobs: null, ...wave, time: isoTimestamp() }));
+  return appendJsonLine<WaveRecord>(wavesFile, wave.session, () => ({ kind: "wave", generated: [], knobs: null, narrowed: null, ...wave, time: isoTimestamp() }));
 }
 
 export function appendPlannedFilesWidening(wavesFile: string, widening: Omit<PlannedFilesWidening, "kind" | "time">): boolean {
   return appendJsonLine<PlannedFilesWidening>(wavesFile, widening.session, () => ({ kind: "files", ...widening, time: isoTimestamp() }));
+}
+
+export function appendMemberPlacement(wavesFile: string, placement: Omit<MemberPlacement, "kind" | "time">): boolean {
+  return appendJsonLine<MemberPlacement>(wavesFile, placement.session, () => ({ kind: "place", ...placement, time: isoTimestamp() }));
 }
 
 export function appendLaunchToken(wavesFile: string, token: Omit<LaunchToken, "kind" | "time">): boolean {
@@ -116,10 +137,33 @@ function wavesWidenedIn(entries: readonly Record<string, unknown>[]): readonly W
     const wave = waveOf(entry);
     if (wave !== undefined) return [...waves, wave];
     const widening = wideningOf(entry);
-    if (widening === undefined) return waves;
-    const widened = waves.filter((record) => record.wave === widening.wave).at(-1);
-    return waves.map((record) => (record === widened ? widenedWave(record, widening.slice, widening.files) : record));
+    if (widening !== undefined) return amendedNewest(waves, widening, (record) => widenedWave(record, widening.slice, widening.files));
+    const placement = placementOf(entry);
+    if (placement === undefined) return waves;
+    return amendedNewest(waves, placement, (record) => placedWave(record, placement.slice, placement.place));
   }, []);
+}
+
+function amendedNewest(
+  waves: readonly WaveRecord[],
+  { wave, change }: Readonly<{ wave: string; change: string | null | undefined }>,
+  amend: (record: WaveRecord) => WaveRecord,
+): readonly WaveRecord[] {
+  const newest = waves.filter((record) => record.wave === wave && (change === undefined || record.change === change)).at(-1);
+  return waves.map((record) => (record === newest ? amend(record) : record));
+}
+
+function placedWave(wave: WaveRecord, slice: string, place: MemberPlace): WaveRecord {
+  return { ...wave, slices: wave.slices.map((member) => (member.slice === slice ? { ...member, place } : member)) };
+}
+
+function placementOf(fields: Record<string, unknown>): MemberPlacement | undefined {
+  const { kind, wave, change, slice, place, session, time } = fields;
+  const knownPlace = MEMBER_PLACES.find((value) => value === place);
+  if (kind !== "place" || typeof wave !== "string" || typeof slice !== "string" || knownPlace === undefined) return undefined;
+  if (typeof session !== "string" || typeof time !== "string") return undefined;
+  if (change !== undefined && change !== null && typeof change !== "string") return undefined;
+  return { kind, wave, change, slice, place: knownPlace, session, time };
 }
 
 function widenedWave(wave: WaveRecord, slice: string, files: readonly string[]): WaveRecord {
@@ -130,11 +174,56 @@ function withPlannedFiles(member: WaveSlice, files: readonly string[]): WaveSlic
   return { ...member, files: [...new Set([...member.files, ...files])] };
 }
 
-export function plannedFilesWideningRefusal(wave: WaveRecord, slice: string, files: readonly string[]): string | undefined {
+export function plannedFilesWideningRefusal(wave: WaveRecord, slice: string, files: readonly string[], workspaces: readonly string[]): string | undefined {
   const member = wave.slices.find((candidate) => candidate.slice === slice);
   if (member === undefined) return `slice ${slice} is not in ${wave.wave}`;
   if (member.place !== "main") return `slice ${slice} is placed in a worktree, and only a main member's planned files are widened`;
-  return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated);
+  return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated, workspaces);
+}
+
+export function waveStartedFor(log: WaveLog, wave: string, change: string | null): WaveRecord | undefined {
+  return log.waves.filter((record) => record.wave === wave && record.change === change).at(-1);
+}
+
+export type WaveRestart = Readonly<{ members: readonly WaveSlice[]; generated: readonly string[]; narrowed: NarrowingCause | null }>;
+
+export function waveRestartRefusal(stored: WaveRecord, requested: WaveRestart, workspaces: readonly string[]): string | undefined {
+  const refusal = restartMembersRefusal(stored, requested.members);
+  if (refusal !== undefined) return refusal;
+  const unrecorded = requested.generated.find((pathspec) => !stored.generated.includes(pathspec));
+  if (unrecorded !== undefined) return `${stored.wave} is already started and its generated outputs do not include ${unrecorded}; a re-run changes only member placement and planned files`;
+  if (requested.narrowed !== null && requested.narrowed !== stored.narrowed) {
+    return `${stored.wave} is already started${stored.narrowed === null ? " with no narrowing cause" : ` narrowed as ${stored.narrowed}`}; the stored record wins`;
+  }
+  return placementRefusal(restartedMembersOf(stored, requested.members), stored.generated, workspaces);
+}
+
+function restartMembersRefusal(stored: WaveRecord, requested: readonly WaveSlice[]): string | undefined {
+  const unlisted = stored.slices.find((member) => !requested.some((candidate) => candidate.slice === member.slice));
+  if (unlisted !== undefined) return `${stored.wave} is already started with slice ${unlisted.slice}; a re-run lists the same slices`;
+  const added = requested.find((candidate) => !stored.slices.some((member) => member.slice === candidate.slice));
+  if (added !== undefined) return `${stored.wave} is already started without slice ${added.slice}; a re-run lists the same slices`;
+  for (const candidate of requested) {
+    const member = stored.slices.find((recorded) => recorded.slice === candidate.slice)!;
+    const refusal = restartedMemberRefusal(stored.wave, member, candidate);
+    if (refusal !== undefined) return refusal;
+  }
+  return undefined;
+}
+
+function restartedMemberRefusal(wave: string, member: WaveSlice, candidate: WaveSlice): string | undefined {
+  if (candidate.risk !== member.risk) return `slice ${member.slice} is recorded ${member.risk} risk in ${wave}, and a re-run keeps it`;
+  if (member.place === "worktree" && candidate.place === "main") return `slice ${member.slice} is placed in a worktree in ${wave}, and a re-run moves a member only from main to a worktree`;
+  if (candidate.place === "worktree") return undefined;
+  const dropped = member.files.find((file) => !candidate.files.includes(file));
+  return dropped === undefined ? undefined : `slice ${member.slice} plans ${dropped} in ${wave}, and a re-run only adds planned files`;
+}
+
+export function restartedMembersOf(stored: WaveRecord, requested: readonly WaveSlice[]): readonly WaveSlice[] {
+  return stored.slices.map((member) => {
+    const candidate = requested.find((other) => other.slice === member.slice)!;
+    return candidate.place === "worktree" ? { ...member, place: candidate.place } : withPlannedFiles(member, candidate.files);
+  });
 }
 
 export function newestWaveNamed(log: WaveLog, wave: string): WaveRecord | undefined {
@@ -151,7 +240,7 @@ export function newestWave(log: WaveLog): WaveRecord | undefined {
   return log.waves.at(-1);
 }
 
-const WORKTREE_ONLY_FILES: readonly string[] = [
+const INSTALL_LOCKFILES: readonly string[] = [
   "package.json",
   "package-lock.json",
   "npm-shrinkwrap.json",
@@ -161,10 +250,32 @@ const WORKTREE_ONLY_FILES: readonly string[] = [
   "bun.lockb",
 ];
 
-export function placementRefusal(members: readonly WaveSlice[], generated: readonly string[]): string | undefined {
+const MANIFEST = "package.json";
+
+export function workspacesDeclaredIn(repositoryRoot: string): readonly string[] {
+  const manifest = jsonObjectOf(readFileIfPresent(path.join(repositoryRoot, MANIFEST)) ?? "");
+  const declared = manifest?.["workspaces"];
+  const patterns = Array.isArray(declared) ? declared : (declared as { packages?: unknown } | undefined)?.packages;
+  return isTextList(patterns) ? patterns.map((pattern) => path.posix.normalize(pattern).replace(/\/+$/, "")) : [];
+}
+
+function isInstallManifest(file: string, workspaces: readonly string[]): boolean {
+  const base = path.posix.basename(file);
+  if (base !== MANIFEST && !INSTALL_LOCKFILES.includes(base)) return false;
+  const directory = path.posix.dirname(path.posix.normalize(file));
+  return directory === "." || workspaces.some((workspace) => wildcardPatternOf(workspace).test(directory));
+}
+
+export function mainMemberFilesRefusal(members: readonly WaveSlice[]): string | undefined {
+  const bare = members.find((member) => member.place === "main" && member.files.length === 0);
+  if (bare === undefined) return undefined;
+  return `slice ${bare.slice} is placed main and plans no files; a main member names its planned files as ${bare.slice}=${bare.risk}@main:<file>,..., or goes to a worktree as ${bare.slice}=${bare.risk}@worktree`;
+}
+
+export function placementRefusal(members: readonly WaveSlice[], generated: readonly string[], workspaces: readonly string[]): string | undefined {
   const mainMembers = members.filter((member) => member.place === "main");
   for (const { slice, files } of mainMembers) {
-    const manifest = files.find((file) => WORKTREE_ONLY_FILES.includes(path.posix.basename(file)));
+    const manifest = files.find((file) => isInstallManifest(file, workspaces));
     if (manifest !== undefined) return `slice ${slice} is placed main and plans ${manifest}, which only a worktree member may touch`;
   }
   const sources = mainMembers.map(({ slice, files }) => ({ slice, files: files.filter((file) => !isGeneratedOutput(file, generated)) }));
@@ -204,14 +315,16 @@ export function launchTokenRefusal(log: WaveLog, wave: WaveRecord, token: string
 }
 
 function waveOf(fields: Record<string, unknown>): WaveRecord | undefined {
-  const { kind, wave, slices, generated = [], session, change, start, branch, knobs = null, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, checkout, knobs = null, narrowed = null, time } = fields;
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return undefined;
   if (change !== null && typeof change !== "string") return undefined;
-  if (!isNullableText(start) || !isNullableText(branch)) return undefined;
+  if (!isNullableText(start) || !isNullableText(branch) || !isNullableText(checkout)) return undefined;
   if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return undefined;
+  const knownCause = NARROWING_CAUSES.find((cause) => cause === narrowed) ?? null;
+  if (narrowed !== null && knownCause === null) return undefined;
   const members = slices.flatMap((member: unknown) => recordedWaveSliceOf(member) ?? []);
   return members.length === slices.length
-    ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, knobs, time }
+    ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, checkout: checkout ?? null, knobs, narrowed: knownCause, time }
     : undefined;
 }
 
@@ -227,10 +340,11 @@ function isTextList(value: unknown): value is string[] {
 }
 
 function wideningOf(fields: Record<string, unknown>): PlannedFilesWidening | undefined {
-  const { kind, wave, slice, files, session, time } = fields;
+  const { kind, wave, change, slice, files, session, time } = fields;
   if (kind !== "files" || typeof wave !== "string" || typeof slice !== "string") return undefined;
+  if (change !== undefined && change !== null && typeof change !== "string") return undefined;
   if (typeof session !== "string" || typeof time !== "string" || !isTextList(files)) return undefined;
-  return { kind, wave, slice, files, session, time };
+  return { kind, wave, change, slice, files, session, time };
 }
 
 function isNullableText(value: unknown): value is string | null | undefined {

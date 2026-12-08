@@ -3,7 +3,7 @@ import path from "node:path";
 import type { GateOutcome, HookEnvelope } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
 import { isErrnoException } from "../state/store.ts";
-import { worktreeListingIn } from "../verdict/worktrees.ts";
+import { runCheckoutOf, worktreeListingIn } from "../verdict/worktrees.ts";
 import {
   denied,
   foreignOwner,
@@ -49,7 +49,7 @@ function waveCheckoutRefusal(stateFile: string, stateContent: string, envelope: 
   const edited = canonicalLocation(path.resolve(envelope.cwd, envelope.filePath));
   const listing = worktreeListingIn(envelope.cwd);
   if ("failure" in listing) return `oso-code: ${armed.name} is armed, but the repository's trees could not be listed (${listing.failure}), so the edit is refused.`;
-  const main = listing.worktrees[0];
+  const main = runCheckoutOf(listing.worktrees, armed.record);
   const owner = listing.worktrees.filter((worktree) => isWithin(canonicalLocation(worktree.path), edited)).sort((first, second) => second.path.length - first.path.length)[0];
   if (owner === undefined || owner === main) return undefined;
   const record = armed.record;

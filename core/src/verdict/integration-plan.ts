@@ -1,6 +1,6 @@
 import { type ChangedPath, changedPathsIn, gitIn, gitReadIn } from "./git.ts";
 import { isGeneratedOutput, memberBranchLabel, type WaveRecord, type WaveSlice } from "./wave.ts";
-import { type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
+import { type ListedWorktree, type RecordedRun, runCheckoutOf, worktreeListingIn } from "./worktrees.ts";
 
 type IntegrationTarget = Readonly<{ cwd: string; change: string; wave: string; regeneration: Readonly<{ generated: readonly string[] }> | null }>;
 
@@ -23,6 +23,7 @@ type Refusal = Readonly<{ refusal: string }>;
 type RecordedStart = Readonly<{
   start: string;
   branch: string;
+  run: RecordedRun;
   members: readonly WaveMember[];
   mainMembers: readonly WaveSlice[];
   generated: readonly string[];
@@ -68,7 +69,7 @@ function recordedStartOf({ change, wave, regeneration }: IntegrationTarget, reco
   if (mismatch !== undefined) return mismatch;
   const members = record.slices.filter(({ place }) => place === "worktree").map(({ slice }) => ({ slice, branch: memberBranchLabel(change, slice) }));
   const mainMembers = record.slices.filter(({ place }) => place === "main");
-  return { start: record.start, branch: record.branch, members, mainMembers, generated: record.generated };
+  return { start: record.start, branch: record.branch, run: record, members, mainMembers, generated: record.generated };
 }
 
 function generatedMismatchRefusalOf({ wave, generated }: WaveRecord, regeneration: IntegrationTarget["regeneration"]): Refusal | undefined {
@@ -79,10 +80,10 @@ function generatedMismatchRefusalOf({ wave, generated }: WaveRecord, regeneratio
   return { refusal: `--generated ${[...given].join(" ")} differs from the generated outputs ${wave} records: ${[...recorded].join(" ") || "none"}` };
 }
 
-function mainCheckoutOf(cwd: string, { start, branch }: RecordedStart): MainCheckout | Refusal {
+function mainCheckoutOf(cwd: string, { start, branch, run }: RecordedStart): MainCheckout | Refusal {
   const listing = worktreeListingIn(cwd);
   if ("failure" in listing) return { refusal: listing.failure };
-  const main = listing.worktrees[0]?.path;
+  const main = runCheckoutOf(listing.worktrees, run)?.path;
   if (main === undefined) return { refusal: `git lists no worktree in ${cwd}` };
   const toplevel = gitReadIn(cwd, ["rev-parse", "--show-toplevel"]);
   if (toplevel.kind === "failed") return gitFailureRefusal("rev-parse --show-toplevel", cwd, toplevel.message);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
 import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
@@ -95,5 +96,32 @@ describe("the PreToolUse layer admits a merge-resolution commit in the main chec
 
   test("no merge in progress is the red verify it always was", () => {
     assert.equal(preToolUseVerdict({ state: INTEGRATION_STATE, commandLine: () => "git commit -m x" }), "deny");
+  });
+});
+
+describe("with the run in a linked checkout, a main member's green window binds to that checkout", () => {
+  function commitFromRunCheckout(from: "run" | "first"): string {
+    return withStateSandbox("workspace", (sandbox) => {
+      const runCheckout = path.join(sandbox.root, "run");
+      const repository = seedWaveRepository(sandbox, { members: [{ slice: "s1", place: "main", files: ["base.txt"] }], recordedBranch: "oso-run/alpha" });
+      git(repository.main, "worktree", "add", "-q", "-b", "oso-run/alpha", runCheckout);
+      repository.setState(windowStateOf("s1"));
+      const payload = JSON.stringify({
+        session_id: WAVE_SESSION,
+        cwd: from === "run" ? runCheckout : repository.main,
+        hook_event_name: "PreToolUse",
+        tool_name: "Bash",
+        tool_input: { command: "git commit -m x" },
+      });
+      return withHookEnvironment({ HOME: sandbox.home }, () => runGate(["pretooluse"], spawnedEnvelope(payload, process.env))).verdict.kind;
+    });
+  }
+
+  test("a commit from the run checkout goes through", () => {
+    assert.notEqual(commitFromRunCheckout("run"), "deny");
+  });
+
+  test("a commit from the first listed worktree is refused", () => {
+    assert.equal(commitFromRunCheckout("first"), "deny");
   });
 });

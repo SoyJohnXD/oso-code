@@ -9,7 +9,7 @@ import {
   verifierRecordsSinceArm,
 } from "./record.ts";
 import type { MemberPlace } from "./wave.ts";
-import { type ListedWorktree, worktreeListingIn } from "./worktrees.ts";
+import { type ListedWorktree, type RecordedRun, runCheckoutOf, worktreeListingIn } from "./worktrees.ts";
 
 export type RecheckRequest = Readonly<{
   cwd: string;
@@ -18,6 +18,7 @@ export type RecheckRequest = Readonly<{
   change: string | null;
   slice: string;
   place: MemberPlace;
+  run: RecordedRun | undefined;
 }>;
 
 export type RecheckOutcome =
@@ -59,11 +60,11 @@ function recheckPlanOf(slice: string, newest: VerdictRecord | undefined): Rechec
   return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
 }
 
-function checkoutOf({ cwd, slice, place }: RecheckRequest): string | Refusal {
+function checkoutOf({ cwd, slice, place, run }: RecheckRequest): string | Refusal {
   const listing = worktreeListingIn(cwd);
   if ("failure" in listing) return { refusal: listing.failure };
   const { worktrees } = listing;
-  if (place === "main") return worktrees[0]?.path ?? { refusal: `git lists no worktree in ${cwd}` };
+  if (place === "main") return runCheckoutOf(worktrees, run)?.path ?? { refusal: `git lists no worktree in ${cwd}` };
   const holding = worktrees.filter((worktree) => holdsTheSliceBranch(worktree, slice));
   if (holding.length === 1) return holding[0]!.path;
   return { refusal: `${holding.length} worktrees of this repository hold a branch oso/<change>/${slice}, and exactly one must` };

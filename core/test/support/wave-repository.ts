@@ -15,6 +15,8 @@ export type WaveSeed = Readonly<{
   generated?: readonly string[];
   passed?: readonly string[];
   committed?: Readonly<Record<string, string>>;
+  recordedBranch?: string | null;
+  recordedCheckout?: string;
 }>;
 
 export type WaveRepository = Readonly<{
@@ -58,7 +60,8 @@ export function seedWaveRepository(sandbox: StateSandbox, seed: WaveSeed): WaveR
     session: WAVE_SESSION,
     change: WAVE_CHANGE,
     start: git(main, "rev-parse", "HEAD"),
-    branch: git(main, "symbolic-ref", "--short", "HEAD"),
+    branch: seed.recordedBranch === undefined ? git(main, "symbolic-ref", "--short", "HEAD") : seed.recordedBranch,
+    checkout: seed.recordedCheckout,
     time: "2026-12-01T10:00:00Z",
   };
   const verdicts = [
