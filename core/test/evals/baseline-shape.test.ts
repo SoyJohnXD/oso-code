@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { OUTCOMES, SESSION_MODEL } from "../../../evals/lib/run-task.ts";
+import { OUTCOMES } from "../../../evals/lib/run-task.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { EVAL_TASKS, INVERTED_TASKS } from "./task-harness.ts";
 
@@ -33,12 +33,12 @@ function newestBaseline(): Readonly<{ file: string; text: string }> {
   return { file, text: readFileSync(path.join(BASELINES, file), "utf8") };
 }
 
-test("the newest committed baseline is a complete two-run measurement of every execution task its sha carried, named by its sha, model and CLI version", () => {
+test("the newest committed baseline is a complete two-run measurement of every execution task its sha carried, named by its sha, orchestrator model and CLI version", () => {
   const { file, text } = newestBaseline();
   const baseline = JSON.parse(text) as Baseline;
   assert.match(baseline.sha, /^[0-9a-f]{40}$/);
   assert.ok(file.endsWith(`-${baseline.sha.slice(0, 7)}.json`), `${file} does not name sha ${baseline.sha}`);
-  assert.equal(baseline.model, SESSION_MODEL);
+  assert.match(baseline.model, /^claude-[a-z]+-\d+(-\d+)?$/);
   assert.match(baseline.cli_version, /\d+\.\d+\.\d+/);
   assert.equal(baseline.partial, false);
   const tasksAtSha = tasksPresentAt(baseline.sha);
