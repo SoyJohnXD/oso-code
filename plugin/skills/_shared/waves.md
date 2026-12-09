@@ -25,7 +25,7 @@ Every slice runs inside a WAVE (§4), a set of slices with no edge between any t
 - A high-risk slice — high at §4, or because its diff touches a risk surface (auth, payments, data model, migrations, rollback or infra, deploy, a many-consumer contract) — keeps a fresh solo verifier on the strong tier. Its own verifier pass is the only pass its green window accepts.
 - Every wave closes through the integration gate below: a `gate <wave> pass` record and a fresh integration verifier. That verifier reads every member's diff and may promote a low-risk slice to high, which then takes the high-risk route.
 
-Until the wave-gate eval passes, keep a verifier on every slice: `oso profile set <profile> --verify-depth slice` restores that for the whole profile, and is the rollback at any time. Under it every slice gets its OWN verdict from the route below, never called independent when it was batched.
+`oso profile set <profile> --verify-depth slice` keeps a verifier on every slice for the whole profile, and is the rollback at any time. Under it every slice gets its OWN verdict from the route below, never called independent when it was batched.
 
 Verifiers run beside appliers still at work. A shared member's verifier starts once every shared member has reported, and judges that member's planned files against WAVE START on the combined main checkout; a worktree member's verifier judges its worktree. A slice whose report names a high-risk surface goes to a solo verifier; where low-risk slices have verifiers, they group into VERIFICATION BATCHES of at most 3.
 

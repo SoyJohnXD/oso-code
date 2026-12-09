@@ -31,6 +31,7 @@ const PLAN_OPENCODE_BINDINGS = ["core/src/prose/skills/plan/references/opencode.
 const RUBRIC = "plugin/skills/_shared/rubric.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
+const FRONT_SURFACE = "plugin/skills/_shared/front-surface.md";
 const TRIAGE_SKILL = "plugin/skills/triage/SKILL.md";
 const TRIAGE_FLOWS = [TRIAGE_SKILL, "opencode/skills/oso-triage/SKILL.md"];
 const VERIFIER_CONTRACTS = [VERIFIER_BODY, "plugin/agents/oso-verifier.md", "opencode/agents/oso-verifier.md"];
@@ -251,6 +252,11 @@ const ROWS: readonly Row[] = [
       { files: [RUBRIC], tokens: ["verified builder-inserted annotation in a registered generated output", "no exemption"] },
       { files: [APPLIER_BODY], tokens: ["registered generated-output candidates", "regeneration evidence"] },
       { files: [VERIFIER_BODY], tokens: ["registered generated-output hits separately as candidates"] },
+      {
+        files: [VERIFIER_BODY],
+        tokens: ["judged here for every member", "one `failing-check quality` line per slice", "- failing-check quality <slice>:"],
+      },
+      { files: [APPLIER_BODY], tokens: ["in your own worktree, an unplanned file needs no widening"] },
     ],
   },
   {
@@ -376,7 +382,6 @@ const ROWS: readonly Row[] = [
           "It has no per-slice verifier",
           "keeps a fresh solo verifier on the strong tier",
           "may promote a low-risk slice to high",
-          "Until the wave-gate eval passes, keep a verifier on every slice",
           "`oso profile set <profile> --verify-depth slice`",
           "`verify_depth: slice`",
         ],
@@ -542,13 +547,19 @@ describe("the verifier and triage prose name no execution mode", () => {
 });
 
 describe("no wave prose keeps the removed verification defaults", () => {
-  const OWNED = [WAVES, REPORTING, FIX_ROUNDS, ROADMAP_SKILL, ...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", APPLIER_BODY, VERIFIER_BODY];
+  const OWNED = [WAVES, REPORTING, FIX_ROUNDS, ROADMAP_SKILL, ...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", APPLIER_BODY, VERIFIER_BODY, FRONT_SURFACE, ...DEBUG_FLOWS];
   const REMOVED = [
     /never below its applier's/,
     /Every slice gets its OWN verifier verdict/,
     /an integration gate runs only when the wave held a high-risk slice/,
     /narrow every remaining wave to width 1/,
     /narrow the remaining waves to width 1/,
+    /Until the wave-gate eval passes/,
+    /settled at that slice's own gate/,
+    /since an independent verifier runs after you/,
+    /The full bar waits for the verifier,/,
+    /so its own verifier checks it/,
+    /over the threshold/,
   ];
 
   for (const file of OWNED) {

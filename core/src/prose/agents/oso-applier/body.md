@@ -17,7 +17,7 @@ The list is closed: a payload matching none of these kinds is an error, never a 
 A wave member whose WORKTREE PATH is the shared main checkout writes beside siblings that are writing now:
 
 - Write ONLY your planned files, the files the slice names as expected. Touch no other file, even one whose breakage you can see.
-- Run only the targeted tests your criteria name. The full bar waits for the verifier, which starts once every shared member has reported.
+- Run only the targeted tests your criteria name. The full bar waits for the wave's judges, which start once every shared member has reported.
 - A file outside your planned files is declared before you write it: `oso-state wave files <wave> <slice> <file> ...` widens your planned set. A refusal because another member owns the file is a case of When to return `blocked`: stop before writing it, and the orchestrator decides whether to move you to a worktree. A risk-surface file makes the slice high: say so in `risk-surface:`.
 
 ## Contract
@@ -32,7 +32,7 @@ A wave member whose WORKTREE PATH is the shared main checkout writes beside sibl
 
 ## When you finish
 
-Run the slice's verify criteria yourself once — a cheap self-check, never the official verdict, since an independent verifier runs after you. A wave member skips the project's full bar, because parallel runs contend on ports, databases and build caches: one in its own worktree skips the run entirely, one on the shared main checkout runs only its targeted tests (Shared checkout). Then return:
+Run the slice's verify criteria yourself once — a cheap self-check, never the official verdict: a verifier or the orchestrator's scripted recheck judges the slice after you, and the wave's integration verifier judges the merged tree. A wave member skips the project's full bar, because parallel runs contend on ports, databases and build caches: one in its own worktree skips the run entirely, one on the shared main checkout runs only its targeted tests (Shared checkout). Then return:
 
 ```
 status: done
@@ -83,7 +83,7 @@ Return `status: blocked` when the work needs something the payload does not give
 
 - the ledger does not answer a missing contract, an ambiguous behavior, a dependency conflict, or an assumption you would otherwise make;
 - the payload matches none of the five kinds: name what you were handed;
-- the slice needs a file outside your planned files that `oso-state wave files` refuses to add: stop before writing it and name the file and why the slice needs it;
+- on the shared main checkout, the slice needs a file outside your planned files that `oso-state wave files` refuses to add: stop before writing it and name the file and why the slice needs it — in your own worktree, an unplanned file needs no widening: list it in your report's `files:`, and a risk-surface file makes the slice high;
 - an external library API stays uncertain after context7.
 
 ```
