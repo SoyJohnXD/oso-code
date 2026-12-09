@@ -50,6 +50,9 @@ function stateFileFor(cwd) {
 function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
 }
+function wavesFileFor(stateFile) {
+  return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
+}
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
 }
@@ -87,6 +90,9 @@ function readFileIfPresent(file, whenUnreadable = "throw") {
   const read = readStateFile(file);
   if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
   return read.kind === "ok" ? read.content : void 0;
+}
+function readJsonLines(file, whenUnreadable = "throw") {
+  return (readFileIfPresent(file, whenUnreadable) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => jsonObjectOf(line) ?? []);
 }
 function jsonObjectOf(text) {
   try {
@@ -360,7 +366,7 @@ function unusableStateMessage(stateFile, session) {
 var HOOKS_MANIFEST_FINGERPRINT = `/${GATE_BUNDLE}`;
 
 // core/src/gates/wave-commit.ts
-import path4 from "node:path";
+import path3 from "node:path";
 
 // core/src/verdict/git.ts
 import { spawnSync } from "node:child_process";
@@ -525,7 +531,6 @@ function isTextOrNull(value) {
 }
 
 // core/src/verdict/wave.ts
-import path3 from "node:path";
 var SLICE_RISKS = ["low", "high"];
 var MEMBER_PLACES = ["main", "worktree"];
 var NARROWING_CAUSES = ["conflict-twice", "gate-red-twice", "chain"];
@@ -544,14 +549,8 @@ var GATE_VERDICTS = ["pass", "fail"];
 function verifyDepthOf(wave) {
   return (wave.knobs ?? DEFAULT_KNOBS).verify_depth;
 }
-function wavesFileFor(stateFile) {
-  return path3.join(runsDirectoryOf(stateFile), "waves.jsonl");
-}
 function readWaveLog(wavesFile) {
-  const entries = (readFileIfPresent(wavesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const entry = jsonObjectOf(line);
-    return entry === void 0 ? [] : [entry];
-  });
+  const entries = readJsonLines(wavesFile);
   return {
     waves: wavesWidenedIn(entries),
     tokens: entries.flatMap((entry) => tokenOf(entry) ?? []),
@@ -875,7 +874,7 @@ function gitPathsIn(place, argv) {
   return { paths: run2.stdout.split("\0").filter((file) => file !== "") };
 }
 function isSameTree(first, second) {
-  return path4.resolve(first) === path4.resolve(second);
+  return path3.resolve(first) === path3.resolve(second);
 }
 
 // core/src/gates/commit.ts

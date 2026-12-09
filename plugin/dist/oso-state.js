@@ -90,12 +90,11 @@ function slugOrUndefined(candidate) {
   return typeof candidate === "string" && CHANGE_SLUG_PATTERN.test(candidate) ? candidate : void 0;
 }
 function newestWaveChange(stateFile) {
-  const lines = (readFileIfPresent(path.join(runsDirectoryOf(stateFile), "waves.jsonl"), "skip") ?? "").split("\n");
-  for (const line of lines.reverse()) {
-    const record = jsonObjectOf(line);
-    if (record?.["kind"] === "wave") return slugOrUndefined(record["change"]);
-  }
-  return void 0;
+  const newest = readJsonLines(wavesFileFor(stateFile), "skip").filter((record) => record["kind"] === "wave").at(-1);
+  return slugOrUndefined(newest?.["change"]);
+}
+function wavesFileFor(stateFile) {
+  return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 var LIVE_AUTO_VALUES = ["running", "parked"];
 function isLiveAuto(content) {
@@ -109,9 +108,9 @@ function liveAutoMarkerOf(stateFile) {
 }
 function syncLiveAutoMarker(stateFile, content) {
   if (isLiveAuto(content)) {
-    const change = stateValue(content, "auto_change");
+    const marker = serializeStateLines(["auto", "auto_change"].map((key) => ({ key, value: stateValue(content, key) })));
     withOwnerOnlyUmask(
-      () => writeFileAtomically(runsDirectoryOf(stateFile), liveAutoMarkerOf(stateFile), change, ".live-auto.")
+      () => writeFileAtomically(runsDirectoryOf(stateFile), liveAutoMarkerOf(stateFile), marker, ".live-auto.")
     );
   } else if (stateValue(content, "auto") === "done") {
     clearLiveAutoMarker(stateFile);
@@ -198,6 +197,9 @@ function readFileIfPresent(file, whenUnreadable = "throw") {
   if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
   return read.kind === "ok" ? read.content : void 0;
 }
+function readJsonLines(file, whenUnreadable = "throw") {
+  return (readFileIfPresent(file, whenUnreadable) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => jsonObjectOf(line) ?? []);
+}
 function jsonObjectOf(text) {
   try {
     const parsed = JSON.parse(text);
@@ -226,7 +228,7 @@ function runClockPairs(existing, pairs, ownerSession) {
   const written = new Map(pairs.map(splitPair));
   const now = isoTimestamp();
   const clock = [];
-  const liveRun = isLiveAuto(existing) || LIVE_AUTO_VALUES.includes(written.get("auto") ?? "");
+  const liveRun = isLiveAuto(existing) || isLiveAutoValue(written.get("auto") ?? "");
   if (liveRun && stateValue(existing, "session") !== ownerSession) clock.push(`session_started=${now}`);
   if (written.get("auto") === "running" && runStartsAfresh(existing, written)) clock.push(`run_started=${now}`);
   return clock;
@@ -728,9 +730,6 @@ var BATCH_MAX_SLICES = 3;
 function isBatchSize(sliceCount) {
   return sliceCount >= 2;
 }
-function wavesFileFor(stateFile) {
-  return path3.join(runsDirectoryOf(stateFile), "waves.jsonl");
-}
 function appendWave(wavesFile, wave) {
   return appendJsonLine(wavesFile, wave.session, () => ({ kind: "wave", generated: [], knobs: null, narrowed: null, ...wave, time: isoTimestamp() }));
 }
@@ -744,10 +743,7 @@ function appendLaunchToken(wavesFile, token) {
   return appendJsonLine(wavesFile, token.session, () => ({ kind: "token", ...token, time: isoTimestamp() }));
 }
 function readWaveLog(wavesFile) {
-  const entries = (readFileIfPresent(wavesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const entry = jsonObjectOf(line);
-    return entry === void 0 ? [] : [entry];
-  });
+  const entries = readJsonLines(wavesFile);
   return {
     waves: wavesWidenedIn(entries),
     tokens: entries.flatMap((entry) => tokenOf(entry) ?? []),
@@ -792,8 +788,14 @@ function plannedFilesWideningRefusal(wave, slice, files, workspaces) {
   if (member.place !== "main") return `slice ${slice} is placed in a worktree, and only a main member's planned files are widened`;
   return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated, workspaces);
 }
-function waveStartedFor(log, wave, change) {
-  return log.waves.filter((record) => record.wave === wave && record.change === change).at(-1);
+function isOwnedBy(record, owner) {
+  return owner.change === null ? record.change === null && record.session === owner.session : record.change === owner.change;
+}
+function waveStartedFor(log, wave, owner) {
+  return log.waves.filter((record) => record.wave === wave && isOwnedBy(record, owner)).at(-1);
+}
+function newestWaveOwnedBy(log, owner) {
+  return log.waves.filter((record) => isOwnedBy(record, owner)).at(-1);
 }
 function waveRestartRefusal(stored, requested, workspaces) {
   const refusal = restartMembersRefusal(stored, requested.members);
@@ -841,7 +843,6 @@ function newestWave(log) {
   return log.waves.at(-1);
 }
 var INSTALL_LOCKFILES = [
-  "package.json",
   "package-lock.json",
   "npm-shrinkwrap.json",
   "yarn.lock",
@@ -999,11 +1000,7 @@ function appendApplierDone(launchesFile, done) {
   }));
 }
 function readLaunchLog(launchesFile) {
-  return (readFileIfPresent(launchesFile) ?? "").split("\n").filter((line) => line !== "").flatMap((line) => {
-    const fields = jsonObjectOf(line);
-    const entry = fields === void 0 ? void 0 : launchOf(fields) ?? applierDoneOf(fields);
-    return entry === void 0 ? [] : [entry];
-  });
+  return readJsonLines(launchesFile).flatMap((fields) => launchOf(fields) ?? applierDoneOf(fields) ?? []);
 }
 function launchOf(fields) {
   const { kind, slice, model, effort, risk, change, session, route, child, time } = fields;
@@ -1028,6 +1025,7 @@ function applierDoneOf(fields) {
   return { kind, slice, child, outcome: knownOutcome, change, session: typeof session === "string" ? session : null, time };
 }
 var FIX_LAUNCH_CAP = 4;
+var BUILD_LAUNCHES = 1;
 var BLOCKED_STREAK_TO_ESCALATE = 2;
 function launchesSinceArming(log, armedAt, slice) {
   return log.filter(
@@ -1043,8 +1041,8 @@ function isEscalatedSinceArming(entries, slice) {
 }
 function fixLaunchRefusal(log, entries, slice) {
   if (isEscalatedSinceArming(entries, slice)) return void 0;
-  const fixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).length;
-  if (fixLaunches <= FIX_LAUNCH_CAP) return void 0;
+  const fixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).length - BUILD_LAUNCHES;
+  if (fixLaunches < FIX_LAUNCH_CAP) return void 0;
   return `slice ${slice} already has ${FIX_LAUNCH_CAP} fix launches \u2014 a further fix launch needs the slice escalated: record oso-state mark escalated ${slice} only when the operator grants more rounds, and under AUTO park the run`;
 }
 function hasBlockedStreak(log, armedAt, slice) {
@@ -1056,7 +1054,7 @@ function hasBlockedStreak(log, armedAt, slice) {
 }
 function launchesOfWave(log, wave) {
   const members = wave.slices.map(({ slice }) => slice);
-  return log.filter((entry) => entry.kind === "launch" && members.includes(entry.slice) && entry.time >= wave.time);
+  return log.filter((entry) => entry.kind === "launch" && members.includes(entry.slice) && Date.parse(entry.time) >= Date.parse(wave.time));
 }
 
 // core/src/prose/routes.ts
@@ -3995,9 +3993,10 @@ function runWave(sessionId, remaining) {
     const change = startArguments.change ?? recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
     const wavesFile = wavesFileFor(stateFile);
     const log = readWaveLog(wavesFile);
-    const stored = waveStartedFor(log, wave, change);
+    const owner = { change, session: sessionId };
+    const stored = waveStartedFor(log, wave, owner);
     if (stored !== void 0) return restartWave(sessionId, wavesFile, stored, { ...start, ...startArguments }, workspaces);
-    const newest = newestWave(log);
+    const newest = newestWaveOwnedBy(log, owner);
     if (newest !== void 0 && !waveGatePassed(log, newest)) {
       throw new RefusedError("wave start", `${newest.wave} has no gate pass; record it with oso-state gate ${newest.wave} pass none before the next wave starts`);
     }
@@ -4279,15 +4278,19 @@ function runResume(sessionId) {
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
-    const read = readStateFile(stateFile);
-    if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
-    if (read.kind === "absent" || !isLiveAuto(read.content)) {
-      throw new RefusedError("resume", "this repository holds no live unattended run to take over");
-    }
+    liveRunContent(stateFile, "resume", "take over");
     writeStatePairs(stateFile, [], sessionId);
     logEvent({ event: "resume", session: sessionId });
     return 0;
   });
+}
+function liveRunContent(stateFile, verb, purpose) {
+  const read = readStateFile(stateFile);
+  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
+  if (read.kind === "absent" || !isLiveAuto(read.content)) {
+    throw new RefusedError(verb, `this repository holds no live unattended run to ${purpose}`);
+  }
+  return read.content;
 }
 function runClose(sessionId) {
   const stateFile = stateFileFor(process.cwd());
@@ -4391,12 +4394,7 @@ function runEnvReport(sessionId, remaining) {
   });
 }
 function parkLiveRun(stateFile, sessionId) {
-  const read = readStateFile(stateFile);
-  if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
-  if (read.kind === "absent" || !isLiveAuto(read.content)) {
-    throw new RefusedError("env-report", "this repository holds no live unattended run to park");
-  }
-  const owner = foreignOwner(read.content, sessionId);
+  const owner = foreignOwner(liveRunContent(stateFile, "env-report", "park"), sessionId);
   const pairs = ["auto=parked"];
   const content = writeStatePairs(stateFile, pairs, owner ?? sessionId);
   syncLiveAutoMarker(stateFile, content);
