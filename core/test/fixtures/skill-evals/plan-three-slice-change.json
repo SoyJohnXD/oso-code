@@ -52,13 +52,13 @@
       ]
     },
     {
-      "behavior": "Executes each slice by activating it, applying under the threshold, verifying with its own verifier verdict and committing only on pass",
+      "behavior": "Executes each slice by activating it, applying under the threshold, judging by the wave gate and committing only on pass",
       "anchors": [
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 6\\. Execution" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "oso-state set mode=plan active_slice=wave-<n> verify_green=false" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Apply\\*\\*" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "DECISION BLOCK" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Each slice gets its OWN verifier verdict" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "a high-risk slice gets a fresh solo verifier" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Only on the verifier's `pass`" },
         { "file": "plugin/skills/_shared/reporting.md", "pattern": "one non-trivial file[^.]*INLINE" }
       ]

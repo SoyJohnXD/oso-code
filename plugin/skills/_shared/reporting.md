@@ -25,7 +25,7 @@ At most 2 lines per milestone, plain text, no header of its own, never a restate
 
 ## The threshold for work the flow writes
 
-Work touching one non-trivial file, or a mechanical edit of any breadth, is written INLINE; two or more non-trivial files, or work that crosses a contract between layers, goes to the applier agent. When you write inline, follow the applier agent file's rules, producing its `proof:`, `scan:`, `decisions_used:` blocks as `applier_proof`.
+The threshold is guidance on who holds the context a slice needs and what parallelism the wave allows, never a count of files. Work touching one non-trivial file, or a mechanical edit of any breadth, is usually written INLINE, since you already hold that context; delegate to the applier agent when a slice needs context you would have to load or crosses a contract between layers. The concurrency cap and parallel waves stand. Inline work follows the applier agent file's rules, produces `proof:`, `scan:`, `decisions_used:` blocks as `applier_proof`, registers `oso-state applier-launch ... inline` and stays inside its planned files.
 
 ## Delivery
 
