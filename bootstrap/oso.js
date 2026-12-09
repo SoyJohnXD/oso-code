@@ -4368,7 +4368,7 @@ var EVERY_DECLARED_FLAG = new Set(
 );
 var PROFILE_VERB = "profile";
 var USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>]
+       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>] [--verify-depth <wave|slice>]
 
 arguments, per host and verb:
 ${HOSTS.flatMap((host) => VERBS.map((verb) => `  ${host.padEnd(9)} ${verb.padEnd(8)} ${argumentSummary(FLAGS_PER_HOST_AND_VERB[host][verb])}`)).join("\n")}
