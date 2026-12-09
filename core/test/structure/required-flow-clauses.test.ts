@@ -56,10 +56,10 @@ const ROWS: readonly Row[] = [
   {
     contract: "fix loops are capped at two rounds with a marked diagnosis, escalation and empty-result route",
     targets: [
-      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["`_shared/fix-rounds.md`", "at most TWO fix rounds"] },
+      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["`_shared/fix-rounds.md`", "at most two fix rounds"] },
       {
         files: [FIX_ROUNDS],
-        tokens: ["at most TWO fix rounds", "`oso-state mark diagnosed`", "`oso-state mark escalated`", "`oso-state mark empty-result`"],
+        tokens: ["at most two fix rounds", "`oso-state mark diagnosed`", "`oso-state mark escalated`", "`oso-state mark empty-result`"],
       },
       { files: [WAVES], tokens: ["two-round cap"] },
     ],
@@ -155,7 +155,7 @@ const ROWS: readonly Row[] = [
   {
     contract: "plan slices state a risk and waves are cut adaptively, each member placed in the shared main checkout unless an exception sends it to a worktree",
     targets: [
-      { files: PLAN_FLOWS, tokens: ["**Risk**", "doubt is high", "ADAPTIVE", "the SHARED main checkout by default", "a worktree only by exception"] },
+      { files: PLAN_FLOWS, tokens: ["**Risk**", "doubt is high", "are adaptive", "the shared main checkout by default", "a worktree only by exception"] },
       { files: [WAVES], tokens: ["shared main checkout by default", "worktree only by exception", "`oso-state wave files", "--generated"] },
     ],
   },
@@ -395,7 +395,7 @@ const ROWS: readonly Row[] = [
       {
         files: [FIX_ROUNDS],
         tokens: [
-          "at most TWO fix rounds",
+          "at most two fix rounds",
           "At most two more fix rounds follow",
           "refuses a fifth fix launch for a slice unless it is escalated",
           "Two consecutive `blocked` reports on the same slice escalate it",

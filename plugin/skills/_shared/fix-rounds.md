@@ -7,7 +7,7 @@ The one loop PLAN and DEBUG run when a verifier fails a slice. Two terms carry t
 
 A red slice keeps its tree. Journal a red when it starts rather than re-running a check to rediscover it.
 
-**The rounds.** Loop apply → verify for at most TWO fix rounds, read from `oso-state report`'s `active slice` row; inside a wave each slice counts its own.
+**The rounds.** Loop apply → verify for at most two fix rounds, read from `oso-state report`'s `active slice` row; inside a wave each slice counts its own.
 
 1. Round 1 continues the same applier — the slice's author, on its tier — with the verifier's findings verbatim: each with its `file:line` and the evidence the verdict recorded, never your summary, so the fix answers the finding that was made. Register it as `oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`; your host's reference file binds how the continuation reaches the child. A slice you wrote, you fix. A continuation that fails to start goes fresh with the reason, and `continue_fixes: off` in the model profile makes round 1 fresh from the start.
 2. Round 2 relaunches a fresh `oso-applier` one tier up — light → default → strong, or the next distinct model where two tiers name the same one — on the same record, otherwise unchanged. A light launch that cannot start relaunches on default, uncounted, journaled.
