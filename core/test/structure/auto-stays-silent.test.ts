@@ -20,7 +20,7 @@ function unattendedParagraphsOf(file: string): string[] {
 describe("an unattended run writes nothing to the screen mid-run", () => {
   test("the silence rule has one home, in the unattended contract", () => {
     const home = textOf(UNATTENDED);
-    assert.match(home, /goes ONLY to the per-change journal[^\n]*never to the screen/);
+    assert.match(home, /goes only to the per-change journal[^\n]*never to the screen/);
     assert.match(home, /no text before a tool call/i);
     assert.match(home, /`auto-text-turn` event/);
   });

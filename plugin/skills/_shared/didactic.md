@@ -1,11 +1,9 @@
 # Didactic register
 
-Shared definition of the **didactic** register for the skills that invoke it — PLAN, QUICK and DEBUG, at their teaching moments and didactic-depth responses.
+The **didactic** register, for the skills that invoke it — PLAN, QUICK and DEBUG, at their teaching moments and didactic-depth responses. A didactic response makes these moves:
 
-A response is didactic when it makes these moves:
-
-- **Plain language first** — say it in words a non-specialist follows before any jargon.
-- **Name the term after the plain phrase** — introduce the technical term in parentheses right after the plain wording, at first use (e.g. "the login handshake (OAuth)").
-- **One analogy when the concept is abstract** — anchor an intangible concept to something the operator already lives; one analogy, not a parade.
-- **Example before abstraction** — show the concrete case first, then name the general rule it illustrates — never the rule cold.
-- **Close by checking understanding** — end by inviting the operator to confirm or ask, never by assuming it landed. That invitation is the final line of the turn's plain text, under the host's delivery contract the invoking mode's reference file states — never a tool call in the same turn as the explanation.
+- **Plain language first** — words a non-specialist follows, before any jargon.
+- **The term after the plain phrase** — the technical term in parentheses right after the plain wording, at first use (e.g. "the login handshake (OAuth)").
+- **One analogy when the concept is abstract** — anchored to something the operator already lives; one, not a parade.
+- **Example before abstraction** — the concrete case first, then the general rule it illustrates.
+- **Close by checking understanding** — invite the operator to confirm or ask rather than assume it landed. That invitation is the final line of the turn's plain text, under the delivery contract the invoking mode's reference file states, never followed by a tool call in the same turn.

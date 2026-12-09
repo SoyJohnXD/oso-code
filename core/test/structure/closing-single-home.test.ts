@@ -7,7 +7,7 @@ const PLAN = "plugin/skills/plan/SKILL.md";
 const QUICK = "plugin/skills/quick/SKILL.md";
 const DEBUG = "plugin/skills/debug/SKILL.md";
 
-const CLOSING_CLAUSES = ["HARD CAP three", "offer AND recommend", "RE-RUN the security-pass judge", "Never treat the missing review as clean"];
+const CLOSING_CLAUSES = ["hard cap of three", "offer and recommend", "Re-run the security-pass judge", "Never treat the missing review as clean"];
 
 describe("the security offer and the debt-sweep cap live in one shared file that plan, quick and debug point to", () => {
   test("every closing clause is stated in _shared/closing.md and in no other skill source", () => {

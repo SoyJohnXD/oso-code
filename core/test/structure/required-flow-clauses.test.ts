@@ -69,7 +69,7 @@ const ROWS: readonly Row[] = [
     targets: [
       { files: [RUBRIC], tokens: ["binds once recorded as an `Operator ruling`", "except for a hardcoded secret"] },
       { files: VERIFIER_CONTRACTS, tokens: ["may include an `Operator ruling`", "`held — operator ruling <id>`"] },
-      { files: [FIX_ROUNDS], tokens: ["verbatim as a dated `Operator ruling` amendment", "then relaunch a FRESH verifier"] },
+      { files: [FIX_ROUNDS], tokens: ["verbatim as a dated `Operator ruling` amendment", "then relaunch a fresh verifier"] },
     ],
   },
   {
@@ -156,7 +156,7 @@ const ROWS: readonly Row[] = [
     contract: "plan slices state a risk and waves are cut adaptively, each member placed in the shared main checkout unless an exception sends it to a worktree",
     targets: [
       { files: PLAN_FLOWS, tokens: ["**Risk**", "doubt is high", "ADAPTIVE", "the SHARED main checkout by default", "a worktree only by exception"] },
-      { files: [WAVES], tokens: ["SHARED main checkout by default", "WORKTREE only by exception", "`oso-state wave files", "--generated"] },
+      { files: [WAVES], tokens: ["shared main checkout by default", "worktree only by exception", "`oso-state wave files", "--generated"] },
     ],
   },
   {
@@ -176,7 +176,7 @@ const ROWS: readonly Row[] = [
   {
     contract: "a first fix round continues the same applier on each host, a second runs fresh one tier up, and an integration red is never a continuation",
     targets: [
-      { files: [FIX_ROUNDS], tokens: ["CONTINUES the same applier", "fresh with the reason"] },
+      { files: [FIX_ROUNDS], tokens: ["continues the same applier", "fresh with the reason"] },
       { files: [WAVES], tokens: ["never a continuation"] },
       { files: [SHARED_CLAUDE_BINDING], tokens: ["`SendMessage`"] },
       { files: SHARED_OPENCODE_BINDINGS, tokens: ["`session`"] },
@@ -198,7 +198,7 @@ const ROWS: readonly Row[] = [
   {
     contract: "the orchestrator resolves a merge conflict between its own slices and reconciles integrate's other exits before escalating",
     targets: [
-      { files: [WAVES], tokens: ["YOU resolve the conflict", "re-run `oso-state integrate`", "two ledger decisions", "retry once", "reconcile from git"] },
+      { files: [WAVES], tokens: ["you resolve the conflict", "re-run `oso-state integrate`", "two ledger decisions", "retry once", "reconcile from git"] },
     ],
   },
   {
@@ -296,7 +296,7 @@ const ROWS: readonly Row[] = [
       { files: [...PLAN_AND_DEBUG_FLOWS, WAVES], tokens: ["`_shared/fix-rounds.md`"] },
       {
         files: [FIX_ROUNDS],
-        tokens: ["ONE TIER UP", "`oso-state recheck`", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"],
+        tokens: ["one tier up", "`oso-state recheck`", "`oso-state recheck <slice>`", "fresh delta verifier", "uncounted, journaled", "`previous_findings`"],
       },
     ],
   },
@@ -310,7 +310,7 @@ const ROWS: readonly Row[] = [
       {
         files: [WAVES],
         tokens: [
-          "YOU run the gate by script on the merged main checkout",
+          "you run the gate by script on the merged main checkout",
           "the project's full bar and every wave slice's regression check, none omitted",
           "their exit codes are the gate's verdict",
           '`oso-state gate wave-<n> <pass|fail> "<the failing check, or none>"`',
@@ -333,7 +333,7 @@ const ROWS: readonly Row[] = [
       {
         files: [WAVES],
         tokens: [
-          "a fresh `oso-verifier` INTEGRATION gate runs on every wave",
+          "a fresh `oso-verifier` integration gate runs on every wave",
           "launched with no launch token while `active_slice=wave-<n>`",
           "`integration_verifier_tier`",
           "the fresh gate passes",
@@ -346,7 +346,7 @@ const ROWS: readonly Row[] = [
     targets: [
       {
         files: [WAVES],
-        tokens: ["the VISUAL GATE", "the states × viewports matrix", "the operator's own viewports from `oso/preferences`"],
+        tokens: ["the visual gate", "the states × viewports matrix", "the operator's own viewports from `oso/preferences`"],
       },
     ],
   },
@@ -355,7 +355,7 @@ const ROWS: readonly Row[] = [
     targets: [
       {
         files: [FIX_ROUNDS],
-        tokens: ["`oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`", "`continue_fixes: off`", "ONE TIER UP"],
+        tokens: ["`oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`", "`continue_fixes: off`", "one tier up"],
       },
       { files: ["plugin/skills/debug/references/claude.md"], tokens: ["`SendMessage`"] },
       { files: ["core/src/prose/skills/debug/references/opencode.md", "opencode/skills/oso-debug/references/opencode.md"], tokens: ["`session`", "`oso_wave`"] },
@@ -366,7 +366,7 @@ const ROWS: readonly Row[] = [
     targets: [
       {
         files: [WAVES],
-        tokens: ["only the NEXT wave narrows", "`oso-state wave start --narrowed <cause>`", "`conflict-twice`", "`gate-red-twice`", "`chain`", "returns to the graph's width", "The run parks only if the narrowed wave also goes red"],
+        tokens: ["Only the next wave narrows", "`oso-state wave start --narrowed <cause>`", "`conflict-twice`", "`gate-red-twice`", "`chain`", "returns to the graph's width", "The run parks only if the narrowed wave also goes red"],
       },
       { files: [ROADMAP_SKILL], tokens: ["Narrowing the next wave is no offer", "`_shared/waves.md` narrows it on a recorded cause"] },
     ],
