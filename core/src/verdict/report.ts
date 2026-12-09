@@ -1,6 +1,6 @@
 import { RECORDED_VERDICTS, type RecordedVerdict } from "./grammar.ts";
 import { jsonObjectOf } from "../state/store.ts";
-import { type ApplierDoneRecord, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming } from "./launch.ts";
+import { type ApplierDoneRecord, type IntegrationVerifierTier, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
@@ -13,7 +13,7 @@ import {
   type VerdictRecord,
   VERIFY_GREEN_UNRECEIPTED,
 } from "./record.ts";
-import { isBatchSize } from "./wave.ts";
+import { isBatchSize, type WaveRecord } from "./wave.ts";
 
 export type UnreceiptedGreen = Readonly<{ session: string }>;
 
@@ -50,7 +50,7 @@ export type PendingLaunch = Readonly<{
   time: string;
 }>;
 
-export type LaunchesRead = Readonly<{ log: LaunchLog; pendingSince: string | null }>;
+export type LaunchesRead = Readonly<{ log: LaunchLog; wave: WaveRecord | null; integrationVerifierTier: IntegrationVerifierTier | null }>;
 
 export type ActiveSlice = Readonly<{
   slice: string;
@@ -93,6 +93,7 @@ export type VerdictMetrics = Readonly<{
   applier_models: readonly ApplierRow[];
   launches_by_route: readonly RouteRow[];
   pending_launches: readonly PendingLaunch[];
+  integration_verifier_tier: IntegrationVerifierTier | null;
   malformed: number;
   skipped_lines: number;
   unreceipted_greens: Readonly<{ count: number }> | Readonly<{ omitted: string }>;
@@ -136,6 +137,7 @@ export function verdictMetrics(
     applier_models: applierRowsOf(applierOutcomes),
     launches_by_route: routeRowsOf(launches, applierOutcomes),
     pending_launches: pendingLaunchesOf(launchesRead),
+    integration_verifier_tier: launchesRead.integrationVerifierTier,
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens:
@@ -173,6 +175,7 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["applier models", applierRowsText(metrics.applier_models)],
     ["launches by route", metrics.launches_by_route.map(routeRowText)],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
+    ["integration verifier tier", [metrics.integration_verifier_tier ?? "no wave started"]],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
@@ -454,8 +457,8 @@ function routeRowsOf(launches: readonly LaunchRecord[], outcomes: readonly Appli
   });
 }
 
-function pendingLaunchesOf({ log, pendingSince }: LaunchesRead): PendingLaunch[] {
-  const sinceTime = pendingSince === null ? Number.NEGATIVE_INFINITY : Date.parse(pendingSince);
+function pendingLaunchesOf({ log, wave }: LaunchesRead): PendingLaunch[] {
+  const sinceTime = wave === null ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
   const unread: LaunchRecord[] = [];
   for (const entry of log) {
     if (entry.kind === "launch") {

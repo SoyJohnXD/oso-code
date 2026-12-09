@@ -2,7 +2,7 @@ import path from "node:path";
 import { isoTimestamp, jsonObjectOf, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
 import { isSliceId } from "./grammar.ts";
 import { appendJsonLine, armingsOf, isMarkerOf, type VerdictLogEntry } from "./record.ts";
-import { knobRecord, type ProfileKnobs } from "./wave.ts";
+import { knobRecord, type ProfileKnobs, type WaveRecord } from "./wave.ts";
 
 export const LAUNCH_RISKS = ["low", "high", "none"] as const;
 
@@ -156,4 +156,11 @@ export function hasBlockedStreak(log: LaunchLog, armedAt: string | null, slice: 
   );
   const newest = reports.slice(-BLOCKED_STREAK_TO_ESCALATE);
   return newest.length === BLOCKED_STREAK_TO_ESCALATE && newest.every((report) => report.outcome === "blocked");
+}
+
+export type IntegrationVerifierTier = "default" | "strong";
+
+export function launchesOfWave(log: LaunchLog, wave: WaveRecord): LaunchRecord[] {
+  const members = wave.slices.map(({ slice }) => slice);
+  return log.filter((entry): entry is LaunchRecord => entry.kind === "launch" && members.includes(entry.slice) && entry.time >= wave.time);
 }

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { readProfileKnobs } from "../install/profile.ts";
+import { integrationVerifierTierFor, readProfile, readProfileKnobs } from "../install/profile.ts";
 import { abstractionScanReport } from "../scan/abstraction-scan.ts";
 import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
@@ -19,6 +19,7 @@ import {
   LAUNCH_EFFORTS,
   LAUNCH_RISKS,
   launchesFileFor,
+  launchesOfWave,
   launchKnobRefusal,
   launchPathOf,
   newestArmTimeOf,
@@ -26,7 +27,7 @@ import {
 } from "../verdict/launch.ts";
 import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
 import { greenReceiptOf, type GreenReceipt, openWindowSliceOf, type PreWriteState } from "../verdict/receipt.ts";
-import { recheckSlice } from "../verdict/recheck.ts";
+import { recheckSlice, verifyRecheckSlice } from "../verdict/recheck.ts";
 import {
   appendJsonLine,
   appendMarker,
@@ -41,6 +42,7 @@ import {
   appendMemberPlacement,
   appendPlannedFilesWidening,
   appendWave,
+  GATE_VERDICTS,
   launchTokenRefusal,
   mainMemberFilesRefusal,
   MEMBER_PLACES,
@@ -59,6 +61,7 @@ import {
   type WaveSlice,
   wavesFileFor,
   waveRestartRefusal,
+  waveGatePassed,
   waveStartedFor,
   waveWidthRefusal,
   workspacesDeclaredIn,
@@ -90,7 +93,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
-       oso-state --session <id> recheck [slice]
+       oso-state --session <id> recheck [slice] [--verify <command> ...]
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state journal <text>
        oso-state journal --path
@@ -153,7 +156,10 @@ recheck runs the recheck commands of the armed slice's newest fail verdict in
 the main checkout, or in its worktree for a worktree member of a started wave,
 and records a recheck-pass only when every one exits 0; it is refused when a
 finding carries no recheck, and inside a started wave it takes the id of one of
-the wave's slices.
+the wave's slices. With --verify <command>, given once per command, it instead
+runs those commands of a low-risk member of the started wave in that member's
+checkout and records a verify-recheck-pass only when every one exits 0; it is
+refused for a high-risk member, which keeps its own verifier pass.
 
 integrate merges each worktree member's branch oso/<change>/<slice> of a
 started wave into the main checkout in the recorded order, then removes their
@@ -394,14 +400,13 @@ function memberOfArmedWave(stateFile: string, verb: string, slice: string): Wave
 }
 
 function runRecheck(sessionId: string, remaining: readonly string[]): number {
-  if (remaining.length > 1) throw new UsageError();
-  const [waveSlice] = remaining;
+  const { waveSlice, verify } = recheckArgumentsOf(remaining);
   const stateFile = store.stateFileFor(process.cwd());
   const member = waveSlice === undefined ? undefined : memberOfArmedWave(stateFile, "recheck", waveSlice);
   const slice = member?.slice ?? activeSliceIn(stateFile);
   if (slice === null) throw new RefusedError("recheck", "no slice is armed");
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  const outcome = recheckSlice({
+  const request = {
     cwd: process.cwd(),
     verdictsFile: verdictsFileFor(stateFile),
     session: sessionId,
@@ -409,14 +414,31 @@ function runRecheck(sessionId: string, remaining: readonly string[]): number {
     slice,
     place: member?.place ?? "main",
     run: newestWave(readWaveLog(wavesFileFor(stateFile))),
-  });
+  };
+  if (verify.length > 0 && member === undefined) {
+    throw new RefusedError("recheck", `--verify rechecks a member of the started wave, and ${slice} is none: name the member as recheck <slice> --verify <command>`);
+  }
+  const outcome = member !== undefined && verify.length > 0 ? verifyRecheckSlice({ ...request, risk: member.risk, commands: verify }) : recheckSlice(request);
   if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
   if (outcome.kind === "failed") {
     process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}\n`).join(""));
     return 1;
   }
-  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded\n`);
+  const recorded = verify.length > 0 ? "verify-recheck-pass" : "recheck-pass";
+  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, ${recorded} recorded\n`);
   return 0;
+}
+
+function recheckArgumentsOf(remaining: readonly string[]): Readonly<{ waveSlice: string | undefined; verify: readonly string[] }> {
+  const waveSlice = remaining[0]?.startsWith("--") === false ? remaining[0] : undefined;
+  const flags = waveSlice === undefined ? remaining : remaining.slice(1);
+  const verify: string[] = [];
+  for (let index = 0; index < flags.length; index += 2) {
+    const command = flags[index + 1];
+    if (flags[index] !== "--verify" || command === undefined || command.trim() === "") throw new UsageError();
+    verify.push(command);
+  }
+  return { waveSlice, verify };
 }
 
 function runIntegrate(sessionId: string, remaining: readonly string[]): number {
@@ -474,8 +496,13 @@ function runWave(sessionId: string, remaining: readonly string[]): number {
   return store.withLock(stateFile, sessionId, () => {
     const change = startArguments.change ?? store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
     const wavesFile = wavesFileFor(stateFile);
-    const stored = waveStartedFor(readWaveLog(wavesFile), wave, change);
+    const log = readWaveLog(wavesFile);
+    const stored = waveStartedFor(log, wave, change);
     if (stored !== undefined) return restartWave(sessionId, wavesFile, stored, { ...start, ...startArguments }, workspaces);
+    const newest = newestWave(log);
+    if (newest !== undefined && !waveGatePassed(log, newest)) {
+      throw new RefusedError("wave start", `${newest.wave} has no gate pass; record it with oso-state gate ${newest.wave} pass none before the next wave starts`);
+    }
     const checkout = checkoutStateOf(process.cwd());
     const { generated, narrowed } = startArguments;
     if (!appendWave(wavesFile, { wave, slices: start.members, generated, session: sessionId, change, ...checkout, knobs, narrowed })) {
@@ -659,8 +686,6 @@ function runGate(sessionId: string, remaining: readonly string[]): number {
   });
 }
 
-const GATE_VERDICTS = ["pass", "fail"] as const;
-
 const NO_FAILING_CHECK = "none";
 
 function runApplierLaunch(session: string | null, remaining: readonly string[]): number {
@@ -718,9 +743,12 @@ function runReport(remaining: readonly string[]): number {
   const [flag, ...rest] = remaining;
   if (rest.length > 0 || (flag !== undefined && flag !== "--json")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
+  const log = readLaunchLog(launchesFileFor(stateFile));
+  const wave = newestWave(readWaveLog(wavesFileFor(stateFile))) ?? null;
   const launchesRead = {
-    log: readLaunchLog(launchesFileFor(stateFile)),
-    pendingSince: newestWave(readWaveLog(wavesFileFor(stateFile)))?.time ?? null,
+    log,
+    wave,
+    integrationVerifierTier: wave === null ? null : integrationVerifierTierFor(readProfile(process.cwd()), launchesOfWave(log, wave)),
   };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),

@@ -7,8 +7,10 @@ import {
   readVerdicts,
   type VerdictRecord,
   verifierRecordsSinceArm,
+  VERIFY_RECHECK_PASS,
+  type VerifyRecheckPass,
 } from "./record.ts";
-import type { MemberPlace } from "./wave.ts";
+import type { MemberPlace, SliceRisk } from "./wave.ts";
 import { type ListedWorktree, type RecordedRun, runCheckoutOf, worktreeListingIn } from "./worktrees.ts";
 
 export type RecheckRequest = Readonly<{
@@ -26,6 +28,8 @@ export type RecheckOutcome =
   | Readonly<{ kind: "failed"; failures: readonly string[] }>
   | Readonly<{ kind: "passed"; commands: number }>;
 
+export type VerifyRecheckRequest = RecheckRequest & Readonly<{ risk: SliceRisk; commands: readonly string[] }>;
+
 type Refusal = Readonly<{ refusal: string }>;
 
 type RecheckPlan = Readonly<{ attempt: number; commands: readonly string[] }>;
@@ -36,13 +40,40 @@ export function recheckSlice(request: RecheckRequest): RecheckOutcome {
   if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
   const checkout = checkoutOf(request);
   if (typeof checkout !== "string") return { kind: "refused", reason: checkout.refusal };
-  const failures = plan.commands.flatMap((command) => commandFailureOf(command, checkout, "discarded") ?? []);
+  const failures = failuresOf(plan.commands, checkout);
   if (failures.length > 0) return { kind: "failed", failures };
   const pass = (): RecheckPass => ({ kind: RECHECK_PASS, slice, session, change, verdict_attempt: plan.attempt, time: isoTimestamp() });
   if (!appendJsonLine(verdictsFile, session, pass)) {
     return { kind: "refused", reason: "the recheck-pass record could not be written" };
   }
   return { kind: "passed", commands: plan.commands.length };
+}
+
+export function verifyRecheckSlice(request: VerifyRecheckRequest): RecheckOutcome {
+  const { verdictsFile, session, change, slice, risk, commands } = request;
+  if (risk === "high") {
+    return { kind: "refused", reason: `slice ${slice} is high risk and keeps its own verifier pass; a scripted verify recheck is for low-risk slices` };
+  }
+  const checkout = checkoutOf(request);
+  if (typeof checkout !== "string") return { kind: "refused", reason: checkout.refusal };
+  const failures = failuresOf(commands, checkout);
+  if (failures.length > 0) return { kind: "failed", failures };
+  const pass = (): VerifyRecheckPass => ({
+    kind: VERIFY_RECHECK_PASS,
+    slice,
+    session,
+    change,
+    commands: commands.map((command) => ({ command, exit: 0 })),
+    time: isoTimestamp(),
+  });
+  if (!appendJsonLine(verdictsFile, session, pass)) {
+    return { kind: "refused", reason: "the verify-recheck-pass record could not be written" };
+  }
+  return { kind: "passed", commands: commands.length };
+}
+
+function failuresOf(commands: readonly string[], checkout: string): string[] {
+  return commands.flatMap((command) => commandFailureOf(command, checkout, "discarded") ?? []);
 }
 
 function recheckPlanOf(slice: string, newest: VerdictRecord | undefined): RecheckPlan | Refusal {

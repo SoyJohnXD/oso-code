@@ -29,6 +29,14 @@ function startWave(sandbox: StateSandbox, ...slices: string[]) {
   return oso(sandbox, "wave", "start", "wave-1", ...slices);
 }
 
+function waveRecords(sandbox: StateSandbox): Record<string, unknown>[] {
+  return linesOf(sandbox, WAVES_LOG).filter((entry) => entry["kind"] === "wave");
+}
+
+function passGate(sandbox: StateSandbox, wave: string): void {
+  assert.equal(oso(sandbox, "gate", wave, "pass", "none").exit, 0);
+}
+
 function gitIn(directory: string, ...argv: string[]): string {
   return spawnSync("git", ["-C", directory, ...argv], { encoding: "utf8" }).stdout.trim();
 }
@@ -62,7 +70,7 @@ describe("oso-state wave start", () => {
         start: null,
         branch: null,
         checkout: null,
-        knobs: { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" },
+        knobs: { concurrency_cap: 4, inline_high: "on", continue_fixes: "on", verify_depth: "wave" },
         narrowed: null,
       });
       const markers = linesOf(sandbox, VERDICTS_LOG).map(({ time: _time, ...marker }) => marker);
@@ -294,10 +302,11 @@ describe("oso-state wave start keys a wave by its change and name", () => {
   test("takes the change from --change, else from the state's auto_change", () => {
     withStateSandbox("workspace", (sandbox) => {
       assert.equal(startWave(sandbox, "--change", "beta", ...MEMBERS).exit, 0);
+      passGate(sandbox, "wave-1");
       sandbox.seed({ [STATE_FILE]: AUTO });
       assert.equal(oso(sandbox, "wave", "start", "wave-2", ...MEMBERS).exit, 0);
       assert.deepEqual(
-        linesOf(sandbox, WAVES_LOG).map(({ wave, change }) => ({ wave, change })),
+        waveRecords(sandbox).map(({ wave, change }) => ({ wave, change })),
         [{ wave: "wave-1", change: "beta" }, { wave: "wave-2", change: "alpha" }],
       );
       assert.equal(startWave(sandbox, "--change", "bad name", ...MEMBERS).exit, 1);
@@ -367,6 +376,7 @@ describe("oso-state wave start keys a wave by its change and name", () => {
   test("a repeated start amends only its own change's record when another change started the same wave name", () => {
     withStateSandbox("workspace", (sandbox) => {
       assert.equal(startWave(sandbox, "--change", "alpha", ...MEMBERS).exit, 0);
+      passGate(sandbox, "wave-1");
       assert.equal(startWave(sandbox, "--change", "beta", ...MEMBERS).exit, 0);
       assert.equal(startWave(sandbox, "--change", "alpha", "s1=low@worktree", "s2=low@worktree").exit, 0);
       assert.equal(startWave(sandbox, "--change", "alpha", "s1=low@worktree", "s2=low@worktree").exit, 0);
@@ -381,8 +391,9 @@ describe("oso-state wave start keys a wave by its change and name", () => {
   test("the same wave name under another change is its own record", () => {
     withStateSandbox("workspace", (sandbox) => {
       assert.equal(startWave(sandbox, "--change", "alpha", ...MEMBERS).exit, 0);
+      passGate(sandbox, "wave-1");
       assert.equal(startWave(sandbox, "--change", "beta", ...MEMBERS).exit, 0);
-      assert.equal(linesOf(sandbox, WAVES_LOG).length, 2);
+      assert.equal(waveRecords(sandbox).length, 2);
     });
   });
 });
@@ -391,9 +402,10 @@ describe("oso-state wave start records why a wave is narrower than the graph", (
   test("stores the narrowing cause on the wave record and reads it back, and a wave started without one records none", () => {
     withStateSandbox("workspace", (sandbox) => {
       assert.equal(startWave(sandbox, "--narrowed", "gate-red-twice", "s1=low@worktree").exit, 0);
+      passGate(sandbox, "wave-1");
       assert.equal(oso(sandbox, "wave", "start", "wave-2", "s1=low@worktree").exit, 0);
       assert.deepEqual(
-        linesOf(sandbox, WAVES_LOG).map((entry) => entry["narrowed"]),
+        waveRecords(sandbox).map((entry) => entry["narrowed"]),
         ["gate-red-twice", null],
       );
       const waves = readWaveLog(path.join(sandbox.home, WAVES_LOG.replace("{repo}", sandbox.repositoryKey))).waves;
@@ -596,8 +608,30 @@ describe("oso-state wave start holds a wave to the model profile's concurrency c
       assert.equal(started.exit, 0, started.stderr);
       assert.deepEqual(
         linesOf(sandbox, WAVES_LOG).map((entry) => entry["knobs"]),
-        [{ concurrency_cap: 2, inline_high: "off", continue_fixes: "on" }],
+        [{ concurrency_cap: 2, inline_high: "off", continue_fixes: "on", verify_depth: "wave" }],
       );
+    });
+  });
+
+  test("a wave records the verify-depth the profile sets", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [PROFILE_MIRROR]: `${NORMAL_ROLES}knobs.verify_depth=slice\n` });
+      const started = startWave(sandbox, "s1=low@worktree");
+      assert.equal(started.exit, 0, started.stderr);
+      assert.deepEqual(
+        linesOf(sandbox, WAVES_LOG).map((entry) => (entry["knobs"] as Record<string, unknown>)["verify_depth"]),
+        ["slice"],
+      );
+    });
+  });
+
+  test("a wave record written with the three earlier knobs reads verify-depth as its default", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      const earlier = path.join(sandbox.root, "waves.jsonl");
+      const knobs = { concurrency_cap: 2, inline_high: "off", continue_fixes: "on" };
+      const record = { kind: "wave", wave: "wave-1", slices: [{ slice: "s1", risk: "low" }], session: SESSION, change: "alpha", knobs, time: "2026-09-01T10:00:00Z" };
+      writeFileSync(earlier, `${JSON.stringify(record)}\n`);
+      assert.deepEqual(readWaveLog(earlier).waves[0]?.knobs, { ...knobs, verify_depth: "wave" });
     });
   });
 

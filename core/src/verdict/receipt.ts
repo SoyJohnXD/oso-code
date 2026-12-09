@@ -2,6 +2,7 @@ import {
   isMarkerOf,
   isRecheckPass,
   isVerifierRecord,
+  isVerifyRecheckPass,
   newestArmingOf,
   readVerdicts,
   RISK_HIGH_DISCARDED,
@@ -9,7 +10,7 @@ import {
   type VerdictRecord,
 } from "./record.ts";
 import { stateValue } from "../state/store.ts";
-import { newestWaveNamed, readWaveLog } from "./wave.ts";
+import { newestWaveNamed, readWaveLog, verifyDepthOf, type WaveRecord, waveGatePassed } from "./wave.ts";
 
 export type GreenReceipt =
   | Readonly<{ kind: "unguarded" }>
@@ -45,6 +46,8 @@ export function greenReceiptOf(files: ReceiptFiles, preWrite: PreWriteState, wri
     return memberGreenReceipt(files, preWriteSlice, named);
   }
   if (keepsTheWaveArmed(preWriteSlice, written)) return { kind: "unreceipted", slice: preWriteSlice };
+  const closing = waveClosingReceipt(files, preWriteSlice);
+  if (closing !== undefined) return closing;
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, preWriteSlice);
   const newest = arming.filter(isVerifierRecord).at(-1);
   if (newest === undefined) return { kind: "unreceipted", slice: preWriteSlice };
@@ -59,6 +62,9 @@ export function memberGreenReceipt(files: ReceiptFiles, wave: string, slice: str
   }
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, slice);
   const newest = arming.filter(isVerifierRecord).at(-1);
+  if (newest === undefined && rechecksInsteadOfAVerifier(started, slice) && arming.some(isVerifyRecheckPass)) {
+    return { kind: "receipted" };
+  }
   if (newest === undefined) {
     return { kind: "refused", reason: `slice ${slice} has no verifier record since its arm` };
   }
@@ -69,6 +75,26 @@ export function memberGreenReceipt(files: ReceiptFiles, wave: string, slice: str
     return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
+}
+
+function rechecksInsteadOfAVerifier(wave: WaveRecord, slice: string): boolean {
+  return verifyDepthOf(wave) === "wave" && wave.slices.find((member) => member.slice === slice)?.risk === "low";
+}
+
+function waveClosingReceipt(files: ReceiptFiles, wave: string): GreenReceipt | undefined {
+  if (!wave.startsWith(WAVE_SLICE_PREFIX)) return undefined;
+  const log = readWaveLog(files.wavesFile);
+  const started = newestWaveNamed(log, wave);
+  if (started === undefined) return undefined;
+  if (!waveGatePassed(log, started)) {
+    return { kind: "refused", reason: `${wave} has no gate pass; record it with oso-state gate ${wave} pass none before the wave closes` };
+  }
+  if (verifyDepthOf(started) === "slice") return undefined;
+  const integration = readVerdicts(files.verdictsFile)
+    .entries.filter((entry): entry is VerdictRecord => isVerifierRecord(entry) && entry.slice === wave && entry.time >= started.time)
+    .at(-1);
+  if (integration?.verdict === "pass" && integration.verdict_shape === "valid") return { kind: "receipted" };
+  return { kind: "refused", reason: `${wave} has no captured integration verifier pass since it started; its integration verifier must pass before the wave closes` };
 }
 
 function greensTheSlice(arming: readonly VerdictLogEntry[], newest: VerdictRecord): boolean {

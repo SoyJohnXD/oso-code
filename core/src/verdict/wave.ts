@@ -18,24 +18,27 @@ export type WaveSlice = Readonly<{ slice: string; risk: SliceRisk; place: Member
 
 const CONCURRENCY_CAPS = [1, 2, 3, 4] as const;
 const KNOB_SWITCHES = ["on", "off"] as const;
+const VERIFY_DEPTHS = ["wave", "slice"] as const;
 
 export type ProfileKnobs = Readonly<{
   concurrency_cap: (typeof CONCURRENCY_CAPS)[number];
   inline_high: (typeof KNOB_SWITCHES)[number];
   continue_fixes: (typeof KNOB_SWITCHES)[number];
+  verify_depth: (typeof VERIFY_DEPTHS)[number];
 }>;
 
 export type KnobName = keyof ProfileKnobs;
 
-export const KNOB_NAMES: readonly KnobName[] = ["concurrency_cap", "inline_high", "continue_fixes"];
+export const KNOB_NAMES: readonly KnobName[] = ["concurrency_cap", "inline_high", "continue_fixes", "verify_depth"];
 
 export const KNOB_VOCABULARIES: { readonly [Knob in KnobName]: readonly ProfileKnobs[Knob][] } = {
   concurrency_cap: CONCURRENCY_CAPS,
   inline_high: KNOB_SWITCHES,
   continue_fixes: KNOB_SWITCHES,
+  verify_depth: VERIFY_DEPTHS,
 };
 
-export const DEFAULT_KNOBS: ProfileKnobs = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" };
+export const DEFAULT_KNOBS: ProfileKnobs = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on", verify_depth: "wave" };
 
 export function knobRecord(knob: KnobName): string {
   return `knobs.${knob}`;
@@ -91,7 +94,27 @@ export type PlannedFilesWidening = Readonly<{
   time: string;
 }>;
 
-export type WaveLog = Readonly<{ waves: readonly WaveRecord[]; tokens: readonly LaunchToken[] }>;
+export const GATE_VERDICTS = ["pass", "fail"] as const;
+
+export type GateRecord = Readonly<{
+  kind: "gate";
+  wave: string;
+  verdict: (typeof GATE_VERDICTS)[number];
+  check: string | null;
+  session: string;
+  time: string;
+}>;
+
+export type WaveLog = Readonly<{ waves: readonly WaveRecord[]; tokens: readonly LaunchToken[]; gates: readonly GateRecord[] }>;
+
+export function waveGatePassed(log: WaveLog, wave: WaveRecord): boolean {
+  const newest = log.gates.filter((gate) => gate.wave === wave.wave && gate.time >= wave.time).at(-1);
+  return newest?.verdict === "pass";
+}
+
+export function verifyDepthOf(wave: WaveRecord): ProfileKnobs["verify_depth"] {
+  return (wave.knobs ?? DEFAULT_KNOBS).verify_depth;
+}
 
 export const BATCH_MAX_SLICES = 3;
 
@@ -129,7 +152,11 @@ export function readWaveLog(wavesFile: string): WaveLog {
       const entry = jsonObjectOf(line);
       return entry === undefined ? [] : [entry];
     });
-  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
+  return {
+    waves: wavesWidenedIn(entries),
+    tokens: entries.flatMap((entry) => tokenOf(entry) ?? []),
+    gates: entries.flatMap((entry) => gateOf(entry) ?? []),
+  };
 }
 
 function wavesWidenedIn(entries: readonly Record<string, unknown>[]): readonly WaveRecord[] {
@@ -315,11 +342,12 @@ export function launchTokenRefusal(log: WaveLog, wave: WaveRecord, token: string
 }
 
 function waveOf(fields: Record<string, unknown>): WaveRecord | undefined {
-  const { kind, wave, slices, generated = [], session, change, start, branch, checkout, knobs = null, narrowed = null, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, checkout, narrowed = null, time } = fields;
+  const knobs = recordedKnobsOf(fields["knobs"] ?? null);
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return undefined;
   if (change !== null && typeof change !== "string") return undefined;
   if (!isNullableText(start) || !isNullableText(branch) || !isNullableText(checkout)) return undefined;
-  if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return undefined;
+  if (!Array.isArray(slices) || !isTextList(generated) || knobs === undefined) return undefined;
   const knownCause = NARROWING_CAUSES.find((cause) => cause === narrowed) ?? null;
   if (narrowed !== null && knownCause === null) return undefined;
   const members = slices.flatMap((member: unknown) => recordedWaveSliceOf(member) ?? []);
@@ -328,11 +356,12 @@ function waveOf(fields: Record<string, unknown>): WaveRecord | undefined {
     : undefined;
 }
 
-function isRecordedKnobs(knobs: unknown): knobs is ProfileKnobs | null {
-  if (knobs === null) return true;
-  if (typeof knobs !== "object") return false;
+function recordedKnobsOf(knobs: unknown): ProfileKnobs | null | undefined {
+  if (knobs === null) return null;
+  if (typeof knobs !== "object") return undefined;
   const recorded = knobs as Record<string, unknown>;
-  return KNOB_NAMES.every((knob) => (KNOB_VOCABULARIES[knob] as readonly unknown[]).includes(recorded[knob]));
+  const valid = KNOB_NAMES.every((knob) => (KNOB_VOCABULARIES[knob] as readonly unknown[]).includes(recorded[knob] ?? DEFAULT_KNOBS[knob]));
+  return valid ? { ...DEFAULT_KNOBS, ...recorded } : undefined;
 }
 
 function isTextList(value: unknown): value is string[] {
@@ -359,6 +388,14 @@ function recordedWaveSliceOf(member: unknown): WaveSlice | undefined {
   if (typeof slice !== "string" || knownRisk === undefined || knownPlace === undefined) return undefined;
   if (!isTextList(files)) return undefined;
   return { slice, risk: knownRisk, place: knownPlace, files };
+}
+
+function gateOf(fields: Record<string, unknown>): GateRecord | undefined {
+  const { kind, wave, verdict, check, session, time } = fields;
+  const knownVerdict = GATE_VERDICTS.find((value) => value === verdict);
+  if (kind !== "gate" || typeof wave !== "string" || knownVerdict === undefined) return undefined;
+  if (typeof session !== "string" || typeof time !== "string" || !isNullableText(check)) return undefined;
+  return { kind, wave, verdict: knownVerdict, check: check ?? null, session, time };
 }
 
 function tokenOf(fields: Record<string, unknown>): LaunchToken | undefined {

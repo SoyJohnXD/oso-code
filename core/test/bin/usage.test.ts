@@ -53,7 +53,7 @@ const MARK_LINE =
   "       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
-  "       oso-state --session <id> recheck [slice]\n" +
+  "       oso-state --session <id> recheck [slice] [--verify <command> ...]\n" +
   "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
@@ -92,7 +92,10 @@ const MARK_PARAGRAPH =
   "the main checkout, or in its worktree for a worktree member of a started wave,\n" +
   "and records a recheck-pass only when every one exits 0; it is refused when a\n" +
   "finding carries no recheck, and inside a started wave it takes the id of one of\n" +
-  "the wave's slices.\n" +
+  "the wave's slices. With --verify <command>, given once per command, it instead\n" +
+  "runs those commands of a low-risk member of the started wave in that member's\n" +
+  "checkout and records a verify-recheck-pass only when every one exits 0; it is\n" +
+  "refused for a high-risk member, which keeps its own verifier pass.\n" +
   "\nintegrate merges each worktree member's branch oso/<change>/<slice> of a\n" +
   "started wave into the main checkout in the recorded order, then removes their\n" +
   "worktrees and deletes their branches without forcing either; a main member is\n" +
