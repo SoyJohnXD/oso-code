@@ -14,7 +14,7 @@ import {
 import { lexShellCommands, type LexRecord } from "../shell/lexer.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import { toolNamesFor } from "../routes/routes.ts";
-import { denyPatternsFileFor, liveAutoChangeWithoutState, readFileIfPresent, stateFileFor } from "../state/store.ts";
+import { denyPatternsFileFor, liveAutoRunWithoutState, readFileIfPresent, stateFileFor } from "../state/store.ts";
 import {
   allowedWithResidueCounted,
   denied,
@@ -277,7 +277,7 @@ function isRunBranchRefspec(refspec: string): boolean {
 
 function runMarkerOf(stateFile: string, session: string): RunMarker {
   const state = readArmedState(stateFile);
-  if (state.kind === "absent") return liveAutoChangeWithoutState(stateFile) === undefined ? "unmarked" : "orphaned";
+  if (state.kind === "absent") return liveAutoRunWithoutState(stateFile) === undefined ? "unmarked" : "orphaned";
   if (state.kind === "unusable") return "uncertain";
   if (!readsAsStateRecords(state.content)) return "uncertain";
   if (stateValue(state.content, "session") !== session) return "unmarked";

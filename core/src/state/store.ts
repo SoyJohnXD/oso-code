@@ -139,10 +139,6 @@ export function clearLiveAutoMarker(stateFile: string): void {
   rmSync(liveAutoMarkerOf(stateFile), { force: true });
 }
 
-export function liveAutoChangeWithoutState(stateFile: string): string | undefined {
-  return liveAutoRunWithoutState(stateFile)?.change;
-}
-
 export function liveAutoRunWithoutState(stateFile: string): LiveAutoRun | undefined {
   if (readStateFile(stateFile).kind !== "absent") return undefined;
   const marker = readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
