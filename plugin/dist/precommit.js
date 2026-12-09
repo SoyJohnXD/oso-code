@@ -397,6 +397,7 @@ var RISK_HIGH_DISCARDED = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
 var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
 var RECHECK_PASS = "recheck-pass";
+var VERIFY_RECHECK_PASS = "verify-recheck-pass";
 function verdictsFileFor(stateFile) {
   return path2.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
 }
@@ -417,6 +418,9 @@ function isMarkerOf(kind, entry) {
 }
 function isRecheckPass(entry) {
   return "kind" in entry && entry.kind === RECHECK_PASS;
+}
+function isVerifyRecheckPass(entry) {
+  return "kind" in entry && entry.kind === VERIFY_RECHECK_PASS;
 }
 function isVerifierRecord(entry) {
   return !("kind" in entry) && entry.role === VERIFIER_ROLE;
@@ -441,6 +445,7 @@ function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
   if (parsed === void 0) return void 0;
   if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
+  if (parsed["kind"] === VERIFY_RECHECK_PASS) return verifyRecheckPassOf(parsed);
   if ("kind" in parsed) return markerOf(parsed);
   return verdictRecordOf(parsed);
 }
@@ -456,6 +461,17 @@ function recheckPassOf(fields) {
   if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
   if (typeof verdict_attempt !== "number") return void 0;
   return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
+}
+function verifyRecheckPassOf(fields) {
+  const { slice, session, change, commands, time } = fields;
+  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
+  if (!Array.isArray(commands) || !commands.every(isVerifyCommandRun)) return void 0;
+  return { kind: VERIFY_RECHECK_PASS, slice, session, change, commands, time };
+}
+function isVerifyCommandRun(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { command, exit } = value;
+  return isCommand(command) && typeof exit === "number";
 }
 function verdictRecordOf(fields) {
   const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
@@ -515,12 +531,19 @@ var MEMBER_PLACES = ["main", "worktree"];
 var NARROWING_CAUSES = ["conflict-twice", "gate-red-twice", "chain"];
 var CONCURRENCY_CAPS = [1, 2, 3, 4];
 var KNOB_SWITCHES = ["on", "off"];
-var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
+var VERIFY_DEPTHS = ["wave", "slice"];
+var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes", "verify_depth"];
 var KNOB_VOCABULARIES = {
   concurrency_cap: CONCURRENCY_CAPS,
   inline_high: KNOB_SWITCHES,
-  continue_fixes: KNOB_SWITCHES
+  continue_fixes: KNOB_SWITCHES,
+  verify_depth: VERIFY_DEPTHS
 };
+var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on", verify_depth: "wave" };
+var GATE_VERDICTS = ["pass", "fail"];
+function verifyDepthOf(wave) {
+  return (wave.knobs ?? DEFAULT_KNOBS).verify_depth;
+}
 function wavesFileFor(stateFile) {
   return path3.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
@@ -529,7 +552,11 @@ function readWaveLog(wavesFile) {
     const entry = jsonObjectOf(line);
     return entry === void 0 ? [] : [entry];
   });
-  return { waves: wavesWidenedIn(entries), tokens: entries.flatMap((entry) => tokenOf(entry) ?? []) };
+  return {
+    waves: wavesWidenedIn(entries),
+    tokens: entries.flatMap((entry) => tokenOf(entry) ?? []),
+    gates: entries.flatMap((entry) => gateOf(entry) ?? [])
+  };
 }
 function wavesWidenedIn(entries) {
   return entries.reduce((waves, entry) => {
@@ -579,21 +606,23 @@ function wildcardPatternOf(pathspec) {
   return new RegExp(`^${source}$`);
 }
 function waveOf(fields) {
-  const { kind, wave, slices, generated = [], session, change, start, branch, checkout, knobs = null, narrowed = null, time } = fields;
+  const { kind, wave, slices, generated = [], session, change, start, branch, checkout, narrowed = null, time } = fields;
+  const knobs = recordedKnobsOf(fields["knobs"] ?? null);
   if (kind !== "wave" || typeof wave !== "string" || typeof session !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
   if (!isNullableText(start) || !isNullableText(branch) || !isNullableText(checkout)) return void 0;
-  if (!Array.isArray(slices) || !isTextList(generated) || !isRecordedKnobs(knobs)) return void 0;
+  if (!Array.isArray(slices) || !isTextList(generated) || knobs === void 0) return void 0;
   const knownCause = NARROWING_CAUSES.find((cause) => cause === narrowed) ?? null;
   if (narrowed !== null && knownCause === null) return void 0;
   const members = slices.flatMap((member) => recordedWaveSliceOf(member) ?? []);
   return members.length === slices.length ? { kind, wave, slices: members, generated, session, change, start: start ?? null, branch: branch ?? null, checkout: checkout ?? null, knobs, narrowed: knownCause, time } : void 0;
 }
-function isRecordedKnobs(knobs) {
-  if (knobs === null) return true;
-  if (typeof knobs !== "object") return false;
+function recordedKnobsOf(knobs) {
+  if (knobs === null) return null;
+  if (typeof knobs !== "object") return void 0;
   const recorded = knobs;
-  return KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob]));
+  const valid = KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob] ?? DEFAULT_KNOBS[knob]));
+  return valid ? { ...DEFAULT_KNOBS, ...recorded } : void 0;
 }
 function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
@@ -616,6 +645,13 @@ function recordedWaveSliceOf(member) {
   if (typeof slice !== "string" || knownRisk === void 0 || knownPlace === void 0) return void 0;
   if (!isTextList(files)) return void 0;
   return { slice, risk: knownRisk, place: knownPlace, files };
+}
+function gateOf(fields) {
+  const { kind, wave, verdict, check, session, time } = fields;
+  const knownVerdict = GATE_VERDICTS.find((value) => value === verdict);
+  if (kind !== "gate" || typeof wave !== "string" || knownVerdict === void 0) return void 0;
+  if (typeof session !== "string" || typeof time !== "string" || !isNullableText(check)) return void 0;
+  return { kind, wave, verdict: knownVerdict, check: check ?? null, session, time };
 }
 function tokenOf(fields) {
   const { kind, wave, token, slices, session, time } = fields;
@@ -643,6 +679,9 @@ function memberGreenReceipt(files, wave, slice) {
   }
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, slice);
   const newest = arming.filter(isVerifierRecord).at(-1);
+  if (newest === void 0 && rechecksInsteadOfAVerifier(started, slice) && arming.some(isVerifyRecheckPass)) {
+    return { kind: "receipted" };
+  }
   if (newest === void 0) {
     return { kind: "refused", reason: `slice ${slice} has no verifier record since its arm` };
   }
@@ -653,6 +692,9 @@ function memberGreenReceipt(files, wave, slice) {
     return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
+}
+function rechecksInsteadOfAVerifier(wave, slice) {
+  return verifyDepthOf(wave) === "wave" && wave.slices.find((member) => member.slice === slice)?.risk === "low";
 }
 function greensTheSlice(arming, newest) {
   if (newest.verdict_shape !== "valid") return false;
