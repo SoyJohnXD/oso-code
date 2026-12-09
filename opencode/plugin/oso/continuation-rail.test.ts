@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { mock, test } from "node:test";
 import {
   appendJournal,
+  stateRootDirectory,
   journalFileFor,
   DELEGATIONS_RETURN_IN_TURN_HOST,
   PUSHES_WITHOUT_PROGRESS_CAP,
@@ -19,9 +21,13 @@ import {
   type ContinuationRequest,
 } from "./continuation-rail.ts";
 import { seedRailFixture, underRailFixtureHome, type RailFixture } from "../../test-support/rail-fixture.ts";
-import { armStateUnder, underFixtureHome } from "../../test-support/state-fixture.ts";
+import { armStateUnder, underFixtureHome, withoutClockLine } from "../../test-support/state-fixture.ts";
 
 const CONTINUATION_ORDER = DELEGATIONS_RETURN_IN_TURN_HOST.order;
+function unclocked(prompts: readonly { sessionID: string; text: string }[]): { sessionID: string; text: string }[] {
+  return prompts.map((prompt) => ({ ...prompt, text: withoutClockLine(prompt.text) }));
+}
+
 const CAP_MILESTONE = "auto-continue: cap reached after";
 
 const PRODUCTION_DEPLOY = "vercel --prod";
@@ -87,7 +93,7 @@ test("an idle turn under an armed run posts the continuation order back into tha
     const outcome = await idle(fixture, host, "ses-root");
     assert.equal(outcome.kind, "stood-down");
     assert.deepEqual(host.sessionIDs, ["ses-root", "ses-root", "ses-root"]);
-    assert.equal(host.orders[0], CONTINUATION_ORDER);
+    assert.equal(host.orders.map(withoutClockLine)[0], CONTINUATION_ORDER);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -168,7 +174,7 @@ test("a delegation label left armed holds nothing, because only a child session 
     const outcome = await idle(fixture, host, "ses-label-root");
     assert.equal(outcome.kind, "stood-down");
     assert.equal(host.orders.length, PUSHES_WITHOUT_PROGRESS_CAP);
-    assert.equal(host.orders[0], CONTINUATION_ORDER);
+    assert.equal(host.orders.map(withoutClockLine)[0], CONTINUATION_ORDER);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -200,7 +206,7 @@ test("a child completing re-drives the held run, and a later child completing re
       trackSessionEvent({ type: "session.idle", data: { sessionID: "ses-done-child" } });
       await yieldUntilRailReachesItsCap();
     });
-    assert.deepEqual(host.orders, [CONTINUATION_ORDER], "the completed child re-drives the run held on it, once");
+    assert.deepEqual(host.orders.map(withoutClockLine), [CONTINUATION_ORDER], "the completed child re-drives the run held on it, once");
 
     await idle(fixture, host, "ses-done-root");
     assert.equal(host.orders.length, PUSHES_WITHOUT_PROGRESS_CAP);
@@ -242,7 +248,7 @@ test("an oso_wave child keeps holding the run past its own idle until its report
     assert.deepEqual(host.orders, [], "the delivered report is the run's next turn, so the rail posts no order beside it");
 
     await idle(fixture, host, "ses-report-root");
-    assert.equal(host.orders[0], CONTINUATION_ORDER, "once the report landed, the child holds the run no longer");
+    assert.equal(host.orders.map(withoutClockLine)[0], CONTINUATION_ORDER, "once the report landed, the child holds the run no longer");
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -271,7 +277,7 @@ test("a report that cannot reach the run is traced with its cause and re-drives 
       advisories.messages.some((line) => line.includes("the report of child session ses-lost-child did not reach session ses-lost-root: the session is gone")),
       advisories.messages.join("\n"),
     );
-    assert.equal(host.orders[0], CONTINUATION_ORDER);
+    assert.equal(host.orders.map(withoutClockLine)[0], CONTINUATION_ORDER);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -393,7 +399,7 @@ test("a stuck child is reported and the hold released by the hold's own timer, w
     await settledAfter(fixture, () => mock.timers.tick(MINUTE_MS));
     assert.match(advisories.messages.join("\n"), /ses-stuck-child stuck: silent 60 min/);
     assert.match(journalOf(fixture), /ses-stuck-child stuck: silent 60 min/);
-    assert.deepEqual(host.prompts(), [{ sessionID: "ses-stuck-root", text: CONTINUATION_ORDER }]);
+    assert.deepEqual(unclocked(host.prompts()), [{ sessionID: "ses-stuck-root", text: CONTINUATION_ORDER }]);
   } finally {
     mock.timers.reset();
     rmSync(fixture.base, { recursive: true, force: true });
@@ -526,7 +532,7 @@ test("the plugin's own idle hook drives the rail, and a denied production deploy
     assert.match(denial, /a production deploy stays with the operator/);
 
     await settledAfter(fixture, () => host.hook("session", "experimental.idle")({ sessionID: "ses-root", background: [] }));
-    assert.deepEqual(host.prompts(), [{ sessionID: "ses-root", text: CONTINUATION_ORDER }], "the denied deploy left the continuation rail armed");
+    assert.deepEqual(unclocked(host.prompts()), [{ sessionID: "ses-root", text: CONTINUATION_ORDER }], "the denied deploy left the continuation rail armed");
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -570,3 +576,56 @@ function escapeForPattern(text: string): string {
 function occurrences(text: string, needle: string): number {
   return text.split(needle).length - 1;
 }
+
+function textTurnEventsOf(fixture: RailFixture): string[] {
+  const log = join(underFixtureHome(fixture.home, () => stateRootDirectory()), "events.jsonl");
+  const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
+  return lines.filter((line) => line.includes('"event":"auto-text-turn"'));
+}
+
+async function idleWithReply(fixture: RailFixture, lastReply: string | undefined): Promise<void> {
+  await underRailFixtureHome(fixture, () =>
+    continueUnattendedRun({ sessionID: "ses-root", directory: fixture.repo, admitTurn: async () => {}, lastReply }),
+  );
+}
+
+test("the continuation order under an unattended run carries the run start, session start and now", async () => {
+  const fixture = makeFixture();
+  try {
+    armRun(fixture, ["auto=running"]);
+    const host = postedTurns();
+    await idle(fixture, host, "ses-root");
+    assert.match(host.orders[0] as string, /^The clock: run started \d{4}-\d\d-\d\dT\S+Z, session started \d{4}\S+Z, now \d{4}\S+Z\.\n/);
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("a text-bearing reply under an unattended run logs auto-text-turn with the word count and never the text", async () => {
+  const fixture = makeFixture();
+  try {
+    armRun(fixture, ["auto=running"]);
+    await idleWithReply(fixture, "four plain secretword words");
+    const logged = textTurnEventsOf(fixture);
+    assert.equal(logged.length, 1);
+    assert.match(logged[0] as string, /words=4/);
+    assert.doesNotMatch(logged[0] as string, /secretword/);
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("a reply with no text, or no unattended run, logs no auto-text-turn", async () => {
+  const fixture = makeFixture();
+  try {
+    armRun(fixture, ["auto=running"]);
+    await idleWithReply(fixture, "");
+    await idleWithReply(fixture, undefined);
+    assert.deepEqual(textTurnEventsOf(fixture), []);
+    armRun(fixture, ["auto=done"]);
+    await idleWithReply(fixture, "words that nobody should count");
+    assert.deepEqual(textTurnEventsOf(fixture), []);
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});

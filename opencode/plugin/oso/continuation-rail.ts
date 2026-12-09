@@ -17,6 +17,7 @@ export interface ContinuationRequest {
   sessionID: string;
   directory: string;
   admitTurn: (order: string) => Promise<void>;
+  lastReply?: string;
   now?: () => number;
 }
 
@@ -177,6 +178,7 @@ function nextContinuationStep(request: ContinuationRequest): ContinuationStep {
     sessionId: request.sessionID,
     cwd: request.directory,
     backgroundTasks: { kind: "object", ...children },
+    lastAssistantMessage: request.lastReply ?? "",
   });
   const run = runGate(["autocontinue"], envelope);
   for (const event of run.events) {

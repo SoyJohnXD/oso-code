@@ -54,7 +54,8 @@ const MARK_LINE =
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
   "       oso-state --session <id> recheck [slice]\n" +
-  "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n";
+  "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n" +
+  "       oso-state --session <id> env-report [--park] <text>\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
@@ -102,6 +103,12 @@ const MARK_PARAGRAPH =
   "and --generated names exactly the wave's recorded generated outputs: conflicts\n" +
   "confined to them keep this side, pending ones are discarded, the regenerate\n" +
   "command rebuilds them once every branch is in and the check must then pass.\n";
+const ENV_REPORT_PARAGRAPH =
+  "\nenv-report appends an env-report milestone to the run journal and logs an\n" +
+  "env-report event with the text, for an environment problem the run cannot fix\n" +
+  "(a missing hook script, a failed teardown, a lost state file); --park also\n" +
+  "parks the live unattended run in the same locked write, and is refused when no\n" +
+  "run is live.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +
   "and exits 0 whether or not it found any. comments flags the inline comments the\n" +
@@ -118,7 +125,7 @@ const TS_USAGE = BASH_USAGE.replace(
   )
   .replace(
     "       oso-state journal --path\n",
-    `       oso-state journal --path\n${SCAN_LINES}${APPLIER_LAUNCH_LINE}${REPORT_LINE}${SCAN_PARAGRAPH}${APPLIER_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
+    `       oso-state journal --path\n${SCAN_LINES}${APPLIER_LAUNCH_LINE}${REPORT_LINE}${ENV_REPORT_PARAGRAPH}${SCAN_PARAGRAPH}${APPLIER_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
   );
 
 test(
