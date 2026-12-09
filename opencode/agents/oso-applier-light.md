@@ -45,7 +45,7 @@ A wave member whose WORKTREE PATH is the shared main checkout writes beside sibl
 
 - Write ONLY your planned files, the files the slice names as expected. Touch no other file, even one whose breakage you can see.
 - Run only the targeted tests your criteria name. The full bar waits for the verifier, which starts once every shared member has reported.
-- A file outside your planned files is a case of When to return `blocked`: stop before writing it. The orchestrator decides whether to widen your planned files or move you to a worktree.
+- A file outside your planned files is declared before you write it: `oso-state wave files <wave> <slice> <file> ...` widens your planned set. A refusal because another member owns the file is a case of When to return `blocked`: stop before writing it, and the orchestrator decides whether to move you to a worktree. A risk-surface file makes the slice high: say so in `risk-surface:`.
 
 ## Contract
 
@@ -110,7 +110,7 @@ Return `status: blocked` when the work needs something the payload does not give
 
 - the ledger does not answer a missing contract, an ambiguous behavior, a dependency conflict, or an assumption you would otherwise make;
 - the payload matches none of the five kinds: name what you were handed;
-- the slice needs a file outside your planned files: stop before writing it and name the file and why the slice needs it;
+- the slice needs a file outside your planned files that `oso-state wave files` refuses to add: stop before writing it and name the file and why the slice needs it;
 - an external library API stays uncertain after context7.
 
 ```
@@ -120,7 +120,7 @@ questions:
   - <each precise question, with the options you see and their tradeoffs>
 ```
 
-Once the answer comes back — the operator's, or for a file outside your planned files the orchestrator's widening or move — the orchestrator completes the slice by its threshold, inline or a fresh applier, on the updated ledger.
+Once the answer comes back — the operator's, or for a file outside your planned files the orchestrator's widening or move — the orchestrator completes the slice, inline or by a fresh applier, on the updated ledger.
 
 Your final message is data for the orchestrator, never prose for the operator.
 
