@@ -6,9 +6,10 @@ const SKILLS = "plugin/skills";
 const PLAN = `${SKILLS}/plan/SKILL.md`;
 const SHARED_HOST_FILE = `${SKILLS}/_shared/references/claude.md`;
 const WAVES = `${SKILLS}/_shared/waves.md`;
+const PLAN_HOST_FILE = `${SKILLS}/plan/references/claude.md`;
 const PLAN_FILES = [
   PLAN,
-  `${SKILLS}/plan/references/claude.md`,
+  PLAN_HOST_FILE,
   SHARED_HOST_FILE,
   `${SKILLS}/_shared/reporting.md`,
   WAVES,
@@ -55,8 +56,30 @@ describe("plan's always-read prose and its shared files say each thing once", ()
     assert.match(card, /in flight/);
   });
 
+  test("the plan host file arms the reanchor gate on a resume and on a startup under a live AUTO, not on a compaction alone", () => {
+    const marker = textOf(PLAN_HOST_FILE).split("## What the unattended marker arms on this host")[1]?.split("\n## ")[0] ?? "";
+    assert.match(marker, /the reanchor gate — `SessionStart`, on `source=compact` or `resume`[^\n]*and on `startup` only under a live AUTO/);
+    assert.doesNotMatch(marker, /armed only while the marker is running/);
+  });
+
+  test("the plan host file states that a live AUTO with its state gone denies production deploys and commits, and leaves edits free", () => {
+    const marker = textOf(PLAN_HOST_FILE).split("## What the unattended marker arms on this host")[1]?.split("\n## ")[0] ?? "";
+    assert.match(marker, /state gone under a live-AUTO marker[^\n]*denies production deploys and commits until[^\n]*edits stay free/i);
+  });
+
+  test("arming a wave names its change in the wave record", () => {
+    const arming = textOf(WAVES).split("\n").find((line) => line.startsWith("**Arm the wave.**")) ?? "";
+    assert.match(arming, /`oso-state wave start wave-<n> --change <change> /);
+  });
+
+  test("the plan read-set carries no emphasis capitals where plain words say it", () => {
+    const shouted = /\b(BACKGROUND|LATER|END THE TURN|PARK|SEQUENCED|CHILD|INLINE)\b/;
+    const shouting = [SHARED_HOST_FILE, `${SKILLS}/_shared/reporting.md`].filter((file) => shouted.test(textOf(file)));
+    assert.deepEqual(shouting, []);
+  });
+
   test("the turn-ending deliveries are counted one way across plan's files", () => {
-    assert.match(textOf(SHARED_HOST_FILE), /Two deliveries still END THE TURN/);
+    assert.match(textOf(SHARED_HOST_FILE), /Two deliveries still end the turn/);
     const miscounted = PLAN_FILES.filter((file) => /three (stop|stopping)/i.test(textOf(file)));
     assert.deepEqual(miscounted, []);
   });

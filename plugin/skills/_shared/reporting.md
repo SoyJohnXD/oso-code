@@ -22,7 +22,7 @@ A milestone is short plain text with no header of its own, never a restatement o
 
 ## Who writes the work
 
-The threshold is guidance on who holds the context a slice needs and what parallelism the wave allows, never a count of files. Work on one non-trivial file, or a mechanical edit of any breadth, is usually written INLINE, since you already hold that context; delegate to the applier agent when a slice needs context you would have to load or crosses a contract between layers. Inline work follows the applier agent file's rules, produces `proof:`, `scan:`, `decisions_used:` blocks as `applier_proof`, registers `oso-state applier-launch ... inline` and stays inside its planned files.
+The threshold is guidance on who holds the context a slice needs and what parallelism the wave allows, never a count of files. Work on one non-trivial file, or a mechanical edit of any breadth, is usually written inline, since you already hold that context; delegate to the applier agent when a slice needs context you would have to load or crosses a contract between layers. Inline work follows the applier agent file's rules, produces `proof:`, `scan:`, `decisions_used:` blocks as `applier_proof`, registers `oso-state applier-launch ... inline` and stays inside its planned files.
 
 ## Delivery
 

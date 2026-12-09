@@ -88,7 +88,7 @@ describe("an unattended run writes nothing to the screen mid-run", () => {
     assert.match(textOf(ROADMAP), /"In the same breath" holds on every host/);
     assert.doesNotMatch(textOf(ROADMAP), /the report ends the turn and the arming follows in the next one/);
     assert.match(textOf(CLAUDE_BINDING), /a roadmap child's plan document goes to the journal/);
-    assert.match(textOf(OPENCODE_BINDING), /Under the unattended marker below, only the PARK and the FINAL REPORT do/);
+    assert.match(textOf(OPENCODE_BINDING), /Under the unattended marker below, only the park and the final report do/);
   });
 
   test("the final report has the three parts every unattended run delivers", () => {

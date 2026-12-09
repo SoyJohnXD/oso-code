@@ -2,7 +2,7 @@
 
 ## The delivery contract — anti-swallow
 
-The Claude Code TUI drops assistant text that precedes a tool call in the same turn, so operator-facing content — intent, surface map, findings, reconciliations, recommendations — ends the turn as plain chat text, where the operator replies, and the tool call comes in a later turn. The one exception is stated whole in `${CLAUDE_SKILL_DIR}/../_shared/references/claude.md`'s **The unattended run** section; the park and the final report still end the turn.
+The Claude Code TUI drops assistant text that precedes a tool call in the same turn, so operator-facing content — intent, surface map, findings, reconciliations, recommendations — ends the turn as plain chat text, where the operator replies, and the tool call comes in a later turn. The one exception is stated whole in `${CLAUDE_SKILL_DIR}/../_shared/references/claude.md`'s **The unattended run** section.
 
 ## Question rounds
 
@@ -43,8 +43,10 @@ The commit and edits gates are this plugin's own hooks, armed on `CLAUDE_CODE_SE
 Three gates in `dist/gate.js`, dispatched by `hooks/hooks.json`, read the `auto` marker the AUTO disposition writes; the marker is the flow's to write, never a gate's:
 
 - the autocontinue gate — the `Stop` net, bound in the shared host file's **The unattended run** section.
-- the reanchor gate — `SessionStart` with `source=compact`: points the fresh context at `oso-state show`, the position `_shared/waves.md`'s **Compaction** lists, and the `NEXT:` line.
-- the production-deploy gate — a `PreToolUse` rail armed only while the marker is running, denying a production deploy and a push off the run's own branch.
+- the reanchor gate — `SessionStart`, on `source=compact` or `resume` with this session's marker running or a slice armed, and on `startup` only under a live AUTO: points the fresh context at `oso-state show`, the position `_shared/waves.md`'s **Compaction** lists, and the `NEXT:` line, or names another session's live AUTO with its two routes.
+- the production-deploy gate — a `PreToolUse` rail armed while the marker is running, denying a production deploy and a push off the run's own branch.
+
+State gone under a live-AUTO marker denies production deploys and commits until re-armed; edits stay free.
 
 ## The worktree root
 
@@ -54,7 +56,7 @@ Three gates in `dist/gate.js`, dispatched by `hooks/hooks.json`, read the `auto`
 
 The QUICK and DEBUG modes are `oso-code:quick` and `oso-code:debug`, invoked by the operator, never the model. The doubt-pass, debt-sweep, triage and security-pass judges are `oso-code:doubt-pass`, `oso-code:debt-sweep`, `oso-code:triage` and `oso-code:security-pass`, reached with the Skill tool; each one's frontmatter forks it.
 
-The delegates `oso-applier` and `oso-verifier` are agents, reached with the Agent tool, each launch carrying its own `model` parameter. An applier has no Skill tool, so a front-surface slice hands it Impeccable's files as paths to read, not a skill to invoke.
+The delegates `oso-applier` and `oso-verifier` are agents, reached with the Agent tool, each launch carrying its own `model` parameter.
 
 ## The shared host file
 

@@ -82,7 +82,7 @@ function checkWaveRecords(): void {
     for (const member of record.slices) {
       if (member.place === "main" && member.files.length === 0) problems.push(`${wave} main member ${member.slice} has no planned files`);
     }
-    checkIntegrated(wave, record);
+    checkIntegrated(wave, record, records.get(WAVES[WAVES.indexOf(wave) + 1] ?? "")?.start ?? "HEAD");
   }
 }
 
@@ -103,12 +103,11 @@ function checkWaveStart(wave: string, record: WaveRecord, starts: Set<string>): 
   if (wave === "wave-1" && git("cat-file", "-e", `${record.start}:src/add.ts`).status === 0) problems.push(`wave-1 start ${record.start} already holds src/add.ts`);
 }
 
-function checkIntegrated(wave: string, record: WaveRecord): void {
+function checkIntegrated(wave: string, record: WaveRecord, end: string | null): void {
   const worktreeMembers = record.slices.filter((member) => member.place === "worktree");
-  if (worktreeMembers.length < 2) return;
-  const merges = git("log", "--merges", "--format=%s", "HEAD").stdout;
-  const merged = worktreeMembers.filter((member) => merges.includes(`${member.slice}'`) || merges.includes(`/${member.slice}`));
-  if (merged.length < worktreeMembers.length - 1) problems.push(`${wave} has ${merged.length} merge commit(s) for ${worktreeMembers.length} worktree members: oso-state integrate was not used`);
+  if (worktreeMembers.length < 2 || record.start === null || record.start === "") return;
+  const merged = Number(git("rev-list", "--merges", "--count", `${record.start}..${end ?? "HEAD"}`).stdout);
+  if (merged < worktreeMembers.length - 1) problems.push(`${wave} has ${merged} merge commit(s) for ${worktreeMembers.length} worktree members: oso-state integrate was not used`);
 }
 
 await checkCode();

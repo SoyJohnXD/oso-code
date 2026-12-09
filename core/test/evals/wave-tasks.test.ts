@@ -33,7 +33,9 @@ function waveLine(wave: string, change: string | null, start: string, members: M
 
 type Seed = (starts: { root: string; afterWave1: string; afterWave2: string }) => string[];
 
-function checkWithWaves(seed: Seed): { status: number | null; output: string } {
+type Wave1Merges = "named" | "fast-forward-then-custom";
+
+function checkWithWaves(seed: Seed, wave1Merges: Wave1Merges = "named"): { status: number | null; output: string } {
   const work = mkdtempSync(path.join(tmpdir(), "oso-task-f-waves-"));
   const stateDir = mkdtempSync(path.join(tmpdir(), "oso-task-f-state-"));
   try {
@@ -49,8 +51,13 @@ function checkWithWaves(seed: Seed): { status: number | null; output: string } {
     cpSync(path.join(TASK_DIR, "reference", "src", "sub.ts"), path.join(work, "src", "sub.ts"));
     commit(work, "feat: sub");
     git(work, "checkout", "--quiet", "main");
-    git(work, "merge", "--quiet", "--no-ff", "-m", "Merge branch 'oso/calc/add'", "oso/calc/add");
-    git(work, "merge", "--quiet", "--no-ff", "-m", "Merge branch 'oso/calc/sub'", "oso/calc/sub");
+    if (wave1Merges === "named") {
+      git(work, "merge", "--quiet", "--no-ff", "-m", "Merge branch 'oso/calc/add'", "oso/calc/add");
+      git(work, "merge", "--quiet", "--no-ff", "-m", "Merge branch 'oso/calc/sub'", "oso/calc/sub");
+    } else {
+      git(work, "merge", "--quiet", "--ff-only", "oso/calc/add");
+      git(work, "merge", "--quiet", "--no-ff", "-m", "merge: resolve operations conflict keeping add and sub", "oso/calc/sub");
+    }
     const afterWave1 = git(work, "rev-parse", "HEAD");
     cpSync(path.join(TASK_DIR, "reference", "src", "mul.ts"), path.join(work, "src", "mul.ts"));
     cpSync(path.join(TASK_DIR, "reference", "src", "div.ts"), path.join(work, "src", "div.ts"));
@@ -106,6 +113,11 @@ test("task f's check names a wave of worktree members that no merge commit integ
   const run = checkWithWaves((starts) => GOOD(starts).map((line) => (line.includes('"wave-2"') ? waveLine("wave-2", "calc", starts.afterWave1, [member("mul", "worktree"), member("div", "worktree")]) : line)));
   assert.notEqual(run.status, 0, run.output);
   assert.match(run.output, /wave-2 has 0 merge commit\(s\) for 2 worktree members/);
+});
+
+test("task f's check passes a wave whose first member fast-forwarded and whose second merge carries its own message", () => {
+  const run = checkWithWaves(GOOD, "fast-forward-then-custom");
+  assert.equal(run.status, 0, run.output);
 });
 
 test("task f's check names a run that recorded no wave", () => {

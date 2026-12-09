@@ -60,7 +60,7 @@
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "DECISION BLOCK" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "a high-risk slice gets a fresh solo verifier" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Only on the verifier's `pass`" },
-        { "file": "plugin/skills/_shared/reporting.md", "pattern": "one non-trivial file[^.]*INLINE" }
+        { "file": "plugin/skills/_shared/reporting.md", "pattern": "one non-trivial file[^.]*inline" }
       ]
     },
     {
