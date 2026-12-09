@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { stateFileFor, syncLiveAutoMarker, writeStateValues } from "@oso-code/core";
 import {
   buildStaleAdvice,
   listMarkers,
+  listStale,
   dropSystemAdvice,
   markerPath,
   queueSystemAdvice,
@@ -99,6 +101,92 @@ test("a dead owner's worktree is reaped and its marker dropped", () => {
     });
     assert.equal(listed.status, 0, listed.stderr ?? "");
     assert.ok(!listed.stdout.includes(fixture.wt1), "the worktree must be pruned from git");
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+for (const auto of ["running", "parked"]) {
+  test(`a dead owner's worktree survives the sweep while the repository's AUTO is ${auto}`, () => {
+    const fixture = makeRepo();
+    try {
+      writeStateValues(fixture.root, "ses-auto", [`auto=${auto}`, "auto_change=live-run"]);
+      touchMarker(fixture.commonDir, "ses-auto", {
+        pid: deadPid(),
+        worktrees: [fixture.wt1],
+      });
+      const result = sweepStale(fixture.commonDir);
+      assert.deepEqual(result, { reaped: [], left: [] });
+      assert.ok(existsSync(fixture.wt1), "a live AUTO's worktree must survive the sweep");
+      assert.ok(
+        existsSync(markerPath(fixture.commonDir, "ses-auto")),
+        "a live AUTO's marker must survive the sweep",
+      );
+    } finally {
+      rmSync(fixture.base, { recursive: true, force: true });
+    }
+  });
+}
+
+test("a dead owner's worktree survives the sweep while a parked run's state is gone but its live-AUTO marker stands", () => {
+  const fixture = makeRepo();
+  try {
+    writeStateValues(fixture.root, "ses-auto", ["auto=parked", "auto_change=live-run"]);
+    const stateFile = stateFileFor(fixture.root);
+    syncLiveAutoMarker(stateFile, readFileSync(stateFile, "utf8"));
+    rmSync(stateFile, { force: true });
+    touchMarker(fixture.commonDir, "ses-auto", {
+      pid: deadPid(),
+      worktrees: [fixture.wt1],
+    });
+    assert.deepEqual(sweepStale(fixture.commonDir), { reaped: [], left: [] });
+    assert.ok(existsSync(fixture.wt1), "a lost live run's worktree must survive the sweep");
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("a live AUTO resumed by a later session keeps the worktrees an earlier session of the run created", () => {
+  const fixture = makeRepo();
+  try {
+    writeStateValues(fixture.root, "ses-resumed", ["auto=running", "auto_change=live-run"]);
+    touchMarker(fixture.commonDir, "ses-original", {
+      pid: deadPid(),
+      worktrees: [fixture.wt1],
+    });
+    assert.deepEqual(sweepStale(fixture.commonDir), { reaped: [], left: [] });
+    assert.ok(existsSync(fixture.wt1), "the run's worktree outlives the session that created it");
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("a live AUTO's worktrees are never advertised as stale", () => {
+  const fixture = makeRepo();
+  try {
+    touchMarker(fixture.commonDir, "ses-auto", {
+      pid: deadPid(),
+      worktrees: [fixture.wt1],
+    });
+    assert.deepEqual(listStale(fixture.commonDir), [{ path: fixture.wt1, sessionId: "ses-auto" }]);
+    writeStateValues(fixture.root, "ses-auto", ["auto=parked", "auto_change=live-run"]);
+    assert.deepEqual(listStale(fixture.commonDir), []);
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("a dead owner's worktree is reaped once the repository's AUTO is done", () => {
+  const fixture = makeRepo();
+  try {
+    writeStateValues(fixture.root, "ses-finished", ["auto=done"]);
+    touchMarker(fixture.commonDir, "ses-finished", {
+      pid: deadPid(),
+      worktrees: [fixture.wt1],
+    });
+    const result = sweepStale(fixture.commonDir);
+    assert.deepEqual(result.reaped, [fixture.wt1]);
+    assert.ok(!existsSync(fixture.wt1), "a finished run's worktree must be removed");
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }

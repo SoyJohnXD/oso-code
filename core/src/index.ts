@@ -29,12 +29,14 @@ export {
   GatesOwnedElsewhereError,
   isLiveAutoValue,
   journalFileFor,
+  liveAutoRunWithoutState,
   logEvent,
   readValue,
   repositoryIdFor,
   sha256Hex,
   stateFileFor,
   stateRootDirectory,
+  syncLiveAutoMarker,
   writeStateValues,
 } from "./state/store.ts";
 export { delegationOverdueAtMs, overdueDelegation, type OverdueDelegation } from "./state/watch.ts";
