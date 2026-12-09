@@ -100,15 +100,17 @@ function slugOrUndefined(candidate: unknown): string | undefined {
 }
 
 function newestWaveChange(stateFile: string): string | undefined {
-  const lines = (readFileIfPresent(path.join(runsDirectoryOf(stateFile), "waves.jsonl"), "skip") ?? "").split("\n");
-  for (const line of lines.reverse()) {
-    const record = jsonObjectOf(line);
-    if (record?.["kind"] === "wave") return slugOrUndefined(record["change"]);
-  }
-  return undefined;
+  const newest = readJsonLines(wavesFileFor(stateFile), "skip").filter((record) => record["kind"] === "wave").at(-1);
+  return slugOrUndefined(newest?.["change"]);
+}
+
+export function wavesFileFor(stateFile: string): string {
+  return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 
 const LIVE_AUTO_VALUES = ["running", "parked"];
+
+export type LiveAutoRun = Readonly<{ auto: string; change: string }>;
 
 export function isLiveAuto(content: string): boolean {
   return isLiveAutoValue(stateValue(content, "auto"));
@@ -124,9 +126,9 @@ function liveAutoMarkerOf(stateFile: string): string {
 
 export function syncLiveAutoMarker(stateFile: string, content: string): void {
   if (isLiveAuto(content)) {
-    const change = stateValue(content, "auto_change");
+    const marker = serializeStateLines(["auto", "auto_change"].map((key) => ({ key, value: stateValue(content, key) })));
     withOwnerOnlyUmask(() =>
-      writeFileAtomically(runsDirectoryOf(stateFile), liveAutoMarkerOf(stateFile), change, ".live-auto."),
+      writeFileAtomically(runsDirectoryOf(stateFile), liveAutoMarkerOf(stateFile), marker, ".live-auto."),
     );
   } else if (stateValue(content, "auto") === "done") {
     clearLiveAutoMarker(stateFile);
@@ -138,8 +140,15 @@ export function clearLiveAutoMarker(stateFile: string): void {
 }
 
 export function liveAutoChangeWithoutState(stateFile: string): string | undefined {
+  return liveAutoRunWithoutState(stateFile)?.change;
+}
+
+export function liveAutoRunWithoutState(stateFile: string): LiveAutoRun | undefined {
   if (readStateFile(stateFile).kind !== "absent") return undefined;
-  return readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
+  const marker = readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
+  if (marker === undefined) return undefined;
+  if (stateRecords(marker, "auto").length === 0) return { auto: "running", change: marker };
+  return { auto: stateValue(marker, "auto"), change: stateValue(marker, "auto_change") };
 }
 
 export function runsRootDirectory(): string {
@@ -261,6 +270,13 @@ export function readFileIfPresent(file: string, whenUnreadable: "throw" | "skip"
   return read.kind === "ok" ? read.content : undefined;
 }
 
+export function readJsonLines(file: string, whenUnreadable: "throw" | "skip" = "throw"): Record<string, unknown>[] {
+  return (readFileIfPresent(file, whenUnreadable) ?? "")
+    .split("\n")
+    .filter((line) => line !== "")
+    .flatMap<Record<string, unknown>>((line) => jsonObjectOf(line) ?? []);
+}
+
 export function jsonObjectOf(text: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -298,7 +314,7 @@ function runClockPairs(existing: string, pairs: readonly string[], ownerSession:
   const written = new Map(pairs.map(splitPair));
   const now = isoTimestamp();
   const clock: string[] = [];
-  const liveRun = isLiveAuto(existing) || LIVE_AUTO_VALUES.includes(written.get("auto") ?? "");
+  const liveRun = isLiveAuto(existing) || isLiveAutoValue(written.get("auto") ?? "");
   if (liveRun && stateValue(existing, "session") !== ownerSession) clock.push(`session_started=${now}`);
   if (written.get("auto") === "running" && runStartsAfresh(existing, written)) clock.push(`run_started=${now}`);
   return clock;

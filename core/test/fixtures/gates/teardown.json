@@ -277,7 +277,7 @@
           ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=running\nauto_change=demo\nsession=live-run\n",
           ".local/state/oso-code/worktrees/live-run/1": "{present}",
           ".local/state/oso-code/runs/{repo}/live-run/in-flight/a1": "agent_id=a1\n",
-          ".local/state/oso-code/runs/{repo}/live-auto": "demo"
+          ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
         },
         "events_appended": [
           {

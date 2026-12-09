@@ -4,13 +4,21 @@ import {
   isLiveAuto,
   isoTimestamp,
   journalFileFor,
-  liveAutoChangeWithoutState,
+  liveAutoRunWithoutState,
   readFileIfPresent,
   runClockLine,
   stateFileFor,
 } from "../state/store.ts";
 import { wavesFileFor } from "../verdict/wave.ts";
-import { hookSessionId, stateValue, type GateDefinition, type GateRequest } from "./preflight.ts";
+import {
+  hookSessionId,
+  liveRunRearmRemedy,
+  liveRunStateGone,
+  RUN_ARMED,
+  stateValue,
+  type GateDefinition,
+  type GateRequest,
+} from "./preflight.ts";
 
 export const REANCHOR_GATE: GateDefinition<SessionStartVerdict> = {
   gate: "reanchor",
@@ -18,22 +26,27 @@ export const REANCHOR_GATE: GateDefinition<SessionStartVerdict> = {
   judge: judgeReanchor,
 };
 
-const OWN_RUN_SOURCES = ["compact", "resume", "startup"];
-
-const OPENING_BY_SOURCE: Readonly<Record<string, string>> = {
-  compact:
+const OPENING_BY_SOURCE: ReadonlyMap<string, string> = new Map([
+  [
+    "compact",
     "oso-code: this session was compacted while a run was in flight — the window that held the position is " +
-    "gone, the run is not. Re-read the position before the next action, from what outlives a compaction:",
-  resume:
+      "gone, the run is not. Re-read the position before the next action, from what outlives a compaction:",
+  ],
+  [
+    "resume",
     "oso-code: this session was resumed while a run was in flight — the window that held the position is " +
-    "gone, the run is not. Re-read the position before the next action, from what outlives a session:",
-  startup:
+      "gone, the run is not. Re-read the position before the next action, from what outlives a session:",
+  ],
+  [
+    "startup",
     "oso-code: this session opened while a run of this repository was in flight — nothing in the window " +
-    "holds its position, the run does. Re-read the position before the next action, from what outlives a session:",
-};
+      "holds its position, the run does. Re-read the position before the next action, from what outlives a session:",
+  ],
+]);
 
 function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdict> {
-  if (!OWN_RUN_SOURCES.includes(envelope.source)) return ALLOWED;
+  const opening = OPENING_BY_SOURCE.get(envelope.source);
+  if (opening === undefined) return ALLOWED;
 
   const sessionId = hookSessionId(envelope);
   if (sessionId === "") return ALLOWED;
@@ -52,10 +65,8 @@ function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdi
   }
   if (envelope.source === "startup" && !isLiveAuto(content)) return ALLOWED;
 
-  const runMarker = stateValue(content, "auto");
-  const unattendedRun = runMarker === "running";
+  const unattendedRun = stateValue(content, "auto") === RUN_ARMED;
   if (!unattendedRun && !sliceIsArmed(content)) return ALLOWED;
-  const opening = OPENING_BY_SOURCE[envelope.source] as string;
   const clock = isLiveAuto(content) ? [runClockLine(content)] : [];
   return contextOutcome([opening, ...positionLines(journalFile, wavesFile), ...clock, ...closingLines(unattendedRun)]);
 }
@@ -65,15 +76,13 @@ function judgeMissingState(
   sessionId: string,
   stateFile: string,
 ): GateOutcome<SessionStartVerdict> {
-  const change = liveAutoChangeWithoutState(stateFile);
-  if (change === undefined) return ALLOWED;
-  const named = change === "" ? "<change>" : change;
+  const run = liveAutoRunWithoutState(stateFile);
+  if (run === undefined) return ALLOWED;
   const lines = [
-    "oso-code: an unattended run of this repository is still live in its journal, but its state is gone, so " +
-      "production deploys and commits are denied until it is re-armed. Re-arm it before anything else: " +
-      `oso-state --session ${sessionId} set mode=plan auto=running auto_change=${named}.`,
+    `${liveRunStateGone("production deploys and commits are denied until it is re-armed")} ` +
+      `Re-arm it before anything else: ${liveRunRearmRemedy(sessionId, run)}.`,
     ...positionLines(journalFileFor(envelope.cwd), wavesFileFor(stateFile)),
-    ...closingLines(true),
+    ...closingLines(run.auto === RUN_ARMED),
   ];
   const context = { kind: "context" as const, additionalContext: lines.join("\n") };
   return { verdict: context, events: [{ event: "state-missing-live-auto", session: sessionId }] };

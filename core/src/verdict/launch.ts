@@ -1,5 +1,5 @@
 import path from "node:path";
-import { isoTimestamp, jsonObjectOf, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
+import { isoTimestamp, readJsonLines, runsDirectoryOf } from "../state/store.ts";
 import { isSliceId } from "./grammar.ts";
 import { appendJsonLine, armingsOf, isMarkerOf, type VerdictLogEntry } from "./record.ts";
 import { knobRecord, type ProfileKnobs, type WaveRecord } from "./wave.ts";
@@ -88,14 +88,7 @@ export function appendApplierDone(launchesFile: string, done: Omit<ApplierDoneRe
 }
 
 export function readLaunchLog(launchesFile: string): LaunchLog {
-  return (readFileIfPresent(launchesFile) ?? "")
-    .split("\n")
-    .filter((line) => line !== "")
-    .flatMap((line) => {
-      const fields = jsonObjectOf(line);
-      const entry = fields === undefined ? undefined : (launchOf(fields) ?? applierDoneOf(fields));
-      return entry === undefined ? [] : [entry];
-    });
+  return readJsonLines(launchesFile).flatMap((fields) => launchOf(fields) ?? applierDoneOf(fields) ?? []);
 }
 
 function launchOf(fields: Record<string, unknown>): LaunchRecord | undefined {
@@ -124,6 +117,8 @@ function applierDoneOf(fields: Record<string, unknown>): ApplierDoneRecord | und
 
 const FIX_LAUNCH_CAP = 4;
 
+const BUILD_LAUNCHES = 1;
+
 export const BLOCKED_STREAK_TO_ESCALATE = 2;
 
 export function launchesSinceArming(log: LaunchLog, armedAt: string | null, slice: string): LaunchRecord[] {
@@ -144,8 +139,8 @@ export function isEscalatedSinceArming(entries: readonly VerdictLogEntry[], slic
 
 export function fixLaunchRefusal(log: LaunchLog, entries: readonly VerdictLogEntry[], slice: string): string | undefined {
   if (isEscalatedSinceArming(entries, slice)) return undefined;
-  const fixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).length;
-  if (fixLaunches <= FIX_LAUNCH_CAP) return undefined;
+  const fixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).length - BUILD_LAUNCHES;
+  if (fixLaunches < FIX_LAUNCH_CAP) return undefined;
   return `slice ${slice} already has ${FIX_LAUNCH_CAP} fix launches — a further fix launch needs the slice escalated: record oso-state mark escalated ${slice} only when the operator grants more rounds, and under AUTO park the run`;
 }
 
@@ -162,5 +157,5 @@ export type IntegrationVerifierTier = "default" | "strong";
 
 export function launchesOfWave(log: LaunchLog, wave: WaveRecord): LaunchRecord[] {
   const members = wave.slices.map(({ slice }) => slice);
-  return log.filter((entry): entry is LaunchRecord => entry.kind === "launch" && members.includes(entry.slice) && entry.time >= wave.time);
+  return log.filter((entry): entry is LaunchRecord => entry.kind === "launch" && members.includes(entry.slice) && Date.parse(entry.time) >= Date.parse(wave.time));
 }

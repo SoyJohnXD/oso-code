@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
 import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
@@ -29,6 +31,8 @@ function sessionStart(source: string): string {
   return `{"session_id":"${SESSION}","cwd":"{cwd}","hook_event_name":"SessionStart","source":"${source}"}`;
 }
 
+const COMMIT_CALL = `{"session_id":"${SESSION}","cwd":"{cwd}","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git commit -m x"}}`;
+
 function gateRun(sandbox: StateSandbox, gate: string, stdin: string) {
   return withHookEnvironment({ HOME: sandbox.home }, () =>
     runGate([gate], spawnedEnvelope(sandbox.expandJson(stdin), process.env)),
@@ -50,7 +54,22 @@ describe(`${STATE_SUBJECT.name}: a live unattended run`, { skip: skipUnlessSpawn
       assert.equal(osoInSession(sandbox, SESSION, "set", "auto=running", "auto_change=demo").exit, 0);
       assert.equal(osoInSession(sandbox, SESSION, "set", "auto=parked").exit, 0);
       assert.equal(osoInSession(sandbox, SESSION, "set", "auto=running").exit, 0);
-      assert.deepEqual(sandbox.read(LIVE_MARKER), { kind: "file", content: "demo" });
+      assert.deepEqual(sandbox.read(LIVE_MARKER), { kind: "file", content: "auto=running\nauto_change=demo\n" });
+    });
+  });
+
+  test("a parked run whose state is lost is told to re-arm it parked, and is never told to continue", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      osoInSession(sandbox, SESSION, "set", "mode=plan", "auto=running", "auto_change=demo");
+      osoInSession(sandbox, SESSION, "set", "auto=parked");
+      assert.deepEqual(sandbox.read(LIVE_MARKER), { kind: "file", content: "auto=parked\nauto_change=demo\n" });
+      rmSync(path.join(sandbox.home, STATE_FILE.replace("{repo}", sandbox.repositoryKey)));
+      const rearm = `oso-state --session ${SESSION} set mode=plan auto=parked auto_change=demo`;
+      const reanchored = gateRun(sandbox, "reanchor", sessionStart("resume"));
+      assert.ok(reanchored.stdout.includes(rearm), reanchored.stdout);
+      assert.doesNotMatch(reanchored.stdout, /continue it now/);
+      const commit = gateRun(sandbox, "pretooluse", COMMIT_CALL);
+      assert.ok(commit.stdout.includes(rearm), commit.stdout);
     });
   });
 

@@ -398,6 +398,38 @@ describe("oso-state wave start keys a wave by its change and name", () => {
   });
 });
 
+describe("oso-state wave start keys a wave with no change by the session that started it", () => {
+  const OTHER_SESSION = "ses-later";
+
+  test("a later session starts a wave name an earlier session's closed attended run used, as its own record", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(startWave(sandbox, "s1=low@main:a.ts").exit, 0);
+      passGate(sandbox, "wave-1");
+      assert.equal(oso(sandbox, "close").exit, 0);
+      const later = osoInSession(sandbox, OTHER_SESSION, "wave", "start", "wave-1", "t1=low@main:c.ts");
+      assert.equal(later.exit, 0, later.stderr);
+      assert.deepEqual(
+        waveRecords(sandbox).map(({ session, change }) => ({ session, change })),
+        [{ session: SESSION, change: null }, { session: OTHER_SESSION, change: null }],
+      );
+    });
+  });
+
+  test("a wave start waits only for the gate pass of the newest wave of its own change or attended session", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(startWave(sandbox, "--change", "alpha", "s1=low@worktree").exit, 0);
+      const otherChange = startWave(sandbox, "--change", "beta", "s1=low@worktree");
+      assert.equal(otherChange.exit, 0, otherChange.stderr);
+      assert.equal(oso(sandbox, "wave", "start", "wave-2", "s2=low@worktree").exit, 0);
+      const otherSession = osoInSession(sandbox, OTHER_SESSION, "wave", "start", "wave-3", "s3=low@worktree");
+      assert.equal(otherSession.exit, 0, otherSession.stderr);
+      const sameSession = oso(sandbox, "wave", "start", "wave-4", "s4=low@worktree");
+      assert.equal(sameSession.exit, 1);
+      assert.match(sameSession.stderr, /wave-2 has no gate pass/);
+    });
+  });
+});
+
 describe("oso-state wave start records why a wave is narrower than the graph", () => {
   test("stores the narrowing cause on the wave record and reads it back, and a wave started without one records none", () => {
     withStateSandbox("workspace", (sandbox) => {

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { isoTimestamp, jsonObjectOf, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
+import { isoTimestamp, jsonObjectOf, readFileIfPresent, readJsonLines } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
 export const SLICE_RISKS = ["low", "high"] as const;
@@ -122,9 +122,7 @@ export function isBatchSize(sliceCount: number): boolean {
   return sliceCount >= 2;
 }
 
-export function wavesFileFor(stateFile: string): string {
-  return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
-}
+export { wavesFileFor } from "../state/store.ts";
 
 type WaveStart = Omit<WaveRecord, "kind" | "time" | "generated" | "knobs" | "narrowed"> & Partial<Pick<WaveRecord, "generated" | "knobs" | "narrowed">>;
 
@@ -145,13 +143,7 @@ export function appendLaunchToken(wavesFile: string, token: Omit<LaunchToken, "k
 }
 
 export function readWaveLog(wavesFile: string): WaveLog {
-  const entries = (readFileIfPresent(wavesFile) ?? "")
-    .split("\n")
-    .filter((line) => line !== "")
-    .flatMap((line) => {
-      const entry = jsonObjectOf(line);
-      return entry === undefined ? [] : [entry];
-    });
+  const entries = readJsonLines(wavesFile);
   return {
     waves: wavesWidenedIn(entries),
     tokens: entries.flatMap((entry) => tokenOf(entry) ?? []),
@@ -208,8 +200,18 @@ export function plannedFilesWideningRefusal(wave: WaveRecord, slice: string, fil
   return placementRefusal(widenedWave(wave, slice, files).slices, wave.generated, workspaces);
 }
 
-export function waveStartedFor(log: WaveLog, wave: string, change: string | null): WaveRecord | undefined {
-  return log.waves.filter((record) => record.wave === wave && record.change === change).at(-1);
+type WaveOwner = Readonly<{ change: string | null; session: string }>;
+
+function isOwnedBy(record: WaveRecord, owner: WaveOwner): boolean {
+  return owner.change === null ? record.change === null && record.session === owner.session : record.change === owner.change;
+}
+
+export function waveStartedFor(log: WaveLog, wave: string, owner: WaveOwner): WaveRecord | undefined {
+  return log.waves.filter((record) => record.wave === wave && isOwnedBy(record, owner)).at(-1);
+}
+
+export function newestWaveOwnedBy(log: WaveLog, owner: WaveOwner): WaveRecord | undefined {
+  return log.waves.filter((record) => isOwnedBy(record, owner)).at(-1);
 }
 
 export type WaveRestart = Readonly<{ members: readonly WaveSlice[]; generated: readonly string[]; narrowed: NarrowingCause | null }>;
@@ -268,7 +270,6 @@ export function newestWave(log: WaveLog): WaveRecord | undefined {
 }
 
 const INSTALL_LOCKFILES: readonly string[] = [
-  "package.json",
   "package-lock.json",
   "npm-shrinkwrap.json",
   "yarn.lock",

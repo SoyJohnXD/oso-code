@@ -7,7 +7,8 @@ import { GATE_BUNDLE, gateRow, type GateId } from "../routes/routes.ts";
 import {
   foreignOwner,
   holdsMode,
-  liveAutoChangeWithoutState,
+  liveAutoRunWithoutState,
+  type LiveAutoRun,
   readFileIfPresent,
   readStateFile,
   stateFileFor,
@@ -122,19 +123,26 @@ export function deniedForUnusableState(gate: GateId, stateFile: string, session:
 }
 
 export function deniedForMissingLiveAuto(gate: GateId, stateFile: string, session: string, detail: string): GateOutcome | undefined {
-  const change = liveAutoChangeWithoutState(stateFile);
-  if (change === undefined) return undefined;
-  const named = change === "" ? "<change>" : change;
+  const run = liveAutoRunWithoutState(stateFile);
+  if (run === undefined) return undefined;
   return denied({
     gate,
     message:
-      "oso-code: an unattended run of this repository is still live in its journal, but its state is gone, so " +
-      "this call cannot be judged. Re-anchor from the run journal and re-arm the state " +
-      `(${osoStateRemedy(session, `set mode=plan auto=running auto_change=${named}`)}), then retry.`,
+      `${liveRunStateGone("this call cannot be judged")} Re-anchor from the run journal and re-arm the state ` +
+      `(${liveRunRearmRemedy(session, run)}), then retry.`,
     event: "state-missing-live-auto",
     session,
     detail,
   });
+}
+
+export function liveRunStateGone(consequence: string): string {
+  return `oso-code: an unattended run of this repository is still live in its journal, but its state is gone, so ${consequence}.`;
+}
+
+export function liveRunRearmRemedy(session: string, run: LiveAutoRun): string {
+  const change = run.change === "" ? "<change>" : run.change;
+  return osoStateRemedy(session, `set mode=plan auto=${run.auto} auto_change=${change}`);
 }
 
 export function allowedWithResidueCounted(session: string, command: string): GateOutcome {

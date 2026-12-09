@@ -50,6 +50,7 @@ import {
   type NarrowingCause,
   newestWave,
   newestWaveNamed,
+  newestWaveOwnedBy,
   placementRefusal,
   plannedFilesWideningRefusal,
   type ProfileKnobs,
@@ -506,9 +507,10 @@ function runWave(sessionId: string, remaining: readonly string[]): number {
     const change = startArguments.change ?? store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
     const wavesFile = wavesFileFor(stateFile);
     const log = readWaveLog(wavesFile);
-    const stored = waveStartedFor(log, wave, change);
+    const owner = { change, session: sessionId };
+    const stored = waveStartedFor(log, wave, owner);
     if (stored !== undefined) return restartWave(sessionId, wavesFile, stored, { ...start, ...startArguments }, workspaces);
-    const newest = newestWave(log);
+    const newest = newestWaveOwnedBy(log, owner);
     if (newest !== undefined && !waveGatePassed(log, newest)) {
       throw new RefusedError("wave start", `${newest.wave} has no gate pass; record it with oso-state gate ${newest.wave} pass none before the next wave starts`);
     }
@@ -825,15 +827,20 @@ function runResume(sessionId: string): number {
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
-    const read = store.readStateFile(stateFile);
-    if (read.kind === "unreadable") throw new store.StateFileUnreadableError(stateFile, read.cause);
-    if (read.kind === "absent" || !store.isLiveAuto(read.content)) {
-      throw new RefusedError("resume", "this repository holds no live unattended run to take over");
-    }
+    liveRunContent(stateFile, "resume", "take over");
     store.writeStatePairs(stateFile, [], sessionId);
     store.logEvent({ event: "resume", session: sessionId });
     return 0;
   });
+}
+
+function liveRunContent(stateFile: string, verb: string, purpose: string): string {
+  const read = store.readStateFile(stateFile);
+  if (read.kind === "unreadable") throw new store.StateFileUnreadableError(stateFile, read.cause);
+  if (read.kind === "absent" || !store.isLiveAuto(read.content)) {
+    throw new RefusedError(verb, `this repository holds no live unattended run to ${purpose}`);
+  }
+  return read.content;
 }
 
 function runClose(sessionId: string): number {
@@ -940,12 +947,7 @@ function runEnvReport(sessionId: string, remaining: readonly string[]): number {
 }
 
 function parkLiveRun(stateFile: string, sessionId: string): void {
-  const read = store.readStateFile(stateFile);
-  if (read.kind === "unreadable") throw new store.StateFileUnreadableError(stateFile, read.cause);
-  if (read.kind === "absent" || !store.isLiveAuto(read.content)) {
-    throw new RefusedError("env-report", "this repository holds no live unattended run to park");
-  }
-  const owner = store.foreignOwner(read.content, sessionId);
+  const owner = store.foreignOwner(liveRunContent(stateFile, "env-report", "park"), sessionId);
   const pairs = ["auto=parked"];
   const content = store.writeStatePairs(stateFile, pairs, owner ?? sessionId);
   store.syncLiveAutoMarker(stateFile, content);
