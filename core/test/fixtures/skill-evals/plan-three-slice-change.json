@@ -47,7 +47,7 @@
       "anchors": [
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 5\\. Repaso de cambios" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Qué se va a realizar" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "exactly ONE approval gate" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "exactly one approval gate" },
         { "file": "plugin/skills/plan/references/claude.md", "pattern": "`ExitPlanMode` is the single approval gate" }
       ]
     },
@@ -71,7 +71,7 @@
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Never sweep your own change in this conversation" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Debt Sweep: clean" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Green, last\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "A COMMIT is part of the flow" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "A commit is part of the flow" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "oso-state close" }
       ]
     }
