@@ -280,7 +280,7 @@ export function writeStatePairs(
   const existing = read.kind === "ok" ? read.content : "";
   const staleKeys = pairsRewriteGreen(pairs) ? [...removedKeys, "green_slice"] : removedKeys;
   let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
-  for (const pair of [...pairs, `session=${ownerSession}`]) {
+  for (const pair of [...pairs, ...runClockPairs(existing, pairs, ownerSession), `session=${ownerSession}`]) {
     const [key, value] = splitPair(pair);
     lines = lines.filter((line) => line.key !== key);
     lines.push({ key, value });
@@ -288,6 +288,28 @@ export function writeStatePairs(
   const content = serializeStateLines(lines);
   renameSync(createTempFile(directory, content), stateFile);
   return content;
+}
+
+function runClockPairs(existing: string, pairs: readonly string[], ownerSession: string): string[] {
+  const written = new Map(pairs.map(splitPair));
+  const now = isoTimestamp();
+  const clock: string[] = [];
+  const liveRun = isLiveAuto(existing) || LIVE_AUTO_VALUES.includes(written.get("auto") ?? "");
+  if (liveRun && stateValue(existing, "session") !== ownerSession) clock.push(`session_started=${now}`);
+  if (written.get("auto") === "running" && runStartsAfresh(existing, written)) clock.push(`run_started=${now}`);
+  return clock;
+}
+
+function runStartsAfresh(existing: string, written: ReadonlyMap<string, string>): boolean {
+  const priorChange = stateValue(existing, "auto_change");
+  const sameRun = stateValue(existing, "run_started") !== "" && isLiveAuto(existing);
+  return !sameRun || (written.has("auto_change") && written.get("auto_change") !== priorChange);
+}
+
+export function runClockLine(content: string, thisSessionStarted?: string): string {
+  const recorded = (key: string): string => stateValue(content, key) || "unrecorded";
+  const sessionStarted = thisSessionStarted ?? recorded("session_started");
+  return `The clock: run started ${recorded("run_started")}, session started ${sessionStarted}, now ${isoTimestamp()}.`;
 }
 
 function pairsRewriteGreen(pairs: readonly string[]): boolean {

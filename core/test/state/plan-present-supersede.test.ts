@@ -237,7 +237,7 @@ describe(
           "current.md": NEXT,
         });
         assert.equal(
-          after.state,
+          after.state.replace(/^(session_started|run_started)=.*\n/gm, ""),
           [
             "auto=running",
             "mode=plan",

@@ -2,9 +2,11 @@ import { ALLOWED, type GateOutcome, type HookEnvelope, type SessionStartVerdict 
 import {
   isDirectory,
   isLiveAuto,
+  isoTimestamp,
   journalFileFor,
   liveAutoChangeWithoutState,
   readFileIfPresent,
+  runClockLine,
   stateFileFor,
 } from "../state/store.ts";
 import { wavesFileFor } from "../verdict/wave.ts";
@@ -45,7 +47,7 @@ function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdi
   const wavesFile = wavesFileFor(stateFile);
   if (stateValue(content, "session") !== sessionId) {
     if (envelope.source === "compact" || !isLiveAuto(content)) return ALLOWED;
-    const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile, wavesFile)];
+    const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile, wavesFile), runClockLine(content, isoTimestamp())];
     return contextOutcome(lines);
   }
   if (envelope.source === "startup" && !isLiveAuto(content)) return ALLOWED;
@@ -54,7 +56,8 @@ function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdi
   const unattendedRun = runMarker === "running";
   if (!unattendedRun && !sliceIsArmed(content)) return ALLOWED;
   const opening = OPENING_BY_SOURCE[envelope.source] as string;
-  return contextOutcome([opening, ...positionLines(journalFile, wavesFile), ...closingLines(unattendedRun)]);
+  const clock = isLiveAuto(content) ? [runClockLine(content)] : [];
+  return contextOutcome([opening, ...positionLines(journalFile, wavesFile), ...clock, ...closingLines(unattendedRun)]);
 }
 
 function judgeMissingState(

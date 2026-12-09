@@ -95,6 +95,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> recheck [slice] [--verify <command> ...]
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
+       oso-state --session <id> env-report [--park] <text>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -102,6 +103,12 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]
        oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
+
+env-report appends an env-report milestone to the run journal and logs an
+env-report event with the text, for an environment problem the run cannot fix
+(a missing hook script, a failed teardown, a lost state file); --park also
+parks the live unattended run in the same locked write, and is refused when no
+run is live.
 
 scan reads the working directory's own repository, reports every hit on stdout
 and exits 0 whether or not it found any. comments flags the inline comments the
@@ -276,6 +283,8 @@ function dispatch(argv: readonly string[]): number {
       return runEvent(sessionId, remaining);
     case "journal":
       return runJournal(remaining);
+    case "env-report":
+      return runEnvReport(sessionId, remaining);
     case "capture-plan":
       return runCapturePlan(sessionId, remaining);
     case "approve-plan":
@@ -913,6 +922,34 @@ function runJournal(remaining: readonly string[]): number {
   }
   store.appendJournal(journalFile, text);
   return 0;
+}
+
+function runEnvReport(sessionId: string, remaining: readonly string[]): number {
+  const park = remaining.includes("--park");
+  const texts = remaining.filter((argument) => argument !== "--park");
+  const [text, ...extra] = texts;
+  if (text === undefined || text === "" || extra.length > 0 || remaining.length - texts.length > 1) throw new UsageError();
+  const stateFile = store.stateFileFor(process.cwd());
+  mkdirSync(store.stateRootDirectory(), { recursive: true });
+  return store.withLock(stateFile, sessionId, () => {
+    if (park) parkLiveRun(stateFile, sessionId);
+    store.appendJournal(store.journalFileFor(process.cwd()), `env-report: ${text}`);
+    store.logEvent({ event: "env-report", session: sessionId, command: text });
+    return 0;
+  });
+}
+
+function parkLiveRun(stateFile: string, sessionId: string): void {
+  const read = store.readStateFile(stateFile);
+  if (read.kind === "unreadable") throw new store.StateFileUnreadableError(stateFile, read.cause);
+  if (read.kind === "absent" || !store.isLiveAuto(read.content)) {
+    throw new RefusedError("env-report", "this repository holds no live unattended run to park");
+  }
+  const owner = store.foreignOwner(read.content, sessionId);
+  const pairs = ["auto=parked"];
+  const content = store.writeStatePairs(stateFile, pairs, owner ?? sessionId);
+  store.syncLiveAutoMarker(stateFile, content);
+  store.logSet(sessionId, pairs);
 }
 
 function runCapturePlan(sessionId: string, remaining: readonly string[]): number {

@@ -211,10 +211,22 @@ async function continueOnIdle(
     await continueUnattendedRun({
       sessionID,
       directory,
+      lastReply: await lastReplyOf(ctx, sessionID),
       admitTurn: async (order) => {
         await ctx.session.prompt({ sessionID, text: order });
       },
     });
+  }
+}
+
+async function lastReplyOf(ctx: Plugin.Context, sessionID: HostSessionID): Promise<string> {
+  try {
+    const messages = await ctx.session.context({ sessionID });
+    const reply = [...messages].reverse().find((message) => message.type === "assistant");
+    const parts: readonly { type?: string; text?: string }[] = reply?.type === "assistant" ? reply.content : [];
+    return parts.flatMap((part) => (part.type === "text" && typeof part.text === "string" ? [part.text] : [])).join("\n");
+  } catch {
+    return "";
   }
 }
 
