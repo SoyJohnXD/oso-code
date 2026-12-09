@@ -17,14 +17,28 @@ What that policy will not answer costs this change, never the chain: `oso-state 
 - **§7 step 3, conformance triage** — amendment is never the policy's to pick: it sets the change aside. A code-diverged fix the policy can justify on the evidence proceeds.
 - **§7 step 3, the exit cap** — the policy picks among the three options, recorded, an accepted residual taking the `accepted-residual` disposition. Where none is justified on the evidence, the change is set aside at the cap.
 
+## Silence under AUTO
+
+A run nobody watches is read afterwards, so what it did lives in the journal and the screen stays empty. Every milestone this run reaches under `_shared/reporting.md` goes ONLY to the per-change journal `auto_change` names, appended full-text in plain words with `oso-state journal "<the milestone>"`, never to the screen. No text before a tool call: the turn goes straight to the next call. Only a blocker, the park and the final report reach the operator, each ending the turn. A text-bearing turn under AUTO is logged as an `auto-text-turn` event, so a noisy run is visible after the fact. Each host reference names what its own UI adds beside this.
+
+## An environment problem, and the clock
+
+A missing hook script, a failed teardown, a lost state file or a broken tool is neither a slice failure nor a decision. After one repair attempt, a problem that stands is reported with `oso-state env-report --park "<what failed and what was tried>"`, which writes the report to the journal and parks the run, and end the turn on the park.
+
+The continuation and re-anchor context carry a clock line — run start, session start, now. Judge elapsed time from it: a delegation silent far past its slice's usual span is checked against the in-flight set before it is waited on again, and a run long past its start reports what remains in the journal rather than going on blind.
+
+## A session end, and a takeover
+
+A session end keeps a live AUTO's state and worktrees. A new session of the repository gets the run's position from the re-anchor, with two routes: `oso-state resume` takes the run over and it continues, or `oso-state close` ends it after `resume` and `set auto=done`. With state missing and a live AUTO in the journal, commits and the production rail are denied until the re-anchor's own re-arm line is run; edits stay free.
+
 ## The ground rules' own AUTO bullets
 
 - The AUTO marker is written BESIDE the `mode`/`active_slice`/`verify_green` triple, never over it: a write naming the marker alone leaves all three keys as they stood, and every write below spells it that way.
 - AUTO is a DISPOSITION of the run — never an invocation argument, never a fifth mode. It arms as the answer to the execution-disposition question §4 asks, or by explicit operator instruction at any point this flow reaches, mid-execution included ("sigue en auto, voy a salir"), and disarms the same way. Every flip is recorded DATED in this change's ledger (`mem_update` — merge, never overwrite); the flip itself is the consent. Phases 1–5 always run with the operator: AUTO governs §6 and §7 alone.
 - The disposition is RECORDED in that ledger and in the index row's `NEXT:` line, and ARMED on the runtime state: `oso-state set auto=running auto_change=<change-slug>` at the flip that arms it, `auto=parked` at the park below, `auto=done` at §7's close. `mode=plan` runs throughout, the same three keys §5 and §6 already write.
 - A host whose delivery contract carves an unattended run out of its turn-ending rule reads that marker, and arms its rails for an unwatched run on the same value — the reference file names both.
-- Every milestone this run reaches under `_shared/reporting.md` goes ONLY to the per-change journal `auto_change` names, appended full-text in plain words with `oso-state journal "<the milestone>"` — never to the screen. After a compaction mid-run the position is re-read from the `oso/index` row's `NEXT:` line, from `oso-state show` and from that journal. §0's own resume path is the resume path of a parked run.
-- Under AUTO, narrowing the remaining waves to width 1 is automatic and journaled, never a question.
+- Silence, the clock, an environment problem and a takeover are the sections "Silence under AUTO", "An environment problem, and the clock" and "A session end, and a takeover" below. After a compaction mid-run the position is re-read from the `oso/index` row's `NEXT:` line, from `oso-state show` and from the journal. §0's own resume path is the resume path of a parked run.
+- Narrowing a wave follows `_shared/waves.md`; AUTO adds no rule of its own.
 - What answers a decision in the operator's place while AUTO is on is the ROADMAP mode's own §2 autonomy policy, read at THIS change's scale — its three tiers, its irreversibility bar and its never-solo list entire. This change's own frozen ledger answers first.
 - An operator MESSAGE while AUTO is on disarms nothing: an answer to a queued question is consumed as operator input, a comment is attended, and the run continues under AUTO; only an explicit resume instruction — "retomo yo" and its kin — hands the flow back.
 - Wherever `plan/SKILL.md` reads "under a ROADMAP", a change executing under its own AUTO disposition reads the same way, with exactly TWO substitutions and no third. What a child queues for that mode's §5, this run queues for its OWN final report — the three parts §7 delivers at the run's end, assembled from the journal. Where the ROADMAP mode's chain arms the next child behind a set-aside one, this run PARKS.

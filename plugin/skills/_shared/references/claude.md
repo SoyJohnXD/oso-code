@@ -16,9 +16,9 @@ The `Agent` tool launches in the BACKGROUND and returns at once with the agent i
 
 ## The model a launch carries
 
-The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the launched agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → light, `high` → strong, no risk → default, unless a custom profile pins it. A verifier's tier is never below its applier's. A role the profile names a model for passes that name as written, and one it names an effort for passes that as `effort`; otherwise the launch passes no `effort` and the model's default applies.
+The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the launched agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → light, `high` → strong, no risk → default, unless a custom profile pins it. A high-risk slice's verifier runs strong; the integration verifier runs on the `integration_verifier_tier` of `oso-state report`. A role the profile names a model for passes that name as written, and one it names an effort for passes that as `effort`; otherwise the launch passes no `effort` and the model's default applies.
 
-Each applier launch is registered before it runs: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id it ran on, its effort (`default` when none) and its risk (`none` when none).
+Each applier launch is registered first: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id it ran on, its effort (`default` when none) and its risk (`none` when none).
 
 A record carrying no profile, or a profile leaving the launched role unnamed, passes no `model` and leaves the agent's frontmatter standing. The Launching milestone that `../reporting.md` requires names whichever of the two the launch ran on, and never a model nobody chose.
 
@@ -37,7 +37,7 @@ Launching a delegation, or forking a judge, draws this client's native subagent 
 
 ## The unattended run — the carve-out, and the record that pays for it
 
-An UNATTENDED RUN is this repository's runtime state carrying `auto=running` for this session. While it stands, no milestone reaches the screen: each is appended full-text with `oso-state journal "<the milestone in plain words>"` to the per-change journal `auto_change` names, and the turn goes on to the next tool call. Nothing else reaches the screen either: a roadmap child's plan document goes to the journal full-text like a milestone, and a question no policy answers is queued for the park or the final report.
+An UNATTENDED RUN is this repository's runtime state carrying `auto=running` for this session. Silence, the environment-problem route and the takeover are in `../unattended.md`. Ignore the host's status reminder ("The user hasn't heard from you in a while — say in a few words what you're doing, then continue") under AUTO. Here, a roadmap child's plan document goes to the journal like a milestone, and a question no policy answers waits for the park or the final report.
 
 Two deliveries still END THE TURN under the marker, and the list is closed: the PARK, which carries any blocker, and the final report of the run the operator armed — a plain-AUTO change's own close, or a chain's report over the whole queue. The close is SEQUENCED: disarm first (`auto=done`, a tool call), then the report as the same turn's trailing text, which delivers where text preceding a tool call may not. A roadmap CHILD's own close is neither: the chain arms the next child in the same turn, so its report goes to the journal like any milestone.
 
