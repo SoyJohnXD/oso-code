@@ -153,14 +153,36 @@ describe(`${STATE_SUBJECT.name}: text-bearing turns under AUTO`, { skip: skipUnl
     });
   });
 
-  test("an unreadable or absent transcript logs nothing and never fails the stop", () => {
+  test("an absent transcript has no turn to count and never fails the stop", () => {
     withStateSandbox("workspace", (sandbox) => {
       arm(sandbox, "auto=running");
       const absent = stop(sandbox);
       assert.deepEqual(textTurnEvents(absent), []);
+      assert.deepEqual(absent.events.filter((event) => event.event === "auto-text-turn-unreadable"), []);
       assert.equal(absent.verdict.kind, "push");
+    });
+  });
+
+  test("a transcript that cannot be read logs its cause as auto-text-turn-unreadable and never fails the stop", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      arm(sandbox, "auto=running");
+      sandbox.seed({ [`${TRANSCRIPT}/inner.txt`]: "a directory where the transcript should be\n" });
+      const run = stop(sandbox);
+      assert.deepEqual(textTurnEvents(run), []);
+      assert.equal(run.verdict.kind, "push");
+      const unreadable = run.events.filter((event) => event.event === "auto-text-turn-unreadable");
+      assert.equal(unreadable.length, 1);
+      assert.match(unreadable[0]?.command ?? "", /EISDIR/);
+    });
+  });
+
+  test("a garbled transcript logs no text turn and never fails the stop", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      arm(sandbox, "auto=running");
       transcript(sandbox, ["{not json", ""]);
-      assert.deepEqual(textTurnEvents(stop(sandbox)), []);
+      const run = stop(sandbox);
+      assert.deepEqual(textTurnEvents(run), []);
+      assert.equal(run.verdict.kind, "push");
     });
   });
 

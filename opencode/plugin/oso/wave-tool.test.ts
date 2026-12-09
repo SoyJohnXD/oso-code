@@ -79,7 +79,7 @@ test("oso_wave declares the children the model must name and the two agents it a
 
 function recordWave(repoDir: string, slices: Array<{ slice: string; risk: "low" | "high" }>): void {
   const members = slices.map((member) => ({ ...member, place: "worktree" as const, files: [] }));
-  appendWave(wavesFileFor(stateFileFor(repoDir)), { wave: "wave-1", slices: members, session: "ses-root", change: null, start: null, branch: null });
+  appendWave(wavesFileFor(stateFileFor(repoDir)), { wave: "wave-1", slices: members, session: "ses-root", change: null, start: null, branch: null, checkout: null });
 }
 
 async function appliersOpenedFor(fixture: ToolFixture, slice: string): Promise<string[]> {

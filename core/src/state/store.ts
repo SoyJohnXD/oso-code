@@ -111,7 +111,11 @@ function newestWaveChange(stateFile: string): string | undefined {
 const LIVE_AUTO_VALUES = ["running", "parked"];
 
 export function isLiveAuto(content: string): boolean {
-  return LIVE_AUTO_VALUES.includes(stateValue(content, "auto"));
+  return isLiveAutoValue(stateValue(content, "auto"));
+}
+
+export function isLiveAutoValue(auto: string): boolean {
+  return LIVE_AUTO_VALUES.includes(auto);
 }
 
 function liveAutoMarkerOf(stateFile: string): string {

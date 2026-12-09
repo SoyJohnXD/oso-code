@@ -1,12 +1,16 @@
 import {
+  AUTO_TEXT_TURN_UNREADABLE_EVENT,
   appendJournal,
   delegationOverdueAtMs,
   hostEnvelope,
+  isLiveAutoValue,
   journalFileFor,
   logEvent,
   overdueDelegation,
+  readValue,
   runGate,
   RUN_HELD_EVENT,
+  stateFileFor,
   type OverdueDelegation,
 } from "@oso-code/core";
 import { callerFor } from "./gates.ts";
@@ -17,7 +21,7 @@ export interface ContinuationRequest {
   sessionID: string;
   directory: string;
   admitTurn: (order: string) => Promise<void>;
-  lastReply?: string;
+  lastReply?: string | Readonly<{ unreadable: string }>;
   now?: () => number;
 }
 
@@ -178,11 +182,14 @@ function nextContinuationStep(request: ContinuationRequest): ContinuationStep {
     sessionId: request.sessionID,
     cwd: request.directory,
     backgroundTasks: { kind: "object", ...children },
-    lastAssistantMessage: request.lastReply ?? "",
+    lastAssistantMessage: typeof request.lastReply === "string" ? request.lastReply : "",
   });
   const run = runGate(["autocontinue"], envelope);
   for (const event of run.events) {
     logEvent(event);
+  }
+  if (typeof request.lastReply === "object" && isLiveAutoValue(readValue(stateFileFor(request.directory), "auto") ?? "")) {
+    logEvent({ event: AUTO_TEXT_TURN_UNREADABLE_EVENT, session: request.sessionID, command: request.lastReply.unreadable });
   }
   if (run.verdict.kind === "push") {
     return { kind: "push", order: run.verdict.reason };

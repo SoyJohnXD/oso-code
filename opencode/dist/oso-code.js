@@ -1,6 +1,6 @@
 // core/src/gates/autocontinue.ts
 import { spawnSync } from "node:child_process";
-import { closeSync as closeSync2, fstatSync, mkdirSync as mkdirSync4, openSync as openSync2, readSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { closeSync as closeSync2, existsSync as existsSync2, fstatSync, mkdirSync as mkdirSync4, openSync as openSync2, readSync, writeFileSync as writeFileSync2 } from "node:fs";
 import path8 from "node:path";
 
 // core/src/hosts/background-tasks.ts
@@ -309,6 +309,11 @@ function toolNamesFor(host, gate) {
   return named;
 }
 
+// core/src/install/report.ts
+function messageOf(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // core/src/state/in-flight-registry.ts
 import { appendFileSync as appendFileSync2, closeSync, constants as constants2, mkdirSync as mkdirSync2, openSync, rmSync as rmSync2, writeSync } from "node:fs";
 import path2 from "node:path";
@@ -410,7 +415,10 @@ function newestWaveChange(stateFile) {
 }
 var LIVE_AUTO_VALUES = ["running", "parked"];
 function isLiveAuto(content) {
-  return LIVE_AUTO_VALUES.includes(stateValue(content, "auto"));
+  return isLiveAutoValue(stateValue(content, "auto"));
+}
+function isLiveAutoValue(auto) {
+  return LIVE_AUTO_VALUES.includes(auto);
 }
 function liveAutoMarkerOf(stateFile) {
   return path.join(runsDirectoryOf(stateFile), "live-auto");
@@ -1432,7 +1440,7 @@ function recordedKnobsOf(knobs) {
   if (typeof knobs !== "object") return void 0;
   const recorded = knobs;
   const valid = KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob] ?? DEFAULT_KNOBS[knob]));
-  return valid ? { ...DEFAULT_KNOBS, ...recorded } : void 0;
+  return valid ? Object.fromEntries(KNOB_NAMES.map((knob) => [knob, recorded[knob] ?? DEFAULT_KNOBS[knob]])) : void 0;
 }
 function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
@@ -1828,6 +1836,7 @@ function unregistered(envelope, gate) {
 var PUSHES_WITHOUT_PROGRESS_CAP = 3;
 var RUN_HELD_EVENT = "auto-continue-held";
 var AUTO_TEXT_TURN_EVENT = "auto-text-turn";
+var AUTO_TEXT_TURN_UNREADABLE_EVENT = "auto-text-turn-unreadable";
 var TRANSCRIPT_TAIL_BYTES = 262144;
 var OWNER_ONLY_FILE = 384;
 var OWNER_ONLY_DIRECTORY = 448;
@@ -1873,18 +1882,23 @@ ${host.order}` : host.order;
 function textTurnEvent(stop) {
   if (!isLiveAuto(stop.content)) return void 0;
   const { transcriptPath, lastAssistantMessage } = stop.envelope;
-  const text = transcriptPath === "" ? lastAssistantMessage : lastAssistantTextOf(transcriptPath);
-  const words = text.split(/\s+/).filter((word) => word !== "").length;
-  if (words === 0) return void 0;
+  const reading = transcriptPath === "" ? { kind: "read", text: lastAssistantMessage } : lastAssistantTextOf(transcriptPath);
   const route = gateRow("autocontinue");
+  if (reading.kind === "unreadable") {
+    return { event: AUTO_TEXT_TURN_UNREADABLE_EVENT, session: stop.sessionId, command: reading.cause, gate: route.script, hookEvent: route.event };
+  }
+  const words = reading.text.split(/\s+/).filter((word) => word !== "").length;
+  if (words === 0) return void 0;
   return { event: AUTO_TEXT_TURN_EVENT, session: stop.sessionId, command: `words=${words}`, gate: route.script, hookEvent: route.event };
 }
 function lastAssistantTextOf(transcriptPath) {
-  const messages = transcriptTailOf(transcriptPath).split("\n").flatMap(assistantMessageIn);
+  const tail = transcriptTailOf(transcriptPath);
+  if (tail.kind === "unreadable") return tail;
+  const messages = tail.text.split("\n").flatMap(assistantMessageIn);
   const last = messages.at(-1);
-  if (last === void 0) return "";
+  if (last === void 0) return { kind: "read", text: "" };
   const parts = messages.filter((message) => last.id === "" ? message === last : message.id === last.id);
-  return parts.flatMap(textBlocksOf).join("\n");
+  return { kind: "read", text: parts.flatMap(textBlocksOf).join("\n") };
 }
 function assistantMessageIn(line) {
   const record = jsonObjectOf(line);
@@ -1900,7 +1914,7 @@ function textBlocksOf(message) {
   });
 }
 function transcriptTailOf(file) {
-  if (file === "") return "";
+  if (!existsSync2(file)) return { kind: "read", text: "" };
   let descriptor;
   try {
     descriptor = openSync2(file, "r");
@@ -1909,9 +1923,9 @@ function transcriptTailOf(file) {
     const buffer = Buffer.alloc(size - start);
     readSync(descriptor, buffer, 0, buffer.length, start);
     const text = buffer.toString("utf8");
-    return start === 0 ? text : text.slice(text.indexOf("\n") + 1);
-  } catch {
-    return "";
+    return { kind: "read", text: start === 0 ? text : text.slice(text.indexOf("\n") + 1) };
+  } catch (error) {
+    return { kind: "unreadable", cause: `${file}: ${messageOf(error)}` };
   } finally {
     if (descriptor !== void 0) closeSync2(descriptor);
   }
@@ -4551,7 +4565,7 @@ function judgeStatebin(_request) {
 
 // core/src/gates/teardown.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync2, readdirSync as readdirSync2, renameSync as renameSync2, rmSync as rmSync4, rmdirSync, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync3, readdirSync as readdirSync2, renameSync as renameSync2, rmSync as rmSync4, rmdirSync, statSync as statSync2 } from "node:fs";
 import path13 from "node:path";
 var ABANDONED_STATE_DAYS = 7;
 var EVENTS_LOG_RETENTION_DAYS = 30;
@@ -4653,7 +4667,7 @@ function pruneAbandonedState(sessionId, ownState) {
   if (sessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
     if (stateFile === ownState) continue;
-    if (existsSync2(`${stateFile}.lock`)) continue;
+    if (existsSync3(`${stateFile}.lock`)) continue;
     if (!olderThanDays(stateFile, ABANDONED_STATE_DAYS)) continue;
     const abandonedId = sanitizeSession(stateValueOf(stateFile, "session"));
     removeWorktreesOf(abandonedId, stateFile);
@@ -4771,11 +4785,6 @@ function literalHeadOf(pattern) {
   const wildcard = pattern.indexOf("*");
   const head = wildcard === -1 ? pattern : pattern.slice(0, wildcard);
   return head.endsWith(PATH_SEPARATOR) ? head.slice(0, -PATH_SEPARATOR.length) : head;
-}
-
-// core/src/install/report.ts
-function messageOf(error) {
-  return error instanceof Error ? error.message : String(error);
 }
 
 // core/src/install/opencode.ts
@@ -5489,7 +5498,7 @@ function isEffort(value) {
 }
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync4, renameSync as renameSync3, rmSync as rmSync6 } from "node:fs";
+import { chmodSync, existsSync as existsSync4, mkdirSync as mkdirSync5, readFileSync as readFileSync4, renameSync as renameSync3, rmSync as rmSync6 } from "node:fs";
 import path21 from "node:path";
 
 // core/src/state/transitions.ts
@@ -5539,7 +5548,7 @@ function runCapturePlan(cwd, sessionId, digest, document) {
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     writePresentedSnapshot(paths, document);
-    if (existsSync3(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
+    if (existsSync4(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
     writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
@@ -5748,7 +5757,7 @@ function byteIdentical(leftFile, rightFile) {
   return readFileSync4(leftFile).equals(readFileSync4(rightFile));
 }
 function writePresentedSnapshot(paths, document) {
-  if (!existsSync3(paths.presentedFile)) {
+  if (!existsSync4(paths.presentedFile)) {
     writeFileAtomically(paths.dir, paths.presentedFile, document, ".snapshot.");
     return;
   }
@@ -5760,7 +5769,7 @@ function writePresentedSnapshot(paths, document) {
   }
 }
 function promotePresentedSnapshot(paths, promotedLabel) {
-  if (!existsSync3(paths.approvedFile)) {
+  if (!existsSync4(paths.approvedFile)) {
     renameSync3(paths.presentedFile, paths.approvedFile);
     return;
   }
@@ -6067,7 +6076,7 @@ function openCodeHookNamed(mechanism, gate) {
 
 // opencode/plugin/oso/identity.ts
 import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync4, readFileSync as readFileSync5, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync5, readFileSync as readFileSync5, statSync as statSync3 } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 function deriveRootId(cwd) {
   const meta = findGitMetadata(cwd);
@@ -6091,7 +6100,7 @@ function findGitMetadata(cwd) {
   let dir = resolve(cwd);
   for (; ; ) {
     const dotGit = join(dir, ".git");
-    if (existsSync4(dotGit)) {
+    if (existsSync5(dotGit)) {
       let isDir = false;
       try {
         isDir = statSync3(dotGit).isDirectory();
@@ -6117,7 +6126,7 @@ function findGitMetadata(cwd) {
   }
 }
 function isRealGitDir(dotGit) {
-  return existsSync4(join(dotGit, "HEAD")) && existsSync4(join(dotGit, "objects"));
+  return existsSync5(join(dotGit, "HEAD")) && existsSync5(join(dotGit, "objects"));
 }
 function worktreeGitDir(dotGit, baseDir) {
   let content;
@@ -6961,11 +6970,14 @@ function nextContinuationStep(request) {
     sessionId: request.sessionID,
     cwd: request.directory,
     backgroundTasks: { kind: "object", ...children },
-    lastAssistantMessage: request.lastReply ?? ""
+    lastAssistantMessage: typeof request.lastReply === "string" ? request.lastReply : ""
   });
   const run = runGate(["autocontinue"], envelope);
   for (const event of run.events) {
     logEvent(event);
+  }
+  if (typeof request.lastReply === "object" && isLiveAutoValue(readValue(stateFileFor(request.directory), "auto") ?? "")) {
+    logEvent({ event: AUTO_TEXT_TURN_UNREADABLE_EVENT, session: request.sessionID, command: request.lastReply.unreadable });
   }
   if (run.verdict.kind === "push") {
     return { kind: "push", order: run.verdict.reason };
@@ -7620,8 +7632,8 @@ async function lastReplyOf(ctx, sessionID) {
     const reply = [...messages].reverse().find((message) => message.type === "assistant");
     const parts = reply?.type === "assistant" ? reply.content : [];
     return parts.flatMap((part) => part.type === "text" && typeof part.text === "string" ? [part.text] : []).join("\n");
-  } catch {
-    return "";
+  } catch (error) {
+    return { unreadable: messageOf2(error) };
   }
 }
 async function setup(ctx) {

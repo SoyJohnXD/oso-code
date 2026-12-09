@@ -100,7 +100,10 @@ function newestWaveChange(stateFile) {
 }
 var LIVE_AUTO_VALUES = ["running", "parked"];
 function isLiveAuto(content) {
-  return LIVE_AUTO_VALUES.includes(stateValue(content, "auto"));
+  return isLiveAutoValue(stateValue(content, "auto"));
+}
+function isLiveAutoValue(auto) {
+  return LIVE_AUTO_VALUES.includes(auto);
 }
 function liveAutoMarkerOf(stateFile) {
   return path.join(runsDirectoryOf(stateFile), "live-auto");
@@ -919,7 +922,7 @@ function recordedKnobsOf(knobs) {
   if (typeof knobs !== "object") return void 0;
   const recorded = knobs;
   const valid = KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob] ?? DEFAULT_KNOBS[knob]));
-  return valid ? { ...DEFAULT_KNOBS, ...recorded } : void 0;
+  return valid ? Object.fromEntries(KNOB_NAMES.map((knob) => [knob, recorded[knob] ?? DEFAULT_KNOBS[knob]])) : void 0;
 }
 function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");

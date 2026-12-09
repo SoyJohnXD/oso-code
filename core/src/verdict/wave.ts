@@ -361,7 +361,7 @@ function recordedKnobsOf(knobs: unknown): ProfileKnobs | null | undefined {
   if (typeof knobs !== "object") return undefined;
   const recorded = knobs as Record<string, unknown>;
   const valid = KNOB_NAMES.every((knob) => (KNOB_VOCABULARIES[knob] as readonly unknown[]).includes(recorded[knob] ?? DEFAULT_KNOBS[knob]));
-  return valid ? { ...DEFAULT_KNOBS, ...recorded } : undefined;
+  return valid ? (Object.fromEntries(KNOB_NAMES.map((knob) => [knob, recorded[knob] ?? DEFAULT_KNOBS[knob]])) as ProfileKnobs) : undefined;
 }
 
 function isTextList(value: unknown): value is string[] {

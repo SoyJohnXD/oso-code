@@ -622,7 +622,7 @@ function recordedKnobsOf(knobs) {
   if (typeof knobs !== "object") return void 0;
   const recorded = knobs;
   const valid = KNOB_NAMES.every((knob) => KNOB_VOCABULARIES[knob].includes(recorded[knob] ?? DEFAULT_KNOBS[knob]));
-  return valid ? { ...DEFAULT_KNOBS, ...recorded } : void 0;
+  return valid ? Object.fromEntries(KNOB_NAMES.map((knob) => [knob, recorded[knob] ?? DEFAULT_KNOBS[knob]])) : void 0;
 }
 function isTextList(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");

@@ -219,14 +219,14 @@ async function continueOnIdle(
   }
 }
 
-async function lastReplyOf(ctx: Plugin.Context, sessionID: HostSessionID): Promise<string> {
+async function lastReplyOf(ctx: Plugin.Context, sessionID: HostSessionID): Promise<string | Readonly<{ unreadable: string }>> {
   try {
     const messages = await ctx.session.context({ sessionID });
     const reply = [...messages].reverse().find((message) => message.type === "assistant");
     const parts: readonly { type?: string; text?: string }[] = reply?.type === "assistant" ? reply.content : [];
     return parts.flatMap((part) => (part.type === "text" && typeof part.text === "string" ? [part.text] : [])).join("\n");
-  } catch {
-    return "";
+  } catch (error) {
+    return { unreadable: messageOf(error) };
   }
 }
 

@@ -583,7 +583,7 @@ function textTurnEventsOf(fixture: RailFixture): string[] {
   return lines.filter((line) => line.includes('"event":"auto-text-turn"'));
 }
 
-async function idleWithReply(fixture: RailFixture, lastReply: string | undefined): Promise<void> {
+async function idleWithReply(fixture: RailFixture, lastReply: string | Readonly<{ unreadable: string }> | undefined): Promise<void> {
   await underRailFixtureHome(fixture, () =>
     continueUnattendedRun({ sessionID: "ses-root", directory: fixture.repo, admitTurn: async () => {}, lastReply }),
   );
@@ -610,6 +610,25 @@ test("a text-bearing reply under an unattended run logs auto-text-turn with the 
     assert.equal(logged.length, 1);
     assert.match(logged[0] as string, /words=4/);
     assert.doesNotMatch(logged[0] as string, /secretword/);
+  } finally {
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("an unreadable reply under an unattended run logs its cause as auto-text-turn-unreadable", async () => {
+  const fixture = makeFixture();
+  try {
+    armRun(fixture, ["auto=running"]);
+    await idleWithReply(fixture, { unreadable: "context lookup failed: session gone" });
+    const log = join(underFixtureHome(fixture.home, () => stateRootDirectory()), "events.jsonl");
+    const lines = readFileSync(log, "utf8").split("\n").filter((line) => line.includes('"event":"auto-text-turn-unreadable"'));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] as string, /context lookup failed: session gone/);
+    assert.deepEqual(textTurnEventsOf(fixture), []);
+    armRun(fixture, ["auto=parked"]);
+    await idleWithReply(fixture, { unreadable: "parked lookup failed" });
+    const parked = readFileSync(log, "utf8").split("\n").filter((line) => line.includes("parked lookup failed"));
+    assert.equal(parked.length, 1);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
