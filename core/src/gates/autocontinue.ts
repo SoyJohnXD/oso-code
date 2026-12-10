@@ -182,7 +182,9 @@ function transcriptTailOf(file: string): TranscriptReading {
   let descriptor: number | undefined;
   try {
     descriptor = openSync(file, "r");
-    const { size } = fstatSync(descriptor);
+    const stats = fstatSync(descriptor);
+    if (stats.isDirectory()) return { kind: "unreadable", cause: `${file}: EISDIR: the transcript is a directory` };
+    const { size } = stats;
     const start = Math.max(0, size - TRANSCRIPT_TAIL_BYTES);
     const buffer = Buffer.alloc(size - start);
     readSync(descriptor, buffer, 0, buffer.length, start);

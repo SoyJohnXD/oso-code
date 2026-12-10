@@ -1,3 +1,4 @@
+import path from "node:path";
 import { gitIn, gitOutputIn } from "./git.ts";
 
 export type ListedWorktree = Readonly<{ path: string; branch: string | undefined }>;
@@ -32,8 +33,8 @@ export type RecordedRun = Readonly<{ checkout?: string | null; branch: string | 
 
 export function runCheckoutOf(worktrees: readonly ListedWorktree[], run: RecordedRun | undefined): ListedWorktree | undefined {
   if (run?.checkout !== undefined && run.checkout !== null) {
-    const recorded = run.checkout;
-    return worktrees.find((worktree) => worktree.path === recorded);
+    const recorded = path.resolve(run.checkout);
+    return worktrees.find((worktree) => path.resolve(worktree.path) === recorded);
   }
   const onBranch = run === undefined || run.branch === null ? undefined : worktrees.find((worktree) => worktree.branch === `${LOCAL_BRANCH_PREFIX}${run.branch}`);
   return onBranch ?? worktrees[0];

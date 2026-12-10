@@ -366,7 +366,7 @@ function unusableStateMessage(stateFile, session) {
 var HOOKS_MANIFEST_FINGERPRINT = `/${GATE_BUNDLE}`;
 
 // core/src/gates/wave-commit.ts
-import path3 from "node:path";
+import path4 from "node:path";
 
 // core/src/verdict/git.ts
 import { spawnSync } from "node:child_process";
@@ -709,6 +709,7 @@ function refusalReason(slice, record) {
 }
 
 // core/src/verdict/worktrees.ts
+import path3 from "node:path";
 function worktreeListingIn(cwd, repositoryOptions = []) {
   const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
   if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
@@ -717,8 +718,8 @@ function worktreeListingIn(cwd, repositoryOptions = []) {
 var LOCAL_BRANCH_PREFIX = "refs/heads/";
 function runCheckoutOf(worktrees, run2) {
   if (run2?.checkout !== void 0 && run2.checkout !== null) {
-    const recorded = run2.checkout;
-    return worktrees.find((worktree) => worktree.path === recorded);
+    const recorded = path3.resolve(run2.checkout);
+    return worktrees.find((worktree) => path3.resolve(worktree.path) === recorded);
   }
   const onBranch = run2 === void 0 || run2.branch === null ? void 0 : worktrees.find((worktree) => worktree.branch === `${LOCAL_BRANCH_PREFIX}${run2.branch}`);
   return onBranch ?? worktrees[0];
@@ -874,7 +875,7 @@ function gitPathsIn(place, argv) {
   return { paths: run2.stdout.split("\0").filter((file) => file !== "") };
 }
 function isSameTree(first, second) {
-  return path3.resolve(first) === path3.resolve(second);
+  return path4.resolve(first) === path4.resolve(second);
 }
 
 // core/src/gates/commit.ts
