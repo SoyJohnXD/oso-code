@@ -439,8 +439,13 @@ function liveAutoRunWithoutState(stateFile) {
   if (readStateFile(stateFile).kind !== "absent") return void 0;
   const marker = readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
   if (marker === void 0) return void 0;
-  if (stateRecords(marker, "auto").length === 0) return { auto: "running", change: marker };
   return { auto: stateValue(marker, "auto"), change: stateValue(marker, "auto_change") };
+}
+function holdsLiveAutoRun(stateFile) {
+  const read = readStateFile(stateFile);
+  if (read.kind === "ok") return isLiveAuto(read.content);
+  if (read.kind === "absent") return liveAutoRunWithoutState(stateFile) !== void 0;
+  return true;
 }
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
@@ -7130,13 +7135,9 @@ function isLive(marker) {
     return err.code !== "ESRCH";
   }
 }
-function holdsLiveAuto2(commonDir) {
-  const stateFile = stateFileFor(dirname4(commonDir));
-  return isLiveAutoValue(readValue(stateFile, "auto") ?? liveAutoRunWithoutState(stateFile)?.auto ?? "");
-}
 function staleMarkers(commonDir) {
   const markers = listMarkers(commonDir);
-  if (markers.length === 0 || holdsLiveAuto2(commonDir)) {
+  if (markers.length === 0 || holdsLiveAutoRun(stateFileFor(dirname4(commonDir)))) {
     return [];
   }
   return markers.filter((marker) => !isLive(marker));

@@ -539,7 +539,6 @@ function liveAutoRunWithoutState(stateFile) {
   if (readStateFile(stateFile).kind !== "absent") return void 0;
   const marker = readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
   if (marker === void 0) return void 0;
-  if (stateRecords(marker, "auto").length === 0) return { auto: "running", change: marker };
   return { auto: stateValue(marker, "auto"), change: stateValue(marker, "auto_change") };
 }
 function runsRootDirectory() {
