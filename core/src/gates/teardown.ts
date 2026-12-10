@@ -3,8 +3,10 @@ import { existsSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from
 import path from "node:path";
 import { NO_VERDICT, type GateOutcome, type NoVerdictVerdict } from "../hosts/envelope.ts";
 import {
+  clearLiveAutoMarker,
   entriesOfDirectory,
   isDirectory,
+  isLiveAuto,
   logEvent,
   readStateFile,
   runsRootDirectory,
@@ -12,6 +14,7 @@ import {
   sessionRunDirectoryOf,
   stateFileFor,
   stateRootDirectory,
+  syncLiveAutoMarker,
 } from "../state/store.ts";
 import { removeLegacyWaitMarks } from "./delegation.ts";
 import { hookSessionId, sanitizeSession, stateValue, type GateDefinition, type GateRequest } from "./preflight.ts";
@@ -29,10 +32,14 @@ export const TEARDOWN_GATE: GateDefinition<NoVerdictVerdict> = {
 function judgeTeardown({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict> {
   const sessionId = hookSessionId(envelope);
   const ownState = stateArmedBy(sessionId);
-  removeWorktreesOf(sessionId, ownState);
   removeLegacyWaitMarks(stateFileFor(envelope.cwd));
-  dropInFlightRegistriesOf(sessionId);
-  dropStateFile(ownState);
+  if (ownState !== undefined && holdsLiveAuto(ownState)) {
+    keepLiveRun(sessionId, ownState);
+  } else {
+    removeWorktreesOf(sessionId, ownState);
+    dropInFlightRegistriesOf(sessionId);
+    dropStateFile(ownState);
+  }
   clearOrphanedPendingOf(sanitizeSession(envelope.sessionId));
   clearRoadmapInFlightOf(sessionId);
   rotateAgedEventsLog();
@@ -43,6 +50,18 @@ function judgeTeardown({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict>
 function stateArmedBy(sessionId: string): string | undefined {
   if (sessionId === "") return undefined;
   return stateFilesSorted().find((stateFile) => stateValueOf(stateFile, "session") === sessionId);
+}
+
+function holdsLiveAuto(stateFile: string): boolean {
+  const read = readStateFile(stateFile);
+  return read.kind === "ok" && isLiveAuto(read.content);
+}
+
+function keepLiveRun(sessionId: string, stateFile: string): void {
+  const read = readStateFile(stateFile);
+  if (read.kind === "ok") syncLiveAutoMarker(stateFile, read.content);
+  rmSync(`${stateFile}.lock`, { recursive: true, force: true });
+  logEvent({ event: "teardown-kept-live-auto", session: sessionId, command: stateFile });
 }
 
 function removeWorktreesOf(sessionId: string, stateFile: string | undefined): void {
@@ -84,6 +103,7 @@ function clearOrphanedPendingOf(realSessionId: string): void {
   if (realSessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
     if (stateValueOf(stateFile, "plan_approval_session") !== realSessionId) continue;
+    if (holdsLiveAuto(stateFile)) continue;
     const ownerSession = sanitizeSession(stateValueOf(stateFile, "session"));
     removeWorktreesOf(ownerSession, stateFile);
     dropStateFile(stateFile);
@@ -96,6 +116,7 @@ function clearRoadmapInFlightOf(sessionId: string): void {
     if (stateValueOf(stateFile, "session") !== sessionId) continue;
     const roadmap = stateValueOf(stateFile, "roadmap");
     if (roadmap === "" || roadmap === "none") continue;
+    if (holdsLiveAuto(stateFile)) continue;
     removeWorktreesOf(sessionId, stateFile);
     dropStateFile(stateFile);
   }
@@ -116,6 +137,7 @@ function pruneAbandonedState(sessionId: string, ownState: string | undefined): v
     const abandonedId = sanitizeSession(stateValueOf(stateFile, "session"));
     removeWorktreesOf(abandonedId, stateFile);
     rmSync(stateFile, { force: true });
+    clearLiveAutoMarker(stateFile);
   }
 }
 

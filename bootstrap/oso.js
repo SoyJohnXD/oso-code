@@ -2719,13 +2719,15 @@ var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
 // core/src/verdict/wave.ts
 var CONCURRENCY_CAPS = [1, 2, 3, 4];
 var KNOB_SWITCHES = ["on", "off"];
-var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes"];
+var VERIFY_DEPTHS = ["wave", "slice"];
+var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes", "verify_depth"];
 var KNOB_VOCABULARIES = {
   concurrency_cap: CONCURRENCY_CAPS,
   inline_high: KNOB_SWITCHES,
-  continue_fixes: KNOB_SWITCHES
+  continue_fixes: KNOB_SWITCHES,
+  verify_depth: VERIFY_DEPTHS
 };
-var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on" };
+var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on", verify_depth: "wave" };
 function knobRecord(knob) {
   return `knobs.${knob}`;
 }
@@ -2800,15 +2802,11 @@ function mirrorContentAt(file) {
   return read.kind === "absent" ? void 0 : read.content;
 }
 function launchTiersFor(profile, risk) {
-  const applier = applierTierFor(profile, risk);
-  return { applier, verifier: higherTier(profile.roles.verifier.tier, applier) };
+  return { applier: applierTierFor(profile, risk), verifier: risk === "high" ? "strong" : profile.roles.verifier.tier };
 }
 function applierTierFor(profile, risk) {
   if (profile.name !== "normal" || risk === void 0) return profile.roles.applier.tier;
   return NORMAL_APPLIER_TIER_BY_RISK[risk];
-}
-function higherTier(first, second) {
-  return TIER_RANK[first] < TIER_RANK[second] ? second : first;
 }
 function profileRolesOf(reading) {
   return reading.kind === "mirrored" ? reading.roles : {};
@@ -2953,7 +2951,12 @@ function knobsOf(wordOf, refused) {
     if (value === void 0) throw refused(knob, word, `names no value \u2014 the values are ${vocabulary.join(", ")}`);
     return value;
   };
-  return { concurrency_cap: valueOf("concurrency_cap"), inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
+  return {
+    concurrency_cap: valueOf("concurrency_cap"),
+    inline_high: valueOf("inline_high"),
+    continue_fixes: valueOf("continue_fixes"),
+    verify_depth: valueOf("verify_depth")
+  };
 }
 function soleRecordOf(mirror, content, key) {
   const records = stateRecords(content, key);
@@ -2998,10 +3001,7 @@ function customRoles(chosen) {
   return { applier, verifier, judges };
 }
 function tierFloorBreachOf(chosen) {
-  const { applier, verifier, judges } = chosen;
-  if (applier !== void 0 && verifier !== void 0 && TIER_RANK[verifier.tier] < TIER_RANK[applier.tier]) {
-    return { reason: `the verifier tier ${verifier.tier} is below the applier tier ${applier.tier}`, role: "verifier", floor: applier.tier };
-  }
+  const { judges } = chosen;
   if (judges !== void 0 && TIER_RANK[judges.tier] < TIER_RANK[FORKED_JUDGES_FLOOR]) {
     return {
       reason: `the judges tier ${judges.tier} is below the ${FORKED_JUDGES_FLOOR} tier the forked judges hold`,
@@ -4368,7 +4368,7 @@ var EVERY_DECLARED_FLAG = new Set(
 );
 var PROFILE_VERB = "profile";
 var USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>]
+       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>] [--verify-depth <wave|slice>]
 
 arguments, per host and verb:
 ${HOSTS.flatMap((host) => VERBS.map((verb) => `  ${host.padEnd(9)} ${verb.padEnd(8)} ${argumentSummary(FLAGS_PER_HOST_AND_VERB[host][verb])}`)).join("\n")}

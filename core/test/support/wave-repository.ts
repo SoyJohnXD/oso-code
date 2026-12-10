@@ -8,13 +8,16 @@ import { STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox } from "./state-sandbox
 export const WAVE_SESSION = "test-session";
 export const WAVE_CHANGE = "alpha";
 
-export type WaveMemberSeed = Readonly<{ slice: string; place: "main" | "worktree"; files?: readonly string[] }>;
+export type WaveMemberSeed = Readonly<{ slice: string; place: "main" | "worktree"; files?: readonly string[]; risk?: "low" | "high" }>;
 
 export type WaveSeed = Readonly<{
   members: readonly WaveMemberSeed[];
   generated?: readonly string[];
   passed?: readonly string[];
+  rechecked?: readonly string[];
   committed?: Readonly<Record<string, string>>;
+  recordedBranch?: string | null;
+  recordedCheckout?: string;
 }>;
 
 export type WaveRepository = Readonly<{
@@ -53,17 +56,19 @@ export function seedWaveRepository(sandbox: StateSandbox, seed: WaveSeed): WaveR
   const wave = {
     kind: "wave",
     wave: "wave-1",
-    slices: seed.members.map(({ slice, place, files = [] }) => ({ slice, risk: "low", place, files })),
+    slices: seed.members.map(({ slice, place, files = [], risk = "low" }) => ({ slice, risk, place, files })),
     generated: seed.generated ?? [],
     session: WAVE_SESSION,
     change: WAVE_CHANGE,
     start: git(main, "rev-parse", "HEAD"),
-    branch: git(main, "symbolic-ref", "--short", "HEAD"),
+    branch: seed.recordedBranch === undefined ? git(main, "symbolic-ref", "--short", "HEAD") : seed.recordedBranch,
+    checkout: seed.recordedCheckout,
     time: "2026-12-01T10:00:00Z",
   };
   const verdicts = [
     ...seed.members.map(({ slice }) => ({ kind: "arm", slice, session: WAVE_SESSION, change: WAVE_CHANGE, wave: "wave-1", time: "2026-12-01T10:00:01Z" })),
     ...(seed.passed ?? []).map((slice) => passRecordOf(slice)),
+    ...(seed.rechecked ?? []).map((slice) => verifyRecheckRecordOf(slice)),
   ];
   sandbox.seed({
     [`${runs}/waves.jsonl`]: `${JSON.stringify(wave)}\n`,
@@ -86,5 +91,16 @@ function passRecordOf(slice: string): Record<string, unknown> {
     verdict: "pass",
     verdict_shape: "valid",
     escalated: false,
+  };
+}
+
+function verifyRecheckRecordOf(slice: string): Record<string, unknown> {
+  return {
+    kind: "verify-recheck-pass",
+    slice,
+    session: WAVE_SESSION,
+    change: WAVE_CHANGE,
+    commands: [{ command: "true", exit: 0 }],
+    time: "2026-12-01T10:05:00Z",
   };
 }

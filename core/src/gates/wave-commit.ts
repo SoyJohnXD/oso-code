@@ -1,10 +1,10 @@
 import path from "node:path";
-import { collapsedWhitespace } from "../state/store.ts";
+import { collapsedWhitespace, wavesFileFor } from "../state/store.ts";
 import { gitIn, gitReadIn, statusEntriesOf } from "../verdict/git.ts";
 import { memberGreenReceipt, openWindowSliceOf } from "../verdict/receipt.ts";
 import { verdictsFileFor } from "../verdict/record.ts";
-import { isGeneratedOutput, memberBranchLabel, wavesFileFor, type WaveRecord, type WaveSlice } from "../verdict/wave.ts";
-import { worktreeListingIn } from "../verdict/worktrees.ts";
+import { isGeneratedOutput, memberBranchLabel, type WaveRecord, type WaveSlice } from "../verdict/wave.ts";
+import { type RecordedRun, runCheckoutOf, worktreeListingIn } from "../verdict/worktrees.ts";
 import { armedWaveIn, isMemberBranch } from "./wave-membership.ts";
 
 export type CommitPlace = Readonly<{ cwd: string; repositoryOptions: readonly string[] }>;
@@ -45,7 +45,7 @@ export function windowCommitRefusal(stateFile: string, stateContent: string, cwd
 export function integrationCommitVerdict(stateFile: string, stateContent: string, place: CommitPlace, index: IndexReading): IntegrationVerdict {
   const wave = armedWaveIn(stateFile, stateContent)?.record;
   if (wave === undefined) return NOT_AN_INTEGRATION_COMMIT;
-  const site = commitSiteOf(place);
+  const site = commitSiteOf(place, wave);
   if ("failure" in site) return { kind: "unadmitted", reason: `the committing tree could not be read (${site.failure})` };
   if (!isSameTree(site.tree, site.main)) return NOT_AN_INTEGRATION_COMMIT;
   const mergeHead = gitReadIn(place.cwd, [...place.repositoryOptions, "rev-parse", "-q", "--verify", "MERGE_HEAD"]);
@@ -70,7 +70,7 @@ function boundWindowOf(stateFile: string, stateContent: string): BoundWindow | s
 }
 
 function sitePlacementRefusal({ wave, member }: BoundWindow, place: CommitPlace): string | undefined {
-  const site = commitSiteOf(place);
+  const site = commitSiteOf(place, wave);
   if ("failure" in site) {
     return `oso-code: the green window names slice ${member.slice}, but the committing tree could not be read (${site.failure}), so the commit is refused.`;
   }
@@ -131,12 +131,12 @@ function regenerationVerdict(wave: WaveRecord, place: CommitPlace, branches: rea
   return ADMITTED;
 }
 
-function commitSiteOf({ cwd, repositoryOptions }: CommitPlace): CommitSite | Failure {
+function commitSiteOf({ cwd, repositoryOptions }: CommitPlace, run: RecordedRun): CommitSite | Failure {
   const tree = gitReadIn(cwd, [...repositoryOptions, "rev-parse", "--show-toplevel"]);
   if (tree.kind !== "value") return { failure: tree.kind === "failed" ? collapsedWhitespace(tree.message) : `git names no work tree for ${cwd}` };
   const listing = worktreeListingIn(cwd, repositoryOptions);
   if ("failure" in listing) return { failure: collapsedWhitespace(listing.failure) };
-  const main = listing.worktrees[0]?.path;
+  const main = runCheckoutOf(listing.worktrees, run)?.path;
   if (main === undefined) return { failure: `git lists no worktree in ${cwd}` };
   const branch = gitReadIn(cwd, [...repositoryOptions, "symbolic-ref", "--short", "-q", "HEAD"]);
   if (branch.kind === "failed") return { failure: collapsedWhitespace(branch.message) };

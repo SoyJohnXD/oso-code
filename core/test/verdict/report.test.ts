@@ -19,7 +19,7 @@ import {
 } from "../../src/verdict/report.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
-const NO_LAUNCHES: LaunchesRead = { log: [], pendingSince: null };
+const NO_LAUNCHES: LaunchesRead = { log: [], wave: null, integrationVerifierTier: null };
 
 const FIXTURE = path.join(repositoryRoot, "core", "test", "fixtures", "verdicts", "report.jsonl");
 
@@ -292,5 +292,18 @@ describe("a report's verdict shape", () => {
       verdict: "blocked",
       verdict_shape: "valid",
     });
+  });
+});
+
+describe("the report carries the tier an integration verifier launches on", () => {
+  test("the table and the json carry it, and a run with no wave started says so", () => {
+    const empty = { entries: [], skippedLines: 0 };
+    const omitted = { kind: "omitted", reason: "none" } as const;
+    const strong = verdictMetrics(empty, omitted, null, { log: [], wave: null, integrationVerifierTier: "strong" });
+    assert.match(renderReportTable(strong), /^integration verifier tier\s+strong$/m);
+    assert.equal(JSON.parse(JSON.stringify(strong)).integration_verifier_tier, "strong");
+    const none = verdictMetrics(empty, omitted, null, NO_LAUNCHES);
+    assert.match(renderReportTable(none), /^integration verifier tier\s+no wave started$/m);
+    assert.equal(none.integration_verifier_tier, null);
   });
 });

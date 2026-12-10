@@ -1,6 +1,6 @@
 import { RECORDED_VERDICTS, type RecordedVerdict } from "./grammar.ts";
 import { jsonObjectOf } from "../state/store.ts";
-import { type ApplierDoneRecord, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute } from "./launch.ts";
+import { type ApplierDoneRecord, type IntegrationVerifierTier, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
@@ -13,7 +13,7 @@ import {
   type VerdictRecord,
   VERIFY_GREEN_UNRECEIPTED,
 } from "./record.ts";
-import { isBatchSize } from "./wave.ts";
+import { isBatchSize, type WaveRecord } from "./wave.ts";
 
 export type UnreceiptedGreen = Readonly<{ session: string }>;
 
@@ -50,7 +50,7 @@ export type PendingLaunch = Readonly<{
   time: string;
 }>;
 
-export type LaunchesRead = Readonly<{ log: LaunchLog; pendingSince: string | null }>;
+export type LaunchesRead = Readonly<{ log: LaunchLog; wave: WaveRecord | null; integrationVerifierTier: IntegrationVerifierTier | null }>;
 
 export type ActiveSlice = Readonly<{
   slice: string;
@@ -58,6 +58,8 @@ export type ActiveSlice = Readonly<{
   rounds: number;
   rounds_since_diagnosis: number | null;
 }>;
+
+export type OverVerified = Readonly<{ slice: string; verdicts: number; launches: number }>;
 
 export type RoundsSummary = Readonly<{ max: number; median: number }>;
 
@@ -85,11 +87,13 @@ export type VerdictMetrics = Readonly<{
   escapes: Escapes;
   recommendation: string;
   escalated_slices: number;
+  over_verified: readonly OverVerified[];
   recheck_closed_slices: number;
   verdicts_by_model: readonly ModelVerdicts[];
   applier_models: readonly ApplierRow[];
   launches_by_route: readonly RouteRow[];
   pending_launches: readonly PendingLaunch[];
+  integration_verifier_tier: IntegrationVerifierTier | null;
   malformed: number;
   skipped_lines: number;
   unreceipted_greens: Readonly<{ count: number }> | Readonly<{ omitted: string }>;
@@ -127,11 +131,13 @@ export function verdictMetrics(
     escapes,
     recommendation: recommendationOf(batched, solo, escapes),
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
+    over_verified: overVerifiedOf(everyArming, armMarkers, launches),
     recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
     verdicts_by_model: verdictsByModel(verifierRecords),
     applier_models: applierRowsOf(applierOutcomes),
     launches_by_route: routeRowsOf(launches, applierOutcomes),
     pending_launches: pendingLaunchesOf(launchesRead),
+    integration_verifier_tier: launchesRead.integrationVerifierTier,
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens:
@@ -163,11 +169,13 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["first-fail rate", [firstFailRateText(metrics)]],
     ["rounds per slice", [roundsText(metrics)]],
     ["escalated slices", [String(metrics.escalated_slices)]],
+    ["over-verified slices", overVerifiedText(metrics.over_verified)],
     ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
     ["launches by route", metrics.launches_by_route.map(routeRowText)],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
+    ["integration verifier tier", [metrics.integration_verifier_tier ?? "no wave started"]],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
@@ -185,6 +193,8 @@ export function renderReportTable(metrics: VerdictMetrics): string {
 }
 
 export const INTEGRATION_RED = "integration-red";
+
+const MAX_VERDICTS_PER_LAUNCH = 2;
 
 const MIN_BATCHED_SLICES = 20;
 
@@ -350,6 +360,28 @@ type ApplierOutcome = Readonly<{
   rounds: number;
 }>;
 
+function overVerifiedOf(
+  everyArming: readonly (readonly VerdictLogEntry[])[],
+  armMarkers: readonly Marker[],
+  launches: readonly LaunchRecord[],
+): OverVerified[] {
+  return everyArming.flatMap((arming, index) => {
+    const marker = armMarkers[index]!;
+    const verdicts = arming.filter(isVerifierRecord).length;
+    const launchCount = launchesSinceArming(launches, marker.time, marker.slice).length;
+    return launchCount > 0 && verdicts > launchCount * MAX_VERDICTS_PER_LAUNCH
+      ? [{ slice: marker.slice, verdicts, launches: launchCount }]
+      : [];
+  });
+}
+
+function overVerifiedText(rows: readonly OverVerified[]): readonly string[] {
+  if (rows.length === 0) return ["none"];
+  return rows.map(
+    (row) => `${row.slice}: ${row.verdicts} verdicts for ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`,
+  );
+}
+
 function applierOutcomesOf(
   everyArming: readonly (readonly VerdictLogEntry[])[],
   armMarkers: readonly Marker[],
@@ -425,8 +457,8 @@ function routeRowsOf(launches: readonly LaunchRecord[], outcomes: readonly Appli
   });
 }
 
-function pendingLaunchesOf({ log, pendingSince }: LaunchesRead): PendingLaunch[] {
-  const sinceTime = pendingSince === null ? Number.NEGATIVE_INFINITY : Date.parse(pendingSince);
+function pendingLaunchesOf({ log, wave }: LaunchesRead): PendingLaunch[] {
+  const sinceTime = wave === null ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
   const unread: LaunchRecord[] = [];
   for (const entry of log) {
     if (entry.kind === "launch") {

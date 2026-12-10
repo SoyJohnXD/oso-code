@@ -12,6 +12,7 @@ import {
   routeForGate,
   routes,
   runAdvisoryGate,
+  runCreatedSessionAnchor,
   type LifecycleGateInput,
 } from "./oso/gates.ts";
 import { commonDirOf, publishIdentity } from "./oso/identity.ts";
@@ -165,6 +166,16 @@ function endSessions(directory: string): void {
   sweepStaleWorktrees(directory);
 }
 
+function anchorCreatedSession(event: SessionEvent, directory: string): void {
+  const anchor = runCreatedSessionAnchor(event, directory);
+  const sessionID = event.data?.sessionID ?? "";
+  if (anchor?.kind === "context") {
+    queueSystemAdvice(pendingAdvice, sessionID, anchor.text);
+  } else if (anchor?.kind === "failed") {
+    recordTrace({ origin: "gate.reanchor", detail: anchor.detail, severity: "advisory", sessionID });
+  }
+}
+
 function followSessionEvents(ctx: Plugin.Context): () => void {
   const closing = new AbortController();
   void (async () => {
@@ -176,6 +187,7 @@ function followSessionEvents(ctx: Plugin.Context): () => void {
           busSessions.add(sessionID);
         }
         trackSessionEvent(sessionEvent);
+        anchorCreatedSession(sessionEvent, ctx.location.directory);
       }
     } catch (err) {
       if (!closing.signal.aborted) {
@@ -199,10 +211,22 @@ async function continueOnIdle(
     await continueUnattendedRun({
       sessionID,
       directory,
+      lastReply: await lastReplyOf(ctx, sessionID),
       admitTurn: async (order) => {
         await ctx.session.prompt({ sessionID, text: order });
       },
     });
+  }
+}
+
+async function lastReplyOf(ctx: Plugin.Context, sessionID: HostSessionID): Promise<string | Readonly<{ unreadable: string }>> {
+  try {
+    const messages = await ctx.session.context({ sessionID });
+    const reply = [...messages].reverse().find((message) => message.type === "assistant");
+    const parts: readonly { type?: string; text?: string }[] = reply?.type === "assistant" ? reply.content : [];
+    return parts.flatMap((part) => (part.type === "text" && typeof part.text === "string" ? [part.text] : [])).join("\n");
+  } catch (error) {
+    return { unreadable: messageOf(error) };
   }
 }
 

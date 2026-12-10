@@ -1,8 +1,8 @@
 import path from "node:path";
-import { isoTimestamp, jsonObjectOf, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
+import { isoTimestamp, readJsonLines, runsDirectoryOf } from "../state/store.ts";
 import { isSliceId } from "./grammar.ts";
-import { appendJsonLine } from "./record.ts";
-import { knobRecord, type ProfileKnobs } from "./wave.ts";
+import { appendJsonLine, armingsOf, isMarkerOf, type VerdictLogEntry } from "./record.ts";
+import { knobRecord, type ProfileKnobs, type WaveRecord } from "./wave.ts";
 
 export const LAUNCH_RISKS = ["low", "high", "none"] as const;
 
@@ -88,14 +88,7 @@ export function appendApplierDone(launchesFile: string, done: Omit<ApplierDoneRe
 }
 
 export function readLaunchLog(launchesFile: string): LaunchLog {
-  return (readFileIfPresent(launchesFile) ?? "")
-    .split("\n")
-    .filter((line) => line !== "")
-    .flatMap((line) => {
-      const fields = jsonObjectOf(line);
-      const entry = fields === undefined ? undefined : (launchOf(fields) ?? applierDoneOf(fields));
-      return entry === undefined ? [] : [entry];
-    });
+  return readJsonLines(launchesFile).flatMap((fields) => launchOf(fields) ?? applierDoneOf(fields) ?? []);
 }
 
 function launchOf(fields: Record<string, unknown>): LaunchRecord | undefined {
@@ -120,4 +113,49 @@ function applierDoneOf(fields: Record<string, unknown>): ApplierDoneRecord | und
   const knownOutcome = APPLIER_OUTCOMES.find((value) => value === outcome);
   if (knownOutcome === undefined) return undefined;
   return { kind, slice, child, outcome: knownOutcome, change, session: typeof session === "string" ? session : null, time };
+}
+
+const FIX_LAUNCH_CAP = 4;
+
+const BUILD_LAUNCHES = 1;
+
+export const BLOCKED_STREAK_TO_ESCALATE = 2;
+
+export function launchesSinceArming(log: LaunchLog, armedAt: string | null, slice: string): LaunchRecord[] {
+  return log.filter(
+    (entry): entry is LaunchRecord =>
+      entry.kind === "launch" && entry.slice === slice && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt)),
+  );
+}
+
+export function newestArmTimeOf(entries: readonly VerdictLogEntry[], slice: string): string | null {
+  return armingsOf(entries).armMarkers.filter((marker) => marker.slice === slice).at(-1)?.time ?? null;
+}
+
+export function isEscalatedSinceArming(entries: readonly VerdictLogEntry[], slice: string): boolean {
+  const arming = armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
+  return arming.some((entry) => isMarkerOf("escalated", entry));
+}
+
+export function fixLaunchRefusal(log: LaunchLog, entries: readonly VerdictLogEntry[], slice: string): string | undefined {
+  if (isEscalatedSinceArming(entries, slice)) return undefined;
+  const fixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).length - BUILD_LAUNCHES;
+  if (fixLaunches < FIX_LAUNCH_CAP) return undefined;
+  return `slice ${slice} already has ${FIX_LAUNCH_CAP} fix launches — a further fix launch needs the slice escalated: record oso-state mark escalated ${slice} only when the operator grants more rounds, and under AUTO park the run`;
+}
+
+export function hasBlockedStreak(log: LaunchLog, armedAt: string | null, slice: string): boolean {
+  const reports = log.filter(
+    (entry): entry is ApplierDoneRecord =>
+      entry.kind === "applier-done" && entry.slice === slice && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt)),
+  );
+  const newest = reports.slice(-BLOCKED_STREAK_TO_ESCALATE);
+  return newest.length === BLOCKED_STREAK_TO_ESCALATE && newest.every((report) => report.outcome === "blocked");
+}
+
+export type IntegrationVerifierTier = "default" | "strong";
+
+export function launchesOfWave(log: LaunchLog, wave: WaveRecord): LaunchRecord[] {
+  const members = wave.slices.map(({ slice }) => slice);
+  return log.filter((entry): entry is LaunchRecord => entry.kind === "launch" && members.includes(entry.slice) && Date.parse(entry.time) >= Date.parse(wave.time));
 }

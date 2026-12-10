@@ -63,7 +63,20 @@ export type RecheckPass = Readonly<{
   time: string;
 }>;
 
-export type VerdictLogEntry = VerdictRecord | Marker | RecheckPass;
+export const VERIFY_RECHECK_PASS = "verify-recheck-pass";
+
+export type VerifyCommandRun = Readonly<{ command: string; exit: number }>;
+
+export type VerifyRecheckPass = Readonly<{
+  kind: typeof VERIFY_RECHECK_PASS;
+  slice: string;
+  session: string;
+  change: string | null;
+  commands: readonly VerifyCommandRun[];
+  time: string;
+}>;
+
+export type VerdictLogEntry = VerdictRecord | Marker | RecheckPass | VerifyRecheckPass;
 
 export type VerdictLog = Readonly<{ entries: readonly VerdictLogEntry[]; skippedLines: number }>;
 
@@ -140,6 +153,10 @@ export function isRecheckPass(entry: VerdictLogEntry): entry is RecheckPass {
   return "kind" in entry && entry.kind === RECHECK_PASS;
 }
 
+export function isVerifyRecheckPass(entry: VerdictLogEntry): entry is VerifyRecheckPass {
+  return "kind" in entry && entry.kind === VERIFY_RECHECK_PASS;
+}
+
 export function isVerifierRecord(entry: VerdictLogEntry): entry is VerdictRecord {
   return !("kind" in entry) && entry.role === VERIFIER_ROLE;
 }
@@ -185,6 +202,7 @@ function logEntryOf(line: string): VerdictLogEntry | undefined {
   const parsed = jsonObjectOf(line);
   if (parsed === undefined) return undefined;
   if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
+  if (parsed["kind"] === VERIFY_RECHECK_PASS) return verifyRecheckPassOf(parsed);
   if ("kind" in parsed) return markerOf(parsed);
   return verdictRecordOf(parsed);
 }
@@ -202,6 +220,19 @@ function recheckPassOf(fields: Record<string, unknown>): RecheckPass | undefined
   if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return undefined;
   if (typeof verdict_attempt !== "number") return undefined;
   return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
+}
+
+function verifyRecheckPassOf(fields: Record<string, unknown>): VerifyRecheckPass | undefined {
+  const { slice, session, change, commands, time } = fields;
+  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return undefined;
+  if (!Array.isArray(commands) || !commands.every(isVerifyCommandRun)) return undefined;
+  return { kind: VERIFY_RECHECK_PASS, slice, session, change, commands, time };
+}
+
+function isVerifyCommandRun(value: unknown): value is VerifyCommandRun {
+  if (typeof value !== "object" || value === null) return false;
+  const { command, exit } = value as Record<string, unknown>;
+  return isCommand(command) && typeof exit === "number";
 }
 
 function verdictRecordOf(fields: Record<string, unknown>): VerdictRecord | undefined {

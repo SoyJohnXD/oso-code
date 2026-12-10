@@ -6,7 +6,7 @@ import { mock, test } from "node:test";
 import entry from "../oso-code.ts";
 import { fakeHostContext } from "../../test-support/host-context.ts";
 import { seedRailFixture, underRailFixtureHome, type RailFixture } from "../../test-support/rail-fixture.ts";
-import { armStateUnder, underFixtureHome } from "../../test-support/state-fixture.ts";
+import { armStateUnder, underFixtureHome, withoutClockLine } from "../../test-support/state-fixture.ts";
 import { spawnSync } from "node:child_process";
 import { DELEGATIONS_RETURN_IN_TURN_HOST, readValue, sha256Hex, stateFileFor } from "@oso-code/core";
 import { trackSessionEvent } from "./continuation-rail.ts";
@@ -144,7 +144,7 @@ test("an idle primary session under an unattended run admits one continuation tu
     const host = fakeHostContext({ directory: fixture.repo, sessionDirectories: { "ses-idle": fixture.repo } });
     await entry.setup(host.context);
     await underRailFixtureHome(fixture, () => host.hook("session", "experimental.idle")({ sessionID: "ses-idle", background: [] }));
-    assert.deepEqual(host.prompts(), [{ sessionID: "ses-idle", text: CONTINUATION_ORDER }]);
+    assert.deepEqual(host.prompts().map((prompt) => ({ ...prompt, text: withoutClockLine(prompt.text) })), [{ sessionID: "ses-idle", text: CONTINUATION_ORDER }]);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -266,7 +266,7 @@ test("a child session's completion re-drives the run held on it while the plugin
       trackSessionEvent({ type: "session.idle", data: { sessionID: "ses-live-child" } });
       await settled();
     });
-    assert.deepEqual(host.prompts(), [{ sessionID: "ses-live-root", text: CONTINUATION_ORDER }]);
+    assert.deepEqual(host.prompts().map((prompt) => ({ ...prompt, text: withoutClockLine(prompt.text) })), [{ sessionID: "ses-live-root", text: CONTINUATION_ORDER }]);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }

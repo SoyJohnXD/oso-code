@@ -13,7 +13,7 @@ const MEASURED_REPO_ROOT = process.env["OSO_EVAL_REPO_ROOT"] ?? CHECKOUT_ROOT;
 const TASKS_DIR = path.join(EVALS_DIR, "tasks");
 const BASELINES_DIR = path.join(MEASURED_REPO_ROOT, "evals", "baselines");
 const SMOKE_TASK = "smoke";
-const SPEND_CEILING_USD = 30;
+const SPEND_CEILING_USD = 80;
 const CLARITY_COLUMNS: readonly Readonly<{ label: string; field: keyof Clarity }>[] = [
   { label: "codes", field: "bare_codes" },
   { label: "mech", field: "mechanics" },
@@ -40,6 +40,7 @@ async function main(): Promise<void> {
     options: {
       runs: { type: "string", default: "2" },
       "max-budget-usd": { type: "string", default: "3.5" },
+      "orchestrator-model": { type: "string", default: SESSION_MODEL },
       "timeout-ms": { type: "string", default: String(45 * 60_000) },
       out: { type: "string", default: path.join(EVALS_DIR, "results-local", new Date().toISOString().replace(/[:.]/g, "-")) },
       baseline: { type: "boolean", default: false },
@@ -55,6 +56,7 @@ async function main(): Promise<void> {
   const settings: RunSettings = {
     repoRoot: CHECKOUT_ROOT,
     claudeBin,
+    orchestratorModel: modelToken(values["orchestrator-model"]),
     token: readToken(),
     maxBudgetUsd: positiveNumber("--max-budget-usd", values["max-budget-usd"]),
     timeoutMs: positiveNumber("--timeout-ms", values["timeout-ms"]),
@@ -115,6 +117,11 @@ function readToken(): string {
   return token;
 }
 
+function modelToken(raw: string): string {
+  if (raw.trim() === "" || raw.startsWith("-")) throw new EvalSetupError(`--orchestrator-model ${raw} is not a model id`);
+  return raw;
+}
+
 function positiveNumber(flag: string, raw: string): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) throw new EvalSetupError(`${flag} ${raw} is not a positive number`);
@@ -140,7 +147,7 @@ async function measure(tasks: readonly string[], runsPerTask: number, settings: 
     }
   }
   return {
-    model: SESSION_MODEL,
+    model: settings.orchestratorModel,
     cli_version: commandOutput(settings.claudeBin, ["--version"]),
     sha: commandOutput("git", ["-C", MEASURED_REPO_ROOT, "rev-parse", "HEAD"]),
     partial,
@@ -157,7 +164,7 @@ function commandOutput(command: string, args: readonly string[]): string {
 
 function summaryTable(measurement: Measurement): string {
   const shown = (value: number | null, render: (present: number) => string) => (value === null ? "—" : render(value));
-  const header = ["task", "run", "outcome", "wall", "turns", "waits", "tokens", "cost", "rounds", "codes", "mech", "midrun", "reason"];
+  const header = ["task", "run", "outcome", "wall", "turns", "waits", "tokens", "agents", "cost", "rounds", "codes", "mech", "midrun", "reason"];
   const rows = measurement.runs.map((record) => [
     record.task,
     String(record.run),
@@ -166,6 +173,7 @@ function summaryTable(measurement: Measurement): string {
     shown(record.turns, String),
     shown(record.timed_waits, String),
     shown(record.tokens, String),
+    record.agent_tokens === null ? "—" : `${record.agent_tokens.main}/${record.agent_tokens.subagents}`,
     shown(record.cost_usd, (cost) => `$${cost.toFixed(2)}`),
     record.rounds === null ? "—" : `max ${record.rounds.max} / median ${record.rounds.median}`,
     shown(record.clarity?.bare_codes ?? null, String),

@@ -31,6 +31,7 @@ const PLAN_OPENCODE_BINDINGS = ["core/src/prose/skills/plan/references/opencode.
 const RUBRIC = "plugin/skills/_shared/rubric.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
+const FRONT_SURFACE = "plugin/skills/_shared/front-surface.md";
 const TRIAGE_SKILL = "plugin/skills/triage/SKILL.md";
 const TRIAGE_FLOWS = [TRIAGE_SKILL, "opencode/skills/oso-triage/SKILL.md"];
 const VERIFIER_CONTRACTS = [VERIFIER_BODY, "plugin/agents/oso-verifier.md", "opencode/agents/oso-verifier.md"];
@@ -55,10 +56,10 @@ const ROWS: readonly Row[] = [
   {
     contract: "fix loops are capped at two rounds with a marked diagnosis, escalation and empty-result route",
     targets: [
-      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["`_shared/fix-rounds.md`", "at most TWO fix rounds"] },
+      { files: PLAN_AND_DEBUG_FLOWS, tokens: ["`_shared/fix-rounds.md`", "at most two fix rounds"] },
       {
         files: [FIX_ROUNDS],
-        tokens: ["at most TWO fix rounds", "`oso-state mark diagnosed`", "`oso-state mark escalated`", "`oso-state mark empty-result`"],
+        tokens: ["at most two fix rounds", "`oso-state mark diagnosed`", "`oso-state mark escalated`", "`oso-state mark empty-result`"],
       },
       { files: [WAVES], tokens: ["two-round cap"] },
     ],
@@ -68,7 +69,7 @@ const ROWS: readonly Row[] = [
     targets: [
       { files: [RUBRIC], tokens: ["binds once recorded as an `Operator ruling`", "except for a hardcoded secret"] },
       { files: VERIFIER_CONTRACTS, tokens: ["may include an `Operator ruling`", "`held — operator ruling <id>`"] },
-      { files: [FIX_ROUNDS], tokens: ["verbatim as a dated `Operator ruling` amendment", "then relaunch a FRESH verifier"] },
+      { files: [FIX_ROUNDS], tokens: ["verbatim as a dated `Operator ruling` amendment", "then relaunch a fresh verifier"] },
     ],
   },
   {
@@ -119,7 +120,7 @@ const ROWS: readonly Row[] = [
     targets: [
       {
         files: ["plugin/skills/_shared/references/claude.md"],
-        tokens: ["`light` → `haiku`", "`default` → `sonnet`", "`strong` → `opus`", "`effort` parameter", "its slice's risk routes to", "never below its applier's"],
+        tokens: ["`light` → `haiku`", "`default` → `sonnet`", "`strong` → `opus`", "`effort` parameter", "its slice's risk routes to"],
       },
     ],
   },
@@ -143,19 +144,19 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "work is routed by size and every slice gets its own verifier verdict, fresh and solo where the debug flow or high risk asks for it",
+    contract: "work is routed by context, and a verified slice gets its own verdict, fresh and solo where the debug flow or high risk asks for it",
     targets: [
-      { files: [REPORTING], tokens: ["one non-trivial file", "mechanical edit of any breadth", "applier agent"] },
+      { files: [REPORTING], tokens: ["one non-trivial file", "mechanical edit of any breadth", "applier agent", "guidance on who holds the context", "never a count of files", "`oso-state applier-launch ... inline`", "stays inside its planned files"] },
       { files: PLAN_AND_DEBUG_FLOWS, tokens: ["threshold defined at `_shared/reporting.md`"] },
-      { files: PLAN_FLOWS, tokens: ["its OWN verifier verdict", "fresh solo verifier"] },
+      { files: PLAN_FLOWS, tokens: ["a high-risk slice gets a fresh solo verifier", "never called independent when batched"] },
       { files: DEBUG_FLOWS, tokens: ["FRESH verifier"] },
     ],
   },
   {
     contract: "plan slices state a risk and waves are cut adaptively, each member placed in the shared main checkout unless an exception sends it to a worktree",
     targets: [
-      { files: PLAN_FLOWS, tokens: ["**Risk**", "doubt is high", "ADAPTIVE", "the SHARED main checkout by default", "a worktree only by exception"] },
-      { files: [WAVES], tokens: ["SHARED main checkout by default", "WORKTREE only by exception", "`oso-state wave files", "--generated"] },
+      { files: PLAN_FLOWS, tokens: ["**Risk**", "doubt is high", "are adaptive", "the shared main checkout by default", "a worktree only by exception"] },
+      { files: [WAVES], tokens: ["shared main checkout by default", "worktree only by exception", "`oso-state wave files", "--generated"] },
     ],
   },
   {
@@ -175,7 +176,7 @@ const ROWS: readonly Row[] = [
   {
     contract: "a first fix round continues the same applier on each host, a second runs fresh one tier up, and an integration red is never a continuation",
     targets: [
-      { files: [FIX_ROUNDS], tokens: ["CONTINUES the same applier", "fresh with the reason"] },
+      { files: [FIX_ROUNDS], tokens: ["continues the same applier", "fresh with the reason"] },
       { files: [WAVES], tokens: ["never a continuation"] },
       { files: [SHARED_CLAUDE_BINDING], tokens: ["`SendMessage`"] },
       { files: SHARED_OPENCODE_BINDINGS, tokens: ["`session`"] },
@@ -197,7 +198,7 @@ const ROWS: readonly Row[] = [
   {
     contract: "the orchestrator resolves a merge conflict between its own slices and reconciles integrate's other exits before escalating",
     targets: [
-      { files: [WAVES], tokens: ["YOU resolve the conflict", "re-run `oso-state integrate`", "two ledger decisions", "retry once", "reconcile from git"] },
+      { files: [WAVES], tokens: ["you resolve the conflict", "re-run `oso-state integrate`", "two ledger decisions", "retry once", "reconcile from git"] },
     ],
   },
   {
@@ -251,6 +252,11 @@ const ROWS: readonly Row[] = [
       { files: [RUBRIC], tokens: ["verified builder-inserted annotation in a registered generated output", "no exemption"] },
       { files: [APPLIER_BODY], tokens: ["registered generated-output candidates", "regeneration evidence"] },
       { files: [VERIFIER_BODY], tokens: ["registered generated-output hits separately as candidates"] },
+      {
+        files: [VERIFIER_BODY],
+        tokens: ["judged here for every member", "one `failing-check quality` line per slice", "- failing-check quality <slice>:"],
+      },
+      { files: [APPLIER_BODY], tokens: ["in your own worktree, an unplanned file needs no widening"] },
     ],
   },
   {
@@ -290,7 +296,7 @@ const ROWS: readonly Row[] = [
       { files: [...PLAN_AND_DEBUG_FLOWS, WAVES], tokens: ["`_shared/fix-rounds.md`"] },
       {
         files: [FIX_ROUNDS],
-        tokens: ["ONE TIER UP", "`oso-state recheck`", "`oso-state recheck <slice>`", "FRESH DELTA verifier", "uncounted, journaled", "`previous_findings`"],
+        tokens: ["one tier up", "`oso-state recheck`", "`oso-state recheck <slice>`", "fresh delta verifier", "uncounted, journaled", "`previous_findings`"],
       },
     ],
   },
@@ -304,7 +310,7 @@ const ROWS: readonly Row[] = [
       {
         files: [WAVES],
         tokens: [
-          "YOU run the gate by script on the merged main checkout",
+          "you run the gate by script on the merged main checkout",
           "the project's full bar and every wave slice's regression check, none omitted",
           "their exit codes are the gate's verdict",
           '`oso-state gate wave-<n> <pass|fail> "<the failing check, or none>"`',
@@ -322,15 +328,25 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "a fresh verifier integration gate runs only when the wave held a high-risk slice",
-    targets: [{ files: [WAVES], tokens: ["a fresh `oso-verifier` INTEGRATION gate runs only when the wave held a high-risk slice"] }],
+    contract: "every wave closes with a fresh integration verifier launched without a token on the tier the report names",
+    targets: [
+      {
+        files: [WAVES],
+        tokens: [
+          "a fresh `oso-verifier` integration gate runs on every wave",
+          "launched with no launch token while `active_slice=wave-<n>`",
+          "`integration_verifier_tier`",
+          "the fresh gate passes",
+        ],
+      },
+    ],
   },
   {
     contract: "a wave touching a front surface adds the orchestrator's visual gate over states and viewports, the operator's own among them",
     targets: [
       {
         files: [WAVES],
-        tokens: ["the VISUAL GATE", "the states × viewports matrix", "the operator's own viewports from `oso/preferences`"],
+        tokens: ["the visual gate", "the states × viewports matrix", "the operator's own viewports from `oso/preferences`"],
       },
     ],
   },
@@ -339,22 +355,89 @@ const ROWS: readonly Row[] = [
     targets: [
       {
         files: [FIX_ROUNDS],
-        tokens: ["`oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`", "`continue_fixes: off`", "ONE TIER UP"],
+        tokens: ["`oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`", "`continue_fixes: off`", "one tier up"],
       },
       { files: ["plugin/skills/debug/references/claude.md"], tokens: ["`SendMessage`"] },
       { files: ["core/src/prose/skills/debug/references/opencode.md", "opencode/skills/oso-debug/references/opencode.md"], tokens: ["`session`", "`oso_wave`"] },
     ],
   },
   {
-    contract: "the roadmap narrows the remaining waves to width 1 when waves degrade",
-    targets: [{ files: [ROADMAP_SKILL], tokens: ["narrow the remaining waves to width 1"] }],
+    contract: "a wave narrows only the next wave, only on a recorded cause, and re-widens after a clean integration; the roadmap defers to it",
+    targets: [
+      {
+        files: [WAVES],
+        tokens: ["Only the next wave narrows", "`oso-state wave start --narrowed <cause>`", "`conflict-twice`", "`gate-red-twice`", "`chain`", "returns to the graph's width", "The run parks only if the narrowed wave also goes red"],
+      },
+      { files: [ROADMAP_SKILL], tokens: ["Narrowing the next wave is no offer", "`_shared/waves.md` narrows it on a recorded cause"] },
+    ],
   },
   {
-    contract: "unattended runs set a child aside only on a D30 escalation and narrow the remaining waves to width 1 without asking",
+    contract: "the wave gate is the primary judge: a low-risk slice commits on a scripted recheck, a high-risk slice keeps a solo verifier and verify_depth slice is the rollback",
+    targets: [
+      {
+        files: [WAVES],
+        tokens: [
+          "The wave gate is the primary judge",
+          '`oso-state recheck <slice> --verify "<cmd>" [--verify "<cmd>" ...]`',
+          "It has no per-slice verifier",
+          "keeps a fresh solo verifier on the strong tier",
+          "may promote a low-risk slice to high",
+          "`oso profile set <profile> --verify-depth slice`",
+          "`verify_depth: slice`",
+        ],
+      },
+      { files: PLAN_FLOWS, tokens: ["`oso-state recheck <slice> --verify ...`", "Every wave closes through its integration gate"] },
+    ],
+  },
+  {
+    contract: "the fix budget is two rounds, a diagnosis, then at most two more, with escalation on a fifth launch or two consecutive blocked reports",
+    targets: [
+      {
+        files: [FIX_ROUNDS],
+        tokens: [
+          "at most two fix rounds",
+          "At most two more fix rounds follow",
+          "refuses a fifth fix launch for a slice unless it is escalated",
+          "Two consecutive `blocked` reports on the same slice escalate it",
+          "Under AUTO an escalation parks the run",
+          "An integration-gate fix** enters as a new slice with its own budget",
+        ],
+      },
+    ],
+  },
+  {
+    contract: "the verifier body lists the integration payload field for field and the promotion duty, and the orchestrator sends the same fields",
+    targets: [
+      {
+        files: VERIFIER_CONTRACTS,
+        tokens: [
+          "An integration payload carries exactly these fields",
+          "the verify criteria with each member's failing check named by its slice id",
+          "`previous_findings` only on a delta re-verify",
+          "promote: <slice id> <reason>",
+        ],
+      },
+      {
+        files: [WAVES],
+        tokens: ["the verify criteria with each member's failing check named by its slice id", "with `previous_findings` only on a delta re-verify"],
+      },
+    ],
+  },
+  {
+    contract: "the applier declares an unplanned file with wave files and names a risk-surface file in its report",
+    targets: [
+      {
+        files: contractFiles("oso-applier"),
+        tokens: ["`oso-state wave files <wave> <slice> <file> ...` widens your planned set", "A risk-surface file makes the slice high: say so in `risk-surface:`"],
+      },
+    ],
+  },
+  {
+    contract: "unattended runs set a child aside only on a D30 escalation",
     targets: [
       {
         files: [UNATTENDED],
-        tokens: ["two ledger decisions, or an integration gate still red after the resolution", "narrowing the remaining waves to width 1 is automatic"],
+        tokens: ["two ledger decisions, or an integration gate still red after the resolution"],
       },
     ],
   },
@@ -461,6 +544,35 @@ describe("the verifier and triage prose name no execution mode", () => {
       assert.doesNotMatch(bodyAfterFrontMatter(readFromTree(file)), /\b(sequential|parallel|modes?)\b/i);
     });
   }
+});
+
+describe("no wave prose keeps the removed verification defaults", () => {
+  const OWNED = [WAVES, REPORTING, FIX_ROUNDS, ROADMAP_SKILL, ...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", APPLIER_BODY, VERIFIER_BODY, FRONT_SURFACE, ...DEBUG_FLOWS];
+  const REMOVED = [
+    /never below its applier's/,
+    /Every slice gets its OWN verifier verdict/,
+    /an integration gate runs only when the wave held a high-risk slice/,
+    /narrow every remaining wave to width 1/,
+    /narrow the remaining waves to width 1/,
+    /Until the wave-gate eval passes/,
+    /settled at that slice's own gate/,
+    /since an independent verifier runs after you/,
+    /The full bar waits for the verifier,/,
+    /so its own verifier checks it/,
+    /over the threshold/,
+  ];
+
+  for (const file of OWNED) {
+    test(`${file} states none of the removed defaults`, () => {
+      const text = readFromTree(file);
+      assert.deepEqual(REMOVED.filter((pattern) => pattern.test(text)).map(String), []);
+    });
+  }
+
+  test("the removed-default patterns match the text they retire", () => {
+    assert.ok(REMOVED.some((pattern) => pattern.test("A verifier's tier is never below its applier's.")));
+    assert.ok(!REMOVED.some((pattern) => pattern.test("The integration verifier runs on the tier the report names.")));
+  });
 });
 
 describe("the verifier contract never calls a batch independent", () => {

@@ -1,5 +1,6 @@
 import { armedWaveNameOf } from "../verdict/receipt.ts";
-import { newestWaveNamed, readWaveLog, SLICE_BRANCH_FAMILY, wavesFileFor, type WaveRecord } from "../verdict/wave.ts";
+import { wavesFileFor } from "../state/store.ts";
+import { newestWaveNamed, readWaveLog, SLICE_BRANCH_FAMILY, type WaveRecord } from "../verdict/wave.ts";
 
 export type ArmedWave = Readonly<{ name: string; record: WaveRecord | undefined }>;
 

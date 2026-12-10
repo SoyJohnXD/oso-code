@@ -12,7 +12,7 @@ import {
   stateRecords,
   writeFileAtomically,
 } from "../state/store.ts";
-import { LAUNCH_EFFORTS, type LaunchEffort } from "../verdict/launch.ts";
+import { type IntegrationVerifierTier, LAUNCH_EFFORTS, type LaunchEffort, type LaunchRecord } from "../verdict/launch.ts";
 import {
   DEFAULT_KNOBS,
   KNOB_NAMES,
@@ -129,17 +129,18 @@ function mirrorContentAt(file: string): string | undefined {
 }
 
 export function launchTiersFor(profile: Profile, risk: SliceRisk | undefined): LaunchTiers {
-  const applier = applierTierFor(profile, risk);
-  return { applier, verifier: higherTier(profile.roles.verifier.tier, applier) };
+  return { applier: applierTierFor(profile, risk), verifier: risk === "high" ? "strong" : profile.roles.verifier.tier };
+}
+
+export function integrationVerifierTierFor(profile: ProfileReading, launches: readonly LaunchRecord[]): IntegrationVerifierTier {
+  if (profile.kind === "unmirrored") return "default";
+  const strong = launches.some(({ risk }) => applierTierFor(profile, risk === "none" ? undefined : risk) === "strong");
+  return strong ? "strong" : "default";
 }
 
 function applierTierFor(profile: Profile, risk: SliceRisk | undefined): Tier {
   if (profile.name !== "normal" || risk === undefined) return profile.roles.applier.tier;
   return NORMAL_APPLIER_TIER_BY_RISK[risk];
-}
-
-function higherTier(first: Tier, second: Tier): Tier {
-  return TIER_RANK[first] < TIER_RANK[second] ? second : first;
 }
 
 export function profileRolesOf(reading: ProfileReading): RoleChoices {
@@ -297,7 +298,12 @@ function knobsOf(wordOf: (knob: KnobName) => string | undefined, refused: KnobRe
     if (value === undefined) throw refused(knob, word, `names no value — the values are ${vocabulary.join(", ")}`);
     return value;
   };
-  return { concurrency_cap: valueOf("concurrency_cap"), inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
+  return {
+    concurrency_cap: valueOf("concurrency_cap"),
+    inline_high: valueOf("inline_high"),
+    continue_fixes: valueOf("continue_fixes"),
+    verify_depth: valueOf("verify_depth"),
+  };
 }
 
 function soleRecordOf(mirror: string, content: string, key: string): string | undefined {
@@ -349,10 +355,7 @@ function customRoles(chosen: RoleChoices): RolesOfProfile {
 }
 
 function tierFloorBreachOf(chosen: RoleChoices): TierFloorBreach | undefined {
-  const { applier, verifier, judges } = chosen;
-  if (applier !== undefined && verifier !== undefined && TIER_RANK[verifier.tier] < TIER_RANK[applier.tier]) {
-    return { reason: `the verifier tier ${verifier.tier} is below the applier tier ${applier.tier}`, role: "verifier", floor: applier.tier };
-  }
+  const { judges } = chosen;
   if (judges !== undefined && TIER_RANK[judges.tier] < TIER_RANK[FORKED_JUDGES_FLOOR]) {
     return {
       reason: `the judges tier ${judges.tier} is below the ${FORKED_JUDGES_FLOOR} tier the forked judges hold`,

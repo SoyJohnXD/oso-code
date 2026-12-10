@@ -7512,6 +7512,76 @@
         },
         "stderr": ""
       }
+    },
+    {
+      "name": "production boundary: a production deploy is denied while the state is gone but the run journal shows an unattended run live",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"vercel --prod\"}}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"permissionDecision\":\"deny\"",
+            "its state is gone",
+            "oso-state --session test-session set mode=plan auto=running auto_change=demo"
+          ]
+        },
+        "stderr": "",
+        "events_appended": [
+          {
+            "event": "state-missing-live-auto",
+            "command": "vercel --prod",
+            "session": "test-session"
+          }
+        ]
+      }
+    },
+    {
+      "name": "production boundary: an off-branch push is denied while the state is gone but the run journal shows an unattended run live",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push origin main\"}}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"permissionDecision\":\"deny\"",
+            "its state is gone",
+            "oso-state --session test-session set mode=plan auto=running auto_change=demo"
+          ]
+        },
+        "stderr": "",
+        "events_appended": [
+          {
+            "event": "state-missing-live-auto",
+            "command": "git push origin main",
+            "session": "test-session"
+          }
+        ]
+      }
+    },
+    {
+      "name": "production boundary: a deploy is untouched when the state is gone and no unattended run ever armed here",
+      "argv": [],
+      "env": {},
+      "state_before": {},
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"transcript_path\":\"{home}/.claude/projects/oso-code/test-session.jsonl\",\"cwd\":\"{cwd}\",\"permission_mode\":\"default\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"vercel --prod\"}}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": "",
+        "events_appended": []
+      }
     }
   ]
 }

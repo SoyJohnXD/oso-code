@@ -257,6 +257,106 @@
           ".local/state/oso-code/worktrees/wt-unfound/1": "{present}"
         }
       }
+    },
+    {
+      "name": "teardown gate: a session end with a running unattended run keeps its state, worktrees and in-flight registry and logs that it did",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=running\nauto_change=demo\nsession=live-run\n",
+        ".local/state/oso-code/worktrees/live-run/1": {
+          "kind": "directory"
+        },
+        ".local/state/oso-code/runs/{repo}/live-run/in-flight/a1": "agent_id=a1\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"live-run\"}",
+      "expect": {
+        "exit": 0,
+        "state_after": {
+          ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=running\nauto_change=demo\nsession=live-run\n",
+          ".local/state/oso-code/worktrees/live-run/1": "{present}",
+          ".local/state/oso-code/runs/{repo}/live-run/in-flight/a1": "agent_id=a1\n",
+          ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
+        },
+        "events_appended": [
+          {
+            "event": "teardown-kept-live-auto",
+            "session": "live-run"
+          }
+        ]
+      }
+    },
+    {
+      "name": "teardown gate: a session end with a parked unattended run keeps its state and drops a leftover lock",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=parked\nauto_change=demo\nsession=live-run\n",
+        ".local/state/oso-code/{repo}.state.lock": {
+          "kind": "directory"
+        }
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"live-run\"}",
+      "expect": {
+        "exit": 0,
+        "state_after": {
+          ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=parked\nauto_change=demo\nsession=live-run\n",
+          ".local/state/oso-code/{repo}.state.lock": null
+        }
+      }
+    },
+    {
+      "name": "teardown gate: a session end with a finished unattended run drops its state like any other",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=done\nauto_change=demo\nsession=live-run\n",
+        ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"live-run\"}",
+      "expect": {
+        "exit": 0,
+        "state_after": {
+          ".local/state/oso-code/{repo}.state": null
+        }
+      }
+    },
+    {
+      "name": "teardown gate: a roadmap in flight whose child run is live survives the sweep after the ownership match",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/aa-plain.state": "mode=plan\nsession=live-run\n",
+        ".local/state/oso-code/zz-roadmap-live.state": "mode=plan\nsession=live-run\nroadmap=queue\nauto=running\nauto_change=demo\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"live-run\"}",
+      "expect": {
+        "exit": 0,
+        "state_after": {
+          ".local/state/oso-code/aa-plain.state": null,
+          ".local/state/oso-code/zz-roadmap-live.state": "mode=plan\nsession=live-run\nroadmap=queue\nauto=running\nauto_change=demo\n"
+        }
+      }
+    },
+    {
+      "name": "teardown gate: an orphaned pending whose owner runs live survives the session end that approved it",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/zz-pending-live.state": "mode=plan\nsession=other-owner\nplan_approval_session=live-approver\nauto=running\nauto_change=demo\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"live-approver\"}",
+      "expect": {
+        "exit": 0,
+        "state_after": {
+          ".local/state/oso-code/zz-pending-live.state": "mode=plan\nsession=other-owner\nplan_approval_session=live-approver\nauto=running\nauto_change=demo\n"
+        }
+      }
     }
   ]
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { symlinkSync } from "node:fs";
+import { realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
@@ -67,5 +67,43 @@ describe("with a wave armed, an edit inside this repository's worktrees lands on
   test("with no wave armed an edit in the foreign worktree goes through", () => {
     const state = INTEGRATION_STATE.replace("active_slice=wave-1", "active_slice=3");
     assert.equal(editVerdict({ state, target: (_repository, root) => path.join(root, "foreign", "src", "a.ts") }).kind, "allow");
+  });
+});
+
+describe("with the run in a linked checkout, that checkout is the main checkout of the wave", () => {
+  const RUN_BRANCH = "oso-run/alpha";
+
+  function editFromRunCheckout(target: (repository: WaveRepository, runCheckout: string) => string, detached = false): string {
+    return withStateSandbox("workspace", (sandbox) => {
+      const runCheckout = path.join(sandbox.root, "run");
+      const repository = seedWaveRepository(sandbox, {
+        members: [{ slice: "s1", place: "main", files: ["base.txt"] }],
+        recordedBranch: detached ? null : RUN_BRANCH,
+        recordedCheckout: detached ? realpathSync.native(path.dirname(runCheckout)) + "/run" : undefined,
+      });
+      git(repository.main, "worktree", "add", "-q", ...(detached ? ["--detach", runCheckout] : ["-b", RUN_BRANCH, runCheckout]));
+      repository.setState(INTEGRATION_STATE);
+      const payload = JSON.stringify({
+        session_id: WAVE_SESSION,
+        cwd: runCheckout,
+        hook_event_name: "PreToolUse",
+        tool_name: "Edit",
+        tool_input: { file_path: target(repository, runCheckout), old_string: "a", new_string: "b" },
+      });
+      return withHookEnvironment({ HOME: sandbox.home }, () => runGate(["pretooluse"], spawnedEnvelope(payload, process.env))).verdict.kind;
+    });
+  }
+
+  test("an edit inside the run checkout goes through", () => {
+    assert.equal(editFromRunCheckout((_repository, runCheckout) => path.join(runCheckout, "src", "a.ts")), "allow");
+  });
+
+  test("an edit inside the first listed worktree, which holds no member's branch, is refused", () => {
+    assert.equal(editFromRunCheckout(({ main }) => path.join(main, "src", "a.ts")), "deny");
+  });
+
+  test("a detached run checkout is resolved from its recorded path, never from the first listed worktree", () => {
+    assert.equal(editFromRunCheckout((_repository, runCheckout) => path.join(runCheckout, "src", "a.ts"), true), "allow");
+    assert.equal(editFromRunCheckout(({ main }) => path.join(main, "src", "a.ts"), true), "deny");
   });
 });

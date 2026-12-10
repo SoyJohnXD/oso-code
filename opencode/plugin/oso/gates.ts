@@ -10,6 +10,7 @@ import {
 } from "@oso-code/core";
 import { publishIdentity } from "./identity.ts";
 import { stateBinPath } from "./installed-tree.ts";
+import type { SessionEvent } from "./continuation-rail.ts";
 import { messageOf } from "./wave.ts";
 
 export interface ToolExecuteInput {
@@ -190,4 +191,13 @@ export function runAdvisoryGate(route: OpenCodeRoute, input: LifecycleGateInput)
   return judged.verdict.kind === "context"
     ? { kind: "context", text: judged.verdict.additionalContext }
     : { kind: "silent" };
+}
+
+export function runCreatedSessionAnchor(event: SessionEvent, directory: string): AdvisoryOutcome | undefined {
+  const { sessionID = "", parentID = "" } = event.data ?? {};
+  const route = routeForGate(routes, "reanchor");
+  if (event.type !== "session.created" || sessionID === "" || parentID !== "" || route === undefined) {
+    return undefined;
+  }
+  return runAdvisoryGate(route, { sessionID, directory, moment: "startup" });
 }

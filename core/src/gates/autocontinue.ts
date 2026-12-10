@@ -1,17 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { BackgroundTasks } from "../hosts/background-tasks.ts";
 import { ALLOWED, type GateOutcome, type HookEnvelope, type StopVerdict } from "../hosts/envelope.ts";
 import { gateRow, type HostName } from "../routes/routes.ts";
+import { messageOf } from "../install/report.ts";
 import { completedAgentCount } from "../state/in-flight-registry.ts";
 import {
   appendJournal,
   causeOf,
   isDirectory,
+  isLiveAuto,
   isNameToken,
+  jsonObjectOf,
   journalFileFor,
   readStateFile,
+  runClockLine,
   sha256Hex,
   StateFileUnreadableError,
   stateFileFor,
@@ -32,6 +36,9 @@ import {
 
 export const PUSHES_WITHOUT_PROGRESS_CAP = 3;
 export const RUN_HELD_EVENT = "auto-continue-held";
+const AUTO_TEXT_TURN_EVENT = "auto-text-turn";
+export const AUTO_TEXT_TURN_UNREADABLE_EVENT = "auto-text-turn-unreadable";
+const TRANSCRIPT_TAIL_BYTES = 262_144;
 const OWNER_ONLY_FILE = 0o600;
 const OWNER_ONLY_DIRECTORY = 0o700;
 
@@ -122,7 +129,72 @@ function judgeAutocontinue({ envelope }: GateRequest): GateOutcome<StopVerdict> 
   if (content === undefined) return ALLOWED;
 
   const stop: OwnedStop = { envelope, sessionId, projectDir, content };
-  return host.delegationsReturnInTurn ? continueInTurnRun(stop, host.order) : continueNotifiedRun(stop, host.order);
+  const order = isLiveAuto(content) ? `${runClockLine(content)}\n${host.order}` : host.order;
+  const outcome = host.delegationsReturnInTurn ? continueInTurnRun(stop, order) : continueNotifiedRun(stop, order);
+  const turn = textTurnEvent(stop);
+  return turn === undefined ? outcome : { ...outcome, events: [turn, ...outcome.events] };
+}
+
+function textTurnEvent(stop: OwnedStop): LoggedEvent | undefined {
+  if (!isLiveAuto(stop.content)) return undefined;
+  const { transcriptPath, lastAssistantMessage } = stop.envelope;
+  const reading = transcriptPath === "" ? { kind: "read" as const, text: lastAssistantMessage } : lastAssistantTextOf(transcriptPath);
+  const route = gateRow("autocontinue");
+  if (reading.kind === "unreadable") {
+    return { event: AUTO_TEXT_TURN_UNREADABLE_EVENT, session: stop.sessionId, command: reading.cause, gate: route.script, hookEvent: route.event };
+  }
+  const words = reading.text.split(/\s+/).filter((word) => word !== "").length;
+  if (words === 0) return undefined;
+  return { event: AUTO_TEXT_TURN_EVENT, session: stop.sessionId, command: `words=${words}`, gate: route.script, hookEvent: route.event };
+}
+
+type TranscriptReading = Readonly<{ kind: "read"; text: string }> | Readonly<{ kind: "unreadable"; cause: string }>;
+
+type TranscriptMessage = Readonly<{ id: string; content: readonly unknown[] }>;
+
+function lastAssistantTextOf(transcriptPath: string): TranscriptReading {
+  const tail = transcriptTailOf(transcriptPath);
+  if (tail.kind === "unreadable") return tail;
+  const messages = tail.text.split("\n").flatMap(assistantMessageIn);
+  const last = messages.at(-1);
+  if (last === undefined) return { kind: "read", text: "" };
+  const parts = messages.filter((message) => (last.id === "" ? message === last : message.id === last.id));
+  return { kind: "read", text: parts.flatMap(textBlocksOf).join("\n") };
+}
+
+function assistantMessageIn(line: string): TranscriptMessage[] {
+  const record = jsonObjectOf(line);
+  const message = record?.["message"] as { id?: unknown; content?: unknown } | null | undefined;
+  if (record?.["type"] !== "assistant" || message === undefined || message === null) return [];
+  const content = Array.isArray(message.content) ? (message.content as unknown[]) : [];
+  return [{ id: typeof message.id === "string" ? message.id : "", content }];
+}
+
+function textBlocksOf(message: TranscriptMessage): string[] {
+  return message.content.flatMap((block) => {
+    const candidate = block as { type?: unknown; text?: unknown } | null;
+    return candidate?.type === "text" && typeof candidate.text === "string" ? [candidate.text] : [];
+  });
+}
+
+function transcriptTailOf(file: string): TranscriptReading {
+  if (!existsSync(file)) return { kind: "read", text: "" };
+  let descriptor: number | undefined;
+  try {
+    descriptor = openSync(file, "r");
+    const stats = fstatSync(descriptor);
+    if (stats.isDirectory()) return { kind: "unreadable", cause: `${file}: EISDIR: the transcript is a directory` };
+    const { size } = stats;
+    const start = Math.max(0, size - TRANSCRIPT_TAIL_BYTES);
+    const buffer = Buffer.alloc(size - start);
+    readSync(descriptor, buffer, 0, buffer.length, start);
+    const text = buffer.toString("utf8");
+    return { kind: "read", text: start === 0 ? text : text.slice(text.indexOf("\n") + 1) };
+  } catch (error) {
+    return { kind: "unreadable", cause: `${file}: ${messageOf(error)}` };
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
 }
 
 function continueInTurnRun(stop: OwnedStop, order: string): GateOutcome<StopVerdict> {

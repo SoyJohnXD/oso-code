@@ -39,3 +39,9 @@ export async function underFixtureHomeAsync<T>(home: string, run: () => Promise<
 export function armStateUnder(home: string, directory: string, session: string, pairs: readonly string[]): void {
   underFixtureHome(home, () => writeStateValues(directory, session, pairs));
 }
+
+const CLOCK_LINE = /^The clock: run started \S+, session started \S+, now \S+\.\n/;
+
+export function withoutClockLine(text: string): string {
+  return text.replace(CLOCK_LINE, "");
+}

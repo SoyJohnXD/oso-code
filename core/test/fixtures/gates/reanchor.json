@@ -116,14 +116,14 @@
       }
     },
     {
-      "name": "reanchor gate: a session start whose source is not a compaction stays silent, however live the run is",
+      "name": "reanchor gate: a session start whose source is neither a compaction, a resume nor a startup stays silent, however live the run is",
       "argv": [],
       "env": {},
       "state_before": {
         ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=3\nsession=test-session\nauto=running\nauto_change=auto-continuity\n"
       },
       "cwd": "workspace",
-      "stdin": "{\"session_id\":\"test-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+      "stdin": "{\"session_id\":\"test-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"clear\"}",
       "expect": {
         "exit": 0,
         "stdout": "",
@@ -178,6 +178,125 @@
         "exit": 0,
         "stdout": "",
         "stderr": ""
+      }
+    },
+    {
+      "name": "reanchor gate: a resumed session with a live run gets the compaction re-anchor, worded as a resume",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=3\nsession=test-session\nauto=running\nauto_change=auto-continuity\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"resume\"}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"additionalContext\"",
+            "this session was resumed while a run was in flight",
+            "mem_search oso/index",
+            "git diff <SLICE START>",
+            "continue it now rather than waiting",
+            "runs/{repo}/auto-continuity.log"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reanchor gate: a startup with a live run owned by another session names both routes",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=3\nsession=test-session\nauto=running\nauto_change=auto-continuity\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"new-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "still live (auto=running, change auto-continuity), owned by session test-session",
+            "resume it: `oso-state --session new-session resume`",
+            "end it: `oso-state --session new-session resume`",
+            "oso-state --session new-session set auto=done",
+            "oso-state --session new-session close",
+            "mem_search oso/index"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reanchor gate: a startup with a parked run owned by another session names both routes",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=none\nsession=test-session\nauto=parked\nauto_change=auto-continuity\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"new-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "still live (auto=parked, change auto-continuity)",
+            "resume it: `oso-state --session new-session resume`"
+          ]
+        }
+      }
+    },
+    {
+      "name": "reanchor gate: a startup with a finished run owned by another session stays silent",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=3\nsession=test-session\nauto=done\nauto_change=auto-continuity\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"new-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "reanchor gate: a startup with no state at all stays silent",
+      "argv": [],
+      "env": {},
+      "state_before": {},
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"new-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}",
+      "expect": {
+        "exit": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "reanchor gate: a session whose live run lost its state is told to re-arm it, and the loss is logged",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=auto-continuity\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"cwd\":\"{cwd}\",\"hook_event_name\":\"SessionStart\",\"source\":\"resume\"}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "its state is gone",
+            "oso-state --session test-session set mode=plan auto=running auto_change=auto-continuity",
+            "mem_search oso/index"
+          ]
+        },
+        "events_appended": [
+          {
+            "event": "state-missing-live-auto",
+            "session": "test-session"
+          }
+        ]
       }
     }
   ]

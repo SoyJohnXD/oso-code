@@ -91,8 +91,66 @@ export function repositoryIdFor(stateFile: string): string {
 export function journalFileFor(cwd: string): string {
   const stateFile = stateFileFor(cwd);
   const autoChange = readValue(stateFile, "auto_change") ?? "";
-  const change = CHANGE_SLUG_PATTERN.test(autoChange) ? autoChange : "run";
+  const change = slugOrUndefined(autoChange) ?? newestWaveChange(stateFile) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
+}
+
+function slugOrUndefined(candidate: unknown): string | undefined {
+  return typeof candidate === "string" && CHANGE_SLUG_PATTERN.test(candidate) ? candidate : undefined;
+}
+
+function newestWaveChange(stateFile: string): string | undefined {
+  const newest = readJsonLines(wavesFileFor(stateFile), "skip").filter((record) => record["kind"] === "wave").at(-1);
+  return slugOrUndefined(newest?.["change"]);
+}
+
+export function wavesFileFor(stateFile: string): string {
+  return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
+}
+
+const LIVE_AUTO_VALUES = ["running", "parked"];
+
+export type LiveAutoRun = Readonly<{ auto: string; change: string }>;
+
+export function isLiveAuto(content: string): boolean {
+  return isLiveAutoValue(stateValue(content, "auto"));
+}
+
+export function isLiveAutoValue(auto: string): boolean {
+  return LIVE_AUTO_VALUES.includes(auto);
+}
+
+function liveAutoMarkerOf(stateFile: string): string {
+  return path.join(runsDirectoryOf(stateFile), "live-auto");
+}
+
+export function syncLiveAutoMarker(stateFile: string, content: string): void {
+  if (isLiveAuto(content)) {
+    const marker = serializeStateLines(["auto", "auto_change"].map((key) => ({ key, value: stateValue(content, key) })));
+    withOwnerOnlyUmask(() =>
+      writeFileAtomically(runsDirectoryOf(stateFile), liveAutoMarkerOf(stateFile), marker, ".live-auto."),
+    );
+  } else if (stateValue(content, "auto") === "done") {
+    clearLiveAutoMarker(stateFile);
+  }
+}
+
+export function clearLiveAutoMarker(stateFile: string): void {
+  rmSync(liveAutoMarkerOf(stateFile), { force: true });
+}
+
+export function liveAutoRunWithoutState(stateFile: string): LiveAutoRun | undefined {
+  if (readStateFile(stateFile).kind !== "absent") return undefined;
+  const marker = readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
+  if (marker === undefined) return undefined;
+  return { auto: stateValue(marker, "auto"), change: stateValue(marker, "auto_change") };
+}
+
+export function holdsLiveAutoRun(stateFile: string): boolean {
+  const read = readStateFile(stateFile);
+  if (read.kind === "ok") return isLiveAuto(read.content);
+  if (read.kind === "absent") return liveAutoRunWithoutState(stateFile) !== undefined;
+  return true;
 }
 
 export function runsRootDirectory(): string {
@@ -214,6 +272,13 @@ export function readFileIfPresent(file: string, whenUnreadable: "throw" | "skip"
   return read.kind === "ok" ? read.content : undefined;
 }
 
+export function readJsonLines(file: string, whenUnreadable: "throw" | "skip" = "throw"): Record<string, unknown>[] {
+  return (readFileIfPresent(file, whenUnreadable) ?? "")
+    .split("\n")
+    .filter((line) => line !== "")
+    .flatMap<Record<string, unknown>>((line) => jsonObjectOf(line) ?? []);
+}
+
 export function jsonObjectOf(text: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -237,7 +302,7 @@ export function writeStatePairs(
   const existing = read.kind === "ok" ? read.content : "";
   const staleKeys = pairsRewriteGreen(pairs) ? [...removedKeys, "green_slice"] : removedKeys;
   let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
-  for (const pair of [...pairs, `session=${ownerSession}`]) {
+  for (const pair of [...pairs, ...runClockPairs(existing, pairs, ownerSession), `session=${ownerSession}`]) {
     const [key, value] = splitPair(pair);
     lines = lines.filter((line) => line.key !== key);
     lines.push({ key, value });
@@ -245,6 +310,28 @@ export function writeStatePairs(
   const content = serializeStateLines(lines);
   renameSync(createTempFile(directory, content), stateFile);
   return content;
+}
+
+function runClockPairs(existing: string, pairs: readonly string[], ownerSession: string): string[] {
+  const written = new Map(pairs.map(splitPair));
+  const now = isoTimestamp();
+  const clock: string[] = [];
+  const liveRun = isLiveAuto(existing) || isLiveAutoValue(written.get("auto") ?? "");
+  if (liveRun && stateValue(existing, "session") !== ownerSession) clock.push(`session_started=${now}`);
+  if (written.get("auto") === "running" && runStartsAfresh(existing, written)) clock.push(`run_started=${now}`);
+  return clock;
+}
+
+function runStartsAfresh(existing: string, written: ReadonlyMap<string, string>): boolean {
+  const priorChange = stateValue(existing, "auto_change");
+  const sameRun = stateValue(existing, "run_started") !== "" && isLiveAuto(existing);
+  return !sameRun || (written.has("auto_change") && written.get("auto_change") !== priorChange);
+}
+
+export function runClockLine(content: string, thisSessionStarted?: string): string {
+  const recorded = (key: string): string => stateValue(content, key) || "unrecorded";
+  const sessionStarted = thisSessionStarted ?? recorded("session_started");
+  return `The clock: run started ${recorded("run_started")}, session started ${sessionStarted}, now ${isoTimestamp()}.`;
 }
 
 function pairsRewriteGreen(pairs: readonly string[]): boolean {

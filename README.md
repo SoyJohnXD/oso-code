@@ -83,11 +83,12 @@ A compaction takes the context window and not the position. The re-anchor gate t
 
 ### Knobs
 
-Three knobs in the model profile roll back the wave behavior, one at a time, so a drop in the task evals against the baseline can be attributed to the part that caused it. Each one is set with `oso profile set <normal|strong|custom>`, and a knob left out of the command is written at its default:
+Four knobs in the model profile roll back the wave behavior, one at a time, so a drop in the task evals against the baseline can be attributed to the part that caused it. Each one is set with `oso profile set <normal|strong|custom>`, and a knob left out of the command is written at its default:
 
 - `--concurrency-cap <1|2|3|4>` (default 4) bounds a wave's width. The orchestrator's own slice counts, and verifiers do not. `oso-state wave start` refuses a wider wave.
 - `--inline-high <on|off>` (default on): `off` sends every high-risk slice to an applier, and `oso-state applier-launch` refuses a high-risk `inline` launch.
 - `--continue-fixes <on|off>` (default on): `off` makes every fix round a fresh launch, and `oso-state applier-launch` refuses a `continued` launch.
+- `--verify-depth <wave|slice>` (default wave): under `wave` the wave gate is the main judge. A low-risk slice closes on its recorded `oso-state recheck` of its own Verify commands, a high-risk slice keeps its own verifier, and the wave closes only on `oso-state gate <wave> pass` plus an integration verifier that reads every member's diff. `slice` restores a fresh verifier for every slice.
 
 `oso profile show` prints the knobs in effect, and every wave record carries them.
 

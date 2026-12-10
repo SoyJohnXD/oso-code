@@ -8,7 +8,7 @@ const PLAN = "plugin/skills/plan/SKILL.md";
 const WAVES = "plugin/skills/_shared/waves.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 
-const FIX_LOOP_CLAUSES = ["ONE TIER UP", "FRESH DELTA verifier", "`oso-state mark empty-result`", "dated `Operator ruling` amendment"];
+const FIX_LOOP_CLAUSES = ["one tier up", "fresh delta verifier", "`oso-state mark empty-result`", "dated `Operator ruling` amendment", "fifth fix launch", "Two consecutive `blocked` reports"];
 
 describe("the fix loop lives in one shared file that plan and debug both read", () => {
   test("every fix-loop clause is stated in _shared/fix-rounds.md and in no other skill source", () => {

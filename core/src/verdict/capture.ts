@@ -7,6 +7,7 @@ import {
   readFileIfPresent,
   recordedStateValue,
   stateFileFor,
+  wavesFileFor,
 } from "../state/store.ts";
 import {
   MALFORMED_READING,
@@ -26,7 +27,7 @@ import {
   VERIFIER_ROLE,
   verdictsFileFor,
 } from "./record.ts";
-import { isBatchSize, type LaunchToken, readWaveLog, wavesFileFor } from "./wave.ts";
+import { isBatchSize, type LaunchToken, readWaveLog } from "./wave.ts";
 
 const VERDICT_BLOCK_REJECTED = "verdict-block-rejected";
 

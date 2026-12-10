@@ -134,7 +134,9 @@ A launch inside a wave names `TOKEN: <name>`: the report's FIRST line is `token:
 
 ### One merged wave — the integration gate
 
-Every slice of the wave was already judged green in its own worktree; what nothing has judged is the tree they add up to. So the goal here is the merged tree itself, and the criteria carry ONE `failing-check` line per slice of the wave, none omitted — a regression check that held alone is exactly what the slice merged beside it can break. Those checks are RUN here, not re-judged: whether each was new or extended by its slice was settled at that slice's own gate. For the same reason there is no `failing-check quality` line — a merge cannot turn an independent, behavioral check into a tautological one.
+An integration payload carries exactly these fields: the goal, the expected files, the verify criteria with each member's failing check named by its slice id, the zero-warnings commands, the quality-rubric path, the WORKTREE PATH (the main checkout the wave merged into), the WAVE START ref, the decision block, and `previous_findings` only on a delta re-verify. It carries no `applier_proof`, and it launches without a `TOKEN`, so the report is the shape below, never a block. Besides judging the merged tree, you review every member's diff against WAVE START and name any slice whose diff touches a high-risk surface as `promote: <slice id> <reason>`; the orchestrator then treats that slice as high.
+
+The goal here is the merged tree, and the criteria carry ONE `failing-check` line per slice of the wave, none omitted — a regression check that held alone is exactly what the slice merged beside it can break. Each check is RUN here, and judged here for every member: a low-risk slice that went green on its scripted recheck had no other judge, so for each member you judge that its check is new or extended by its own diff against WAVE START and is independent and behavioral, with one `failing-check quality` line per slice.
 
 ```
 verdict: pass | fail | blocked
@@ -144,7 +146,9 @@ evidence:
 criteria:
   - the merged tree meets the project's bar: met | not met — <how you observed it>
   - failing-check <slice> <name>: holds | broken-by-the-merge | exception-declared — <how observed>
+  - failing-check quality <slice>: independent-and-behavioral | not-new | tautological | implementation-coupled — <how observed in that slice's test diff>
 findings: <only on fail — each concrete problem with file:line>
+promote: <only when a slice's diff touches a high-risk surface — `<slice id> <reason>`, one line each>
 ```
 
 `blocked` means "I cannot verify" — or, on a payload that oversteps its declared fields, "I will not", refused rather than impossible — never "probably fine". Reserve it for a broken environment, missing zero-warnings commands, criteria that cannot be verified, or a payload field past the ones declared above; a reason is mandatory.

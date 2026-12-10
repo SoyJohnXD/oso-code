@@ -1,4 +1,4 @@
-export { DELEGATIONS_RETURN_IN_TURN_HOST, PUSHES_WITHOUT_PROGRESS_CAP, RUN_HELD_EVENT } from "./gates/autocontinue.ts";
+export { AUTO_TEXT_TURN_UNREADABLE_EVENT, DELEGATIONS_RETURN_IN_TURN_HOST, PUSHES_WITHOUT_PROGRESS_CAP, RUN_HELD_EVENT } from "./gates/autocontinue.ts";
 export { runGate } from "./gates/dispatch.ts";
 export {
   hostEnvelope,
@@ -27,6 +27,8 @@ export {
 export {
   appendJournal,
   GatesOwnedElsewhereError,
+  isLiveAutoValue,
+  holdsLiveAutoRun,
   journalFileFor,
   logEvent,
   readValue,
@@ -34,9 +36,11 @@ export {
   sha256Hex,
   stateFileFor,
   stateRootDirectory,
+  syncLiveAutoMarker,
+  wavesFileFor,
   writeStateValues,
 } from "./state/store.ts";
 export { delegationOverdueAtMs, overdueDelegation, type OverdueDelegation } from "./state/watch.ts";
 export { captureVerifierReport, isVerifierAgent } from "./verdict/capture.ts";
-export { appendWave, BATCH_MAX_SLICES, readWaveLog, wavesFileFor } from "./verdict/wave.ts";
+export { appendWave, BATCH_MAX_SLICES, readWaveLog } from "./verdict/wave.ts";
 export { isSliceId, parseAgentVerdict, readSliceBlocks, type ParsedAgentVerdict } from "./verdict/grammar.ts";

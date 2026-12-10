@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { holdsLiveAutoRun, stateFileFor } from "@oso-code/core";
 
 export interface LiveMarker {
   sessionId: string;
@@ -104,12 +105,17 @@ function isLive(marker: LiveMarker): boolean {
   }
 }
 
+function staleMarkers(commonDir: string): LiveMarker[] {
+  const markers = listMarkers(commonDir);
+  if (markers.length === 0 || holdsLiveAutoRun(stateFileFor(dirname(commonDir)))) {
+    return [];
+  }
+  return markers.filter((marker) => !isLive(marker));
+}
+
 export function listStale(commonDir: string): StaleOrphan[] {
   const orphans: StaleOrphan[] = [];
-  for (const marker of listMarkers(commonDir)) {
-    if (isLive(marker)) {
-      continue;
-    }
+  for (const marker of staleMarkers(commonDir)) {
     for (const path of marker.worktrees) {
       orphans.push({ path, sessionId: marker.sessionId });
     }
@@ -173,10 +179,7 @@ export function sweepStale(commonDir: string, options: SweepOptions = {}): Sweep
   const reaped: string[] = [];
   const left: string[] = [];
   const git = options.git ?? "git";
-  for (const marker of listMarkers(commonDir)) {
-    if (isLive(marker)) {
-      continue;
-    }
+  for (const marker of staleMarkers(commonDir)) {
     let tornDown = true;
     for (const path of marker.worktrees) {
       if (removeWorktree(commonDir, path, git)) {

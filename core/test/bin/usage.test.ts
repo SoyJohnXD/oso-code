@@ -8,6 +8,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
 const cliSource = path.join(repoRoot, "core", "src", "bin", "oso-state.ts");
 
+const RESUME_LINE = "       oso-state --session <id> resume\n";
+
 const BASH_USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> get key
        oso-state --session <id> show
@@ -47,12 +49,13 @@ const APPLIER_PARAGRAPH =
   "applier-launch are also refused when they break the model profile's knobs.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
-  "       oso-state --session <id> wave start <wave> [--generated <pathspec> ...] <member> [<member> ...]\n" +
+  "       oso-state --session <id> wave start <wave> [--change <name>] [--narrowed <cause>] [--generated <pathspec> ...] <member> [<member> ...]\n" +
   "       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
-  "       oso-state --session <id> recheck [slice]\n" +
-  "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n";
+  "       oso-state --session <id> recheck [slice] [--verify <command> ...]\n" +
+  "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n" +
+  "       oso-state --session <id> env-report [--park] <text>\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
@@ -66,16 +69,23 @@ const MARK_PARAGRAPH =
   "armed slice, and is refused when no slice is armed; inside a started wave it\n" +
   "takes the id of one of the wave's slices instead.\n" +
   "\nwave start records a wave's slices with their risk, place and planned files,\n" +
-  "and the main checkout's HEAD as the wave start, and arms each slice, so its\n" +
-  "rounds are counted per slice. A member is <slice>=<low|high>, a worktree member\n" +
-  "with no planned files, or <slice>=<low|high>@<main|worktree>[:<file>,...]. It is\n" +
-  "refused when two main members plan the same file outside the --generated\n" +
-  "pathspecs, or a main member plans a package.json or a lockfile; the wave\n" +
-  "records those pathspecs as its generated outputs. wave files appends files to a\n" +
+  "and the HEAD and branch of the checkout it runs in as the wave start, and arms\n" +
+  "each slice, so its rounds are counted per slice. A member is\n" +
+  "<slice>=<low|high>@<main|worktree>[:<file>,...], and a member written without @\n" +
+  "is a main member, which names its planned files. It is refused when two main\n" +
+  "members plan the same file outside the --generated pathspecs, or a main member\n" +
+  "plans a lockfile or the package.json of the repository root or of a declared\n" +
+  "workspace; the wave records those pathspecs as its generated outputs. The wave\n" +
+  "belongs to --change, or to the state's auto_change, and --narrowed\n" +
+  "<conflict-twice|gate-red-twice|chain> records why the wave is narrower than the\n" +
+  "graph. Started again for the same change and wave, it keeps the stored record,\n" +
+  "its start and its verdicts, and only moves a member from main to a worktree or\n" +
+  "adds planned files. wave files appends files to a\n" +
   "main member's planned files, refused when one collides with another main\n" +
-  "member's planned files or is a package.json or a lockfile. launch-token\n" +
-  "registers the slices one verifier launch covers and is refused for an id outside\n" +
-  "the wave, a batch of more than 3 slices or a batch holding a high-risk slice.\n" +
+  "member's planned files or is a lockfile or the package.json of the root or of\n" +
+  "a workspace. launch-token registers the slices one verifier launch covers and is\n" +
+  "refused for an id outside the wave, a batch of more than 3 slices or a batch\n" +
+  "holding a high-risk slice.\n" +
   "gate records the verdict of a started wave's scripted integration gate with the\n" +
   "check that failed, or none when it passed, and logs a failing one as an\n" +
   "integration red.\n" +
@@ -83,7 +93,10 @@ const MARK_PARAGRAPH =
   "the main checkout, or in its worktree for a worktree member of a started wave,\n" +
   "and records a recheck-pass only when every one exits 0; it is refused when a\n" +
   "finding carries no recheck, and inside a started wave it takes the id of one of\n" +
-  "the wave's slices.\n" +
+  "the wave's slices. With --verify <command>, given once per command, it instead\n" +
+  "runs those commands of a low-risk member of the started wave in that member's\n" +
+  "checkout and records a verify-recheck-pass only when every one exits 0; it is\n" +
+  "refused for a high-risk member, which keeps its own verifier pass.\n" +
   "\nintegrate merges each worktree member's branch oso/<change>/<slice> of a\n" +
   "started wave into the main checkout in the recorded order, then removes their\n" +
   "worktrees and deletes their branches without forcing either; a main member is\n" +
@@ -93,6 +106,12 @@ const MARK_PARAGRAPH =
   "and --generated names exactly the wave's recorded generated outputs: conflicts\n" +
   "confined to them keep this side, pending ones are discarded, the regenerate\n" +
   "command rebuilds them once every branch is in and the check must then pass.\n";
+const ENV_REPORT_PARAGRAPH =
+  "\nenv-report appends an env-report milestone to the run journal and logs an\n" +
+  "env-report event with the text, for an environment problem the run cannot fix\n" +
+  "(a missing hook script, a failed teardown, a lost state file); --park also\n" +
+  "parks the live unattended run in the same locked write, and is refused when no\n" +
+  "run is live.\n";
 const SCAN_PARAGRAPH =
   "\nscan reads the working directory's own repository, reports every hit on stdout\n" +
   "and exits 0 whether or not it found any. comments flags the inline comments the\n" +
@@ -101,7 +120,7 @@ const SCAN_PARAGRAPH =
 
 const TS_USAGE = BASH_USAGE.replace(
   "       oso-state --session <id> clear\n",
-  `       oso-state --session <id> clear\n${CLOSE_LINE}${CLOSE_SLICE_LINE}`,
+  `       oso-state --session <id> clear\n${RESUME_LINE}${CLOSE_LINE}${CLOSE_SLICE_LINE}`,
 )
   .replace(
     "       oso-state --session <id> amend-plan <slice-id>\n",
@@ -109,7 +128,7 @@ const TS_USAGE = BASH_USAGE.replace(
   )
   .replace(
     "       oso-state journal --path\n",
-    `       oso-state journal --path\n${SCAN_LINES}${APPLIER_LAUNCH_LINE}${REPORT_LINE}${SCAN_PARAGRAPH}${APPLIER_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
+    `       oso-state journal --path\n${SCAN_LINES}${APPLIER_LAUNCH_LINE}${REPORT_LINE}${ENV_REPORT_PARAGRAPH}${SCAN_PARAGRAPH}${APPLIER_PARAGRAPH}${REPORT_PARAGRAPH}${MARK_PARAGRAPH}${WATCH_PARAGRAPH}`,
   );
 
 test(

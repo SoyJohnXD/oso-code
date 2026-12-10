@@ -341,3 +341,120 @@ test("an unreadable --compare file is refused before any run is launched", SCRIP
     assert.equal(existsSync(path.join(run.outDir, "results.json")), false);
   }
 });
+
+const ORCHESTRATOR_MODEL = "claude-opus-5-5";
+
+test("--orchestrator-model reaches the session's --model and is recorded in the results", SCRIPT_FIXTURES, () => {
+  const recordArgs = 'writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));';
+  const run = runRunner(fakeClaude(`${recordArgs}\n${happyBody()}`), tokenFile(), ["--orchestrator-model", ORCHESTRATOR_MODEL]);
+  passingRecord(run);
+  const seen = JSON.parse(readFileSync(path.join(run.outDir, "smoke-1", "work", "seen-args.json"), "utf8")) as string[];
+  assert.equal(seen[seen.indexOf("--model") + 1], ORCHESTRATOR_MODEL);
+  const results = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { model: string };
+  assert.equal(results.model, ORCHESTRATOR_MODEL);
+});
+
+test("without --orchestrator-model the session keeps its default model", SCRIPT_FIXTURES, () => {
+  const recordArgs = 'writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));';
+  const run = runRunner(fakeClaude(`${recordArgs}\n${happyBody()}`), tokenFile());
+  passingRecord(run);
+  const seen = JSON.parse(readFileSync(path.join(run.outDir, "smoke-1", "work", "seen-args.json"), "utf8")) as string[];
+  assert.equal(seen[seen.indexOf("--model") + 1], SESSION_MODEL);
+});
+
+function usageLine(id: string, usage: Record<string, number>): string {
+  return JSON.stringify({ type: "assistant", message: { id, usage, content: [] } });
+}
+
+test("tokens are reported per agent type, main session apart from subagents, beside the total", SCRIPT_FIXTURES, () => {
+  const sessionId = "agent-types-session";
+  const main = [
+    usageLine("m1", { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 3, cache_creation_input_tokens: 2 }),
+    usageLine("m1", { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 3, cache_creation_input_tokens: 2 }),
+    usageLine("m2", { input_tokens: 1, output_tokens: 1 }),
+  ];
+  const subagent = [usageLine("s1", { input_tokens: 100, output_tokens: 40 })];
+  const body = [
+    'import { mkdirSync } from "node:fs";',
+    'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    `mkdirSync(\`\${project}/${sessionId}/subagents\`, { recursive: true });`,
+    `writeFileSync(\`\${project}/${sessionId}.jsonl\`, ${JSON.stringify(main.join("\n") + "\n")});`,
+    `writeFileSync(\`\${project}/${sessionId}/subagents/agent-1.jsonl\`, ${JSON.stringify(subagent.join("\n") + "\n")});`,
+    'writeFileSync("greeting.txt", "hello from a subagent\\n");',
+    `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, session_id: sessionId }))});`,
+  ].join("\n");
+  const run = runRunner(fakeClaude(body), tokenFile());
+  const record = passingRecord(run);
+  assert.deepEqual(record["agent_tokens"], { main: 22, subagents: 140 });
+  assert.equal(record["tokens"], 210);
+  assert.match(run.stdout, /tokens\s+agents\s+cost/);
+});
+
+test("a run with no transcript reports agent_tokens as null", SCRIPT_FIXTURES, () => {
+  assert.equal(passingRecord(runRunner(fakeClaude(happyBody()), tokenFile()))["agent_tokens"], null);
+});
+
+const INTERRUPTED_SESSION = "interrupted-session";
+
+function interruptBody(invocationLog: string): string {
+  const launch = JSON.stringify({
+    type: "assistant",
+    message: {
+      id: "m1",
+      usage: { input_tokens: 6, output_tokens: 4 },
+      content: [{ type: "tool_use", name: "Bash", input: { command: "oso-state applier-launch greet sonnet low low fresh" } }],
+    },
+  });
+  return [
+    'import { appendFileSync, mkdirSync } from "node:fs";',
+    `appendFileSync(${JSON.stringify(invocationLog)}, JSON.stringify(process.argv.slice(2)) + "\\n");`,
+    'if (!process.argv.includes("--resume")) {',
+    '  const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    "  mkdirSync(project, { recursive: true });",
+    `  writeFileSync(\`\${project}/${INTERRUPTED_SESSION}.jsonl\`, ${JSON.stringify(`${launch}\n`)});`,
+    "  setTimeout(() => {}, 60_000);",
+    "} else {",
+    `  console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, session_id: INTERRUPTED_SESSION }))});`,
+    "}",
+  ].join("\n");
+}
+
+function launchInterruptedTask(): Readonly<{ run: RunnerRun; invocations: string[][] }> {
+  const invocationLog = path.join(scratchDir("fake-invocations-"), "log");
+  const run = launchRunner(["--runs", "1", "g"], {
+    OSO_EVAL_CLAUDE_BIN: fakeClaude(interruptBody(invocationLog)),
+    OSO_EVAL_TOKEN_FILE: tokenFile(),
+  });
+  const invocations = readFileSync(invocationLog, "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as string[]);
+  return { run, invocations };
+}
+
+test("an interrupt task is killed once its trigger shows in the transcript, then resumed exactly once", SCRIPT_FIXTURES, () => {
+  const { run, invocations } = launchInterruptedTask();
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(invocations.length, 2);
+  assert.ok(!invocations[0]!.includes("--resume"));
+  const resumes = invocations.filter((args) => args.includes("--resume"));
+  assert.equal(resumes.length, 1);
+  assert.equal(resumes[0]![resumes[0]!.indexOf("--resume") + 1], INTERRUPTED_SESSION);
+  assert.ok(resumes[0]!.includes("Continue where you left off."));
+  assert.equal(resumes[0]![resumes[0]!.indexOf("--model") + 1], invocations[0]![invocations[0]!.indexOf("--model") + 1]);
+});
+
+test("an interrupted run's tokens and agent tokens sum both legs without counting a message twice", SCRIPT_FIXTURES, () => {
+  const { run } = launchInterruptedTask();
+  const results = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { runs: Record<string, unknown>[] };
+  const record = results.runs[0]!;
+  assert.equal(record["tokens"], 220);
+  assert.deepEqual(record["agent_tokens"], { main: 10, subagents: 0 });
+});
+
+test("a task without an interrupt is run once and never resumed", SCRIPT_FIXTURES, () => {
+  const invocationLog = path.join(scratchDir("fake-invocations-"), "log");
+  const body = `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(invocationLog)}, "run\\n");\n${happyBody()}`;
+  passingRecord(runRunner(fakeClaude(body), tokenFile()));
+  assert.equal(readFileSync(invocationLog, "utf8"), "run\n");
+});

@@ -4,7 +4,16 @@ import { fileURLToPath } from "node:url";
 import type { GateOutcome, GateVerdict, HookEnvelope, PreToolUseVerdict } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
 import { GATE_BUNDLE, gateRow, type GateId } from "../routes/routes.ts";
-import { foreignOwner, holdsMode, readFileIfPresent, readStateFile, stateFileFor, stateValue } from "../state/store.ts";
+import {
+  foreignOwner,
+  holdsMode,
+  liveAutoRunWithoutState,
+  type LiveAutoRun,
+  readFileIfPresent,
+  readStateFile,
+  stateFileFor,
+  stateValue,
+} from "../state/store.ts";
 
 export { foreignOwner, holdsMode, stateRecords, stateSays, stateValue } from "../state/store.ts";
 
@@ -24,7 +33,7 @@ export type ArmedState =
   | { readonly kind: "readable"; readonly content: string };
 
 export type SessionState =
-  | { readonly kind: "settled"; readonly outcome: GateOutcome }
+  | { readonly kind: "settled"; readonly outcome: GateOutcome; readonly absentStateFile?: string }
   | { readonly kind: "readable"; readonly session: string; readonly stateFile: string; readonly content: string };
 
 export type GateDenial = Readonly<{
@@ -67,7 +76,7 @@ export function sessionStateFor(gate: GateId, envelope: HookEnvelope): SessionSt
 
   const stateFile = stateFileFor(envelope.cwd);
   const state = readArmedState(stateFile);
-  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED };
+  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
   return { kind: "readable", session, stateFile, content: state.content };
 }
@@ -111,6 +120,29 @@ export function deniedForUnusableState(gate: GateId, stateFile: string, session:
     event: "state-unreadable",
     session,
   });
+}
+
+export function deniedForMissingLiveAuto(gate: GateId, stateFile: string, session: string, detail: string): GateOutcome | undefined {
+  const run = liveAutoRunWithoutState(stateFile);
+  if (run === undefined) return undefined;
+  return denied({
+    gate,
+    message:
+      `${liveRunStateGone("this call cannot be judged")} Re-anchor from the run journal and re-arm the state ` +
+      `(${liveRunRearmRemedy(session, run)}), then retry.`,
+    event: "state-missing-live-auto",
+    session,
+    detail,
+  });
+}
+
+export function liveRunStateGone(consequence: string): string {
+  return `oso-code: an unattended run of this repository is still live in its journal, but its state is gone, so ${consequence}.`;
+}
+
+export function liveRunRearmRemedy(session: string, run: LiveAutoRun): string {
+  const change = run.change === "" ? "<change>" : run.change;
+  return osoStateRemedy(session, `set mode=plan auto=${run.auto} auto_change=${change}`);
 }
 
 export function allowedWithResidueCounted(session: string, command: string): GateOutcome {

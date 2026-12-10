@@ -1,7 +1,24 @@
-import { ALLOWED, type GateOutcome, type SessionStartVerdict } from "../hosts/envelope.ts";
-import { isDirectory, journalFileFor, readFileIfPresent, stateFileFor } from "../state/store.ts";
-import { wavesFileFor } from "../verdict/wave.ts";
-import { hookSessionId, stateValue, type GateDefinition, type GateRequest } from "./preflight.ts";
+import { ALLOWED, type GateOutcome, type HookEnvelope, type SessionStartVerdict } from "../hosts/envelope.ts";
+import {
+  isDirectory,
+  isLiveAuto,
+  isoTimestamp,
+  journalFileFor,
+  liveAutoRunWithoutState,
+  readFileIfPresent,
+  runClockLine,
+  stateFileFor,
+  wavesFileFor,
+} from "../state/store.ts";
+import {
+  hookSessionId,
+  liveRunRearmRemedy,
+  liveRunStateGone,
+  RUN_ARMED,
+  stateValue,
+  type GateDefinition,
+  type GateRequest,
+} from "./preflight.ts";
 
 export const REANCHOR_GATE: GateDefinition<SessionStartVerdict> = {
   gate: "reanchor",
@@ -9,47 +26,94 @@ export const REANCHOR_GATE: GateDefinition<SessionStartVerdict> = {
   judge: judgeReanchor,
 };
 
+const OPENING_BY_SOURCE: ReadonlyMap<string, string> = new Map([
+  [
+    "compact",
+    "oso-code: this session was compacted while a run was in flight — the window that held the position is " +
+      "gone, the run is not. Re-read the position before the next action, from what outlives a compaction:",
+  ],
+  [
+    "resume",
+    "oso-code: this session was resumed while a run was in flight — the window that held the position is " +
+      "gone, the run is not. Re-read the position before the next action, from what outlives a session:",
+  ],
+  [
+    "startup",
+    "oso-code: this session opened while a run of this repository was in flight — nothing in the window " +
+      "holds its position, the run does. Re-read the position before the next action, from what outlives a session:",
+  ],
+]);
+
 function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdict> {
-  if (envelope.source !== "compact") return ALLOWED;
+  const opening = OPENING_BY_SOURCE.get(envelope.source);
+  if (opening === undefined) return ALLOWED;
 
   const sessionId = hookSessionId(envelope);
   if (sessionId === "") return ALLOWED;
   if (!isDirectory(envelope.cwd)) return ALLOWED;
 
   const stateFile = stateFileFor(envelope.cwd);
-  const runMarker = unattendedRunMarker(stateFile, sessionId);
-  if (runMarker === undefined) return ALLOWED;
+  const content = readFileIfPresent(stateFile, "skip");
+  if (content === undefined) return judgeMissingState(envelope, sessionId, stateFile);
 
-  let unattendedRun = false;
-  if (runMarker === "running") {
-    unattendedRun = true;
-  } else if (!sliceIsArmed(stateFile)) {
-    return ALLOWED;
+  const journalFile = journalFileFor(envelope.cwd);
+  const wavesFile = wavesFileFor(stateFile);
+  if (stateValue(content, "session") !== sessionId) {
+    if (envelope.source === "compact" || !isLiveAuto(content)) return ALLOWED;
+    const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile, wavesFile), runClockLine(content, isoTimestamp())];
+    return contextOutcome(lines);
   }
+  if (envelope.source === "startup" && !isLiveAuto(content)) return ALLOWED;
 
-  const context = reanchorContext(journalFileFor(envelope.cwd), wavesFileFor(stateFile), unattendedRun);
-  return { verdict: { kind: "context", additionalContext: context }, events: [] };
+  const unattendedRun = stateValue(content, "auto") === RUN_ARMED;
+  if (!unattendedRun && !sliceIsArmed(content)) return ALLOWED;
+  const clock = isLiveAuto(content) ? [runClockLine(content)] : [];
+  return contextOutcome([opening, ...positionLines(journalFile, wavesFile), ...clock, ...closingLines(unattendedRun)]);
 }
 
-function unattendedRunMarker(stateFile: string, sessionId: string): string | undefined {
-  const content = readFileIfPresent(stateFile, "skip");
-  if (content === undefined) return undefined;
-  if (stateValue(content, "session") !== sessionId) return undefined;
-  return stateValue(content, "auto");
+function judgeMissingState(
+  envelope: HookEnvelope,
+  sessionId: string,
+  stateFile: string,
+): GateOutcome<SessionStartVerdict> {
+  const run = liveAutoRunWithoutState(stateFile);
+  if (run === undefined) return ALLOWED;
+  const lines = [
+    `${liveRunStateGone("production deploys and commits are denied until it is re-armed")} ` +
+      `Re-arm it before anything else: ${liveRunRearmRemedy(sessionId, run)}.`,
+    ...positionLines(journalFileFor(envelope.cwd), wavesFileFor(stateFile)),
+    ...closingLines(run.auto === RUN_ARMED),
+  ];
+  const context = { kind: "context" as const, additionalContext: lines.join("\n") };
+  return { verdict: context, events: [{ event: "state-missing-live-auto", session: sessionId }] };
 }
 
-function sliceIsArmed(stateFile: string): boolean {
-  const content = readFileIfPresent(stateFile, "skip");
-  if (content === undefined) return false;
+function foreignRunRoutes(content: string, sessionId: string): string[] {
+  const change = stateValue(content, "auto_change");
+  const owner = stateValue(content, "session");
+  return [
+    `oso-code: an unattended run of this repository is still live (auto=${stateValue(content, "auto")}` +
+      `${change === "" ? "" : `, change ${change}`}), owned by session ${owner}, not by this one. Two routes:`,
+    `- resume it: \`oso-state --session ${sessionId} resume\` takes the state over for this session, then ` +
+      "re-read the position as below and continue the run.",
+    `- end it: \`oso-state --session ${sessionId} resume\`, then \`oso-state --session ${sessionId} set auto=done\` ` +
+      `and \`oso-state --session ${sessionId} close\`.`,
+    "Re-read the position before the next action, from what outlives a session:",
+  ];
+}
+
+function contextOutcome(lines: readonly string[]): GateOutcome<SessionStartVerdict> {
+  return { verdict: { kind: "context", additionalContext: lines.join("\n") }, events: [] };
+}
+
+function sliceIsArmed(content: string): boolean {
   if (stateValue(content, "mode") !== "plan") return false;
   const activeSlice = stateValue(content, "active_slice");
   return activeSlice !== "" && activeSlice !== "none";
 }
 
-function reanchorContext(journalFile: string, wavesFile: string, unattendedRun: boolean): string {
+function positionLines(journalFile: string, wavesFile: string): string[] {
   const lines = [
-    "oso-code: this session was compacted while a run was in flight — the window that held the position is " +
-      "gone, the run is not. Re-read the position before the next action, from what outlives a compaction:",
     "- the change position: mem_search oso/index, then mem_get_observation on the row it returns, and read " +
       "its NEXT: line.",
     "- the arming: the Arming milestone in the run journal names the slice or wave, the plan topic and the " +
@@ -71,12 +135,16 @@ function reanchorContext(journalFile: string, wavesFile: string, unattendedRun: 
       "applier report is re-requested from that child, and a re-request is not a launch. A file read before " +
       "the compaction does not count as read.",
   );
-  lines.push("Every milestone from here on is still appended with oso-state journal.");
+  return lines;
+}
+
+function closingLines(unattendedRun: boolean): string[] {
+  const lines = ["Every milestone from here on is still appended with oso-state journal."];
   if (unattendedRun) {
     lines.push(
       "This run is unattended and still in flight: continue it now rather than waiting, and park it per the " +
         "rules of its own flow if a decision needs the operator.",
     );
   }
-  return lines.join("\n");
+  return lines;
 }
