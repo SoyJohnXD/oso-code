@@ -1536,7 +1536,7 @@ function sessionStateFor(gate, envelope) {
   if (session === "") return { kind: "settled", outcome: payloadUnparseable() };
   const stateFile = stateFileFor(envelope.cwd);
   const state = readArmedState(stateFile);
-  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED };
+  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
   return { kind: "readable", session, stateFile, content: state.content };
 }
@@ -3657,7 +3657,7 @@ function verifyIsGreen(stateContent) {
 var REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
 function judgeCommit({ envelope }) {
   const state = sessionStateFor("commit", envelope);
-  if (state.kind === "settled") return commitWithoutState(envelope, state.outcome);
+  if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   const repositoryOptions = [];
@@ -3683,12 +3683,12 @@ function judgeCommit({ envelope }) {
     detail: envelope.commandLine
   });
 }
-function commitWithoutState(envelope, settled) {
-  if (settled.verdict.kind !== "allow") return settled;
+function commitWithoutState(envelope, settled, absentStateFile) {
+  if (absentStateFile === void 0) return settled;
   const session = hookSessionId(envelope);
   const commitsSomething = lineVerdict(envelope.commandLine, judgeCommitLine) === "gated";
-  if (session === "" || !commitsSomething) return settled;
-  return deniedForMissingLiveAuto("commit", stateFileFor(envelope.cwd), session, envelope.commandLine) ?? settled;
+  if (!commitsSomething) return settled;
+  return deniedForMissingLiveAuto("commit", absentStateFile, session, envelope.commandLine) ?? settled;
 }
 function windowBindingOutcome({ stateFile, stateContent, session, commandLine }, places) {
   for (const place of places) {

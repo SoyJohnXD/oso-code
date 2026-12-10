@@ -1,6 +1,5 @@
 import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
-import { stateFileFor } from "../state/store.ts";
 import { gitVerb, gitVerbAt, isFedByXargs, isGitCall, isResidueCall, type LexedCommand } from "../shell/lexed-command.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import {
@@ -52,7 +51,7 @@ const REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
 
 function judgeCommit({ envelope }: GateRequest): GateOutcome {
   const state = sessionStateFor("commit", envelope);
-  if (state.kind === "settled") return commitWithoutState(envelope, state.outcome);
+  if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
 
@@ -80,12 +79,12 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
   });
 }
 
-function commitWithoutState(envelope: GateRequest["envelope"], settled: GateOutcome): GateOutcome {
-  if (settled.verdict.kind !== "allow") return settled;
+function commitWithoutState(envelope: GateRequest["envelope"], settled: GateOutcome, absentStateFile: string | undefined): GateOutcome {
+  if (absentStateFile === undefined) return settled;
   const session = hookSessionId(envelope);
   const commitsSomething = lineVerdict<CommitJudgement>(envelope.commandLine, judgeCommitLine) === "gated";
-  if (session === "" || !commitsSomething) return settled;
-  return deniedForMissingLiveAuto("commit", stateFileFor(envelope.cwd), session, envelope.commandLine) ?? settled;
+  if (!commitsSomething) return settled;
+  return deniedForMissingLiveAuto("commit", absentStateFile, session, envelope.commandLine) ?? settled;
 }
 
 type JudgedCommit = Readonly<{ stateFile: string; stateContent: string; session: string; commandLine: string }>;

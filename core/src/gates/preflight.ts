@@ -33,7 +33,7 @@ export type ArmedState =
   | { readonly kind: "readable"; readonly content: string };
 
 export type SessionState =
-  | { readonly kind: "settled"; readonly outcome: GateOutcome }
+  | { readonly kind: "settled"; readonly outcome: GateOutcome; readonly absentStateFile?: string }
   | { readonly kind: "readable"; readonly session: string; readonly stateFile: string; readonly content: string };
 
 export type GateDenial = Readonly<{
@@ -76,7 +76,7 @@ export function sessionStateFor(gate: GateId, envelope: HookEnvelope): SessionSt
 
   const stateFile = stateFileFor(envelope.cwd);
   const state = readArmedState(stateFile);
-  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED };
+  if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
   return { kind: "readable", session, stateFile, content: state.content };
 }

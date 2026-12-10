@@ -90,7 +90,7 @@ describe(`${STATE_SUBJECT.name}: a live unattended run`, { skip: skipUnlessSpawn
         [STATE_FILE]: `mode=plan\nsession=${SESSION}\n`,
         [WAVES]: waveRecord("wave-1", "alpha") + waveRecord("wave-2", "beta"),
       });
-      assert.match(osoInSession(sandbox, SESSION, "journal", "--path").stdout, /runs\/[0-9a-f]+\/beta\.log\n$/);
+      assert.match(osoInSession(sandbox, SESSION, "journal", "--path").stdout, /runs[\\/][0-9a-f]+[\\/]beta\.log\n$/);
     });
   });
 
@@ -129,7 +129,7 @@ describe(`${STATE_SUBJECT.name}: a live unattended run`, { skip: skipUnlessSpawn
       assert.deepEqual(sandbox.read(STATE_FILE), before);
       const resumed = gateRun(sandbox, "reanchor", sessionStart("resume"));
       assert.match(resumed.stdout, /this session was resumed while a run was in flight/);
-      assert.match(resumed.stdout, /runs\/[0-9a-f]+\/demo\.log/);
+      assert.match(resumed.stdout, /runs[\\/]+[0-9a-f]+[\\/]+demo\.log/);
     });
   });
 });
