@@ -313,7 +313,7 @@
       "env": {},
       "state_before": {
         ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=done\nauto_change=demo\nsession=live-run\n",
-        ".local/state/oso-code/runs/{repo}/live-auto": "demo"
+        ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
       },
       "cwd": "workspace",
       "stdin": "{\"session_id\":\"live-run\"}",

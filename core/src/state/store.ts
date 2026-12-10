@@ -143,8 +143,14 @@ export function liveAutoRunWithoutState(stateFile: string): LiveAutoRun | undefi
   if (readStateFile(stateFile).kind !== "absent") return undefined;
   const marker = readFileIfPresent(liveAutoMarkerOf(stateFile), "skip");
   if (marker === undefined) return undefined;
-  if (stateRecords(marker, "auto").length === 0) return { auto: "running", change: marker };
   return { auto: stateValue(marker, "auto"), change: stateValue(marker, "auto_change") };
+}
+
+export function holdsLiveAutoRun(stateFile: string): boolean {
+  const read = readStateFile(stateFile);
+  if (read.kind === "ok") return isLiveAuto(read.content);
+  if (read.kind === "absent") return liveAutoRunWithoutState(stateFile) !== undefined;
+  return true;
 }
 
 export function runsRootDirectory(): string {

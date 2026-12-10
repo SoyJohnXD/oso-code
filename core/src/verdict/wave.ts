@@ -122,8 +122,6 @@ export function isBatchSize(sliceCount: number): boolean {
   return sliceCount >= 2;
 }
 
-export { wavesFileFor } from "../state/store.ts";
-
 type WaveStart = Omit<WaveRecord, "kind" | "time" | "generated" | "knobs" | "narrowed"> & Partial<Pick<WaveRecord, "generated" | "knobs" | "narrowed">>;
 
 export function appendWave(wavesFile: string, wave: WaveStart): boolean {

@@ -60,7 +60,6 @@ import {
   type WaveRecord,
   type WaveRestart,
   type WaveSlice,
-  wavesFileFor,
   waveRestartRefusal,
   waveGatePassed,
   waveStartedFor,
@@ -374,7 +373,7 @@ function receiptOfGreen(
   preWrite: PreWriteState,
   written: ReadonlyMap<string, string>,
 ): GreenReceipt {
-  const receipt = greenReceiptOf({ verdictsFile: verdictsFileFor(stateFile), wavesFile: wavesFileFor(stateFile) }, preWrite, written);
+  const receipt = greenReceiptOf({ verdictsFile: verdictsFileFor(stateFile), wavesFile: store.wavesFileFor(stateFile) }, preWrite, written);
   if (receipt.kind === "refused") throw new RefusedError(verb, receipt.reason);
   return receipt;
 }
@@ -404,7 +403,7 @@ function runMark(sessionId: string, remaining: readonly string[]): number {
 }
 
 function memberOfArmedWave(stateFile: string, verb: string, slice: string): WaveSlice {
-  const member = newestWave(readWaveLog(wavesFileFor(stateFile)))?.slices.find((candidate) => candidate.slice === slice);
+  const member = newestWave(readWaveLog(store.wavesFileFor(stateFile)))?.slices.find((candidate) => candidate.slice === slice);
   if (member === undefined) throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
   return member;
 }
@@ -423,7 +422,7 @@ function runRecheck(sessionId: string, remaining: readonly string[]): number {
     change,
     slice,
     place: member?.place ?? "main",
-    run: newestWave(readWaveLog(wavesFileFor(stateFile))),
+    run: newestWave(readWaveLog(store.wavesFileFor(stateFile))),
   };
   if (verify.length > 0 && member === undefined) {
     throw new RefusedError("recheck", `--verify rechecks a member of the started wave, and ${slice} is none: name the member as recheck <slice> --verify <command>`);
@@ -466,7 +465,7 @@ function integrateRequestOf(remaining: readonly string[]): IntegrateRequest {
   if (change === undefined || wave === undefined || change.startsWith("--") || wave.startsWith("--")) throw new UsageError();
   const { generated, regenerate, check } = integrateFlagsOf(flags);
   const cwd = process.cwd();
-  const request = { cwd, wavesFile: wavesFileFor(store.stateFileFor(cwd)), change, wave };
+  const request = { cwd, wavesFile: store.wavesFileFor(store.stateFileFor(cwd)), change, wave };
   if (generated.length > 0 && regenerate !== undefined && check !== undefined) {
     return { ...request, regeneration: { generated, regenerate, check } };
   }
@@ -505,7 +504,7 @@ function runWave(sessionId: string, remaining: readonly string[]): number {
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const change = startArguments.change ?? store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-    const wavesFile = wavesFileFor(stateFile);
+    const wavesFile = store.wavesFileFor(stateFile);
     const log = readWaveLog(wavesFile);
     const owner = { change, session: sessionId };
     const stored = waveStartedFor(log, wave, owner);
@@ -556,7 +555,7 @@ function runWaveFiles(sessionId: string, wave: string, remaining: readonly strin
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
-    const wavesFile = wavesFileFor(stateFile);
+    const wavesFile = store.wavesFileFor(stateFile);
     const started = newestWaveNamed(readWaveLog(wavesFile), wave);
     if (started === undefined) throw new RefusedError("wave files", `no ${wave} was started`);
     const refusal = plannedFilesWideningRefusal(started, slice, files, workspacesDeclaredIn(checkoutRootOf(process.cwd()) ?? process.cwd()));
@@ -651,7 +650,7 @@ function runLaunchToken(sessionId: string, remaining: readonly string[]): number
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
-    const wavesFile = wavesFileFor(stateFile);
+    const wavesFile = store.wavesFileFor(stateFile);
     const log = readWaveLog(wavesFile);
     const armed = newestWaveNamed(log, wave);
     if (armed === undefined) throw new RefusedError("launch-token", `no ${wave} was started`);
@@ -679,7 +678,7 @@ function runGate(sessionId: string, remaining: readonly string[]): number {
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
-    const wavesFile = wavesFileFor(stateFile);
+    const wavesFile = store.wavesFileFor(stateFile);
     if (newestWaveNamed(readWaveLog(wavesFile), wave) === undefined) throw new RefusedError("gate", `no ${wave} was started`);
     const written = appendJsonLine(wavesFile, sessionId, () => ({
       kind: "gate",
@@ -755,7 +754,7 @@ function runReport(remaining: readonly string[]): number {
   if (rest.length > 0 || (flag !== undefined && flag !== "--json")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
   const log = readLaunchLog(launchesFileFor(stateFile));
-  const wave = newestWave(readWaveLog(wavesFileFor(stateFile))) ?? null;
+  const wave = newestWave(readWaveLog(store.wavesFileFor(stateFile))) ?? null;
   const launchesRead = {
     log,
     wave,

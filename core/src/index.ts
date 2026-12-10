@@ -28,8 +28,8 @@ export {
   appendJournal,
   GatesOwnedElsewhereError,
   isLiveAutoValue,
+  holdsLiveAutoRun,
   journalFileFor,
-  liveAutoRunWithoutState,
   logEvent,
   readValue,
   repositoryIdFor,
@@ -37,9 +37,10 @@ export {
   stateFileFor,
   stateRootDirectory,
   syncLiveAutoMarker,
+  wavesFileFor,
   writeStateValues,
 } from "./state/store.ts";
 export { delegationOverdueAtMs, overdueDelegation, type OverdueDelegation } from "./state/watch.ts";
 export { captureVerifierReport, isVerifierAgent } from "./verdict/capture.ts";
-export { appendWave, BATCH_MAX_SLICES, readWaveLog, wavesFileFor } from "./verdict/wave.ts";
+export { appendWave, BATCH_MAX_SLICES, readWaveLog } from "./verdict/wave.ts";
 export { isSliceId, parseAgentVerdict, readSliceBlocks, type ParsedAgentVerdict } from "./verdict/grammar.ts";

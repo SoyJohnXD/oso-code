@@ -8,8 +8,8 @@ import {
   readFileIfPresent,
   runClockLine,
   stateFileFor,
+  wavesFileFor,
 } from "../state/store.ts";
-import { wavesFileFor } from "../verdict/wave.ts";
 import {
   hookSessionId,
   liveRunRearmRemedy,

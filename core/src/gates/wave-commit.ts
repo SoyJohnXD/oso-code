@@ -1,9 +1,9 @@
 import path from "node:path";
-import { collapsedWhitespace } from "../state/store.ts";
+import { collapsedWhitespace, wavesFileFor } from "../state/store.ts";
 import { gitIn, gitReadIn, statusEntriesOf } from "../verdict/git.ts";
 import { memberGreenReceipt, openWindowSliceOf } from "../verdict/receipt.ts";
 import { verdictsFileFor } from "../verdict/record.ts";
-import { isGeneratedOutput, memberBranchLabel, wavesFileFor, type WaveRecord, type WaveSlice } from "../verdict/wave.ts";
+import { isGeneratedOutput, memberBranchLabel, type WaveRecord, type WaveSlice } from "../verdict/wave.ts";
 import { type RecordedRun, runCheckoutOf, worktreeListingIn } from "../verdict/worktrees.ts";
 import { armedWaveIn, isMemberBranch } from "./wave-membership.ts";
 

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isLiveAutoValue, liveAutoRunWithoutState, readValue, stateFileFor } from "@oso-code/core";
+import { holdsLiveAutoRun, stateFileFor } from "@oso-code/core";
 
 export interface LiveMarker {
   sessionId: string;
@@ -105,14 +105,9 @@ function isLive(marker: LiveMarker): boolean {
   }
 }
 
-function holdsLiveAuto(commonDir: string): boolean {
-  const stateFile = stateFileFor(dirname(commonDir));
-  return isLiveAutoValue(readValue(stateFile, "auto") ?? liveAutoRunWithoutState(stateFile)?.auto ?? "");
-}
-
 function staleMarkers(commonDir: string): LiveMarker[] {
   const markers = listMarkers(commonDir);
-  if (markers.length === 0 || holdsLiveAuto(commonDir)) {
+  if (markers.length === 0 || holdsLiveAutoRun(stateFileFor(dirname(commonDir)))) {
     return [];
   }
   return markers.filter((marker) => !isLive(marker));

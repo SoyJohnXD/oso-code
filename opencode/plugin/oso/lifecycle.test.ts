@@ -161,6 +161,22 @@ test("a live AUTO resumed by a later session keeps the worktrees an earlier sess
   }
 });
 
+test("a dead owner's worktree survives the sweep while the repository's state cannot be read", () => {
+  const fixture = makeRepo();
+  try {
+    mkdirSync(stateFileFor(fixture.root), { recursive: true });
+    touchMarker(fixture.commonDir, "ses-auto", {
+      pid: deadPid(),
+      worktrees: [fixture.wt1],
+    });
+    assert.deepEqual(sweepStale(fixture.commonDir), { reaped: [], left: [] });
+    assert.ok(existsSync(fixture.wt1), "an unreadable state never lets the sweep reap a worktree");
+  } finally {
+    rmSync(stateFileFor(fixture.root), { recursive: true, force: true });
+    rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
 test("a live AUTO's worktrees are never advertised as stale", () => {
   const fixture = makeRepo();
   try {
