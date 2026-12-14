@@ -1348,6 +1348,7 @@ import path7 from "node:path";
 
 // core/src/prose/routes.ts
 var VERIFIER_AGENT = "oso-verifier";
+var EXPLORER_AGENT = "oso-explorer";
 var APPLIER_AGENT_BY_TIER = {
   light: "oso-applier-light",
   default: "oso-applier",
@@ -1373,7 +1374,7 @@ var AGENT_ROLES = [
     opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
-    id: "oso-explorer",
+    id: EXPLORER_AGENT,
     claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
     opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
@@ -4877,7 +4878,8 @@ var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
   verifier: [VERIFIER_AGENT],
-  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"]
+  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"],
+  explorer: [EXPLORER_AGENT]
 };
 var OPENCODE_AGENTS_THE_PROFILE_DRIVES = Object.values(OPENCODE_AGENTS_PER_PROFILE_ROLE).flat();
 var SURFACES_THE_EDIT_CONTROL_DENIES = [
@@ -5463,9 +5465,10 @@ var TIERS = ["light", "default", "strong"];
 var PROFILE_NAMES = ["normal", "strong", "custom"];
 var EFFORTS = LAUNCH_EFFORTS.filter((effort) => effort !== "default");
 var PROFILE_NAME_RECORD = "model_profile";
+var ON_DEFAULT = { tier: "default", model: void 0, effort: void 0 };
 var TIER_RANK = { light: 0, default: 1, strong: 2 };
 var FORKED_JUDGES_FLOOR = "strong";
-var NORMAL_APPLIER_TIER_BY_RISK = { low: "light", high: "strong" };
+var NORMAL_APPLIER_TIER_BY_RISK = { low: "default", high: "strong" };
 var ProfileMirrorRefusedError = class extends Error {
   constructor(mirror, reason) {
     super(`the profile mirror at ${mirror} is refused: ${reason}`);
@@ -5486,7 +5489,7 @@ function mirrorContentAt(file) {
   return read.kind === "absent" ? void 0 : read.content;
 }
 function launchTiersFor(profile, risk) {
-  return { applier: applierTierFor(profile, risk), verifier: risk === "high" ? "strong" : profile.roles.verifier.tier };
+  return { applier: applierTierFor(profile, risk), verifier: profile.roles.verifier.tier };
 }
 function applierTierFor(profile, risk) {
   if (profile.name !== "normal" || risk === void 0) return profile.roles.applier.tier;
@@ -5510,7 +5513,12 @@ function roleChoicesOfMirror(mirror, content) {
     model: modelOfMirror(mirror, content, role),
     effort: effortOfMirror(mirror, content, role)
   });
-  const chosen = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
+  const chosen = {
+    applier: choiceOf("applier"),
+    verifier: choiceOf("verifier"),
+    judges: choiceOf("judges"),
+    explorer: choiceOf("explorer")
+  };
   const breach = tierFloorBreachOf(chosen);
   if (breach !== void 0) {
     throw new ProfileMirrorRefusedError(mirror, `${breach.reason} \u2014 ${tierRecord(breach.role)}=${breach.floor} would have passed`);
@@ -5519,7 +5527,7 @@ function roleChoicesOfMirror(mirror, content) {
 }
 function tierOfMirror(mirror, content, role) {
   const key = tierRecord(role);
-  const declared = requiredRecordOf(mirror, content, key);
+  const declared = role === "explorer" ? soleRecordOf(mirror, content, key) ?? ON_DEFAULT.tier : requiredRecordOf(mirror, content, key);
   if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier \u2014 the tiers are ${TIERS.join(", ")}`);
   return declared;
 }
