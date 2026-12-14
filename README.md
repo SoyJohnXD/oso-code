@@ -81,6 +81,12 @@ Early compaction is recommended for a long change, and it is best taken between 
 
 A compaction takes the context window and not the position. The re-anchor gate then points the fresh context at where the change lives: the `NEXT:` line of its `oso/index` row, the Arming milestone in the run journal, `oso-state show`, `git log <WAVE START>..HEAD`, the pending launches in `oso-state report`, and `git diff <SLICE START>`. A file read before a compaction counts as unread.
 
+### Models and delegation
+
+The orchestrator runs on the session model and writes what needs its context; separable work goes to subagents on the tier the model profile routes it to. Under the normal profile a low-risk slice or piece runs on the default tier (Sonnet), a high-risk one on the strong tier (Opus), and the light tier (Haiku) is the orchestrator's choice for mechanical edits. Exploration runs on the read-only `oso-explorer` agent, on the profile's `explorer` role (default tier). A high-risk slice's own verifier runs on the verifier tier, and the wave-close verifier turns strong only when the wave holds a high-risk slice.
+
+On Claude Code, while a flow is armed, every subagent the orchestrator launches must name its model. An Opus-class model or a fork needs a justification first: an open `oso-state applier-launch` on that model, a strong wave-close tier, or `oso-state strong-launch <model> <reason>`, used once. `oso-state report` shows the tokens each model and role really spent.
+
 ### Knobs
 
 Four knobs in the model profile roll back the wave behavior, one at a time, so a drop in the task evals against the baseline can be attributed to the part that caused it. Each one is set with `oso profile set <normal|strong|custom>`, and a knob left out of the command is written at its default:
