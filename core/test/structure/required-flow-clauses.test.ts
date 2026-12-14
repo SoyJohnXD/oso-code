@@ -99,11 +99,11 @@ const ROWS: readonly Row[] = [
     targets: [{ files: VERIFIER_CONTRACTS, tokens: ["verify a BATCH of up to 3 implemented slices and give each slice its own verdict"] }],
   },
   {
-    contract: "the applier takes a fix continuation as its fifth kind and a shared-checkout member writes only its planned files",
+    contract: "the applier takes a fix continuation and a piece among its six kinds and a shared-checkout member writes only its planned files",
     targets: [
       {
         files: contractFiles("oso-applier"),
-        tokens: ["A fix continuation", "the verifier's findings verbatim", "## Shared checkout", "Write ONLY your planned files", "`deferred: wave-member`", "`skipped: wave-member`"],
+        tokens: ["It is one of six kinds", "A fix continuation", "A piece", "the verifier's findings verbatim", "## Shared checkout", "Write ONLY your planned files", "`deferred: wave-member`", "`skipped: wave-member`"],
       },
     ],
   },
@@ -424,11 +424,20 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "the applier declares an unplanned file with wave files and names a risk-surface file in its report",
+    contract: "the applier declares an unplanned file with wave files, reports a held file as a conflict and names a risk surface only when its diff changes it",
     targets: [
       {
         files: contractFiles("oso-applier"),
-        tokens: ["`oso-state wave files <wave> <slice> <file> ...` widens your planned set", "A risk-surface file makes the slice high: say so in `risk-surface:`"],
+        tokens: ["`oso-state wave files <wave> <slice> <file> ...` widens your planned set", "`conflict:`", "who holds it", "changes a risk surface", "cited by file:line"],
+      },
+    ],
+  },
+  {
+    contract: "the verifier raises risk only when the diff changes a risk surface and records a promotion in code",
+    targets: [
+      {
+        files: VERIFIER_CONTRACTS,
+        tokens: ["changes a risk surface", "file:line", "`oso-state promote <slice> <reason>`", "Opus only when the wave has a high member"],
       },
     ],
   },
