@@ -99,11 +99,12 @@ test("oso_wave opens an applier child on the variant agent of the tier its slice
   });
 });
 
-test("oso_wave opens a low-risk slice's applier on oso-applier-light under the normal preset, and a slice with no recorded risk on oso-applier", async () => {
+test("oso_wave opens a low-risk slice's applier on oso-applier and a high-risk one on oso-applier-strong under the normal preset, and a slice with no recorded risk on oso-applier", async () => {
   await withToolFixture(async (fixture) => {
     setProfile(fixture.repoDir, "normal", []);
-    recordWave(fixture.repoDir, [{ slice: "s1", risk: "low" }]);
-    assert.deepEqual(await appliersOpenedFor(fixture, "s1"), ["oso-applier-light"]);
+    recordWave(fixture.repoDir, [{ slice: "s1", risk: "low" }, { slice: "s2", risk: "high" }]);
+    assert.deepEqual(await appliersOpenedFor(fixture, "s1"), ["oso-applier"]);
+    assert.deepEqual(await appliersOpenedFor(fixture, "s2"), ["oso-applier-strong"]);
     assert.deepEqual(await appliersOpenedFor(fixture, "s9"), ["oso-applier"]);
   });
 });

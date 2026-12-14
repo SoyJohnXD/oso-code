@@ -15,18 +15,21 @@ import {
 import { type IntegrationVerifierTier, LAUNCH_EFFORTS, type LaunchEffort, type LaunchRecord } from "../verdict/launch.ts";
 import {
   DEFAULT_KNOBS,
+  effectiveRiskOf,
   KNOB_NAMES,
   KNOB_VOCABULARIES,
   knobRecord,
   type KnobName,
   type ProfileKnobs,
   type SliceRisk,
+  type WaveRecord,
 } from "../verdict/wave.ts";
+import type { VerdictLogEntry } from "../verdict/record.ts";
 import { JsonParseError, readJsonFile } from "./json.ts";
 import { installedAgentModels, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "./opencode-config.ts";
 import type { CommandOutcome } from "./report.ts";
 
-const ROLES = ["applier", "verifier", "judges"] as const;
+const ROLES = ["applier", "verifier", "judges", "explorer"] as const;
 const TIERS = ["light", "default", "strong"] as const;
 const PROFILE_NAMES = ["normal", "strong", "custom"] as const;
 
@@ -60,14 +63,14 @@ const ON_DEFAULT: RoleChoice = { tier: "default", model: undefined, effort: unde
 const ON_STRONG: RoleChoice = { tier: "strong", model: undefined, effort: undefined };
 
 const PRESETS: Readonly<Record<PresetName, RolesOfProfile>> = {
-  normal: { applier: ON_DEFAULT, verifier: ON_DEFAULT, judges: ON_STRONG },
-  strong: { applier: ON_STRONG, verifier: ON_STRONG, judges: ON_STRONG },
+  normal: { applier: ON_DEFAULT, verifier: ON_DEFAULT, judges: ON_STRONG, explorer: ON_DEFAULT },
+  strong: { applier: ON_STRONG, verifier: ON_STRONG, judges: ON_STRONG, explorer: ON_DEFAULT },
 };
 
 const TIER_RANK: Readonly<Record<Tier, number>> = { light: 0, default: 1, strong: 2 };
 const FORKED_JUDGES_FLOOR: Tier = "strong";
 
-const NORMAL_APPLIER_TIER_BY_RISK: Readonly<Record<SliceRisk, Tier>> = { low: "light", high: "strong" };
+const NORMAL_APPLIER_TIER_BY_RISK: Readonly<Record<SliceRisk, Tier>> = { low: "default", high: "strong" };
 const RISKS_A_LAUNCH_READS: readonly (SliceRisk | undefined)[] = ["low", "high", undefined];
 
 class ProfileRefusedError extends Error {
@@ -129,13 +132,19 @@ function mirrorContentAt(file: string): string | undefined {
 }
 
 export function launchTiersFor(profile: Profile, risk: SliceRisk | undefined): LaunchTiers {
-  return { applier: applierTierFor(profile, risk), verifier: risk === "high" ? "strong" : profile.roles.verifier.tier };
+  return { applier: applierTierFor(profile, risk), verifier: profile.roles.verifier.tier };
 }
 
-export function integrationVerifierTierFor(profile: ProfileReading, launches: readonly LaunchRecord[]): IntegrationVerifierTier {
+export function integrationVerifierTierFor(
+  profile: ProfileReading,
+  wave: WaveRecord,
+  launches: readonly LaunchRecord[],
+  entries: readonly VerdictLogEntry[],
+): IntegrationVerifierTier {
   if (profile.kind === "unmirrored") return "default";
-  const strong = launches.some(({ risk }) => applierTierFor(profile, risk === "none" ? undefined : risk) === "strong");
-  return strong ? "strong" : "default";
+  const highMember = wave.slices.some(({ slice }) => effectiveRiskOf(wave, slice, entries) === "high");
+  const highLaunch = launches.some(({ risk }) => risk === "high");
+  return highMember || highLaunch || profile.roles.verifier.tier === "strong" ? "strong" : "default";
 }
 
 function applierTierFor(profile: Profile, risk: SliceRisk | undefined): Tier {
@@ -247,7 +256,12 @@ function roleChoicesOfMirror(mirror: string, content: string): RolesOfProfile {
     model: modelOfMirror(mirror, content, role),
     effort: effortOfMirror(mirror, content, role),
   });
-  const chosen: RolesOfProfile = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
+  const chosen: RolesOfProfile = {
+    applier: choiceOf("applier"),
+    verifier: choiceOf("verifier"),
+    judges: choiceOf("judges"),
+    explorer: choiceOf("explorer"),
+  };
   const breach = tierFloorBreachOf(chosen);
   if (breach !== undefined) {
     throw new ProfileMirrorRefusedError(mirror, `${breach.reason} — ${tierRecord(breach.role)}=${breach.floor} would have passed`);
@@ -257,7 +271,7 @@ function roleChoicesOfMirror(mirror: string, content: string): RolesOfProfile {
 
 function tierOfMirror(mirror: string, content: string, role: Role): Tier {
   const key = tierRecord(role);
-  const declared = requiredRecordOf(mirror, content, key);
+  const declared = role === "explorer" ? (soleRecordOf(mirror, content, key) ?? ON_DEFAULT.tier) : requiredRecordOf(mirror, content, key);
   if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier — the tiers are ${TIERS.join(", ")}`);
   return declared;
 }
@@ -343,7 +357,7 @@ function presetRoles(name: PresetName, chosen: RoleChoices): RolesOfProfile {
 }
 
 function customRoles(chosen: RoleChoices): RolesOfProfile {
-  const { applier, verifier, judges } = chosen;
+  const { applier, verifier, judges, explorer = ON_DEFAULT } = chosen;
   if (applier === undefined) throw missingRole("applier");
   if (verifier === undefined) throw missingRole("verifier");
   if (judges === undefined) throw missingRole("judges");
@@ -351,7 +365,7 @@ function customRoles(chosen: RoleChoices): RolesOfProfile {
   if (breach !== undefined) {
     throw new ProfileRefusedError(`${breach.reason} — ${roleFlag(breach.role)} ${breach.floor} would have passed`);
   }
-  return { applier, verifier, judges };
+  return { applier, verifier, judges, explorer };
 }
 
 function tierFloorBreachOf(chosen: RoleChoices): TierFloorBreach | undefined {

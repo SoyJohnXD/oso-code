@@ -8,6 +8,8 @@ import { after, describe, test } from "node:test";
 import { mergeOpenCodeConfig, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "../../src/install/opencode-config.ts";
 import { integrationVerifierTierFor, launchTiersFor, profileRolesOf, readProfile, type ProfileReading } from "../../src/install/profile.ts";
 import type { LaunchRecord } from "../../src/verdict/launch.ts";
+import { RISK_HIGH_DISCARDED, type VerdictLogEntry } from "../../src/verdict/record.ts";
+import type { WaveRecord } from "../../src/verdict/wave.ts";
 import { isModelToken, isNameToken, MODEL_TOKEN_SHAPE, sha256Hex } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 
@@ -110,6 +112,7 @@ const STRONG_MIRROR = `model_profile=strong
 applier.tier=strong
 verifier.tier=strong
 judges.tier=strong
+explorer.tier=default
 unattended.doom_loop=ask
 ${DEFAULT_KNOB_RECORDS}`;
 
@@ -124,6 +127,7 @@ const CUSTOM_LIGHT_APPLIER_MIRROR = `model_profile=custom
 applier.tier=light
 verifier.tier=default
 judges.tier=strong
+explorer.tier=default
 unattended.doom_loop=ask
 ${DEFAULT_KNOB_RECORDS}`;
 
@@ -136,6 +140,7 @@ applier.effort=high
 verifier.tier=default
 verifier.effort=low
 judges.tier=strong
+explorer.tier=default
 unattended.doom_loop=ask
 ${DEFAULT_KNOB_RECORDS}`;
 
@@ -382,7 +387,7 @@ describe("the tier floor is read off the mirror as well as written to it, so a h
   test("the mirror oso profile set writes is read back whole, so the refusals above are the floor and not an unreadable mirror", () => {
     writeFileSync(mirror, STRONG_MIRROR);
     const roles = withHookEnvironment({ OSO_STATE_DIR: stateDirectory }, () => profileRolesOf(readProfile(project)));
-    assert.deepEqual(Object.keys(roles).sort(), ["applier", "judges", "verifier"]);
+    assert.deepEqual(Object.keys(roles).sort(), ["applier", "explorer", "judges", "verifier"]);
   });
 });
 
@@ -409,7 +414,7 @@ describe("a model override is a token of its own — wider than a name token, an
     assert.equal(set.status, 0);
     assert.equal(
       readFileSync(mirror, "utf8"),
-      `${CUSTOM_STRONG_JUDGES}judges.model=${OPERATOR_MODEL}\nunattended.doom_loop=ask\n${DEFAULT_KNOB_RECORDS}`,
+      `${CUSTOM_STRONG_JUDGES}judges.model=${OPERATOR_MODEL}\nexplorer.tier=default\nunattended.doom_loop=ask\n${DEFAULT_KNOB_RECORDS}`,
     );
     const roles = withHookEnvironment({ OSO_STATE_DIR: stateDirectory }, () => profileRolesOf(readProfile(project)));
     assert.equal(roles.judges?.model, OPERATOR_MODEL);
@@ -505,6 +510,7 @@ describe("the light tier ranks below default, so a custom may name it for any ro
       applier: { tier: "default", model: undefined, effort: undefined },
       verifier: { tier: "default", model: undefined, effort: undefined },
       judges: { tier: "strong", model: undefined, effort: undefined },
+      explorer: { tier: "default", model: undefined, effort: undefined },
     });
   });
 
@@ -561,11 +567,11 @@ describe("a custom role may carry an effort, which the mirror records and OpenCo
   });
 });
 
-describe("the normal preset routes its applier by slice risk, and a high-risk slice is verified on the strong tier whatever the profile names", () => {
-  test("low risk launches a light applier, high risk a strong one with a strong verifier, and a slice with no risk the preset's default", () => {
+describe("the normal preset routes its applier by slice risk, and every verifier launches on the profile's verifier tier", () => {
+  test("low risk launches a default applier, high risk a strong one, and both a default verifier", () => {
     const normal = mirroredReadingOf(NORMAL_MIRROR);
-    assert.deepEqual(launchTiersFor(normal, "low"), { applier: "light", verifier: "default" });
-    assert.deepEqual(launchTiersFor(normal, "high"), { applier: "strong", verifier: "strong" });
+    assert.deepEqual(launchTiersFor(normal, "low"), { applier: "default", verifier: "default" });
+    assert.deepEqual(launchTiersFor(normal, "high"), { applier: "strong", verifier: "default" });
     assert.deepEqual(launchTiersFor(normal, undefined), { applier: "default", verifier: "default" });
   });
 
@@ -576,11 +582,11 @@ describe("the normal preset routes its applier by slice risk, and a high-risk sl
     }
   });
 
-  test("a verifier a custom names below its applier launches on its own tier for a low-risk slice and on strong for a high-risk one", () => {
+  test("a verifier a custom names launches on its own tier whatever the slice risk", () => {
     const custom = mirroredReadingOf("model_profile=custom\napplier.tier=strong\nverifier.tier=light\njudges.tier=strong\n");
-    assert.deepEqual(launchTiersFor(custom, "low"), { applier: "strong", verifier: "light" });
-    assert.deepEqual(launchTiersFor(custom, "high"), { applier: "strong", verifier: "strong" });
-    assert.deepEqual(launchTiersFor(custom, undefined), { applier: "strong", verifier: "light" });
+    for (const risk of ["low", "high", undefined] as const) {
+      assert.deepEqual(launchTiersFor(custom, risk), { applier: "strong", verifier: "light" });
+    }
   });
 
   test("the strong preset launches every applier and verifier strong whatever the slice risk", () => {
@@ -597,8 +603,8 @@ describe("the normal preset routes its applier by slice risk, and a high-risk sl
     assert.ok(
       shown.stdout.includes(
         "launch tiers by slice risk:\n" +
-          "  low — applier light, verifier default\n" +
-          "  high — applier strong, verifier strong\n" +
+          "  low — applier default, verifier default\n" +
+          "  high — applier strong, verifier default\n" +
           "  missing — applier default, verifier default\n",
       ),
       shown.stdout,
@@ -606,34 +612,75 @@ describe("the normal preset routes its applier by slice risk, and a high-risk sl
   });
 });
 
-describe("the integration verifier launches on the highest tier the profile routes any applier of the wave to, never below default", () => {
+describe("the explorer role defaults to the default tier and reads from a mirror that predates it", () => {
+  test("a mirror with no explorer record reads with the explorer on default", () => {
+    const roles = mirroredReadingOf(NORMAL_MIRROR).roles;
+    assert.deepEqual(roles.explorer, { tier: "default", model: undefined, effort: undefined });
+  });
+
+  test("both presets write explorer.tier=default and set custom writes the tier it is given", () => {
+    for (const preset of ["normal", "strong"]) {
+      assert.equal(runProfile("set", preset).status, 0);
+      assert.ok(readFileSync(mirror, "utf8").includes("explorer.tier=default\n"));
+    }
+    const custom = runProfile("set", "custom", "--applier", "default", "--verifier", "default", "--judges", "strong", "--explorer", "light");
+    assert.equal(custom.status, 0, custom.stderr);
+    assert.ok(readFileSync(mirror, "utf8").includes("explorer.tier=light\n"));
+    assert.equal(runProfile("set", "custom", "--applier", "default", "--verifier", "default", "--judges", "strong").status, 0);
+    assert.ok(readFileSync(mirror, "utf8").includes("explorer.tier=default\n"));
+  });
+
+  test("a preset refuses an explorer flag, as it refuses every role flag", () => {
+    const refused = runProfile("set", "normal", "--explorer", "light");
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /--explorer names a role only "set custom" takes/);
+  });
+});
+
+describe("the integration verifier launches on strong only when the wave holds a high-risk member, promotions counted", () => {
+  const WAVE_TIME = "2026-09-01T10:00:00Z";
+
   function launch(risk: LaunchRecord["risk"], model: string, route: LaunchRecord["route"] = "fresh"): LaunchRecord {
     return { kind: "launch", slice: "s1", model, effort: "default", risk, change: "alpha", session: null, route, child: null, time: "2026-09-01T10:01:00Z" } as LaunchRecord;
   }
 
-  test("under the normal preset a high-risk launch routes strong whatever its model is named", () => {
+  function waveOf(...risks: readonly ("low" | "high")[]): WaveRecord {
+    const slices = risks.map((risk, index) => ({ slice: `s${index + 1}`, risk, place: "worktree", files: [] }));
+    return { wave: "wave-1", time: WAVE_TIME, slices, generated: [] } as unknown as WaveRecord;
+  }
+
+  const promotion = { kind: RISK_HIGH_DISCARDED, slice: "s1", time: "2026-09-01T10:05:00Z" } as unknown as VerdictLogEntry;
+
+  test("a wave of low members with no promotion stays default, and the same wave after a promotion goes strong", () => {
     const normal = mirroredReadingOf(NORMAL_MIRROR);
-    assert.equal(integrationVerifierTierFor(normal, [launch("low", "haiku"), launch("high", "vendor/large-model")]), "strong");
+    assert.equal(integrationVerifierTierFor(normal, waveOf("low", "low"), [launch("low", "haiku")], []), "default");
+    assert.equal(integrationVerifierTierFor(normal, waveOf("low", "low"), [launch("low", "haiku")], [promotion]), "strong");
   });
 
-  test("an inline high-risk launch counts by its risk, since the orchestrator's own model cannot be ranked", () => {
-    assert.equal(integrationVerifierTierFor(mirroredReadingOf(NORMAL_MIRROR), [launch("high", "orchestrator", "inline")]), "strong");
+  test("a wave with a high member goes strong whatever its launches say", () => {
+    assert.equal(integrationVerifierTierFor(mirroredReadingOf(NORMAL_MIRROR), waveOf("low", "high"), [], []), "strong");
   });
 
-  test("low-risk, unrisked and absent launches stay at default, where the floor holds a light applier", () => {
+  test("a launch registered high counts, inline or fresh, since the orchestrator's own model cannot be ranked", () => {
     const normal = mirroredReadingOf(NORMAL_MIRROR);
-    assert.equal(integrationVerifierTierFor(normal, [launch("low", "opus"), launch("none", "opus")]), "default");
-    assert.equal(integrationVerifierTierFor(normal, []), "default");
-    assert.equal(integrationVerifierTierFor(mirroredReadingOf(CUSTOM_LIGHT_APPLIER_MIRROR), [launch("high", "opus")]), "default");
+    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [launch("high", "orchestrator", "inline")], []), "strong");
+    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [launch("high", "vendor/large-model")], []), "strong");
   });
 
-  test("a custom applier pinned strong routes every launch strong, and the strong preset likewise", () => {
-    const pinned = mirroredReadingOf("model_profile=custom\napplier.tier=strong\nverifier.tier=default\njudges.tier=strong\n");
-    assert.equal(integrationVerifierTierFor(pinned, [launch("low", "haiku")]), "strong");
-    assert.equal(integrationVerifierTierFor(mirroredReadingOf(STRONG_MIRROR), [launch("none", "haiku")]), "strong");
+  test("unrisked and absent launches stay at default", () => {
+    const normal = mirroredReadingOf(NORMAL_MIRROR);
+    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [launch("none", "opus")], []), "default");
+    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [], []), "default");
+  });
+
+  test("the strong preset stays strong, and a custom pinned strong verifier likewise", () => {
+    assert.equal(integrationVerifierTierFor(mirroredReadingOf(STRONG_MIRROR), waveOf("low"), [launch("none", "haiku")], []), "strong");
+    const pinned = mirroredReadingOf("model_profile=custom\napplier.tier=default\nverifier.tier=strong\njudges.tier=strong\n");
+    assert.equal(integrationVerifierTierFor(pinned, waveOf("low"), [], []), "strong");
   });
 
   test("without a mirrored profile every role runs on the host's session model, so the tier is default", () => {
-    assert.equal(integrationVerifierTierFor({ kind: "unmirrored", mirror: { file: mirror, repository: project, digest: "d" } }, [launch("high", "opus")]), "default");
+    const unmirrored = { kind: "unmirrored", mirror: { file: mirror, repository: project, digest: "d" } } as const;
+    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("high"), [launch("high", "opus")], [promotion]), "default");
   });
 });

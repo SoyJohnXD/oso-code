@@ -807,7 +807,10 @@ function runReport(remaining: readonly string[]): number {
   const launchesRead = {
     log,
     wave,
-    integrationVerifierTier: wave === null ? null : integrationVerifierTierFor(readProfile(process.cwd()), launchesOfWave(log, wave)),
+    integrationVerifierTier:
+      wave === null
+        ? null
+        : integrationVerifierTierFor(readProfile(process.cwd()), wave, launchesOfWave(log, wave), readVerdicts(verdictsFileFor(stateFile)).entries),
   };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),

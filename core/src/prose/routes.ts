@@ -55,6 +55,7 @@ export function agentHosts(role: AgentRole): readonly HostName[] {
 }
 
 export const VERIFIER_AGENT = "oso-verifier";
+export const EXPLORER_AGENT = "oso-explorer";
 
 export const APPLIER_AGENT_BY_TIER: Readonly<Record<Tier, string>> = {
   light: "oso-applier-light",
@@ -84,7 +85,7 @@ export const AGENT_ROLES: readonly AgentRole[] = [
     opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] },
   },
   {
-    id: "oso-explorer",
+    id: EXPLORER_AGENT,
     claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
     opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] },
   },
