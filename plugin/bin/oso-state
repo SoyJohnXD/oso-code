@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // core/src/state/cli.ts
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
-import path12 from "node:path";
+import path13 from "node:path";
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -1231,6 +1231,10 @@ function mirrorContentAt(file) {
   if (read.kind === "unreadable") throw new StateFileUnreadableError(file, read.cause);
   return read.kind === "absent" ? void 0 : read.content;
 }
+function integrationVerifierTierOfWave(workingDirectory, wave, log) {
+  const entries = readVerdicts(verdictsFileFor(stateFileFor(workingDirectory))).entries;
+  return integrationVerifierTierFor(readProfile(workingDirectory), wave, launchesOfWave(log, wave), entries);
+}
 function integrationVerifierTierFor(profile, wave, launches, entries) {
   if (profile.kind === "unmirrored") return "default";
   const highMember = wave.slices.some(({ slice }) => effectiveRiskOf(wave, slice, entries) === "high");
@@ -2300,7 +2304,7 @@ function changedPathsIn(directory, pathspecs) {
   const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
   const run = gitIn(directory, argv);
   if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
-  return statusEntriesOf(run.stdout).map(({ path: path13, index, worktree }) => ({ path: path13, untracked: index === "?" && worktree === "?" }));
+  return statusEntriesOf(run.stdout).map(({ path: path14, index, worktree }) => ({ path: path14, untracked: index === "?" && worktree === "?" }));
 }
 function statusEntriesOf(porcelainZ) {
   return porcelainZ.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
@@ -2414,7 +2418,7 @@ function uncommittedMainMemberRefusalOf(main2, { start, mainMembers, generated }
     if (sources.length === 0) return blocked("it records no planned source file");
     const pending = changedPathsIn(main2, sources);
     if ("failure" in pending) return { refusal: pending.failure };
-    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path13 }) => path13).join(", ")}`);
+    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path14 }) => path14).join(", ")}`);
     const landed = gitIn(main2, ["log", "-1", "--format=%H", `${start}..HEAD`, "--", ...sources]);
     if (!landed.succeeded) return gitFailureRefusal(`log ${start}..HEAD`, main2, landed.message);
     if (landed.stdout.trim() === "") return blocked(`no commit since the wave start ${start} touches its planned files`);
@@ -2425,7 +2429,7 @@ function staleGeneratedIn(main2, regeneration) {
   const changed = changedPathsIn(main2, []);
   if ("failure" in changed) return { refusal: changed.failure };
   const generated = regeneration?.generated ?? [];
-  if (changed.every(({ path: path13 }) => isGeneratedOutput(path13, generated))) return changed;
+  if (changed.every(({ path: path14 }) => isGeneratedOutput(path14, generated))) return changed;
   return { refusal: "the main checkout has uncommitted changes" };
 }
 function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
@@ -2494,7 +2498,7 @@ function integrateWave(request) {
   }
   const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
   if (typeof nextWaveStart !== "string") return nextWaveStart;
-  const discarded = plan.staleGenerated.map(({ path: path13 }) => path13);
+  const discarded = plan.staleGenerated.map(({ path: path14 }) => path14);
   return { kind: "done", merged, alreadyIn: plan.alreadyIn, discarded, nextWaveStart, teardown: teardownOf(plan) };
 }
 function integrationReportOf(report2) {
@@ -2515,7 +2519,7 @@ function reportBodyOf(report2) {
   return [
     ...merged,
     ...report2.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
-    ...report2.discarded.map((path13) => `discarded: ${path13}`),
+    ...report2.discarded.map((path14) => `discarded: ${path14}`),
     `next_wave_start: ${report2.nextWaveStart}`,
     ...report2.teardown.map(teardownLineOf)
   ];
@@ -2529,8 +2533,8 @@ function teardownLineOf(teardown) {
   return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
 }
 function staleGeneratedDiscardOf(main2, stale) {
-  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path13 }) => path13);
-  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path13 }) => path13);
+  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path14 }) => path14);
+  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path14 }) => path14);
   const steps = [
     ...tracked.length > 0 ? [["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]] : [],
     ...untracked.length > 0 ? [["--literal-pathspecs", "clean", "-fq", "--", ...untracked]] : []
@@ -2588,7 +2592,7 @@ function generatedConclusionOf(main2, unmerged, generated) {
   return { succeeded: true, stdout: "", message: "" };
 }
 function conflictOf(plan, at, merged, files) {
-  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path13) => files.includes(path13));
+  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path14) => files.includes(path14));
   const slices = plan.members.filter(touchesAConflict).map(({ slice }) => slice);
   return { kind: "conflict", at, merged, files, slices };
 }
@@ -2597,8 +2601,8 @@ function regenerationFailureOf(main2, wave, { generated, regenerate, check }, me
   const regenerateFailure = commandFailureOf(regenerate, main2, "stderr");
   if (regenerateFailure !== void 0) return failed("regenerate", [regenerateFailure]);
   const declared = changedPathsReadIn(main2, generated);
-  const outside = changedPathsReadIn(main2, []).filter((path13) => !declared.includes(path13));
-  if (outside.length > 0) return failed("regenerate", outside.map((path13) => `${path13} changed outside the declared generated files`));
+  const outside = changedPathsReadIn(main2, []).filter((path14) => !declared.includes(path14));
+  if (outside.length > 0) return failed("regenerate", outside.map((path14) => `${path14} changed outside the declared generated files`));
   if (declared.length > 0) {
     const committed = commitRegenerated(main2, declared, wave);
     if (!committed.succeeded) return gitFailureOf("regenerate", merged, committed);
@@ -2612,7 +2616,7 @@ function commitRegenerated(main2, paths, wave) {
   return gitIn(main2, ["commit", "-q", "-m", `chore(build): regenerate generated outputs after ${wave}`]);
 }
 function teardownOf({ main: main2, members, standing }) {
-  const removals = standing.map(({ slice, path: path13 }) => teardownOutcomeOf(slice, path13, gitIn(main2, ["worktree", "remove", path13])));
+  const removals = standing.map(({ slice, path: path14 }) => teardownOutcomeOf(slice, path14, gitIn(main2, ["worktree", "remove", path14])));
   const deletions = members.map(({ slice, branch }) => teardownOutcomeOf(slice, branch, gitIn(main2, ["branch", "-d", branch])));
   return [...removals, ...deletions];
 }
@@ -2626,10 +2630,10 @@ function unmergedPathsIn(main2, pathspecs) {
 function changedPathsReadIn(main2, pathspecs) {
   const changed = changedPathsIn(main2, pathspecs);
   if ("failure" in changed) throw new GitReadFailure(changed.failure);
-  return changed.map(({ path: path13 }) => path13);
+  return changed.map(({ path: path14 }) => path14);
 }
 function pathsOf(nulSeparated) {
-  return nulSeparated.split("\0").filter((path13) => path13 !== "");
+  return nulSeparated.split("\0").filter((path14) => path14 !== "");
 }
 function headOf(main2) {
   return gitStdoutIn(main2, ["rev-parse", "HEAD"]).trim();
@@ -2830,6 +2834,24 @@ function usageTotalsOf(records) {
     by_model: [...byModel].map(([model, tokens]) => ({ model, ...tokens })),
     by_role: USAGE_ROLES.filter((role) => byRole.has(role)).map((role) => ({ role, ...byRole.get(role) }))
   };
+}
+
+// core/src/verdict/strong-launch.ts
+import path9 from "node:path";
+var STRONG_MODEL_TOKEN = /(?:^|[^a-z])(opus|fable)(?:[^a-z]|$)/i;
+var FORK_AGENT = "fork";
+function strongModelClassOf(model) {
+  const token = STRONG_MODEL_TOKEN.exec(model)?.[1]?.toLowerCase();
+  return token === "opus" || token === "fable" ? token : void 0;
+}
+function strongClassOfReason(model) {
+  return model === FORK_AGENT ? FORK_AGENT : strongModelClassOf(model);
+}
+function strongLaunchesFileFor(stateFile) {
+  return path9.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
+}
+function recordStrongLaunchReason(file, reason) {
+  return appendJsonLine(file, reason.session, () => ({ kind: "reason", ...reason, time: isoTimestamp() }));
 }
 
 // core/src/verdict/report.ts
@@ -3228,7 +3250,7 @@ function pairRejection(pair) {
 
 // core/src/state/plan.ts
 import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // core/src/state/transitions.ts
 function closeSlice() {
@@ -3248,14 +3270,14 @@ function isValidPlanDigest(value) {
   return PLAN_DIGEST_PATTERN.test(value);
 }
 function planPaths(stateFile, digest) {
-  const root = path9.join(stateRootDirectory(), "plans");
-  const dir = path9.join(root, repositoryIdFor(stateFile));
+  const root = path10.join(stateRootDirectory(), "plans");
+  const dir = path10.join(root, repositoryIdFor(stateFile));
   return {
     root,
     dir,
-    presentedFile: path9.join(dir, `presented-${digest}.md`),
-    approvedFile: path9.join(dir, `approved-${digest}.md`),
-    currentFile: path9.join(dir, "current.md")
+    presentedFile: path10.join(dir, `presented-${digest}.md`),
+    approvedFile: path10.join(dir, `approved-${digest}.md`),
+    currentFile: path10.join(dir, "current.md")
   };
 }
 function ensurePlanDirectory(paths) {
@@ -3527,11 +3549,11 @@ function namesAVerifyCheck(blockText) {
 
 // core/src/state/watch.ts
 import { rmSync as rmSync4, statSync as statSync2 } from "node:fs";
-import path11 from "node:path";
+import path12 from "node:path";
 
 // core/src/state/in-flight-registry.ts
 import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync3, writeSync } from "node:fs";
-import path10 from "node:path";
+import path11 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -3542,7 +3564,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path10.join(registry, agentId);
+  const entryFile = path11.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -3566,7 +3588,7 @@ function markReported(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path10.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync(path11.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
@@ -3579,7 +3601,7 @@ function appendMark(registry, agentId, mark) {
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync3(path10.join(registry, agentId), { recursive: true, force: true });
+  rmSync3(path11.join(registry, agentId), { recursive: true, force: true });
 }
 
 // core/src/state/watch.ts
@@ -3613,7 +3635,7 @@ function watchdogRecordOf(pid) {
 }
 function heartbeat(pidFile) {
   const record = watchdogRecordOf(process.pid);
-  withOwnerOnlyUmask(() => writeFileAtomically(path11.dirname(pidFile), pidFile, record, ".watch-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(path12.dirname(pidFile), pidFile, record, ".watch-"));
 }
 function pollOnce(registry, limits) {
   const { agents, unreadable } = readRegistry(registry);
@@ -3701,6 +3723,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> recheck [slice] [--verify <command> ...]
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state --session <id> env-report [--park] <text>
+       oso-state --session <id> strong-launch <model> <reason>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -3733,6 +3756,11 @@ names is warned on stderr, never refused. applier-done records the outcome of a
 child's report once it was read. Both record the session --session names, or
 none without it. Any other argument list is refused with this usage. wave start
 and applier-launch are also refused when they break the model profile's knobs.
+
+strong-launch records the reason one main-thread launch under an armed flow
+runs on an opus- or fable-class model, or as a fork when <model> is fork; the
+next such launch of the session nothing else justifies uses it up. It is
+refused for any other model.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
@@ -3929,6 +3957,8 @@ function dispatch(argv) {
       return runApplierLaunch(sessionId, remaining);
     case "applier-done":
       return runApplierDone(sessionId, remaining);
+    case "strong-launch":
+      return runStrongLaunch(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -4153,7 +4183,7 @@ function restartWave(sessionId, wavesFile, stored, requested, workspaces) {
 function runWaveFiles(sessionId, wave, remaining) {
   const [slice, ...listed] = remaining;
   if (slice === void 0 || listed.length === 0 || listed.includes("")) throw new UsageError();
-  const files = listed.map((file) => path12.posix.normalize(file));
+  const files = listed.map((file) => path13.posix.normalize(file));
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -4224,7 +4254,7 @@ function memberPlacementOf2(placement) {
   if (place === void 0) return void 0;
   if (fileList === void 0) return { place, files: [] };
   const files = fileList.split(",");
-  return files.includes("") ? void 0 : { place, files: files.map((file) => path12.posix.normalize(file)) };
+  return files.includes("") ? void 0 : { place, files: files.map((file) => path13.posix.normalize(file)) };
 }
 function runLaunchToken(sessionId, remaining) {
   const [wave, token, ...slices] = remaining;
@@ -4334,6 +4364,20 @@ function runApplierDone(session, remaining) {
   escalateOnBlockedStreak(stateFile, slice, change, session);
   return 0;
 }
+function runStrongLaunch(sessionId, remaining) {
+  const [model, reason, ...rest] = remaining;
+  if (rest.length > 0 || model === void 0 || reason === void 0 || reason.trim() === "" || !isModelToken(model)) {
+    throw new UsageError();
+  }
+  if (strongClassOfReason(model) === void 0) {
+    throw new RefusedError("strong-launch", `${model} is neither an opus- or fable-class model nor fork, so a launch on it needs no reason`);
+  }
+  const stateFile = stateFileFor(process.cwd());
+  if (!recordStrongLaunchReason(strongLaunchesFileFor(stateFile), { session: sessionId, model, reason })) {
+    throw new RefusedError("strong-launch", "the reason could not be written");
+  }
+  return 0;
+}
 function escalateOnBlockedStreak(stateFile, slice, change, session) {
   const entries = readVerdicts(verdictsFileFor(stateFile)).entries;
   const streak = hasBlockedStreak(readLaunchLog(launchesFileFor(stateFile)), newestArmTimeOf(entries, slice), slice);
@@ -4353,7 +4397,7 @@ function runReport(remaining) {
   const launchesRead = {
     log,
     wave,
-    integrationVerifierTier: wave === null ? null : integrationVerifierTierFor(readProfile(process.cwd()), wave, launchesOfWave(log, wave), readVerdicts(verdictsFileFor(stateFile)).entries)
+    integrationVerifierTier: wave === null ? null : integrationVerifierTierOfWave(process.cwd(), wave, log)
   };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),
@@ -4490,7 +4534,7 @@ function runDenyPattern(sessionId, remaining) {
     }
     const content = [...existing, pattern].map((line) => `${line}
 `).join("");
-    writeFileAtomically(path12.dirname(patternsFile), patternsFile, content, ".patterns.");
+    writeFileAtomically(path13.dirname(patternsFile), patternsFile, content, ".patterns.");
     logEvent({ event: "deny-pattern-add", session: sessionId, command: pattern });
     process.stdout.write(`oso-state: wrote ${patternsFile}
 `);

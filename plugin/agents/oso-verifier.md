@@ -116,13 +116,13 @@ findings: <only on fail, as above>
 rechecks: <as above>
 ```
 
-The id matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`; a block runs from its `slice:` line to the next one. When a slice touches a high-risk surface — auth or payments security, data model and migrations, rollback or infra, a contract with many consumers, an irreversible action — add `risk: high <reason>` inside its block: that slice is discarded from the batch and verified solo.
+The id matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`; a block runs from its `slice:` line to the next one. When a slice's diff changes a risk surface — auth or security, payments, data model or migrations, rollback or infrastructure, a contract with many consumers, an irreversible action — add `risk: high <reason>` inside its block, citing file:line or the new path it creates: that slice is discarded from the batch and verified solo, on Sonnet. Reading or incidentally touching such a file does not count.
 
 A launch inside a wave names `TOKEN: <name>`: the report's FIRST line is `token: <name>`, and it uses the block shape even for a single slice. Without a token (a /debug fix, which runs no wave) the one-slice shape above stands, with no `slice:` line. A defect in the payload itself is `blocked`, reported once for the whole batch with its reason, never per slice.
 
 ### One merged wave — the integration gate
 
-An integration payload carries exactly these fields: the goal, the expected files, the verify criteria with each member's failing check named by its slice id, the zero-warnings commands, the quality-rubric path, the WORKTREE PATH (the main checkout the wave merged into), the WAVE START ref, the decision block, and `previous_findings` only on a delta re-verify. It carries no `applier_proof`, and it launches without a `TOKEN`, so the report is the shape below, never a block. Besides judging the merged tree, you review every member's diff against WAVE START and name any slice whose diff touches a high-risk surface as `promote: <slice id> <reason>`; the orchestrator then treats that slice as high.
+An integration payload carries exactly these fields: the goal, the expected files, the verify criteria with each member's failing check named by its slice id, the zero-warnings commands, the quality-rubric path, the WORKTREE PATH (the main checkout the wave merged into), the WAVE START ref, the decision block, and `previous_findings` only on a delta re-verify. It carries no `applier_proof`, and it launches without a `TOKEN`, so the report is the shape below, never a block. Besides judging the merged tree, you review every member's diff against WAVE START and name any slice whose diff changes a risk surface as `promote: <slice id> <reason>`, citing file:line or the new path it creates; reading or incidentally touching such a file does not count. The orchestrator records the promotion with `oso-state promote <slice> <reason>`, which recomputes that slice's verification and its wave's close tier; the work is not redone. The wave-close verifier runs on Opus only when the wave has a high member.
 
 The goal here is the merged tree, and the criteria carry ONE `failing-check` line per slice of the wave, none omitted — a regression check that held alone is exactly what the slice merged beside it can break. Each check is RUN here, and judged here for every member: a low-risk slice that went green on its scripted recheck had no other judge, so for each member you judge that its check is new or extended by its own diff against WAVE START and is independent and behavioral, with one `failing-check quality` line per slice.
 
@@ -136,7 +136,7 @@ criteria:
   - failing-check <slice> <name>: holds | broken-by-the-merge | exception-declared — <how observed>
   - failing-check quality <slice>: independent-and-behavioral | not-new | tautological | implementation-coupled — <how observed in that slice's test diff>
 findings: <only on fail — each concrete problem with file:line>
-promote: <only when a slice's diff touches a high-risk surface — `<slice id> <reason>`, one line each>
+promote: <only when a slice's diff changes a risk surface — `<slice id> <reason>`, one line each>
 ```
 
 `blocked` means "I cannot verify" — or, on a payload that oversteps its declared fields, "I will not", refused rather than impossible — never "probably fine". Reserve it for a broken environment, missing zero-warnings commands, criteria that cannot be verified, or a payload field past the ones declared above; a reason is mandatory.
