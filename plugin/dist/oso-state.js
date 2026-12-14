@@ -531,9 +531,9 @@ var VERIFIER_ROLE = "verifier";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
+var RISK_HIGH = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS];
 var RECHECK_PASS = "recheck-pass";
 var VERIFY_RECHECK_PASS = "verify-recheck-pass";
 function verdictsFileFor(stateFile) {
@@ -844,7 +844,7 @@ function memberBranchLabel(change, slice) {
 function effectiveRiskOf(wave, slice, entries) {
   if (wave.slices.find((member) => member.slice === slice)?.risk === "high") return "high";
   const raised = entries.some(
-    (entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
+    (entry) => isMarkerOf(RISK_HIGH, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
   );
   return raised ? "high" : "low";
 }
@@ -1089,6 +1089,10 @@ function openLaunches(log, sinceTime) {
   }
   return open;
 }
+function overlapCandidates(log, sinceTime) {
+  const inline = log.filter((entry) => entry.kind === "launch" && entry.route === "inline" && Date.parse(entry.time) >= sinceTime);
+  return [...openLaunches(log, sinceTime), ...inline];
+}
 function launchClosedBy(open, read) {
   const readable = open.filter(
     (launch) => launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change)
@@ -1235,10 +1239,10 @@ function integrationVerifierTierOfWave(workingDirectory, wave, log) {
   return integrationVerifierTierFor(readProfile(workingDirectory), wave, launchesOfWave(log, wave), entries);
 }
 function integrationVerifierTierFor(profile, wave, launches, entries) {
-  if (profile.kind === "unmirrored") return "default";
   const highMember = wave.slices.some(({ slice }) => effectiveRiskOf(wave, slice, entries) === "high");
   const highLaunch = launches.some(({ risk }) => risk === "high");
-  return highMember || highLaunch || profile.roles.verifier.tier === "strong" ? "strong" : "default";
+  const strongVerifier = profile.kind === "mirrored" && profile.roles.verifier.tier === "strong";
+  return highMember || highLaunch || strongVerifier ? "strong" : "default";
 }
 function mirrorFor(workingDirectory) {
   const stateFile = stateFileFor(workingDirectory);
@@ -2691,8 +2695,8 @@ function memberGreenReceipt(files, wave, slice) {
   if (!greensTheSlice(arming, newest)) {
     return { kind: "refused", reason: refusalReason(slice, newest) };
   }
-  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
-    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
+  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH, entry))) {
+    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
 }
@@ -2815,7 +2819,12 @@ function readUsage(usageFile) {
   return readJsonLines(usageFile, "skip").filter(isUsageRecord);
 }
 function isUsageRecord(entry) {
-  return typeof entry["session"] === "string" && (entry["scope"] === "subagent" || entry["scope"] === "session") && USAGE_ROLES.includes(entry["role"]) && Array.isArray(entry["models"]);
+  return typeof entry["session"] === "string" && (entry["scope"] === "subagent" || entry["scope"] === "session") && USAGE_ROLES.includes(entry["role"]) && Array.isArray(entry["models"]) && entry["models"].every(isModelTokens);
+}
+function isModelTokens(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value;
+  return typeof candidate["model"] === "string" && TOKEN_FIELDS.every((field) => typeof candidate[field] === "number" && Number.isFinite(candidate[field]));
 }
 function usageTotalsOf(records) {
   const newestOfSession = /* @__PURE__ */ new Map();
@@ -4044,7 +4053,7 @@ function runPromote(sessionId, remaining) {
   const stateFile = stateFileFor(process.cwd());
   memberOfArmedWave(stateFile, "promote", slice);
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH_DISCARDED, slice, session: sessionId, change, reason })) {
+  if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH, slice, session: sessionId, change, reason })) {
     throw new RefusedError("promote", "the promotion could not be written");
   }
   return 0;
@@ -4331,7 +4340,7 @@ function runApplierLaunch(session, remaining) {
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   const launch = { slice, model, effort: knownEffort, risk: knownRisk, files, change, session, ...launchPath };
   if (wave !== void 0) {
-    const warnings = fileOverlapWarnings(openLaunches(log, sinceWave), wave, files);
+    const warnings = fileOverlapWarnings(overlapCandidates(log, sinceWave), wave, files);
     process.stderr.write(warnings.map((warning) => `oso-state: applier-launch ${slice}: ${warning}
 `).join(""));
   }

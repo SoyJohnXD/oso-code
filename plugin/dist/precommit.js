@@ -399,9 +399,9 @@ var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
 // core/src/verdict/record.ts
 var VERIFIER_ROLE = "verifier";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
+var RISK_HIGH = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS];
 var RECHECK_PASS = "recheck-pass";
 var VERIFY_RECHECK_PASS = "verify-recheck-pass";
 function verdictsFileFor(stateFile) {
@@ -600,7 +600,7 @@ function memberBranchLabel(change, slice) {
 function effectiveRiskOf(wave, slice, entries) {
   if (wave.slices.find((member) => member.slice === slice)?.risk === "high") return "high";
   const raised = entries.some(
-    (entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
+    (entry) => isMarkerOf(RISK_HIGH, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
   );
   return raised ? "high" : "low";
 }
@@ -695,8 +695,8 @@ function memberGreenReceipt(files, wave, slice) {
   if (!greensTheSlice(arming, newest)) {
     return { kind: "refused", reason: refusalReason(slice, newest) };
   }
-  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
-    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
+  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH, entry))) {
+    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
 }

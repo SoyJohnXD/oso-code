@@ -2719,9 +2719,9 @@ var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
 
 // core/src/verdict/record.ts
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
+var RISK_HIGH = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS];
 
 // core/src/verdict/wave.ts
 var CONCURRENCY_CAPS = [1, 2, 3, 4];

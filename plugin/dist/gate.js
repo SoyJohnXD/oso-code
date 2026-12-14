@@ -356,8 +356,8 @@ function readEnvelope(hookText, caller) {
     source: jsonField(payload, "source"),
     agentId: jsonField(payload, "agent_id"),
     agentType: jsonField(payload, "agent_type"),
-    subagentType: jsonField(payload, "subagent_type"),
-    subagentModel: jsonField(payload, "model"),
+    subagentType: toolInputField(parsed, "subagent_type"),
+    subagentModel: toolInputField(parsed, "model"),
     permissionMode: jsonField(payload, "permission_mode"),
     transcriptPath: jsonField(payload, "transcript_path"),
     turnId: jsonField(payload, "turn_id"),
@@ -377,6 +377,15 @@ function theFirstStringNamed(payload, field) {
   const payloadRead = parsedPayload(payload);
   if (payloadRead.kind === "unparseable") return unescapedJson(escapedField(payload, field));
   return firstStringNamedWithin(payloadRead.document, field) ?? "";
+}
+function toolInputField(payloadRead, field) {
+  if (payloadRead.kind === "unparseable") return "";
+  const named2 = ownFieldOf(ownFieldOf(payloadRead.document, "tool_input"), field);
+  return typeof named2 === "string" ? asHookFieldValue(named2) : "";
+}
+function ownFieldOf(node, field) {
+  if (node === null || typeof node !== "object" || Array.isArray(node)) return void 0;
+  return Object.hasOwn(node, field) ? node[field] : void 0;
 }
 function parsedPayload(payload) {
   try {
@@ -905,8 +914,9 @@ function isSliceId(value) {
   return SLICE_ID.test(value);
 }
 var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
+var NO_TOKEN_LINE = /^\s*token\s*:\s*(?:none|n\/a|-)\s*$/i;
 function readLaunchToken(text) {
-  return text.split(/\r?\n/).map((line) => line.match(TOKEN_LINE)?.[1]).find((token) => token !== void 0);
+  return text.split(/\r?\n/).filter((line) => !NO_TOKEN_LINE.test(line)).map((line) => line.match(TOKEN_LINE)?.[1]).find((token) => token !== void 0);
 }
 function readSliceBlocks(text) {
   const readings = [];
@@ -937,9 +947,9 @@ import path2 from "node:path";
 var VERIFIER_ROLE = "verifier";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
+var RISK_HIGH = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS];
 var RECHECK_PASS = "recheck-pass";
 var VERIFY_RECHECK_PASS = "verify-recheck-pass";
 function verdictsFileFor(stateFile) {
@@ -1190,7 +1200,7 @@ function memberBranchLabel(change, slice) {
 function effectiveRiskOf(wave, slice, entries) {
   if (wave.slices.find((member) => member.slice === slice)?.risk === "high") return "high";
   const raised = entries.some(
-    (entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
+    (entry) => isMarkerOf(RISK_HIGH, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
   );
   return raised ? "high" : "low";
 }
@@ -1475,10 +1485,10 @@ function integrationVerifierTierOfWave(workingDirectory, wave, log) {
   return integrationVerifierTierFor(readProfile(workingDirectory), wave, launchesOfWave(log, wave), entries);
 }
 function integrationVerifierTierFor(profile, wave, launches, entries) {
-  if (profile.kind === "unmirrored") return "default";
   const highMember = wave.slices.some(({ slice }) => effectiveRiskOf(wave, slice, entries) === "high");
   const highLaunch = launches.some(({ risk }) => risk === "high");
-  return highMember || highLaunch || profile.roles.verifier.tier === "strong" ? "strong" : "default";
+  const strongVerifier = profile.kind === "mirrored" && profile.roles.verifier.tier === "strong";
+  return highMember || highLaunch || strongVerifier ? "strong" : "default";
 }
 function mirrorFor(workingDirectory) {
   const stateFile = stateFileFor(workingDirectory);
@@ -1652,7 +1662,7 @@ function appendTokenBlocks(context, report, tokenName) {
     }
     const block = blocks.find((candidate) => candidate.slice === slice);
     if (discardsHighRisk(block, token)) {
-      appendMarker(verdictsFile, { kind: RISK_HIGH_DISCARDED, slice, session, change });
+      appendMarker(verdictsFile, { kind: RISK_HIGH, slice, session, change });
       continue;
     }
     appendVerdict(verdictsFile, tokenRecordOf({ ...base, slice }, token, block));
@@ -1857,10 +1867,15 @@ function isJustified(launch) {
   return hasOpenStrongApplierLaunch(history, launch) || isStrongIntegrationVerifier(history, launch) || consumeStrongLaunchReason(strongLaunchesFileFor(launch.stateFile), launch.session, launch.strongClass);
 }
 function hasOpenStrongApplierLaunch({ log, wave }, launch) {
+  if (!isApplierAgent(launch.subagentType)) return false;
   const sinceWave = wave === void 0 ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
   return openLaunches(log, sinceWave).some(
     (open) => open.session === launch.session && strongModelClassOf(open.model) === launch.strongClass
   );
+}
+var APPLIER_AGENTS = Object.values(APPLIER_AGENT_BY_TIER);
+function isApplierAgent(subagentType) {
+  return APPLIER_AGENTS.some((agent) => subagentType === agent || subagentType.endsWith(`:${agent}`));
 }
 function isStrongIntegrationVerifier({ log, wave }, launch) {
   if (launch.strongClass === FORK_AGENT || !isVerifierAgent(launch.subagentType) || wave === void 0) return false;
@@ -3944,8 +3959,8 @@ function memberGreenReceipt(files, wave, slice) {
   if (!greensTheSlice(arming, newest)) {
     return { kind: "refused", reason: refusalReason(slice, newest) };
   }
-  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
-    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
+  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH, entry))) {
+    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
 }

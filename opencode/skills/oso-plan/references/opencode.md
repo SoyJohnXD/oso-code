@@ -91,9 +91,9 @@ No wait marker is armed here, because this host has no later turn to bridge. A c
 
 ## The explorer
 
-For §2 step 1, launch the mapping through the `subagent` tool with a read-only agent, so it can map the surface without becoming an eighth oso-code role.
+For §2 step 1, launch the mapping through the `subagent` tool with the `oso-explorer` agent, whose model comes from the profile's explorer role at install (default tier).
 
-§6 step 3's diagnosis agent is launched the same way, one launch, through the `subagent` tool with a read-only agent.
+§6 step 3's diagnosis agent is launched the same way, one launch, through the `subagent` tool with the `oso-explorer` agent.
 
 ## Front-surface binding
 

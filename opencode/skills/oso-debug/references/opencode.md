@@ -35,7 +35,7 @@ Forked judges and operational agents are the exception to inline reading: launch
 
 ## The explorer
 
-§4's diagnosis agent is launched through the `subagent` tool with a read-only agent.
+§4's diagnosis agent is launched through the `subagent` tool with the `oso-explorer` agent, whose model comes from the profile's explorer role at install (default tier).
 
 ## Front-surface binding
 
