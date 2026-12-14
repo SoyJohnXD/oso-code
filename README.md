@@ -83,9 +83,9 @@ A compaction takes the context window and not the position. The re-anchor gate t
 
 ### Models and delegation
 
-The orchestrator runs on the session model and writes what needs its context; separable work goes to subagents on the tier the model profile routes it to. Under the normal profile a low-risk slice or piece runs on the default tier (Sonnet), a high-risk one on the strong tier (Opus), and the light tier (Haiku) is the orchestrator's choice for mechanical edits. Exploration runs on the read-only `oso-explorer` agent, on the profile's `explorer` role (default tier). A high-risk slice's own verifier runs on the verifier tier, and the wave-close verifier turns strong only when the wave holds a high-risk slice.
+The orchestrator runs on the session model and writes what needs its context; separable work goes to subagents on the tier the model profile routes it to. Under the normal profile a low-risk slice or piece runs on the default tier (Sonnet), a high-risk one on the strong tier (Opus), and the light tier (Haiku) is the orchestrator's choice for mechanical edits. Exploration runs on the read-only `oso-explorer` agent, on the profile's `explorer` role (default tier). A high-risk slice's own verifier runs on the verifier tier, and the wave-close verifier turns strong only when the wave holds a high-risk slice (promotions counted) or a high launch, or when the profile's verifier tier is strong.
 
-On Claude Code, while a flow is armed, every subagent the orchestrator launches must name its model. An Opus-class model or a fork needs a justification first: an open `oso-state applier-launch` on that model, a strong wave-close tier, or `oso-state strong-launch <model> <reason>`, used once. `oso-state report` shows the tokens each model and role really spent.
+On Claude Code, while a flow is armed, every subagent the orchestrator launches must name its model. An Opus-class model or a fork needs a justification first: an open `oso-state applier-launch` on that model, a strong wave-close tier, or `oso-state strong-launch <model> <reason>`, used once. Launches from inside subagents are not gated, and OpenCode has no launch gate: there the tiers come from the models pinned in the installed agents. `oso-state report` shows the tokens each model and role really spent.
 
 ### Knobs
 
