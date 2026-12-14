@@ -15,7 +15,7 @@ const SESSION = "ses-route";
 const PROFILE_MIRROR = `${STATE_ROOT_THESE_TESTS_SPELL}/profiles/{repo}.profile`;
 const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
 const APPLIER_LAUNCH_USAGE_LINE =
-  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n";
+  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued|piece] [child] [--files <file> ...]\n";
 const APPLIER_DONE_USAGE_LINE =
   "       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>\n";
 
@@ -58,9 +58,9 @@ describe("oso-state applier-launch records the route a launch took", () => {
       assert.equal(oso(sandbox, "applier-launch", "s2", "haiku", "low", "low").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s3", "claude-opus-5-5", "default", "high", "inline").exit, 0);
       assert.deepEqual(untimed(sandbox), [
-        { kind: "launch", slice: "s1", model: "opus", effort: "high", risk: "high", change: "alpha", session: SESSION, route: "continued", child: "agent-7" },
-        { kind: "launch", slice: "s2", model: "haiku", effort: "low", risk: "low", change: "alpha", session: SESSION, route: "fresh", child: null },
-        { kind: "launch", slice: "s3", model: "claude-opus-5-5", effort: "default", risk: "high", change: "alpha", session: SESSION, route: "inline", child: null },
+        { kind: "launch", slice: "s1", model: "opus", effort: "high", risk: "high", files: [], change: "alpha", session: SESSION, route: "continued", child: "agent-7" },
+        { kind: "launch", slice: "s2", model: "haiku", effort: "low", risk: "low", files: [], change: "alpha", session: SESSION, route: "fresh", child: null },
+        { kind: "launch", slice: "s3", model: "claude-opus-5-5", effort: "default", risk: "high", files: [], change: "alpha", session: SESSION, route: "inline", child: null },
       ]);
     });
   });
@@ -167,6 +167,7 @@ describe("oso-state report attributes launches by route and lists the unread one
         { route: "inline", launches: 1, slices: 1, first_fail_slices: 0, first_fail_rate_percent: 0 },
         { route: "fresh", launches: 1, slices: 1, first_fail_slices: 1, first_fail_rate_percent: 100 },
         { route: "continued", launches: 0, slices: 0, first_fail_slices: 0, first_fail_rate_percent: null },
+        { route: "piece", launches: 0, slices: 0, first_fail_slices: 0, first_fail_rate_percent: null },
       ]);
       const table = sandbox.run(CLI_SUBJECT, ["report"]).stdout;
       assert.match(table, /^launches by route\s+inline: 1 launch, 0\.0 % first-fail \(0 of 1 slices\)$/m);

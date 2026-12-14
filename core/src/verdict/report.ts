@@ -1,6 +1,6 @@
 import { RECORDED_VERDICTS, type RecordedVerdict } from "./grammar.ts";
 import { jsonObjectOf } from "../state/store.ts";
-import { type ApplierDoneRecord, type IntegrationVerifierTier, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming } from "./launch.ts";
+import { type IntegrationVerifierTier, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming, openLaunches } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
@@ -459,25 +459,7 @@ function routeRowsOf(launches: readonly LaunchRecord[], outcomes: readonly Appli
 
 function pendingLaunchesOf({ log, wave }: LaunchesRead): PendingLaunch[] {
   const sinceTime = wave === null ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
-  const unread: LaunchRecord[] = [];
-  for (const entry of log) {
-    if (entry.kind === "launch") {
-      if (entry.route !== "inline" && Date.parse(entry.time) >= sinceTime) unread.push(entry);
-      continue;
-    }
-    const closed = launchClosedBy(unread, entry);
-    if (closed !== undefined) unread.splice(unread.indexOf(closed), 1);
-  }
-  return unread.map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
-}
-
-function launchClosedBy(unread: readonly LaunchRecord[], read: ApplierDoneRecord): LaunchRecord | undefined {
-  const readable = unread.filter(
-    (launch) =>
-      launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change),
-  );
-  const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
-  return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
+  return openLaunches(log, sinceTime).map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
 }
 
 function bandRank(risk: LaunchRisk | null): number {

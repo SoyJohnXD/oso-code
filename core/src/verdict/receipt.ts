@@ -10,7 +10,7 @@ import {
   type VerdictRecord,
 } from "./record.ts";
 import { stateValue } from "../state/store.ts";
-import { newestWaveNamed, readWaveLog, verifyDepthOf, type WaveRecord, waveGatePassed } from "./wave.ts";
+import { effectiveRiskOf, newestWaveNamed, readWaveLog, verifyDepthOf, type WaveRecord, waveGatePassed } from "./wave.ts";
 
 export type GreenReceipt =
   | Readonly<{ kind: "unguarded" }>
@@ -62,7 +62,7 @@ export function memberGreenReceipt(files: ReceiptFiles, wave: string, slice: str
   }
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, slice);
   const newest = arming.filter(isVerifierRecord).at(-1);
-  if (newest === undefined && rechecksInsteadOfAVerifier(started, slice) && arming.some(isVerifyRecheckPass)) {
+  if (newest === undefined && rechecksInsteadOfAVerifier(started, slice, arming) && arming.some(isVerifyRecheckPass)) {
     return { kind: "receipted" };
   }
   if (newest === undefined) {
@@ -77,8 +77,8 @@ export function memberGreenReceipt(files: ReceiptFiles, wave: string, slice: str
   return { kind: "receipted" };
 }
 
-function rechecksInsteadOfAVerifier(wave: WaveRecord, slice: string): boolean {
-  return verifyDepthOf(wave) === "wave" && wave.slices.find((member) => member.slice === slice)?.risk === "low";
+function rechecksInsteadOfAVerifier(wave: WaveRecord, slice: string, arming: readonly VerdictLogEntry[]): boolean {
+  return verifyDepthOf(wave) === "wave" && effectiveRiskOf(wave, slice, arming) === "low";
 }
 
 function waveClosingReceipt(files: ReceiptFiles, wave: string): GreenReceipt | undefined {
