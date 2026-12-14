@@ -1074,7 +1074,8 @@ function appendMarker(verdictsFile, marker) {
     session: marker.session,
     change: marker.change,
     time: isoTimestamp(),
-    ...marker.wave === void 0 ? {} : { wave: marker.wave }
+    ...marker.wave === void 0 ? {} : { wave: marker.wave },
+    ...marker.reason === void 0 ? {} : { reason: marker.reason }
   }));
 }
 function readVerdicts(verdictsFile) {
@@ -1140,11 +1141,12 @@ function logEntryOf(line) {
   return verdictRecordOf(parsed);
 }
 function markerOf(fields) {
-  const { slice, session, change, time, wave } = fields;
+  const { slice, session, change, time, wave, reason } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
   if (wave !== void 0 && !isText(wave)) return void 0;
-  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
+  if (reason !== void 0 && !isText(reason)) return void 0;
+  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave }, ...reason === void 0 ? {} : { reason } };
 }
 function recheckPassOf(fields) {
   const { slice, session, change, verdict_attempt, time } = fields;
@@ -1371,6 +1373,11 @@ var AGENT_ROLES = [
     opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
+    id: "oso-explorer",
+    claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
     id: "oso-debt-sweep",
     claude: null,
     opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
@@ -1464,6 +1471,13 @@ function newestWaveNamed(log, wave) {
 var SLICE_BRANCH_FAMILY = "oso";
 function memberBranchLabel(change, slice) {
   return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
+}
+function effectiveRiskOf(wave, slice, entries) {
+  if (wave.slices.find((member) => member.slice === slice)?.risk === "high") return "high";
+  const raised = entries.some(
+    (entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
+  );
+  return raised ? "high" : "low";
 }
 function isGeneratedOutput(file, generated) {
   return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
@@ -3643,7 +3657,7 @@ function memberGreenReceipt(files, wave, slice) {
   }
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, slice);
   const newest = arming.filter(isVerifierRecord).at(-1);
-  if (newest === void 0 && rechecksInsteadOfAVerifier(started, slice) && arming.some(isVerifyRecheckPass)) {
+  if (newest === void 0 && rechecksInsteadOfAVerifier(started, slice, arming) && arming.some(isVerifyRecheckPass)) {
     return { kind: "receipted" };
   }
   if (newest === void 0) {
@@ -3657,8 +3671,8 @@ function memberGreenReceipt(files, wave, slice) {
   }
   return { kind: "receipted" };
 }
-function rechecksInsteadOfAVerifier(wave, slice) {
-  return verifyDepthOf(wave) === "wave" && wave.slices.find((member) => member.slice === slice)?.risk === "low";
+function rechecksInsteadOfAVerifier(wave, slice, arming) {
+  return verifyDepthOf(wave) === "wave" && effectiveRiskOf(wave, slice, arming) === "low";
 }
 function greensTheSlice(arming, newest) {
   if (newest.verdict_shape !== "valid") return false;

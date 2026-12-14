@@ -456,11 +456,12 @@ function logEntryOf(line) {
   return verdictRecordOf(parsed);
 }
 function markerOf(fields) {
-  const { slice, session, change, time, wave } = fields;
+  const { slice, session, change, time, wave, reason } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
   if (wave !== void 0 && !isText(wave)) return void 0;
-  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
+  if (reason !== void 0 && !isText(reason)) return void 0;
+  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave }, ...reason === void 0 ? {} : { reason } };
 }
 function recheckPassOf(fields) {
   const { slice, session, change, verdict_attempt, time } = fields;
@@ -596,6 +597,13 @@ var SLICE_BRANCH_FAMILY = "oso";
 function memberBranchLabel(change, slice) {
   return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
 }
+function effectiveRiskOf(wave, slice, entries) {
+  if (wave.slices.find((member) => member.slice === slice)?.risk === "high") return "high";
+  const raised = entries.some(
+    (entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
+  );
+  return raised ? "high" : "low";
+}
 function isGeneratedOutput(file, generated) {
   return generated.some((pathspec) => file.startsWith(`${pathspec.replace(/\/+$/, "")}/`) || wildcardPatternOf(pathspec).test(file));
 }
@@ -678,7 +686,7 @@ function memberGreenReceipt(files, wave, slice) {
   }
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, slice);
   const newest = arming.filter(isVerifierRecord).at(-1);
-  if (newest === void 0 && rechecksInsteadOfAVerifier(started, slice) && arming.some(isVerifyRecheckPass)) {
+  if (newest === void 0 && rechecksInsteadOfAVerifier(started, slice, arming) && arming.some(isVerifyRecheckPass)) {
     return { kind: "receipted" };
   }
   if (newest === void 0) {
@@ -692,8 +700,8 @@ function memberGreenReceipt(files, wave, slice) {
   }
   return { kind: "receipted" };
 }
-function rechecksInsteadOfAVerifier(wave, slice) {
-  return verifyDepthOf(wave) === "wave" && wave.slices.find((member) => member.slice === slice)?.risk === "low";
+function rechecksInsteadOfAVerifier(wave, slice, arming) {
+  return verifyDepthOf(wave) === "wave" && effectiveRiskOf(wave, slice, arming) === "low";
 }
 function greensTheSlice(arming, newest) {
   if (newest.verdict_shape !== "valid") return false;
