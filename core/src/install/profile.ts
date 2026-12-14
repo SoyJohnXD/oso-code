@@ -153,10 +153,10 @@ export function integrationVerifierTierFor(
   launches: readonly LaunchRecord[],
   entries: readonly VerdictLogEntry[],
 ): IntegrationVerifierTier {
-  if (profile.kind === "unmirrored") return "default";
   const highMember = wave.slices.some(({ slice }) => effectiveRiskOf(wave, slice, entries) === "high");
   const highLaunch = launches.some(({ risk }) => risk === "high");
-  return highMember || highLaunch || profile.roles.verifier.tier === "strong" ? "strong" : "default";
+  const strongVerifier = profile.kind === "mirrored" && profile.roles.verifier.tier === "strong";
+  return highMember || highLaunch || strongVerifier ? "strong" : "default";
 }
 
 function applierTierFor(profile: Profile, risk: SliceRisk | undefined): Tier {

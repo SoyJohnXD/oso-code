@@ -112,6 +112,23 @@ describe("the agent-model gate under an armed flow, for a launch from the main t
     });
   });
 
+  for (const subagentType of ["general-purpose", "Explore", "oso-code:oso-verifier"]) {
+    test(`an open applier launch on opus does not justify an opus ${subagentType} launch`, () => {
+      inArmedFlow((sandbox) => {
+        assert.equal(osoInSession(sandbox, SESSION, "applier-launch", "s1", "claude-opus-5-5", "high", "high").exit, 0);
+        denialOf(launched(sandbox, { input: { subagent_type: subagentType, model: "opus" } }));
+      });
+    });
+  }
+
+  test("a model named outside tool_input names no model for the launch", () => {
+    inArmedFlow((sandbox) => {
+      const payload = { input: { subagent_type: "general-purpose", context: { model: "sonnet" } } };
+      const message = denialOf(launched(sandbox, payload));
+      assert.match(message, /names none/);
+    });
+  });
+
   test("an open applier launch on sonnet does not justify an opus launch", () => {
     inArmedFlow((sandbox) => {
       assert.equal(osoInSession(sandbox, SESSION, "applier-launch", "s1", "sonnet", "high", "low").exit, 0);

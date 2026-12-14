@@ -8,7 +8,7 @@ import { after, describe, test } from "node:test";
 import { mergeOpenCodeConfig, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "../../src/install/opencode-config.ts";
 import { integrationVerifierTierFor, launchTiersFor, profileRolesOf, readProfile, type ProfileReading } from "../../src/install/profile.ts";
 import type { LaunchRecord } from "../../src/verdict/launch.ts";
-import { RISK_HIGH_DISCARDED, type VerdictLogEntry } from "../../src/verdict/record.ts";
+import { RISK_HIGH, type VerdictLogEntry } from "../../src/verdict/record.ts";
 import type { WaveRecord } from "../../src/verdict/wave.ts";
 import { isModelToken, isNameToken, MODEL_TOKEN_SHAPE, sha256Hex } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
@@ -649,7 +649,7 @@ describe("the integration verifier launches on strong only when the wave holds a
     return { wave: "wave-1", time: WAVE_TIME, slices, generated: [] } as unknown as WaveRecord;
   }
 
-  const promotion = { kind: RISK_HIGH_DISCARDED, slice: "s1", time: "2026-09-01T10:05:00Z" } as unknown as VerdictLogEntry;
+  const promotion = { kind: RISK_HIGH, slice: "s1", time: "2026-09-01T10:05:00Z" } as unknown as VerdictLogEntry;
 
   test("a wave of low members with no promotion stays default, and the same wave after a promotion goes strong", () => {
     const normal = mirroredReadingOf(NORMAL_MIRROR);
@@ -679,8 +679,15 @@ describe("the integration verifier launches on strong only when the wave holds a
     assert.equal(integrationVerifierTierFor(pinned, waveOf("low"), [], []), "strong");
   });
 
-  test("without a mirrored profile every role runs on the host's session model, so the tier is default", () => {
+  test("without a mirrored profile a high member, a promotion or a high launch still goes strong", () => {
     const unmirrored = { kind: "unmirrored", mirror: { file: mirror, repository: project, digest: "d" } } as const;
-    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("high"), [launch("high", "opus")], [promotion]), "default");
+    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low", "high"), [], []), "strong");
+    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low"), [], [promotion]), "strong");
+    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low"), [launch("high", "opus")], []), "strong");
+  });
+
+  test("without a mirrored profile a wave of low members with no high launch stays default", () => {
+    const unmirrored = { kind: "unmirrored", mirror: { file: mirror, repository: project, digest: "d" } } as const;
+    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low", "low"), [launch("low", "opus")], []), "default");
   });
 });

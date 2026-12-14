@@ -118,8 +118,8 @@ export function readEnvelope(hookText: string, caller: HookCaller): HookEnvelope
     source: jsonField(payload, "source"),
     agentId: jsonField(payload, "agent_id"),
     agentType: jsonField(payload, "agent_type"),
-    subagentType: jsonField(payload, "subagent_type"),
-    subagentModel: jsonField(payload, "model"),
+    subagentType: toolInputField(parsed, "subagent_type"),
+    subagentModel: toolInputField(parsed, "model"),
     permissionMode: jsonField(payload, "permission_mode"),
     transcriptPath: jsonField(payload, "transcript_path"),
     turnId: jsonField(payload, "turn_id"),
@@ -141,6 +141,17 @@ function theFirstStringNamed(payload: string, field: string): string {
   const payloadRead = parsedPayload(payload);
   if (payloadRead.kind === "unparseable") return unescapedJson(escapedField(payload, field));
   return firstStringNamedWithin(payloadRead.document, field) ?? "";
+}
+
+function toolInputField(payloadRead: ParsedPayload, field: string): string {
+  if (payloadRead.kind === "unparseable") return "";
+  const named = ownFieldOf(ownFieldOf(payloadRead.document, "tool_input"), field);
+  return typeof named === "string" ? asHookFieldValue(named) : "";
+}
+
+function ownFieldOf(node: unknown, field: string): unknown {
+  if (node === null || typeof node !== "object" || Array.isArray(node)) return undefined;
+  return Object.hasOwn(node, field) ? (node as Record<string, unknown>)[field] : undefined;
 }
 
 type ParsedPayload =

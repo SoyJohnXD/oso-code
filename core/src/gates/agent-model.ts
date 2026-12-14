@@ -1,6 +1,7 @@
 import type { GateOutcome, HookEnvelope } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
 import { integrationVerifierTierOfWave } from "../install/profile.ts";
+import { APPLIER_AGENT_BY_TIER } from "../prose/routes.ts";
 import { wavesFileFor } from "../state/store.ts";
 import { isVerifierAgent } from "../verdict/capture.ts";
 import { launchesFileFor, openLaunches, readLaunchLog, type LaunchLog } from "../verdict/launch.ts";
@@ -65,10 +66,17 @@ function isJustified(launch: StrongLaunch): boolean {
 }
 
 function hasOpenStrongApplierLaunch({ log, wave }: LaunchHistory, launch: StrongLaunch): boolean {
+  if (!isApplierAgent(launch.subagentType)) return false;
   const sinceWave = wave === undefined ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
   return openLaunches(log, sinceWave).some(
     (open) => open.session === launch.session && strongModelClassOf(open.model) === launch.strongClass,
   );
+}
+
+const APPLIER_AGENTS = Object.values(APPLIER_AGENT_BY_TIER);
+
+function isApplierAgent(subagentType: string): boolean {
+  return APPLIER_AGENTS.some((agent) => subagentType === agent || subagentType.endsWith(`:${agent}`));
 }
 
 function isStrongIntegrationVerifier({ log, wave }: LaunchHistory, launch: StrongLaunch): boolean {
