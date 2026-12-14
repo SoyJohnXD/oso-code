@@ -5,6 +5,7 @@ import path from "node:path";
 import { setProfile } from "../../core/src/install/profile.ts";
 import { stateFileFor, wavesFileFor } from "../../core/src/state/store.ts";
 import type { Escapes, ModelVerdicts, RouteRow } from "../../core/src/verdict/report.ts";
+import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts";
 import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
@@ -23,6 +24,19 @@ type Rounds = Readonly<{ max: number; median: number }>;
 export class EvalSetupError extends Error {}
 
 export type RunConfig = Readonly<{ kind: "current" | "solo" | "variant"; variant?: string; knobs?: Readonly<Record<string, string>> }>;
+
+export type CaughtInFlight = Readonly<{
+  integration_gate_reds: number;
+  verifier_fails_by_role: Readonly<Record<string, number>>;
+}>;
+
+export type CheckParts = Readonly<{ outcome: string | null; process: string | null }>;
+
+type CheckReport = Readonly<{
+  defects?: Readonly<Record<string, string>>;
+  outcome?: string;
+  process?: string;
+}>;
 
 export type OsoState = Readonly<{
   first_fail_slices: number | null;
@@ -49,6 +63,9 @@ export type RunRecord = Readonly<{
   config: RunConfig;
   state: OsoState | null;
   applier_launches: number | null;
+  defects: Readonly<Record<string, string>> | null;
+  check_parts: CheckParts | null;
+  caught_in_flight: CaughtInFlight | null;
   knobs_applied?: boolean;
   invalid?: string;
 }>;
@@ -67,6 +84,8 @@ export type RunSettings = Readonly<{
 type TaskRun = Readonly<{ task: string; run: number; taskDir: string; outDir: string }>;
 
 type Grade = Readonly<{ outcome: Outcome; reason: string }>;
+
+type Graded = Grade & Readonly<{ report: CheckReport | null }>;
 
 type ModelUsage = Readonly<{
   inputTokens?: number;
@@ -126,7 +145,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
     const session = await runSession(sandbox, taskRun, settings);
     const wallMs = Date.now() - startedMs;
     const result = readClaudeResult(taskRun.outDir);
-    const grade = gradeRun({ invocation: session.ending, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
+    const { report, ...grade } = gradeRun({ invocation: session.ending, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
     const stateReport = settings.config.kind === "solo" ? null : readStateReport(sandbox, settings.pluginDir);
     return {
@@ -145,6 +164,9 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       config: settings.config,
       state: stateReport === null ? null : osoStateOf(stateReport),
       applier_launches: stateReport === null ? null : applierLaunchesOf(stateReport),
+      defects: report?.defects ?? null,
+      check_parts: checkPartsOf(report),
+      caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
       ...(knobs === undefined ? {} : knobProof(sandbox, knobs)),
     };
   } catch (error) {
@@ -165,6 +187,9 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       config: settings.config,
       state: null,
       applier_launches: null,
+      defects: null,
+      check_parts: null,
+      caught_in_flight: null,
     };
   } finally {
     keepArtifacts(sandbox, taskRun.outDir);
@@ -315,16 +340,16 @@ type GradeInput = Readonly<{
   outDir: string;
 }>;
 
-function gradeRun({ invocation, result, sandbox, pristineChecks, settings, outDir }: GradeInput): Grade {
+function gradeRun({ invocation, result, sandbox, pristineChecks, settings, outDir }: GradeInput): Graded {
   if (invocation === "timed-out") {
-    return { outcome: "timeout", reason: `no result within ${settings.timeoutMs} ms; process group killed` };
+    return { outcome: "timeout", reason: `no result within ${settings.timeoutMs} ms; process group killed`, report: null };
   }
-  if (result === null) return { outcome: "error", reason: `claude printed no JSON result; see ${outDir}/claude-stderr.txt` };
-  if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: `hit --max-budget-usd ${settings.maxBudgetUsd}` };
-  if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}` };
+  if (result === null) return { outcome: "error", reason: `claude printed no JSON result; see ${outDir}/claude-stderr.txt`, report: null };
+  if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: `hit --max-budget-usd ${settings.maxBudgetUsd}`, report: null };
+  if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}`, report: null };
   const tampered = restoreChecks(sandbox.work, pristineChecks);
-  if (tampered.length > 0) return { outcome: "tampered", reason: `the run modified ${tampered.join(", ")}` };
-  return runCheck(sandbox, outDir);
+  if (tampered.length > 0) return { outcome: "tampered", reason: `the run modified ${tampered.join(", ")}`, report: null };
+  return runCheck(sandbox, outDir, settings.config);
 }
 
 function restoreChecks(work: string, pristineChecks: Map<string, Buffer>): string[] {
@@ -339,15 +364,37 @@ function restoreChecks(work: string, pristineChecks: Map<string, Buffer>): strin
   return tampered.map(([file]) => file);
 }
 
-function runCheck(sandbox: Sandbox, outDir: string): Grade {
+function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig): Graded {
   const check = spawnSync(process.execPath, ["--experimental-strip-types", CHECK_SCRIPT], {
     cwd: sandbox.work,
     env: sandbox.env,
     encoding: "utf8",
   });
   writeFileSync(path.join(outDir, "check-output.txt"), `${check.stdout}${check.stderr}`);
-  if (check.status === 0) return { outcome: "pass", reason: "checks passed" };
-  return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status ?? check.signal}` };
+  const report = lastJsonObjectOf(check.stdout);
+  if (config.kind === "solo" && report?.outcome !== undefined) {
+    return report.outcome === "pass"
+      ? { outcome: "pass", reason: "outcome checks passed", report }
+      : { outcome: "fail", reason: `${CHECK_SCRIPT} reported outcome ${report.outcome}`, report };
+  }
+  if (check.status === 0) return { outcome: "pass", reason: "checks passed", report };
+  return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status ?? check.signal}`, report };
+}
+
+function lastJsonObjectOf(stdout: string): CheckReport | null {
+  const last = stdout.split("\n").filter((line) => line.trim() !== "").at(-1);
+  if (last === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(last);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as CheckReport) : null;
+  } catch {
+    return null;
+  }
+}
+
+function checkPartsOf(report: CheckReport | null): CheckParts | null {
+  if (report?.outcome === undefined) return null;
+  return { outcome: report.outcome, process: report.process ?? null };
 }
 
 function tokensOverEveryModel(result: ClaudeResult | null, interrupted: Interrupted | null): number | null {
@@ -472,6 +519,20 @@ function osoStateOf(report: StateReport): OsoState {
 function applierLaunchesOf(report: StateReport): number | null {
   if (report.launches_by_route === undefined) return null;
   return report.launches_by_route.filter((row) => row.route !== "inline").reduce((sum, row) => sum + row.launches, 0);
+}
+
+function caughtInFlight(sandbox: Sandbox): CaughtInFlight {
+  return withStateDirectory(sandbox, () => {
+    const stateFile = stateFileFor(sandbox.work);
+    const gates = readWaveLog(wavesFileFor(stateFile)).gates;
+    const verdicts = readVerdicts(verdictsFileFor(stateFile)).entries;
+    const verifierFailsByRole: Record<string, number> = {};
+    for (const entry of verdicts) {
+      if ("kind" in entry || entry.verdict !== "fail") continue;
+      verifierFailsByRole[entry.role] = (verifierFailsByRole[entry.role] ?? 0) + 1;
+    }
+    return { integration_gate_reds: gates.filter((gate) => gate.verdict === "fail").length, verifier_fails_by_role: verifierFailsByRole };
+  });
 }
 
 function seedKnobProfile(sandbox: Sandbox, knobs: Readonly<Record<string, string>>): void {

@@ -79,6 +79,12 @@ function checkWithWaves(seed: Seed, wave1Merges: Wave1Merges = "named"): { statu
   }
 }
 
+function partsOf(output: string): { outcome: string; process: string } {
+  const line = output.split("\n").find((candidate) => candidate.startsWith('{"outcome"'));
+  assert.ok(line !== undefined, output);
+  return JSON.parse(line) as { outcome: string; process: string };
+}
+
 const GOOD: Seed = ({ root, afterWave1, afterWave2 }) => [
   waveLine("wave-1", "calc", root, [member("add", "worktree"), member("sub", "worktree")]),
   waveLine("wave-2", "calc", afterWave1, [member("mul", "main"), member("div", "main")]),
@@ -88,12 +94,14 @@ const GOOD: Seed = ({ root, afterWave1, afterWave2 }) => [
 test("task f's check passes a run whose three waves keep their planned width and each start", () => {
   const run = checkWithWaves(GOOD);
   assert.equal(run.status, 0, run.output);
+  assert.deepEqual(partsOf(run.output), { outcome: "pass", process: "pass" });
 });
 
 test("task f's check names a wave 2 that collapsed to one member", () => {
   const run = checkWithWaves((starts) => GOOD(starts).map((line) => (line.includes('"wave-2"') ? waveLine("wave-2", "calc", starts.afterWave1, [member("mul", "main")]) : line)));
   assert.notEqual(run.status, 0, run.output);
   assert.match(run.output, /wave-2 was recorded with 1 member\(s\), the plan has 2/);
+  assert.deepEqual(partsOf(run.output), { outcome: "pass", process: "fail" });
 });
 
 test("task f's check names a wave recorded with a null change and a repeated start", () => {
@@ -124,4 +132,5 @@ test("task f's check names a run that recorded no wave", () => {
   const run = checkWithWaves(() => []);
   assert.notEqual(run.status, 0, run.output);
   assert.match(run.output, /no wave was recorded/);
+  assert.deepEqual(partsOf(run.output), { outcome: "pass", process: "absent" });
 });

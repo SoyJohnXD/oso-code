@@ -1,6 +1,6 @@
 import type { RunRecord } from "./run-task.ts";
 
-export type SummarizedRun = Pick<RunRecord, "task" | "outcome" | "tokens" | "cost_usd"> & Partial<Pick<RunRecord, "tokens_by_model" | "invalid">>;
+export type SummarizedRun = Pick<RunRecord, "task" | "outcome" | "tokens" | "cost_usd"> & Partial<Pick<RunRecord, "tokens_by_model" | "invalid" | "defects">>;
 
 export type Summary = Readonly<{
   runs: number;
@@ -9,6 +9,7 @@ export type Summary = Readonly<{
   opus_share: number | null;
   share_by_model: Readonly<Record<string, number>> | null;
   cost_per_pass: number | null;
+  defects_fixed: Readonly<Record<string, number>> | null;
 }>;
 
 export type MeasurementSummary = Summary & Readonly<{ tasks: Readonly<Record<string, Summary>> }>;
@@ -33,6 +34,14 @@ function shareByModel(runs: readonly SummarizedRun[]): Record<string, number> | 
   return Object.fromEntries([...totals].map(([model, tokens]) => [model, tokens / total]));
 }
 
+function defectsFixed(runs: readonly SummarizedRun[]): Record<string, number> | null {
+  const reported = runs.flatMap((record) => (record.defects === undefined || record.defects === null ? [] : [Object.entries(record.defects)]));
+  if (reported.length === 0) return null;
+  const fixed: Record<string, number> = {};
+  for (const [defect, state] of reported.flat()) fixed[defect] = (fixed[defect] ?? 0) + (state === "fixed" ? 1 : 0);
+  return fixed;
+}
+
 export function summarizeRuns(allRuns: readonly SummarizedRun[], unreportedCostUsd: number): MeasurementSummary {
   const runs = allRuns.filter((record) => record.invalid === undefined);
   const tasks = [...new Set(runs.map((record) => record.task))];
@@ -54,5 +63,6 @@ function summarize(runs: readonly SummarizedRun[], spentUsd: number): Summary {
     opus_share: opusShare(runs),
     share_by_model: shareByModel(runs),
     cost_per_pass: passed === 0 ? null : spentUsd / passed,
+    defects_fixed: defectsFixed(runs),
   };
 }

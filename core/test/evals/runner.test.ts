@@ -4,7 +4,8 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { knobsAppliedIn, runTask, SESSION_MODEL } from "../../../evals/lib/run-task.ts";
+import { knobsAppliedIn, runTask, SESSION_MODEL, type RunConfig, type RunRecord } from "../../../evals/lib/run-task.ts";
+import { summarizeRuns } from "../../../evals/lib/summary.ts";
 import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessChmodChangesFileMode, skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
@@ -669,4 +670,110 @@ test("a failing oso-state report leaves the state fields null and the outcome as
   assert.equal(record["rounds"], null);
   assert.equal(record["applier_launches"], null);
   assert.match(run.stderr, /oso-state report failed/);
+});
+
+const CHECK_REPORT = { outcome: "pass", process: "absent", defects: { id_collision: "fixed", stale_count: "present" } };
+
+function reportingTaskDir(report: Record<string, unknown>, exitCode: number): string {
+  const taskDir = soloTaskDir();
+  writeFileSync(
+    path.join(taskDir, "checks", "check.ts"),
+    `process.stdout.write("noise\\n" + ${JSON.stringify(JSON.stringify(report))} + "\\n");\nprocess.exit(${exitCode});\n`,
+  );
+  return taskDir;
+}
+
+function runTaskWith(taskDir: string, config: RunConfig, body: string): Promise<RunRecord> {
+  return runTask(
+    { task: "smoke", run: 1, taskDir, outDir: path.join(scratchDir("eval-report-out-"), "smoke-1") },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config,
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+    },
+  );
+}
+
+test("a solo run is graded by the check's outcome part, whatever its exit code", SCRIPT_FIXTURES, async () => {
+  const passing = await runTaskWith(reportingTaskDir(CHECK_REPORT, 1), { kind: "solo" }, happyBody());
+  assert.equal(passing.outcome, "pass", passing.reason);
+  assert.deepEqual(passing.check_parts, { outcome: "pass", process: "absent" });
+  assert.deepEqual(passing.defects, CHECK_REPORT.defects);
+  assert.equal(passing.caught_in_flight, null);
+  const failing = await runTaskWith(reportingTaskDir({ outcome: "fail", process: "absent" }, 0), { kind: "solo" }, happyBody());
+  assert.equal(failing.outcome, "fail");
+});
+
+test("a solo run whose check reports no outcome part is graded by the exit code", SCRIPT_FIXTURES, async () => {
+  const record = await runTaskWith(reportingTaskDir({ defects: { id_collision: "present" } }, 1), { kind: "solo" }, happyBody());
+  assert.equal(record.outcome, "fail");
+  assert.equal(record.check_parts, null);
+  assert.deepEqual(record.defects, { id_collision: "present" });
+});
+
+test("an oso run is graded by the exit code and keeps the process part", SCRIPT_FIXTURES, async () => {
+  const record = await runTaskWith(reportingTaskDir({ outcome: "pass", process: "fail" }, 1), { kind: "current" }, happyBody());
+  assert.equal(record.outcome, "fail");
+  assert.deepEqual(record.check_parts, { outcome: "pass", process: "fail" });
+  assert.equal(record.defects, null);
+});
+
+test("a check that prints no JSON leaves defects and check_parts null", SCRIPT_FIXTURES, async () => {
+  const record = await runTaskWith(soloTaskDir(), { kind: "solo" }, happyBody());
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.equal(record.defects, null);
+  assert.equal(record.check_parts, null);
+});
+
+const VERDICT_LINE = { time: "2026-12-14T00:00:00Z", host: "claude", session: "eval-session", change: null, slice: "S1", attempt: 1, model: null, verdict_shape: "valid", escalated: false };
+
+test("an oso run records the gates and verdicts that failed in flight, by role", SCRIPT_FIXTURES, async () => {
+  const verdicts = [
+    { ...VERDICT_LINE, role: "verifier", verdict: "fail" },
+    { ...VERDICT_LINE, role: "verifier", verdict: "fail", attempt: 2 },
+    { ...VERDICT_LINE, role: "verifier", verdict: "pass", attempt: 3 },
+    { ...VERDICT_LINE, role: "design-judge", verdict: "fail" },
+  ];
+  const body = [
+    'import { spawnSync } from "node:child_process";',
+    'import { appendFileSync, readdirSync } from "node:fs";',
+    `const cli = ${JSON.stringify(path.join(repositoryRoot, "plugin", "bin", "oso-state"))};`,
+    'const oso = (...args) => spawnSync(process.execPath, [cli, "--session", "eval-session", ...args], { encoding: "utf8" });',
+    'oso("wave", "start", "wave-1", "S1=low@main:greeting.txt");',
+    'oso("gate", "wave-1", "fail", "npm test");',
+    'oso("gate", "wave-1", "fail", "npm test");',
+    'oso("gate", "wave-1", "pass", "none");',
+    'const runs = process.env.OSO_STATE_DIR + "/runs";',
+    'const [digest] = readdirSync(runs);',
+    `for (const line of ${JSON.stringify(verdicts)}) appendFileSync(runs + "/" + digest + "/verdicts.jsonl", JSON.stringify(line) + "\\n");`,
+    happyBody(),
+  ].join("\n");
+  const record = await runTaskWith(soloTaskDir(), { kind: "current" }, body);
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.deepEqual(record.caught_in_flight, { integration_gate_reds: 2, verifier_fails_by_role: { verifier: 2, "design-judge": 1 } });
+});
+
+test("an oso run that recorded nothing in flight counts zero", SCRIPT_FIXTURES, async () => {
+  const record = await runTaskWith(soloTaskDir(), { kind: "current" }, happyBody());
+  assert.deepEqual(record.caught_in_flight, { integration_gate_reds: 0, verifier_fails_by_role: {} });
+});
+
+test("the summary counts runs that fixed each defect and leaves defects_fixed null where none reported", () => {
+  const run = (task: string, defects: Record<string, string> | null) => ({ task, outcome: "pass" as const, tokens: null, cost_usd: null, defects });
+  const summary = summarizeRuns(
+    [
+      run("h", { id_collision: "fixed", stale_count: "present" }),
+      run("h", { id_collision: "fixed", stale_count: "fixed" }),
+      run("h", { id_collision: "present", stale_count: "present" }),
+      run("d", null),
+    ],
+    0,
+  );
+  assert.deepEqual(summary.tasks["h"]!.defects_fixed, { id_collision: 2, stale_count: 1 });
+  assert.equal(summary.tasks["d"]!.defects_fixed, null);
 });
