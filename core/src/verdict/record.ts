@@ -37,11 +37,11 @@ export type VerdictRecord = Readonly<{
 
 export const SLICE_MARKS = ["diagnosed", "escalated", "empty-result"] as const;
 
-export const RISK_HIGH_DISCARDED = "risk-high";
+export const RISK_HIGH = "risk-high";
 
 export const BATCH_BLOCKED = "batch-blocked";
 
-const MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS] as const;
+const MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS] as const;
 
 export type Marker = Readonly<{
   kind: (typeof MARKER_KINDS)[number];

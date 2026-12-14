@@ -106,6 +106,15 @@ describe("a piece launch coordinates work inside a slice without being a fix", (
     });
   });
 
+  test("a piece naming a file an inline launch registered warns and exits 0", () => {
+    inWave([], (_sandbox, _repository, oso) => {
+      assert.equal(oso("applier-launch", "s1", "opus", "high", "low", "inline", "--files", "a.ts").exit, 0);
+      const piece = oso("applier-launch", "s2", "opus", "high", "low", "piece", "p2", "--files", "a.ts");
+      assert.equal(piece.exit, 0);
+      assert.match(piece.stderr, /a\.ts is also named by the open inline launch of s1/);
+    });
+  });
+
   test("blocked reports of piece children do not escalate the slice, and the same reports of other children do", () => {
     inWave([], (sandbox, repository, oso) => {
       for (const child of ["p1", "p2"]) {

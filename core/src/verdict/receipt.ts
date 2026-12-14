@@ -5,7 +5,7 @@ import {
   isVerifyRecheckPass,
   newestArmingOf,
   readVerdicts,
-  RISK_HIGH_DISCARDED,
+  RISK_HIGH,
   type VerdictLogEntry,
   type VerdictRecord,
 } from "./record.ts";
@@ -71,8 +71,8 @@ export function memberGreenReceipt(files: ReceiptFiles, wave: string, slice: str
   if (!greensTheSlice(arming, newest)) {
     return { kind: "refused", reason: refusalReason(slice, newest) };
   }
-  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
-    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
+  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH, entry))) {
+    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
 }

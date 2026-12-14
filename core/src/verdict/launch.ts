@@ -201,6 +201,11 @@ export function openLaunches(log: LaunchLog, sinceTime: number): LaunchRecord[] 
   return open;
 }
 
+export function overlapCandidates(log: LaunchLog, sinceTime: number): LaunchRecord[] {
+  const inline = log.filter((entry): entry is LaunchRecord => entry.kind === "launch" && entry.route === "inline" && Date.parse(entry.time) >= sinceTime);
+  return [...openLaunches(log, sinceTime), ...inline];
+}
+
 function launchClosedBy(open: readonly LaunchRecord[], read: ApplierDoneRecord): LaunchRecord | undefined {
   const readable = open.filter(
     (launch) =>

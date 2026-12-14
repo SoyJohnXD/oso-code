@@ -21,7 +21,7 @@ import {
   appendMarker,
   appendVerdict,
   BATCH_BLOCKED,
-  RISK_HIGH_DISCARDED,
+  RISK_HIGH,
   TELEMETRY_WRITE_FAILED,
   type VerdictCapture,
   VERIFIER_ROLE,
@@ -102,7 +102,7 @@ function appendTokenBlocks(context: CaptureContext, report: string, tokenName: s
     }
     const block = blocks.find((candidate) => candidate.slice === slice);
     if (discardsHighRisk(block, token)) {
-      appendMarker(verdictsFile, { kind: RISK_HIGH_DISCARDED, slice, session, change });
+      appendMarker(verdictsFile, { kind: RISK_HIGH, slice, session, change });
       continue;
     }
     appendVerdict(verdictsFile, tokenRecordOf({ ...base, slice }, token, block));

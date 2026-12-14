@@ -33,6 +33,11 @@ export type UsageSource = Readonly<{
   transcript: string;
 }>;
 
+export type UsageTotals = Readonly<{
+  by_model: readonly ModelTokens[];
+  by_role: readonly (Readonly<{ role: UsageRole }> & TokenCounts)[];
+}>;
+
 const NO_TOKENS: TokenCounts = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
 const TOKEN_FIELDS = Object.keys(NO_TOKENS) as readonly (keyof TokenCounts)[];
@@ -91,14 +96,16 @@ function isUsageRecord(entry: Record<string, unknown>): entry is UsageRecord {
     typeof entry["session"] === "string" &&
     (entry["scope"] === "subagent" || entry["scope"] === "session") &&
     USAGE_ROLES.includes(entry["role"] as UsageRole) &&
-    Array.isArray(entry["models"])
+    Array.isArray(entry["models"]) &&
+    entry["models"].every(isModelTokens)
   );
 }
 
-export type UsageTotals = Readonly<{
-  by_model: readonly (Readonly<{ model: string }> & TokenCounts)[];
-  by_role: readonly (Readonly<{ role: UsageRole }> & TokenCounts)[];
-}>;
+function isModelTokens(value: unknown): value is ModelTokens {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate["model"] === "string" && TOKEN_FIELDS.every((field) => typeof candidate[field] === "number" && Number.isFinite(candidate[field]));
+}
 
 export function usageTotalsOf(records: readonly UsageRecord[]): UsageTotals {
   const newestOfSession = new Map<string, UsageRecord>();

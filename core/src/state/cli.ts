@@ -23,7 +23,7 @@ import {
   launchKnobRefusal,
   launchPathOf,
   newestArmTimeOf,
-  openLaunches,
+  overlapCandidates,
   pieceLaunchRefusal,
   readLaunchLog,
 } from "../verdict/launch.ts";
@@ -35,7 +35,7 @@ import {
   appendMarker,
   newlyArmedSliceOf,
   readVerdicts,
-  RISK_HIGH_DISCARDED,
+  RISK_HIGH,
   SLICE_MARKS,
   verdictsFileFor,
   VERIFY_GREEN_UNRECEIPTED,
@@ -439,7 +439,7 @@ function runPromote(sessionId: string, remaining: readonly string[]): number {
   const stateFile = store.stateFileFor(process.cwd());
   memberOfArmedWave(stateFile, "promote", slice);
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH_DISCARDED, slice, session: sessionId, change, reason })) {
+  if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH, slice, session: sessionId, change, reason })) {
     throw new RefusedError("promote", "the promotion could not be written");
   }
   return 0;
@@ -762,7 +762,7 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
   const launch = { slice, model, effort: knownEffort, risk: knownRisk, files, change, session, ...launchPath };
   if (wave !== undefined) {
-    const warnings = fileOverlapWarnings(openLaunches(log, sinceWave), wave, files);
+    const warnings = fileOverlapWarnings(overlapCandidates(log, sinceWave), wave, files);
     process.stderr.write(warnings.map((warning) => `oso-state: applier-launch ${slice}: ${warning}\n`).join(""));
   }
   if (!appendLaunch(launchesFileFor(stateFile), launch)) {
