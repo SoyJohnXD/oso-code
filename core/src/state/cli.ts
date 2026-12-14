@@ -66,6 +66,7 @@ import {
   waveWidthRefusal,
   workspacesDeclaredIn,
 } from "../verdict/wave.ts";
+import { readUsage, usageFileFor } from "../verdict/usage.ts";
 import { type GreensRead, INTEGRATION_RED, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
 import { checkoutRootOf, checkoutStateOf } from "../verdict/worktrees.ts";
 import * as knownKeys from "./known-keys.ts";
@@ -765,6 +766,7 @@ function runReport(remaining: readonly string[]): number {
     readGreens(),
     activeSliceIn(stateFile),
     launchesRead,
+    readUsage(usageFileFor(stateFile)),
   );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}\n` : renderReportTable(metrics));
   return 0;

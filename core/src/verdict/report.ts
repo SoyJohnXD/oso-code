@@ -13,6 +13,7 @@ import {
   type VerdictRecord,
   VERIFY_GREEN_UNRECEIPTED,
 } from "./record.ts";
+import { type TokenCounts, type UsageRecord, type UsageTotals, usageTotalsOf } from "./usage.ts";
 import { isBatchSize, type WaveRecord } from "./wave.ts";
 
 export type UnreceiptedGreen = Readonly<{ session: string }>;
@@ -75,6 +76,14 @@ export type ArmingClassMetrics = Readonly<{
 
 export type Escapes = Readonly<{ waves: number; batched_slices: number }> | Readonly<{ omitted: string }>;
 
+export type InlineShare = Readonly<{
+  inline_launches: number;
+  delegated_launches: number;
+  inline_percent: number | null;
+}>;
+
+export type UsageMetrics = UsageTotals & Readonly<{ inline_share: InlineShare }>;
+
 export type VerdictMetrics = Readonly<{
   active_slice: ActiveSlice | null;
   wave_slices: readonly ActiveSlice[];
@@ -92,6 +101,7 @@ export type VerdictMetrics = Readonly<{
   verdicts_by_model: readonly ModelVerdicts[];
   applier_models: readonly ApplierRow[];
   launches_by_route: readonly RouteRow[];
+  usage: UsageMetrics;
   pending_launches: readonly PendingLaunch[];
   integration_verifier_tier: IntegrationVerifierTier | null;
   malformed: number;
@@ -104,6 +114,7 @@ export function verdictMetrics(
   greensRead: GreensRead,
   armedSlice: string | null,
   launchesRead: LaunchesRead,
+  usageRecords: readonly UsageRecord[] = [],
 ): VerdictMetrics {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming
@@ -136,6 +147,7 @@ export function verdictMetrics(
     verdicts_by_model: verdictsByModel(verifierRecords),
     applier_models: applierRowsOf(applierOutcomes),
     launches_by_route: routeRowsOf(launches, applierOutcomes),
+    usage: { ...usageTotalsOf(usageRecords), inline_share: inlineShareOf(launches) },
     pending_launches: pendingLaunchesOf(launchesRead),
     integration_verifier_tier: launchesRead.integrationVerifierTier,
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
@@ -174,6 +186,9 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
     ["launches by route", metrics.launches_by_route.map(routeRowText)],
+    ["tokens by model", usageRowsText(metrics.usage.by_model.map((row) => [row.model, row]))],
+    ["tokens by role", usageRowsText(metrics.usage.by_role.map((row) => [row.role, row]))],
+    ["inline-written share", [inlineShareText(metrics.usage.inline_share)]],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
     ["integration verifier tier", [metrics.integration_verifier_tier ?? "no wave started"]],
     ["malformed reports", [String(metrics.malformed)]],
@@ -455,6 +470,29 @@ function routeRowsOf(launches: readonly LaunchRecord[], outcomes: readonly Appli
       first_fail_rate_percent: verdicts.length === 0 ? null : oneDecimal((firstFails * 100) / verdicts.length),
     };
   });
+}
+
+function inlineShareOf(launches: readonly LaunchRecord[]): InlineShare {
+  const inline = launches.filter((launch) => launch.route === "inline").length;
+  const delegated = launches.length - inline;
+  return {
+    inline_launches: inline,
+    delegated_launches: delegated,
+    inline_percent: launches.length === 0 ? null : oneDecimal((inline * 100) / launches.length),
+  };
+}
+
+function usageRowsText(rows: readonly (readonly [string, TokenCounts])[]): string[] {
+  if (rows.length === 0) return ["none — no usage recorded"];
+  return rows.map(
+    ([label, tokens]) =>
+      `${label}: input ${tokens.input_tokens}, output ${tokens.output_tokens}, cache read ${tokens.cache_read_input_tokens}, cache write ${tokens.cache_creation_input_tokens}`,
+  );
+}
+
+function inlineShareText({ inline_launches: inline, delegated_launches: delegated, inline_percent: percent }: InlineShare): string {
+  if (percent === null) return "none — no launches recorded";
+  return `${percent.toFixed(1)} % (${inline} inline, ${delegated} delegated launches)`;
 }
 
 function pendingLaunchesOf({ log, wave }: LaunchesRead): PendingLaunch[] {
