@@ -44,6 +44,7 @@ const NORMAL_PROFILE_ROLES = {
   applier: { tier: "default", model: undefined, effort: undefined },
   verifier: { tier: "default", model: undefined, effort: undefined },
   judges: { tier: "strong", model: undefined, effort: undefined },
+  explorer: { tier: "default", model: undefined, effort: undefined },
 } as const;
 
 provedSomething(
@@ -59,6 +60,7 @@ describe("the OpenCode spelling of a tier: it resolves through the operator's ow
       "oso-applier": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-applier-strong": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-verifier": OPERATOR_CONFIG_PROBE.sessionSmallModel,
+      "oso-explorer": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-debt-sweep": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-doubt-pass": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-security-reviewer": OPERATOR_CONFIG_PROBE.sessionModel,
@@ -74,6 +76,12 @@ describe("the OpenCode spelling of a tier: it resolves through the operator's ow
     assert.equal(models["oso-applier-strong"], CUSTOM_APPLIER_MODEL);
     assert.equal(models["oso-applier"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
     assert.equal(models["oso-verifier"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
+  });
+
+  test("the explorer agent follows the explorer role's tier", () => {
+    const strongExplorer = openCodeAgentModels(operatorConfigSeed(), { ...NORMAL_PROFILE_ROLES, explorer: { tier: "strong", model: undefined, effort: undefined } });
+    assert.equal(strongExplorer["oso-explorer"], OPERATOR_CONFIG_PROBE.sessionModel);
+    assert.equal(openCodeAgentModels(operatorConfigSeed(), NORMAL_PROFILE_ROLES)["oso-explorer"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
   });
 
   test("a config naming neither session model degrades to no key at all rather than to an empty one", () => {

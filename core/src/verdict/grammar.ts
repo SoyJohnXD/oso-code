@@ -103,10 +103,12 @@ export function isSliceId(value: string): boolean {
 }
 
 const TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
+const NO_TOKEN_LINE = /^\s*token\s*:\s*(?:none|n\/a|-)\s*$/i;
 
 export function readLaunchToken(text: string): string | undefined {
   return text
     .split(/\r?\n/)
+    .filter((line) => !NO_TOKEN_LINE.test(line))
     .map((line) => line.match(TOKEN_LINE)?.[1])
     .find((token) => token !== undefined);
 }

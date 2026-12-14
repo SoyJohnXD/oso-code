@@ -1905,6 +1905,7 @@ import path7 from "node:path";
 
 // core/src/prose/routes.ts
 var VERIFIER_AGENT = "oso-verifier";
+var EXPLORER_AGENT = "oso-explorer";
 var APPLIER_AGENT_BY_TIER = {
   light: "oso-applier-light",
   default: "oso-applier",
@@ -1928,6 +1929,11 @@ var AGENT_ROLES = [
     id: VERIFIER_AGENT,
     claude: { description: "Independently verifies one implemented slice \u2014 or one merged wave at its integration gate \u2014 against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /plan and /debug orchestrators after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
     opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: EXPLORER_AGENT,
+    claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
     id: "oso-debt-sweep",
@@ -2028,7 +2034,8 @@ var MODEL_VARIANT_SEPARATOR = "#";
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
   verifier: [VERIFIER_AGENT],
-  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"]
+  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"],
+  explorer: [EXPLORER_AGENT]
 };
 var OPENCODE_AGENTS_THE_PROFILE_DRIVES = Object.values(OPENCODE_AGENTS_PER_PROFILE_ROLE).flat();
 var EVERY_AGENT_ON_THE_HOST_SESSION_MODEL = "every agent runs on the host session model";
@@ -2712,9 +2719,9 @@ var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
 
 // core/src/verdict/record.ts
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
+var RISK_HIGH = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS];
 
 // core/src/verdict/wave.ts
 var CONCURRENCY_CAPS = [1, 2, 3, 4];
@@ -2736,7 +2743,7 @@ function knobRecord(knob) {
 var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
 
 // core/src/install/profile.ts
-var ROLES = ["applier", "verifier", "judges"];
+var ROLES = ["applier", "verifier", "judges", "explorer"];
 var TIERS = ["light", "default", "strong"];
 var PROFILE_NAMES = ["normal", "strong", "custom"];
 var EFFORTS = LAUNCH_EFFORTS.filter((effort) => effort !== "default");
@@ -2745,12 +2752,12 @@ var PROFILE_NAME_RECORD = "model_profile";
 var ON_DEFAULT = { tier: "default", model: void 0, effort: void 0 };
 var ON_STRONG = { tier: "strong", model: void 0, effort: void 0 };
 var PRESETS = {
-  normal: { applier: ON_DEFAULT, verifier: ON_DEFAULT, judges: ON_STRONG },
-  strong: { applier: ON_STRONG, verifier: ON_STRONG, judges: ON_STRONG }
+  normal: { applier: ON_DEFAULT, verifier: ON_DEFAULT, judges: ON_STRONG, explorer: ON_DEFAULT },
+  strong: { applier: ON_STRONG, verifier: ON_STRONG, judges: ON_STRONG, explorer: ON_DEFAULT }
 };
 var TIER_RANK = { light: 0, default: 1, strong: 2 };
 var FORKED_JUDGES_FLOOR = "strong";
-var NORMAL_APPLIER_TIER_BY_RISK = { low: "light", high: "strong" };
+var NORMAL_APPLIER_TIER_BY_RISK = { low: "default", high: "strong" };
 var RISKS_A_LAUNCH_READS = ["low", "high", void 0];
 var ProfileRefusedError = class extends Error {
   constructor(reason) {
@@ -2802,7 +2809,7 @@ function mirrorContentAt(file) {
   return read.kind === "absent" ? void 0 : read.content;
 }
 function launchTiersFor(profile, risk) {
-  return { applier: applierTierFor(profile, risk), verifier: risk === "high" ? "strong" : profile.roles.verifier.tier };
+  return { applier: applierTierFor(profile, risk), verifier: profile.roles.verifier.tier };
 }
 function applierTierFor(profile, risk) {
   if (profile.name !== "normal" || risk === void 0) return profile.roles.applier.tier;
@@ -2907,7 +2914,12 @@ function roleChoicesOfMirror(mirror, content) {
     model: modelOfMirror(mirror, content, role),
     effort: effortOfMirror(mirror, content, role)
   });
-  const chosen = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
+  const chosen = {
+    applier: choiceOf("applier"),
+    verifier: choiceOf("verifier"),
+    judges: choiceOf("judges"),
+    explorer: choiceOf("explorer")
+  };
   const breach = tierFloorBreachOf(chosen);
   if (breach !== void 0) {
     throw new ProfileMirrorRefusedError(mirror, `${breach.reason} \u2014 ${tierRecord(breach.role)}=${breach.floor} would have passed`);
@@ -2916,7 +2928,7 @@ function roleChoicesOfMirror(mirror, content) {
 }
 function tierOfMirror(mirror, content, role) {
   const key = tierRecord(role);
-  const declared = requiredRecordOf(mirror, content, key);
+  const declared = role === "explorer" ? soleRecordOf(mirror, content, key) ?? ON_DEFAULT.tier : requiredRecordOf(mirror, content, key);
   if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier \u2014 the tiers are ${TIERS.join(", ")}`);
   return declared;
 }
@@ -2990,7 +3002,7 @@ function presetRoles(name, chosen) {
   return PRESETS[name];
 }
 function customRoles(chosen) {
-  const { applier, verifier, judges } = chosen;
+  const { applier, verifier, judges, explorer = ON_DEFAULT } = chosen;
   if (applier === void 0) throw missingRole("applier");
   if (verifier === void 0) throw missingRole("verifier");
   if (judges === void 0) throw missingRole("judges");
@@ -2998,7 +3010,7 @@ function customRoles(chosen) {
   if (breach !== void 0) {
     throw new ProfileRefusedError(`${breach.reason} \u2014 ${roleFlag(breach.role)} ${breach.floor} would have passed`);
   }
-  return { applier, verifier, judges };
+  return { applier, verifier, judges, explorer };
 }
 function tierFloorBreachOf(chosen) {
   const { judges } = chosen;

@@ -37,11 +37,11 @@ export type VerdictRecord = Readonly<{
 
 export const SLICE_MARKS = ["diagnosed", "escalated", "empty-result"] as const;
 
-export const RISK_HIGH_DISCARDED = "risk-high";
+export const RISK_HIGH = "risk-high";
 
 export const BATCH_BLOCKED = "batch-blocked";
 
-const MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS] as const;
+const MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS] as const;
 
 export type Marker = Readonly<{
   kind: (typeof MARKER_KINDS)[number];
@@ -50,6 +50,7 @@ export type Marker = Readonly<{
   change: string | null;
   time: string;
   wave?: string;
+  reason?: string;
 }>;
 
 export const RECHECK_PASS = "recheck-pass";
@@ -118,6 +119,7 @@ export function appendMarker(verdictsFile: string, marker: MarkerCapture): boole
     change: marker.change,
     time: isoTimestamp(),
     ...(marker.wave === undefined ? {} : { wave: marker.wave }),
+    ...(marker.reason === undefined ? {} : { reason: marker.reason }),
   }));
 }
 
@@ -208,11 +210,12 @@ function logEntryOf(line: string): VerdictLogEntry | undefined {
 }
 
 function markerOf(fields: Record<string, unknown>): Marker | undefined {
-  const { slice, session, change, time, wave } = fields;
+  const { slice, session, change, time, wave, reason } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === undefined || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return undefined;
   if (wave !== undefined && !isText(wave)) return undefined;
-  return { kind, slice, session, change, time, ...(wave === undefined ? {} : { wave }) };
+  if (reason !== undefined && !isText(reason)) return undefined;
+  return { kind, slice, session, change, time, ...(wave === undefined ? {} : { wave }), ...(reason === undefined ? {} : { reason }) };
 }
 
 function recheckPassOf(fields: Record<string, unknown>): RecheckPass | undefined {

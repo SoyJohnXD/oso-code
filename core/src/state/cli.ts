@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { integrationVerifierTierFor, readProfile, readProfileKnobs } from "../install/profile.ts";
+import { integrationVerifierTierOfWave, readProfileKnobs } from "../install/profile.ts";
 import { abstractionScanReport } from "../scan/abstraction-scan.ts";
 import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
@@ -11,6 +11,7 @@ import {
   appendApplierDone,
   appendLaunch,
   BLOCKED_STREAK_TO_ESCALATE,
+  fileOverlapWarnings,
   fixLaunchRefusal,
   hasBlockedStreak,
   isChildId,
@@ -19,10 +20,11 @@ import {
   LAUNCH_EFFORTS,
   LAUNCH_RISKS,
   launchesFileFor,
-  launchesOfWave,
   launchKnobRefusal,
   launchPathOf,
   newestArmTimeOf,
+  overlapCandidates,
+  pieceLaunchRefusal,
   readLaunchLog,
 } from "../verdict/launch.ts";
 import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
@@ -33,6 +35,7 @@ import {
   appendMarker,
   newlyArmedSliceOf,
   readVerdicts,
+  RISK_HIGH,
   SLICE_MARKS,
   verdictsFileFor,
   VERIFY_GREEN_UNRECEIPTED,
@@ -42,6 +45,7 @@ import {
   appendMemberPlacement,
   appendPlannedFilesWidening,
   appendWave,
+  effectiveRiskOf,
   GATE_VERDICTS,
   launchTokenRefusal,
   mainMemberFilesRefusal,
@@ -66,6 +70,8 @@ import {
   waveWidthRefusal,
   workspacesDeclaredIn,
 } from "../verdict/wave.ts";
+import { readUsage, usageFileFor } from "../verdict/usage.ts";
+import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } from "../verdict/strong-launch.ts";
 import { type GreensRead, INTEGRATION_RED, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
 import { checkoutRootOf, checkoutStateOf } from "../verdict/worktrees.ts";
 import * as knownKeys from "./known-keys.ts";
@@ -93,14 +99,16 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
+       oso-state --session <id> promote <slice> <reason>
        oso-state --session <id> recheck [slice] [--verify <command> ...]
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state --session <id> env-report [--park] <text>
+       oso-state --session <id> strong-launch <model> <reason>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
-       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]
+       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued|piece] [child] [--files <file> ...]
        oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
 
@@ -119,11 +127,20 @@ applier-launch records one applier launch of a slice with its model, its effort
 (low, medium, high, xhigh, max or default) and its risk (low, high or none), so
 report can cross each slice's first verdict with the model that built it. Its
 route is inline when the orchestrator writes the slice itself, fresh (the
-default) for a new child and continued for a child resumed by its id, which a
-continued launch must name. applier-done records the outcome of a child's
-report once it was read. Both record the session --session names, or none
-without it. Any other argument list is refused with this usage. wave start and
-applier-launch are also refused when they break the model profile's knobs.
+default) for a new child, continued for a child resumed by its id, which a
+continued launch must name, and piece for any separable assignment inside a
+slice, allowed only before the slice's first verdict since its wave start and
+counted neither as a fix launch nor in the blocked streak. --files names the
+files the launch writes; a file another open launch of the armed wave also
+names is warned on stderr, never refused. applier-done records the outcome of a
+child's report once it was read. Both record the session --session names, or
+none without it. Any other argument list is refused with this usage. wave start
+and applier-launch are also refused when they break the model profile's knobs.
+
+strong-launch records the reason one main-thread launch under an armed flow
+runs on an opus- or fable-class model, or as a fork when <model> is fork; the
+next such launch of the session nothing else justifies uses it up. It is
+refused for any other model.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
@@ -158,6 +175,10 @@ holding a high-risk slice.
 gate records the verdict of a started wave's scripted integration gate with the
 check that failed, or none when it passed, and logs a failing one as an
 integration red.
+
+promote records that a slice of the armed wave became high risk, with its
+reason; the slice is then refused a verify recheck and needs its own verifier
+pass.
 
 recheck runs the recheck commands of the armed slice's newest fail verdict in
 the main checkout, or in its worktree for a worktree member of a started wave,
@@ -305,6 +326,8 @@ function dispatch(argv: readonly string[]): number {
       return runLaunchToken(sessionId, remaining);
     case "gate":
       return runGate(sessionId, remaining);
+    case "promote":
+      return runPromote(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
     case "integrate":
@@ -313,6 +336,8 @@ function dispatch(argv: readonly string[]): number {
       return runApplierLaunch(sessionId, remaining);
     case "applier-done":
       return runApplierDone(sessionId, remaining);
+    case "strong-launch":
+      return runStrongLaunch(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -408,6 +433,18 @@ function memberOfArmedWave(stateFile: string, verb: string, slice: string): Wave
   return member;
 }
 
+function runPromote(sessionId: string, remaining: readonly string[]): number {
+  const [slice, reason, ...rest] = remaining;
+  if (rest.length > 0 || slice === undefined || reason === undefined || reason.trim() === "") throw new UsageError();
+  const stateFile = store.stateFileFor(process.cwd());
+  memberOfArmedWave(stateFile, "promote", slice);
+  const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH, slice, session: sessionId, change, reason })) {
+    throw new RefusedError("promote", "the promotion could not be written");
+  }
+  return 0;
+}
+
 function runRecheck(sessionId: string, remaining: readonly string[]): number {
   const { waveSlice, verify } = recheckArgumentsOf(remaining);
   const stateFile = store.stateFileFor(process.cwd());
@@ -427,7 +464,9 @@ function runRecheck(sessionId: string, remaining: readonly string[]): number {
   if (verify.length > 0 && member === undefined) {
     throw new RefusedError("recheck", `--verify rechecks a member of the started wave, and ${slice} is none: name the member as recheck <slice> --verify <command>`);
   }
-  const outcome = member !== undefined && verify.length > 0 ? verifyRecheckSlice({ ...request, risk: member.risk, commands: verify }) : recheckSlice(request);
+  const wave = request.run;
+  const risk = wave === undefined || member === undefined ? undefined : effectiveRiskOf(wave, slice, readVerdicts(request.verdictsFile).entries);
+  const outcome = member !== undefined && risk !== undefined && verify.length > 0 ? verifyRecheckSlice({ ...request, risk, commands: verify }) : recheckSlice(request);
   if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
   if (outcome.kind === "failed") {
     process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}\n`).join(""));
@@ -699,7 +738,8 @@ function runGate(sessionId: string, remaining: readonly string[]): number {
 const NO_FAILING_CHECK = "none";
 
 function runApplierLaunch(session: string | null, remaining: readonly string[]): number {
-  const [slice, model, effort, risk, route = DEFAULT_LAUNCH_ROUTE, child, ...rest] = remaining;
+  const { positional, files } = launchArgumentsOf(remaining);
+  const [slice, model, effort, risk, route = DEFAULT_LAUNCH_ROUTE, child, ...rest] = positional;
   if (rest.length > 0 || slice === undefined || model === undefined || effort === undefined || risk === undefined) {
     throw new UsageError();
   }
@@ -712,14 +752,31 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
   const stateFile = store.stateFileFor(process.cwd());
   const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
   if (refusal !== undefined) throw new RefusedError("applier-launch", refusal);
-  const capRefusal = fixLaunchRefusal(readLaunchLog(launchesFileFor(stateFile)), readVerdicts(verdictsFileFor(stateFile)).entries, slice);
-  if (capRefusal !== undefined) throw new RefusedError("applier-launch", capRefusal);
+  const log = readLaunchLog(launchesFileFor(stateFile));
+  const entries = readVerdicts(verdictsFileFor(stateFile)).entries;
+  const wave = newestWave(readWaveLog(store.wavesFileFor(stateFile)));
+  const sinceWave = wave === undefined ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
+  const routeRefusal =
+    launchPath.route === "piece" ? pieceLaunchRefusal(entries, slice, sinceWave) : fixLaunchRefusal(log, entries, slice);
+  if (routeRefusal !== undefined) throw new RefusedError("applier-launch", routeRefusal);
   const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
+  const launch = { slice, model, effort: knownEffort, risk: knownRisk, files, change, session, ...launchPath };
+  if (wave !== undefined) {
+    const warnings = fileOverlapWarnings(overlapCandidates(log, sinceWave), wave, files);
+    process.stderr.write(warnings.map((warning) => `oso-state: applier-launch ${slice}: ${warning}\n`).join(""));
+  }
   if (!appendLaunch(launchesFileFor(stateFile), launch)) {
     throw new RefusedError("applier-launch", "the launch could not be written");
   }
   return 0;
+}
+
+function launchArgumentsOf(remaining: readonly string[]): Readonly<{ positional: readonly string[]; files: readonly string[] }> {
+  const flagAt = remaining.indexOf("--files");
+  if (flagAt === -1) return { positional: remaining, files: [] };
+  const files = remaining.slice(flagAt + 1);
+  if (files.length === 0 || files.some((file) => file.startsWith("--") || file === "")) throw new UsageError();
+  return { positional: remaining.slice(0, flagAt), files };
 }
 
 function runApplierDone(session: string | null, remaining: readonly string[]): number {
@@ -736,6 +793,21 @@ function runApplierDone(session: string | null, remaining: readonly string[]): n
     throw new RefusedError("applier-done", "the report outcome could not be written");
   }
   escalateOnBlockedStreak(stateFile, slice, change, session);
+  return 0;
+}
+
+function runStrongLaunch(sessionId: string, remaining: readonly string[]): number {
+  const [model, reason, ...rest] = remaining;
+  if (rest.length > 0 || model === undefined || reason === undefined || reason.trim() === "" || !store.isModelToken(model)) {
+    throw new UsageError();
+  }
+  if (strongClassOfReason(model) === undefined) {
+    throw new RefusedError("strong-launch", `${model} is neither an opus- or fable-class model nor fork, so a launch on it needs no reason`);
+  }
+  const stateFile = store.stateFileFor(process.cwd());
+  if (!recordStrongLaunchReason(strongLaunchesFileFor(stateFile), { session: sessionId, model, reason })) {
+    throw new RefusedError("strong-launch", "the reason could not be written");
+  }
   return 0;
 }
 
@@ -758,13 +830,14 @@ function runReport(remaining: readonly string[]): number {
   const launchesRead = {
     log,
     wave,
-    integrationVerifierTier: wave === null ? null : integrationVerifierTierFor(readProfile(process.cwd()), launchesOfWave(log, wave)),
+    integrationVerifierTier: wave === null ? null : integrationVerifierTierOfWave(process.cwd(), wave, log),
   };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),
     readGreens(),
     activeSliceIn(stateFile),
     launchesRead,
+    readUsage(usageFileFor(stateFile)),
   );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}\n` : renderReportTable(metrics));
   return 0;

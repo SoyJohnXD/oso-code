@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -457,4 +457,55 @@ test("a task without an interrupt is run once and never resumed", SCRIPT_FIXTURE
   const body = `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(invocationLog)}, "run\\n");\n${happyBody()}`;
   passingRecord(runRunner(fakeClaude(body), tokenFile()));
   assert.equal(readFileSync(invocationLog, "utf8"), "run\n");
+});
+
+test("a run records tokens by model and the measurement summarises opus share and cost per pass", SCRIPT_FIXTURES, () => {
+  const sessionId = "eval-session";
+  const message = (id: string, model: string, outputTokens: number) =>
+    JSON.stringify({ type: "assistant", message: { id, model, usage: { input_tokens: 0, output_tokens: outputTokens } } });
+  const transcriptBody = [
+    'import { mkdirSync } from "node:fs";',
+    'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    `mkdirSync(\`\${project}/${sessionId}/subagents\`, { recursive: true });`,
+    `writeFileSync(\`\${project}/${sessionId}.jsonl\`, ${JSON.stringify(`${message("m1", "claude-opus-4-7", 30)}\n`)});`,
+    `writeFileSync(\`\${project}/${sessionId}/subagents/agent-1.jsonl\`, ${JSON.stringify(`${message("s1", "claude-sonnet-5-5", 90)}\n`)});`,
+    'writeFileSync("greeting.txt", "hello from a subagent\\n");',
+    `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, session_id: sessionId }))});`,
+  ].join("\n");
+  const run = runRunner(fakeClaude(transcriptBody), tokenFile());
+  const record = passingRecord(run);
+  assert.deepEqual(record["tokens_by_model"], { "claude-opus-4-7": 30, "claude-sonnet-5-5": 90 });
+  const results = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { summary: Record<string, unknown> };
+  assert.equal(results.summary["opus_share"], 0.25);
+  assert.equal(results.summary["cost_per_pass"], 0.25);
+});
+
+test("--plugin-dir takes both the claude plugin directory and the oso-state path from that tree", SCRIPT_FIXTURES, () => {
+  const pluginDir = scratchDir("eval-plugin-");
+  const stateCli = path.join(pluginDir, "bin", "oso-state");
+  mkdirSync(path.dirname(stateCli));
+  writeFileSync(stateCli, `console.log(JSON.stringify({ rounds_per_slice: { max: 7, median: 7 } }));\n`);
+  const argvBody = [
+    'const dir = process.argv[process.argv.indexOf("--plugin-dir") + 1];',
+    `if (dir !== ${JSON.stringify(pluginDir)}) process.exit(3);`,
+    happyBody(),
+  ].join("\n");
+  const record = passingRecord(runRunner(fakeClaude(argvBody), tokenFile(), ["--plugin-dir", pluginDir]));
+  assert.deepEqual(record["rounds"], { max: 7, median: 7 });
+});
+
+test("--plugin-dir naming a tree without oso-state stops the runner before any run", SCRIPT_FIXTURES, () => {
+  const run = runRunner(fakeClaude(happyBody()), tokenFile(), ["--plugin-dir", scratchDir("eval-empty-plugin-")]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /no bin\/oso-state/);
+});
+
+test("--compare prints tokens per run, opus share and cost per pass without changing the exit code", SCRIPT_FIXTURES, () => {
+  const compared = path.join(scratchDir("eval-compared-"), "baseline.json");
+  const earlier = { task: "smoke", run: 1, outcome: "pass", tokens: 400, tokens_by_model: { "claude-opus-4-7": 100, "claude-sonnet-5-5": 300 }, cost_usd: 1 };
+  writeFileSync(compared, JSON.stringify({ runs: [earlier] }));
+  const run = runRunner(fakeClaude(happyBody()), tokenFile(), ["--compare", compared]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /cost\/pass/);
+  assert.match(run.stdout, /smoke\s+400 vs 210\s+25% vs 0%\s+\$1\.00 vs \$0\.25/);
 });

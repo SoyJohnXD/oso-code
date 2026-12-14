@@ -274,6 +274,16 @@ describe("a report under a launch token records one verdict per slice block", ()
     );
   });
 
+  test("a report whose token line says none records its single verdict", () => {
+    for (const none of ["none", "None", "n/a", "-"]) {
+      const { records } = capturedAfter(seed, [subagentStop("oso-code:oso-verifier", `token: ${none}\nverdict: pass`)]);
+      assert.deepEqual(
+        summary(records).map(({ slice, verdict }) => [slice, verdict]),
+        [["2", "pass"]],
+      );
+    }
+  });
+
   test("an unregistered token records nothing", () => {
     const { records } = capturedAfter(seed, [subagentStop("oso-code:oso-verifier", "token: nope\nslice: a\nverdict: pass")]);
     assert.deepEqual(records, []);

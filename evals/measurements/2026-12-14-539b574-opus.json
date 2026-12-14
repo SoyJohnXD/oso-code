@@ -1,0 +1,213 @@
+{
+  "model": "claude-opus-5-5",
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "539b5740caba8e110f095beb3202128eecac3f4d",
+  "partial": false,
+  "spent_usd": 10.012164299999998,
+  "summary": {
+    "runs": 6,
+    "passed": 5,
+    "tokens_per_run": 2537650.1666666665,
+    "opus_share": 0.9699965103550331,
+    "cost_per_pass": 2.00243286,
+    "tasks": {
+      "d": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 1695142,
+        "opus_share": 0.9415488495949011,
+        "cost_per_pass": 1.1950639
+      },
+      "f": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 2880050,
+        "opus_share": 0.9705364490199823,
+        "cost_per_pass": 1.9149665999999996
+      },
+      "h": {
+        "runs": 2,
+        "passed": 1,
+        "tokens_per_run": 3037758.5,
+        "opus_share": 0.9855446092133626,
+        "cost_per_pass": 3.7921033
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "d",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 142928,
+      "turns": 23,
+      "timed_waits": 0,
+      "tokens": 1596421,
+      "agent_tokens": {
+        "main": 1392695,
+        "subagents": 203726
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 1488841,
+        "claude-sonnet-5-5": 107580
+      },
+      "cost_usd": 1.2196108000000003,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 4,
+        "mechanics": 0,
+        "midrun_words": 15,
+        "final_words": 270
+      }
+    },
+    {
+      "task": "d",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 136022,
+      "turns": 26,
+      "timed_waits": 0,
+      "tokens": 1793863,
+      "agent_tokens": {
+        "main": 1605904,
+        "subagents": 187959
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 1703277,
+        "claude-sonnet-5-5": 90586
+      },
+      "cost_usd": 1.1705169999999996,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 18,
+        "final_words": 355
+      }
+    },
+    {
+      "task": "f",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 277925,
+      "turns": 35,
+      "timed_waits": 0,
+      "tokens": 2749482,
+      "agent_tokens": {
+        "main": 2384852,
+        "subagents": 364630
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 2657470,
+        "claude-sonnet-5-5": 92012
+      },
+      "cost_usd": 1.8662219999999996,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 8,
+        "mechanics": 1,
+        "midrun_words": 10,
+        "final_words": 387
+      }
+    },
+    {
+      "task": "f",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 271068,
+      "turns": 36,
+      "timed_waits": 0,
+      "tokens": 3010618,
+      "agent_tokens": {
+        "main": 2638616,
+        "subagents": 372002
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 2932917,
+        "claude-sonnet-5-5": 77701
+      },
+      "cost_usd": 1.9637111999999999,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 4,
+        "mechanics": 0,
+        "midrun_words": 9,
+        "final_words": 366
+      }
+    },
+    {
+      "task": "h",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 253289,
+      "turns": 39,
+      "timed_waits": 0,
+      "tokens": 2987790,
+      "agent_tokens": {
+        "main": 2578020,
+        "subagents": 337273
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 2871621,
+        "claude-sonnet-5-5": 43672
+      },
+      "cost_usd": 1.9329641000000002,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 14,
+        "mechanics": 0,
+        "midrun_words": 406,
+        "final_words": 18
+      }
+    },
+    {
+      "task": "h",
+      "run": 2,
+      "outcome": "fail",
+      "reason": "checks/check.ts exited 1",
+      "wall_ms": 242889,
+      "turns": 41,
+      "timed_waits": 0,
+      "tokens": 3087727,
+      "agent_tokens": {
+        "main": 2777232,
+        "subagents": 310495
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 3044623,
+        "claude-sonnet-5-5": 43104
+      },
+      "cost_usd": 1.8591391999999998,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 14,
+        "mechanics": 0,
+        "midrun_words": 39,
+        "final_words": 416
+      }
+    }
+  ]
+}

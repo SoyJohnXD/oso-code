@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // core/src/state/cli.ts
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
-import path11 from "node:path";
+import path13 from "node:path";
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -532,9 +532,9 @@ var VERIFIER_ROLE = "verifier";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH_DISCARDED = "risk-high";
+var RISK_HIGH = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH_DISCARDED, BATCH_BLOCKED, ...SLICE_MARKS];
+var MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS];
 var RECHECK_PASS = "recheck-pass";
 var VERIFY_RECHECK_PASS = "verify-recheck-pass";
 function verdictsFileFor(stateFile) {
@@ -547,7 +547,8 @@ function appendMarker(verdictsFile, marker) {
     session: marker.session,
     change: marker.change,
     time: isoTimestamp(),
-    ...marker.wave === void 0 ? {} : { wave: marker.wave }
+    ...marker.wave === void 0 ? {} : { wave: marker.wave },
+    ...marker.reason === void 0 ? {} : { reason: marker.reason }
   }));
 }
 function newlyArmedSliceOf(preWriteSlice, written) {
@@ -621,11 +622,12 @@ function logEntryOf(line) {
   return verdictRecordOf(parsed);
 }
 function markerOf(fields) {
-  const { slice, session, change, time, wave } = fields;
+  const { slice, session, change, time, wave, reason } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
   if (wave !== void 0 && !isText(wave)) return void 0;
-  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave } };
+  if (reason !== void 0 && !isText(reason)) return void 0;
+  return { kind, slice, session, change, time, ...wave === void 0 ? {} : { wave }, ...reason === void 0 ? {} : { reason } };
 }
 function recheckPassOf(fields) {
   const { slice, session, change, verdict_attempt, time } = fields;
@@ -840,6 +842,13 @@ var SLICE_BRANCH_FAMILY = "oso";
 function memberBranchLabel(change, slice) {
   return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
 }
+function effectiveRiskOf(wave, slice, entries) {
+  if (wave.slices.find((member) => member.slice === slice)?.risk === "high") return "high";
+  const raised = entries.some(
+    (entry) => isMarkerOf(RISK_HIGH, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time)
+  );
+  return raised ? "high" : "low";
+}
 function newestWave(log) {
   return log.waves.at(-1);
 }
@@ -965,7 +974,7 @@ function tokenOf(fields) {
 // core/src/verdict/launch.ts
 var LAUNCH_RISKS = ["low", "high", "none"];
 var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
-var LAUNCH_ROUTES = ["inline", "fresh", "continued"];
+var LAUNCH_ROUTES = ["inline", "fresh", "continued", "piece"];
 var DEFAULT_LAUNCH_ROUTE = "fresh";
 var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
@@ -1004,7 +1013,7 @@ function readLaunchLog(launchesFile) {
   return readJsonLines(launchesFile).flatMap((fields) => launchOf(fields) ?? applierDoneOf(fields) ?? []);
 }
 function launchOf(fields) {
-  const { kind, slice, model, effort, risk, change, session, route, child, time } = fields;
+  const { kind, slice, model, effort, risk, change, session, route, child, time, files } = fields;
   if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return void 0;
   if (change !== null && typeof change !== "string") return void 0;
   const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
@@ -1015,7 +1024,8 @@ function launchOf(fields) {
   );
   if (knownEffort === void 0 || knownRisk === void 0 || launchPath === void 0) return void 0;
   const recordedSession = typeof session === "string" ? session : null;
-  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: recordedSession, ...launchPath, time };
+  const recordedFiles = Array.isArray(files) && files.every((file) => typeof file === "string") ? files : [];
+  return { kind, slice, model, effort: knownEffort, risk: knownRisk, files: recordedFiles, change, session: recordedSession, ...launchPath, time };
 }
 function applierDoneOf(fields) {
   const { kind, slice, child, outcome, change, session, time } = fields;
@@ -1042,13 +1052,17 @@ function isEscalatedSinceArming(entries, slice) {
 }
 function fixLaunchRefusal(log, entries, slice) {
   if (isEscalatedSinceArming(entries, slice)) return void 0;
-  const fixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).length - BUILD_LAUNCHES;
+  const buildAndFixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).filter(({ route }) => route !== "piece");
+  const fixLaunches = buildAndFixLaunches.length - BUILD_LAUNCHES;
   if (fixLaunches < FIX_LAUNCH_CAP) return void 0;
   return `slice ${slice} already has ${FIX_LAUNCH_CAP} fix launches \u2014 a further fix launch needs the slice escalated: record oso-state mark escalated ${slice} only when the operator grants more rounds, and under AUTO park the run`;
 }
 function hasBlockedStreak(log, armedAt, slice) {
+  const pieceChildren = new Set(
+    log.flatMap((entry) => entry.kind === "launch" && entry.slice === slice && entry.route === "piece" && entry.child !== null ? [entry.child] : [])
+  );
   const reports = log.filter(
-    (entry) => entry.kind === "applier-done" && entry.slice === slice && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt))
+    (entry) => entry.kind === "applier-done" && entry.slice === slice && !pieceChildren.has(entry.child) && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt))
   );
   const newest = reports.slice(-BLOCKED_STREAK_TO_ESCALATE);
   return newest.length === BLOCKED_STREAK_TO_ESCALATE && newest.every((report2) => report2.outcome === "blocked");
@@ -1057,9 +1071,46 @@ function launchesOfWave(log, wave) {
   const members = wave.slices.map(({ slice }) => slice);
   return log.filter((entry) => entry.kind === "launch" && members.includes(entry.slice) && Date.parse(entry.time) >= Date.parse(wave.time));
 }
+function pieceLaunchRefusal(entries, slice, sinceTime) {
+  const judged = entries.some(
+    (entry) => entry.slice === slice && (isVerifierRecord(entry) || isRecheckPass(entry) || isVerifyRecheckPass(entry)) && Date.parse(entry.time) >= sinceTime
+  );
+  if (!judged) return void 0;
+  return `slice ${slice} already has a verdict since its wave start, and after a verdict a launch is a fix \u2014 launch it fresh or continued, never as a piece`;
+}
+function openLaunches(log, sinceTime) {
+  const open = [];
+  for (const entry of log) {
+    if (entry.kind === "launch") {
+      if (entry.route !== "inline" && Date.parse(entry.time) >= sinceTime) open.push(entry);
+      continue;
+    }
+    const closed = launchClosedBy(open, entry);
+    if (closed !== void 0) open.splice(open.indexOf(closed), 1);
+  }
+  return open;
+}
+function overlapCandidates(log, sinceTime) {
+  const inline = log.filter((entry) => entry.kind === "launch" && entry.route === "inline" && Date.parse(entry.time) >= sinceTime);
+  return [...openLaunches(log, sinceTime), ...inline];
+}
+function launchClosedBy(open, read) {
+  const readable = open.filter(
+    (launch) => launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change)
+  );
+  const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
+  return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
+}
+function fileOverlapWarnings(open, wave, files) {
+  const members = wave.slices.map(({ slice }) => slice);
+  return open.filter((launch) => members.includes(launch.slice)).flatMap(
+    (launch) => files.filter((file) => launch.files.includes(file)).map((file) => `${file} is also named by the open ${launch.route} launch of ${launch.slice}${launch.child === null ? "" : ` (${launch.child})`}`)
+  );
+}
 
 // core/src/prose/routes.ts
 var VERIFIER_AGENT = "oso-verifier";
+var EXPLORER_AGENT = "oso-explorer";
 var APPLIER_AGENT_BY_TIER = {
   light: "oso-applier-light",
   default: "oso-applier",
@@ -1083,6 +1134,11 @@ var AGENT_ROLES = [
     id: VERIFIER_AGENT,
     claude: { description: "Independently verifies one implemented slice \u2014 or one merged wave at its integration gate \u2014 against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /plan and /debug orchestrators after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
     opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: EXPLORER_AGENT,
+    claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
     id: "oso-debt-sweep",
@@ -1127,7 +1183,8 @@ var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
   verifier: [VERIFIER_AGENT],
-  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"]
+  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"],
+  explorer: [EXPLORER_AGENT]
 };
 var OPENCODE_AGENTS_THE_PROFILE_DRIVES = Object.values(OPENCODE_AGENTS_PER_PROFILE_ROLE).flat();
 var SURFACES_THE_EDIT_CONTROL_DENIES = [
@@ -1151,9 +1208,9 @@ var TIERS = ["light", "default", "strong"];
 var PROFILE_NAMES = ["normal", "strong", "custom"];
 var EFFORTS = LAUNCH_EFFORTS.filter((effort) => effort !== "default");
 var PROFILE_NAME_RECORD = "model_profile";
+var ON_DEFAULT = { tier: "default", model: void 0, effort: void 0 };
 var TIER_RANK = { light: 0, default: 1, strong: 2 };
 var FORKED_JUDGES_FLOOR = "strong";
-var NORMAL_APPLIER_TIER_BY_RISK = { low: "light", high: "strong" };
 var ProfileMirrorRefusedError = class extends Error {
   constructor(mirror, reason) {
     super(`the profile mirror at ${mirror} is refused: ${reason}`);
@@ -1178,14 +1235,15 @@ function mirrorContentAt(file) {
   if (read.kind === "unreadable") throw new StateFileUnreadableError(file, read.cause);
   return read.kind === "absent" ? void 0 : read.content;
 }
-function integrationVerifierTierFor(profile, launches) {
-  if (profile.kind === "unmirrored") return "default";
-  const strong = launches.some(({ risk }) => applierTierFor(profile, risk === "none" ? void 0 : risk) === "strong");
-  return strong ? "strong" : "default";
+function integrationVerifierTierOfWave(workingDirectory, wave, log) {
+  const entries = readVerdicts(verdictsFileFor(stateFileFor(workingDirectory))).entries;
+  return integrationVerifierTierFor(readProfile(workingDirectory), wave, launchesOfWave(log, wave), entries);
 }
-function applierTierFor(profile, risk) {
-  if (profile.name !== "normal" || risk === void 0) return profile.roles.applier.tier;
-  return NORMAL_APPLIER_TIER_BY_RISK[risk];
+function integrationVerifierTierFor(profile, wave, launches, entries) {
+  const highMember = wave.slices.some(({ slice }) => effectiveRiskOf(wave, slice, entries) === "high");
+  const highLaunch = launches.some(({ risk }) => risk === "high");
+  const strongVerifier = profile.kind === "mirrored" && profile.roles.verifier.tier === "strong";
+  return highMember || highLaunch || strongVerifier ? "strong" : "default";
 }
 function mirrorFor(workingDirectory) {
   const stateFile = stateFileFor(workingDirectory);
@@ -1205,7 +1263,12 @@ function roleChoicesOfMirror(mirror, content) {
     model: modelOfMirror(mirror, content, role),
     effort: effortOfMirror(mirror, content, role)
   });
-  const chosen = { applier: choiceOf("applier"), verifier: choiceOf("verifier"), judges: choiceOf("judges") };
+  const chosen = {
+    applier: choiceOf("applier"),
+    verifier: choiceOf("verifier"),
+    judges: choiceOf("judges"),
+    explorer: choiceOf("explorer")
+  };
   const breach = tierFloorBreachOf(chosen);
   if (breach !== void 0) {
     throw new ProfileMirrorRefusedError(mirror, `${breach.reason} \u2014 ${tierRecord(breach.role)}=${breach.floor} would have passed`);
@@ -1214,7 +1277,7 @@ function roleChoicesOfMirror(mirror, content) {
 }
 function tierOfMirror(mirror, content, role) {
   const key = tierRecord(role);
-  const declared = requiredRecordOf(mirror, content, key);
+  const declared = role === "explorer" ? soleRecordOf(mirror, content, key) ?? ON_DEFAULT.tier : requiredRecordOf(mirror, content, key);
   if (!isTier(declared)) throw new ProfileMirrorRefusedError(mirror, `${key}=${declared} names no tier \u2014 the tiers are ${TIERS.join(", ")}`);
   return declared;
 }
@@ -2245,7 +2308,7 @@ function changedPathsIn(directory, pathspecs) {
   const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
   const run = gitIn(directory, argv);
   if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
-  return statusEntriesOf(run.stdout).map(({ path: path12, index, worktree }) => ({ path: path12, untracked: index === "?" && worktree === "?" }));
+  return statusEntriesOf(run.stdout).map(({ path: path14, index, worktree }) => ({ path: path14, untracked: index === "?" && worktree === "?" }));
 }
 function statusEntriesOf(porcelainZ) {
   return porcelainZ.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
@@ -2359,7 +2422,7 @@ function uncommittedMainMemberRefusalOf(main2, { start, mainMembers, generated }
     if (sources.length === 0) return blocked("it records no planned source file");
     const pending = changedPathsIn(main2, sources);
     if ("failure" in pending) return { refusal: pending.failure };
-    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path12 }) => path12).join(", ")}`);
+    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path14 }) => path14).join(", ")}`);
     const landed = gitIn(main2, ["log", "-1", "--format=%H", `${start}..HEAD`, "--", ...sources]);
     if (!landed.succeeded) return gitFailureRefusal(`log ${start}..HEAD`, main2, landed.message);
     if (landed.stdout.trim() === "") return blocked(`no commit since the wave start ${start} touches its planned files`);
@@ -2370,7 +2433,7 @@ function staleGeneratedIn(main2, regeneration) {
   const changed = changedPathsIn(main2, []);
   if ("failure" in changed) return { refusal: changed.failure };
   const generated = regeneration?.generated ?? [];
-  if (changed.every(({ path: path12 }) => isGeneratedOutput(path12, generated))) return changed;
+  if (changed.every(({ path: path14 }) => isGeneratedOutput(path14, generated))) return changed;
   return { refusal: "the main checkout has uncommitted changes" };
 }
 function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
@@ -2439,7 +2502,7 @@ function integrateWave(request) {
   }
   const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
   if (typeof nextWaveStart !== "string") return nextWaveStart;
-  const discarded = plan.staleGenerated.map(({ path: path12 }) => path12);
+  const discarded = plan.staleGenerated.map(({ path: path14 }) => path14);
   return { kind: "done", merged, alreadyIn: plan.alreadyIn, discarded, nextWaveStart, teardown: teardownOf(plan) };
 }
 function integrationReportOf(report2) {
@@ -2460,7 +2523,7 @@ function reportBodyOf(report2) {
   return [
     ...merged,
     ...report2.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
-    ...report2.discarded.map((path12) => `discarded: ${path12}`),
+    ...report2.discarded.map((path14) => `discarded: ${path14}`),
     `next_wave_start: ${report2.nextWaveStart}`,
     ...report2.teardown.map(teardownLineOf)
   ];
@@ -2474,8 +2537,8 @@ function teardownLineOf(teardown) {
   return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
 }
 function staleGeneratedDiscardOf(main2, stale) {
-  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path12 }) => path12);
-  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path12 }) => path12);
+  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path14 }) => path14);
+  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path14 }) => path14);
   const steps = [
     ...tracked.length > 0 ? [["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]] : [],
     ...untracked.length > 0 ? [["--literal-pathspecs", "clean", "-fq", "--", ...untracked]] : []
@@ -2533,7 +2596,7 @@ function generatedConclusionOf(main2, unmerged, generated) {
   return { succeeded: true, stdout: "", message: "" };
 }
 function conflictOf(plan, at, merged, files) {
-  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path12) => files.includes(path12));
+  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path14) => files.includes(path14));
   const slices = plan.members.filter(touchesAConflict).map(({ slice }) => slice);
   return { kind: "conflict", at, merged, files, slices };
 }
@@ -2542,8 +2605,8 @@ function regenerationFailureOf(main2, wave, { generated, regenerate, check }, me
   const regenerateFailure = commandFailureOf(regenerate, main2, "stderr");
   if (regenerateFailure !== void 0) return failed("regenerate", [regenerateFailure]);
   const declared = changedPathsReadIn(main2, generated);
-  const outside = changedPathsReadIn(main2, []).filter((path12) => !declared.includes(path12));
-  if (outside.length > 0) return failed("regenerate", outside.map((path12) => `${path12} changed outside the declared generated files`));
+  const outside = changedPathsReadIn(main2, []).filter((path14) => !declared.includes(path14));
+  if (outside.length > 0) return failed("regenerate", outside.map((path14) => `${path14} changed outside the declared generated files`));
   if (declared.length > 0) {
     const committed = commitRegenerated(main2, declared, wave);
     if (!committed.succeeded) return gitFailureOf("regenerate", merged, committed);
@@ -2557,7 +2620,7 @@ function commitRegenerated(main2, paths, wave) {
   return gitIn(main2, ["commit", "-q", "-m", `chore(build): regenerate generated outputs after ${wave}`]);
 }
 function teardownOf({ main: main2, members, standing }) {
-  const removals = standing.map(({ slice, path: path12 }) => teardownOutcomeOf(slice, path12, gitIn(main2, ["worktree", "remove", path12])));
+  const removals = standing.map(({ slice, path: path14 }) => teardownOutcomeOf(slice, path14, gitIn(main2, ["worktree", "remove", path14])));
   const deletions = members.map(({ slice, branch }) => teardownOutcomeOf(slice, branch, gitIn(main2, ["branch", "-d", branch])));
   return [...removals, ...deletions];
 }
@@ -2571,10 +2634,10 @@ function unmergedPathsIn(main2, pathspecs) {
 function changedPathsReadIn(main2, pathspecs) {
   const changed = changedPathsIn(main2, pathspecs);
   if ("failure" in changed) throw new GitReadFailure(changed.failure);
-  return changed.map(({ path: path12 }) => path12);
+  return changed.map(({ path: path14 }) => path14);
 }
 function pathsOf(nulSeparated) {
-  return nulSeparated.split("\0").filter((path12) => path12 !== "");
+  return nulSeparated.split("\0").filter((path14) => path14 !== "");
 }
 function headOf(main2) {
   return gitStdoutIn(main2, ["rev-parse", "HEAD"]).trim();
@@ -2624,7 +2687,7 @@ function memberGreenReceipt(files, wave, slice) {
   }
   const arming = newestArmingOf(readVerdicts(files.verdictsFile).entries, slice);
   const newest = arming.filter(isVerifierRecord).at(-1);
-  if (newest === void 0 && rechecksInsteadOfAVerifier(started, slice) && arming.some(isVerifyRecheckPass)) {
+  if (newest === void 0 && rechecksInsteadOfAVerifier(started, slice, arming) && arming.some(isVerifyRecheckPass)) {
     return { kind: "receipted" };
   }
   if (newest === void 0) {
@@ -2633,13 +2696,13 @@ function memberGreenReceipt(files, wave, slice) {
   if (!greensTheSlice(arming, newest)) {
     return { kind: "refused", reason: refusalReason(slice, newest) };
   }
-  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH_DISCARDED, entry))) {
-    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH_DISCARDED} marker newer than its pass and is verified solo` };
+  if (entriesAfter(arming, newest).some((entry) => isMarkerOf(RISK_HIGH, entry))) {
+    return { kind: "refused", reason: `slice ${slice} carries a ${RISK_HIGH} marker newer than its pass and is verified solo` };
   }
   return { kind: "receipted" };
 }
-function rechecksInsteadOfAVerifier(wave, slice) {
-  return verifyDepthOf(wave) === "wave" && wave.slices.find((member) => member.slice === slice)?.risk === "low";
+function rechecksInsteadOfAVerifier(wave, slice, arming) {
+  return verifyDepthOf(wave) === "wave" && effectiveRiskOf(wave, slice, arming) === "low";
 }
 function waveClosingReceipt(files, wave) {
   if (!wave.startsWith(WAVE_SLICE_PREFIX)) return void 0;
@@ -2742,8 +2805,66 @@ function holdsTheSliceBranch({ branch }, slice) {
   return refs === "refs" && heads === "heads" && oso === "oso" && change !== void 0 && branchSlice === slice && rest.length === 0;
 }
 
+// core/src/verdict/usage.ts
+import path8 from "node:path";
+var USAGE_ROLES = ["orchestrator", "applier", "verifier", "explorer", "other"];
+var NO_TOKENS = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+var TOKEN_FIELDS = Object.keys(NO_TOKENS);
+function usageFileFor(stateFile) {
+  return path8.join(runsDirectoryOf(stateFile), "usage.jsonl");
+}
+function sumOf(left, right) {
+  return Object.fromEntries(TOKEN_FIELDS.map((field) => [field, left[field] + right[field]]));
+}
+function readUsage(usageFile) {
+  return readJsonLines(usageFile, "skip").filter(isUsageRecord);
+}
+function isUsageRecord(entry) {
+  return typeof entry["session"] === "string" && (entry["scope"] === "subagent" || entry["scope"] === "session") && USAGE_ROLES.includes(entry["role"]) && Array.isArray(entry["models"]) && entry["models"].every(isModelTokens);
+}
+function isModelTokens(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value;
+  return typeof candidate["model"] === "string" && TOKEN_FIELDS.every((field) => typeof candidate[field] === "number" && Number.isFinite(candidate[field]));
+}
+function usageTotalsOf(records) {
+  const newestOfSession = /* @__PURE__ */ new Map();
+  for (const record of records) if (record.scope === "session") newestOfSession.set(record.session, record);
+  const counted = records.filter((record) => record.scope === "subagent" || newestOfSession.get(record.session) === record);
+  const byModel = /* @__PURE__ */ new Map();
+  const byRole = /* @__PURE__ */ new Map();
+  for (const { role, models } of counted) {
+    for (const { model, ...tokens } of models) {
+      byModel.set(model, sumOf(byModel.get(model) ?? NO_TOKENS, tokens));
+      byRole.set(role, sumOf(byRole.get(role) ?? NO_TOKENS, tokens));
+    }
+  }
+  return {
+    by_model: [...byModel].map(([model, tokens]) => ({ model, ...tokens })),
+    by_role: USAGE_ROLES.filter((role) => byRole.has(role)).map((role) => ({ role, ...byRole.get(role) }))
+  };
+}
+
+// core/src/verdict/strong-launch.ts
+import path9 from "node:path";
+var STRONG_MODEL_TOKEN = /(?:^|[^a-z])(opus|fable)(?:[^a-z]|$)/i;
+var FORK_AGENT = "fork";
+function strongModelClassOf(model) {
+  const token = STRONG_MODEL_TOKEN.exec(model)?.[1]?.toLowerCase();
+  return token === "opus" || token === "fable" ? token : void 0;
+}
+function strongClassOfReason(model) {
+  return model === FORK_AGENT ? FORK_AGENT : strongModelClassOf(model);
+}
+function strongLaunchesFileFor(stateFile) {
+  return path9.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
+}
+function recordStrongLaunchReason(file, reason) {
+  return appendJsonLine(file, reason.session, () => ({ kind: "reason", ...reason, time: isoTimestamp() }));
+}
+
 // core/src/verdict/report.ts
-function verdictMetrics(log, greensRead, armedSlice, launchesRead) {
+function verdictMetrics(log, greensRead, armedSlice, launchesRead, usageRecords = []) {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming.map((arming) => arming.filter(isVerifierRecord)).filter((rounds) => rounds.length > 0);
   const verifierRecords = roundsOfEachSlice.flat();
@@ -2772,6 +2893,7 @@ function verdictMetrics(log, greensRead, armedSlice, launchesRead) {
     verdicts_by_model: verdictsByModel(verifierRecords),
     applier_models: applierRowsOf(applierOutcomes),
     launches_by_route: routeRowsOf(launches, applierOutcomes),
+    usage: { ...usageTotalsOf(usageRecords), inline_share: inlineShareOf(launches) },
     pending_launches: pendingLaunchesOf(launchesRead),
     integration_verifier_tier: launchesRead.integrationVerifierTier,
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
@@ -2804,6 +2926,9 @@ function renderReportTable(metrics) {
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
     ["launches by route", metrics.launches_by_route.map(routeRowText)],
+    ["tokens by model", usageRowsText(metrics.usage.by_model.map((row) => [row.model, row]))],
+    ["tokens by role", usageRowsText(metrics.usage.by_role.map((row) => [row.role, row]))],
+    ["inline-written share", [inlineShareText(metrics.usage.inline_share)]],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
     ["integration verifier tier", [metrics.integration_verifier_tier ?? "no wave started"]],
     ["malformed reports", [String(metrics.malformed)]],
@@ -3012,25 +3137,28 @@ function routeRowsOf(launches, outcomes) {
     };
   });
 }
+function inlineShareOf(launches) {
+  const inline = launches.filter((launch) => launch.route === "inline").length;
+  const delegated = launches.length - inline;
+  return {
+    inline_launches: inline,
+    delegated_launches: delegated,
+    inline_percent: launches.length === 0 ? null : oneDecimal(inline * 100 / launches.length)
+  };
+}
+function usageRowsText(rows) {
+  if (rows.length === 0) return ["none \u2014 no usage recorded"];
+  return rows.map(
+    ([label, tokens]) => `${label}: input ${tokens.input_tokens}, output ${tokens.output_tokens}, cache read ${tokens.cache_read_input_tokens}, cache write ${tokens.cache_creation_input_tokens}`
+  );
+}
+function inlineShareText({ inline_launches: inline, delegated_launches: delegated, inline_percent: percent }) {
+  if (percent === null) return "none \u2014 no launches recorded";
+  return `${percent.toFixed(1)} % (${inline} inline, ${delegated} delegated launches)`;
+}
 function pendingLaunchesOf({ log, wave }) {
   const sinceTime = wave === null ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
-  const unread2 = [];
-  for (const entry of log) {
-    if (entry.kind === "launch") {
-      if (entry.route !== "inline" && Date.parse(entry.time) >= sinceTime) unread2.push(entry);
-      continue;
-    }
-    const closed = launchClosedBy(unread2, entry);
-    if (closed !== void 0) unread2.splice(unread2.indexOf(closed), 1);
-  }
-  return unread2.map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
-}
-function launchClosedBy(unread2, read) {
-  const readable = unread2.filter(
-    (launch) => launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change)
-  );
-  const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
-  return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
+  return openLaunches(log, sinceTime).map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
 }
 function bandRank(risk) {
   return risk === null ? LAUNCH_RISKS.length : LAUNCH_RISKS.indexOf(risk);
@@ -3131,7 +3259,7 @@ function pairRejection(pair) {
 
 // core/src/state/plan.ts
 import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
-import path8 from "node:path";
+import path10 from "node:path";
 
 // core/src/state/transitions.ts
 function closeSlice() {
@@ -3151,14 +3279,14 @@ function isValidPlanDigest(value) {
   return PLAN_DIGEST_PATTERN.test(value);
 }
 function planPaths(stateFile, digest) {
-  const root = path8.join(stateRootDirectory(), "plans");
-  const dir = path8.join(root, repositoryIdFor(stateFile));
+  const root = path10.join(stateRootDirectory(), "plans");
+  const dir = path10.join(root, repositoryIdFor(stateFile));
   return {
     root,
     dir,
-    presentedFile: path8.join(dir, `presented-${digest}.md`),
-    approvedFile: path8.join(dir, `approved-${digest}.md`),
-    currentFile: path8.join(dir, "current.md")
+    presentedFile: path10.join(dir, `presented-${digest}.md`),
+    approvedFile: path10.join(dir, `approved-${digest}.md`),
+    currentFile: path10.join(dir, "current.md")
   };
 }
 function ensurePlanDirectory(paths) {
@@ -3430,11 +3558,11 @@ function namesAVerifyCheck(blockText) {
 
 // core/src/state/watch.ts
 import { rmSync as rmSync4, statSync as statSync2 } from "node:fs";
-import path10 from "node:path";
+import path12 from "node:path";
 
 // core/src/state/in-flight-registry.ts
 import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync3, writeSync } from "node:fs";
-import path9 from "node:path";
+import path11 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -3445,7 +3573,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path9.join(registry, agentId);
+  const entryFile = path11.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -3469,7 +3597,7 @@ function markReported(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path9.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync(path11.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
@@ -3482,7 +3610,7 @@ function appendMark(registry, agentId, mark) {
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync3(path9.join(registry, agentId), { recursive: true, force: true });
+  rmSync3(path11.join(registry, agentId), { recursive: true, force: true });
 }
 
 // core/src/state/watch.ts
@@ -3516,7 +3644,7 @@ function watchdogRecordOf(pid) {
 }
 function heartbeat(pidFile) {
   const record = watchdogRecordOf(process.pid);
-  withOwnerOnlyUmask(() => writeFileAtomically(path10.dirname(pidFile), pidFile, record, ".watch-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(path12.dirname(pidFile), pidFile, record, ".watch-"));
 }
 function pollOnce(registry, limits) {
   const { agents, unreadable } = readRegistry(registry);
@@ -3600,14 +3728,16 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]
        oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
+       oso-state --session <id> promote <slice> <reason>
        oso-state --session <id> recheck [slice] [--verify <command> ...]
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state --session <id> env-report [--park] <text>
+       oso-state --session <id> strong-launch <model> <reason>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
        oso-state scan abstractions <ref>
-       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]
+       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued|piece] [child] [--files <file> ...]
        oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
 
@@ -3626,11 +3756,20 @@ applier-launch records one applier launch of a slice with its model, its effort
 (low, medium, high, xhigh, max or default) and its risk (low, high or none), so
 report can cross each slice's first verdict with the model that built it. Its
 route is inline when the orchestrator writes the slice itself, fresh (the
-default) for a new child and continued for a child resumed by its id, which a
-continued launch must name. applier-done records the outcome of a child's
-report once it was read. Both record the session --session names, or none
-without it. Any other argument list is refused with this usage. wave start and
-applier-launch are also refused when they break the model profile's knobs.
+default) for a new child, continued for a child resumed by its id, which a
+continued launch must name, and piece for any separable assignment inside a
+slice, allowed only before the slice's first verdict since its wave start and
+counted neither as a fix launch nor in the blocked streak. --files names the
+files the launch writes; a file another open launch of the armed wave also
+names is warned on stderr, never refused. applier-done records the outcome of a
+child's report once it was read. Both record the session --session names, or
+none without it. Any other argument list is refused with this usage. wave start
+and applier-launch are also refused when they break the model profile's knobs.
+
+strong-launch records the reason one main-thread launch under an armed flow
+runs on an opus- or fable-class model, or as a fork when <model> is fork; the
+next such launch of the session nothing else justifies uses it up. It is
+refused for any other model.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
@@ -3665,6 +3804,10 @@ holding a high-risk slice.
 gate records the verdict of a started wave's scripted integration gate with the
 check that failed, or none when it passed, and logs a failing one as an
 integration red.
+
+promote records that a slice of the armed wave became high risk, with its
+reason; the slice is then refused a verify recheck and needs its own verifier
+pass.
 
 recheck runs the recheck commands of the armed slice's newest fail verdict in
 the main checkout, or in its worktree for a worktree member of a started wave,
@@ -3813,6 +3956,8 @@ function dispatch(argv) {
       return runLaunchToken(sessionId, remaining);
     case "gate":
       return runGate(sessionId, remaining);
+    case "promote":
+      return runPromote(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
     case "integrate":
@@ -3821,6 +3966,8 @@ function dispatch(argv) {
       return runApplierLaunch(sessionId, remaining);
     case "applier-done":
       return runApplierDone(sessionId, remaining);
+    case "strong-launch":
+      return runStrongLaunch(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -3901,6 +4048,17 @@ function memberOfArmedWave(stateFile, verb, slice) {
   if (member === void 0) throw new RefusedError(verb, `slice ${slice} is not in the armed wave`);
   return member;
 }
+function runPromote(sessionId, remaining) {
+  const [slice, reason, ...rest] = remaining;
+  if (rest.length > 0 || slice === void 0 || reason === void 0 || reason.trim() === "") throw new UsageError();
+  const stateFile = stateFileFor(process.cwd());
+  memberOfArmedWave(stateFile, "promote", slice);
+  const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
+  if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH, slice, session: sessionId, change, reason })) {
+    throw new RefusedError("promote", "the promotion could not be written");
+  }
+  return 0;
+}
 function runRecheck(sessionId, remaining) {
   const { waveSlice, verify } = recheckArgumentsOf(remaining);
   const stateFile = stateFileFor(process.cwd());
@@ -3920,7 +4078,9 @@ function runRecheck(sessionId, remaining) {
   if (verify.length > 0 && member === void 0) {
     throw new RefusedError("recheck", `--verify rechecks a member of the started wave, and ${slice} is none: name the member as recheck <slice> --verify <command>`);
   }
-  const outcome = member !== void 0 && verify.length > 0 ? verifyRecheckSlice({ ...request, risk: member.risk, commands: verify }) : recheckSlice(request);
+  const wave = request.run;
+  const risk = wave === void 0 || member === void 0 ? void 0 : effectiveRiskOf(wave, slice, readVerdicts(request.verdictsFile).entries);
+  const outcome = member !== void 0 && risk !== void 0 && verify.length > 0 ? verifyRecheckSlice({ ...request, risk, commands: verify }) : recheckSlice(request);
   if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
   if (outcome.kind === "failed") {
     process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}
@@ -4032,7 +4192,7 @@ function restartWave(sessionId, wavesFile, stored, requested, workspaces) {
 function runWaveFiles(sessionId, wave, remaining) {
   const [slice, ...listed] = remaining;
   if (slice === void 0 || listed.length === 0 || listed.includes("")) throw new UsageError();
-  const files = listed.map((file) => path11.posix.normalize(file));
+  const files = listed.map((file) => path13.posix.normalize(file));
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -4103,7 +4263,7 @@ function memberPlacementOf2(placement) {
   if (place === void 0) return void 0;
   if (fileList === void 0) return { place, files: [] };
   const files = fileList.split(",");
-  return files.includes("") ? void 0 : { place, files: files.map((file) => path11.posix.normalize(file)) };
+  return files.includes("") ? void 0 : { place, files: files.map((file) => path13.posix.normalize(file)) };
 }
 function runLaunchToken(sessionId, remaining) {
   const [wave, token, ...slices] = remaining;
@@ -4158,7 +4318,8 @@ function runGate(sessionId, remaining) {
 }
 var NO_FAILING_CHECK = "none";
 function runApplierLaunch(session, remaining) {
-  const [slice, model, effort, risk, route = DEFAULT_LAUNCH_ROUTE, child, ...rest] = remaining;
+  const { positional, files } = launchArgumentsOf(remaining);
+  const [slice, model, effort, risk, route = DEFAULT_LAUNCH_ROUTE, child, ...rest] = positional;
   if (rest.length > 0 || slice === void 0 || model === void 0 || effort === void 0 || risk === void 0) {
     throw new UsageError();
   }
@@ -4171,14 +4332,30 @@ function runApplierLaunch(session, remaining) {
   const stateFile = stateFileFor(process.cwd());
   const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
   if (refusal !== void 0) throw new RefusedError("applier-launch", refusal);
-  const capRefusal = fixLaunchRefusal(readLaunchLog(launchesFileFor(stateFile)), readVerdicts(verdictsFileFor(stateFile)).entries, slice);
-  if (capRefusal !== void 0) throw new RefusedError("applier-launch", capRefusal);
+  const log = readLaunchLog(launchesFileFor(stateFile));
+  const entries = readVerdicts(verdictsFileFor(stateFile)).entries;
+  const wave = newestWave(readWaveLog(wavesFileFor(stateFile)));
+  const sinceWave = wave === void 0 ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
+  const routeRefusal = launchPath.route === "piece" ? pieceLaunchRefusal(entries, slice, sinceWave) : fixLaunchRefusal(log, entries, slice);
+  if (routeRefusal !== void 0) throw new RefusedError("applier-launch", routeRefusal);
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
+  const launch = { slice, model, effort: knownEffort, risk: knownRisk, files, change, session, ...launchPath };
+  if (wave !== void 0) {
+    const warnings = fileOverlapWarnings(overlapCandidates(log, sinceWave), wave, files);
+    process.stderr.write(warnings.map((warning) => `oso-state: applier-launch ${slice}: ${warning}
+`).join(""));
+  }
   if (!appendLaunch(launchesFileFor(stateFile), launch)) {
     throw new RefusedError("applier-launch", "the launch could not be written");
   }
   return 0;
+}
+function launchArgumentsOf(remaining) {
+  const flagAt = remaining.indexOf("--files");
+  if (flagAt === -1) return { positional: remaining, files: [] };
+  const files = remaining.slice(flagAt + 1);
+  if (files.length === 0 || files.some((file) => file.startsWith("--") || file === "")) throw new UsageError();
+  return { positional: remaining.slice(0, flagAt), files };
 }
 function runApplierDone(session, remaining) {
   const [slice, child, outcome, ...rest] = remaining;
@@ -4194,6 +4371,20 @@ function runApplierDone(session, remaining) {
     throw new RefusedError("applier-done", "the report outcome could not be written");
   }
   escalateOnBlockedStreak(stateFile, slice, change, session);
+  return 0;
+}
+function runStrongLaunch(sessionId, remaining) {
+  const [model, reason, ...rest] = remaining;
+  if (rest.length > 0 || model === void 0 || reason === void 0 || reason.trim() === "" || !isModelToken(model)) {
+    throw new UsageError();
+  }
+  if (strongClassOfReason(model) === void 0) {
+    throw new RefusedError("strong-launch", `${model} is neither an opus- or fable-class model nor fork, so a launch on it needs no reason`);
+  }
+  const stateFile = stateFileFor(process.cwd());
+  if (!recordStrongLaunchReason(strongLaunchesFileFor(stateFile), { session: sessionId, model, reason })) {
+    throw new RefusedError("strong-launch", "the reason could not be written");
+  }
   return 0;
 }
 function escalateOnBlockedStreak(stateFile, slice, change, session) {
@@ -4215,13 +4406,14 @@ function runReport(remaining) {
   const launchesRead = {
     log,
     wave,
-    integrationVerifierTier: wave === null ? null : integrationVerifierTierFor(readProfile(process.cwd()), launchesOfWave(log, wave))
+    integrationVerifierTier: wave === null ? null : integrationVerifierTierOfWave(process.cwd(), wave, log)
   };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),
     readGreens(),
     activeSliceIn(stateFile),
-    launchesRead
+    launchesRead,
+    readUsage(usageFileFor(stateFile))
   );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}
 ` : renderReportTable(metrics));
@@ -4351,7 +4543,7 @@ function runDenyPattern(sessionId, remaining) {
     }
     const content = [...existing, pattern].map((line) => `${line}
 `).join("");
-    writeFileAtomically(path11.dirname(patternsFile), patternsFile, content, ".patterns.");
+    writeFileAtomically(path13.dirname(patternsFile), patternsFile, content, ".patterns.");
     logEvent({ event: "deny-pattern-add", session: sessionId, command: pattern });
     process.stdout.write(`oso-state: wrote ${patternsFile}
 `);

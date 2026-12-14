@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Clarity } from "./lib/clarity.ts";
+import { summarizeRuns, type MeasurementSummary, type SummarizedRun } from "./lib/summary.ts";
 import { runTask, SESSION_MODEL, type RunRecord, type RunSettings } from "./lib/run-task.ts";
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -27,10 +28,11 @@ type Measurement = Readonly<{
   sha: string;
   partial: boolean;
   spent_usd: number;
+  summary: MeasurementSummary;
   runs: readonly RunRecord[];
 }>;
 
-type ComparedRun = Readonly<{ task: string; clarity?: Clarity | null }>;
+type ComparedRun = Readonly<Partial<Omit<SummarizedRun, "task">> & { task: string; clarity?: Clarity | null }>;
 
 class EvalSetupError extends Error {}
 
@@ -45,6 +47,7 @@ async function main(): Promise<void> {
       out: { type: "string", default: path.join(EVALS_DIR, "results-local", new Date().toISOString().replace(/[:.]/g, "-")) },
       baseline: { type: "boolean", default: false },
       compare: { type: "string" },
+      "plugin-dir": { type: "string" },
     },
   });
   const comparison = values.compare === undefined ? undefined : readComparison(values.compare);
@@ -55,6 +58,7 @@ async function main(): Promise<void> {
   const claudeBin = process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude";
   const settings: RunSettings = {
     repoRoot: CHECKOUT_ROOT,
+    pluginDir: pluginDirectory(values["plugin-dir"]),
     claudeBin,
     orchestratorModel: modelToken(values["orchestrator-model"]),
     token: readToken(),
@@ -71,6 +75,13 @@ async function main(): Promise<void> {
   }
   process.stdout.write(summaryTable(measurement));
   if (comparison !== undefined) process.stdout.write(`\n${comparisonTable(measurement.runs, comparison)}\n`);
+}
+
+function pluginDirectory(raw: string | undefined): string {
+  if (raw === undefined) return path.join(CHECKOUT_ROOT, "plugin");
+  const dir = path.resolve(raw);
+  if (!existsSync(path.join(dir, "bin", "oso-state"))) throw new EvalSetupError(`--plugin-dir ${raw} has no bin/oso-state; no run was launched`);
+  return dir;
 }
 
 function readComparison(file: string): readonly ComparedRun[] {
@@ -152,6 +163,7 @@ async function measure(tasks: readonly string[], runsPerTask: number, settings: 
     sha: commandOutput("git", ["-C", MEASURED_REPO_ROOT, "rev-parse", "HEAD"]),
     partial,
     spent_usd: spentUsd,
+    summary: summarizeRuns(runs, settings.maxBudgetUsd),
     runs,
   };
 }
@@ -192,7 +204,30 @@ function comparisonTable(runs: readonly RunRecord[], compared: readonly Compared
     task,
     ...CLARITY_COLUMNS.map(({ field }) => `${meanClarity(compared, task, field)} vs ${meanClarity(runs, task, field)}`),
   ]);
-  return `clarity, mean per run: compared file vs this measurement\n${renderTable(header, rows)}`;
+  return `clarity, mean per run: compared file vs this measurement\n${renderTable(header, rows)}\n\n${costTable(runs, compared, tasks)}`;
+}
+
+function costTable(runs: readonly RunRecord[], compared: readonly ComparedRun[], tasks: readonly string[]): string {
+  const was = summarizeRuns(compared.map(comparedAsSummarized), 0);
+  const now = summarizeRuns(runs, 0);
+  const share = (value: number) => `${(value * 100).toFixed(0)}%`;
+  const cost = (value: number) => `$${value.toFixed(2)}`;
+  const pair = (before: number | null | undefined, after: number | null | undefined, render: (value: number) => string) =>
+    `${before == null ? "—" : render(before)} vs ${after == null ? "—" : render(after)}`;
+  const rows = ["all", ...tasks].map((task) => {
+    const [before, after] = task === "all" ? [was, now] : [was.tasks[task], now.tasks[task]];
+    return [
+      task,
+      pair(before?.tokens_per_run, after?.tokens_per_run, (value) => String(Math.round(value))),
+      pair(before?.opus_share, after?.opus_share, share),
+      pair(before?.cost_per_pass, after?.cost_per_pass, cost),
+    ];
+  });
+  return `tokens per run, opus share, cost per pass: compared file vs this measurement\n${renderTable(["task", "tokens", "opus", "cost/pass"], rows)}`;
+}
+
+function comparedAsSummarized(record: ComparedRun): SummarizedRun {
+  return { task: record.task, outcome: record.outcome ?? "error", tokens: record.tokens ?? null, cost_usd: record.cost_usd ?? null, tokens_by_model: record.tokens_by_model };
 }
 
 function meanClarity(records: readonly ComparedRun[], task: string, field: keyof Clarity): string {

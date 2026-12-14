@@ -15,7 +15,7 @@ const stateDirectory = path.join(sandbox, "state");
 const project = realpathSync(mkdtempSync(path.join(sandbox, "project-")));
 const mirror = path.join(stateDirectory, "profiles", `${sha256Hex(project)}.profile`);
 
-const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
+const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nexplorer.tier=default\nunattended.doom_loop=ask\n";
 const DEFAULT_KNOB_RECORDS = "knobs.concurrency_cap=4\nknobs.inline_high=on\nknobs.continue_fixes=on\nknobs.verify_depth=wave\n";
 const DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on", verify_depth: "wave" };
 

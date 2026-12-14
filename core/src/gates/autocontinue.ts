@@ -21,6 +21,7 @@ import {
   stateFileFor,
   type LoggedEvent,
 } from "../state/store.ts";
+import { recordUsage } from "../verdict/usage.ts";
 import { watchdogAlive } from "../state/watch.ts";
 import { isCount } from "./delegation.ts";
 import { adoptUnregistered, flagEndedWithoutNotice, resolveInFlight, type InFlightResolution } from "./in-flight.ts";
@@ -83,7 +84,7 @@ const CAP_MILESTONE =
 export const AUTOCONTINUE_GATE: GateDefinition<StopVerdict> = {
   gate: "autocontinue",
   errorSubject: "the unattended-run continuation gate",
-  judge: judgeAutocontinue,
+  judge: judgeAndRecordUsage,
 };
 
 type OwnedStop = Readonly<{ envelope: HookEnvelope; sessionId: string; projectDir: string; content: string }>;
@@ -116,6 +117,25 @@ type PushRequest = Readonly<{
 
 const PROGRESSED: ProgressReading = { kind: "progressed" };
 const UNCHANGED: ProgressReading = { kind: "unchanged" };
+
+function judgeAndRecordUsage(request: GateRequest): GateOutcome<StopVerdict> {
+  const outcome = judgeAutocontinue(request);
+  recordOrchestratorUsage(request.envelope);
+  return outcome;
+}
+
+function recordOrchestratorUsage(envelope: HookEnvelope): void {
+  const session = hookSessionId(envelope);
+  if (session === "" || !isDirectory(envelope.cwd)) return;
+  recordUsage({
+    stateFile: stateFileFor(envelope.cwd),
+    session,
+    scope: "session",
+    agent: "",
+    role: "orchestrator",
+    transcript: envelope.transcriptPath,
+  });
+}
 
 function judgeAutocontinue({ envelope }: GateRequest): GateOutcome<StopVerdict> {
   const host = continuationHostOf(envelope.caller.host);

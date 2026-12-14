@@ -1,6 +1,6 @@
 import path from "node:path";
 import { isoTimestamp, jsonObjectOf, readFileIfPresent, readJsonLines } from "../state/store.ts";
-import { appendJsonLine } from "./record.ts";
+import { appendJsonLine, isMarkerOf, RISK_HIGH, type VerdictLogEntry } from "./record.ts";
 
 export const SLICE_RISKS = ["low", "high"] as const;
 
@@ -261,6 +261,14 @@ export const SLICE_BRANCH_FAMILY = "oso";
 
 export function memberBranchLabel(change: string | null, slice: string): string {
   return `${SLICE_BRANCH_FAMILY}/${change ?? "<change>"}/${slice}`;
+}
+
+export function effectiveRiskOf(wave: WaveRecord, slice: string, entries: readonly VerdictLogEntry[]): SliceRisk {
+  if (wave.slices.find((member) => member.slice === slice)?.risk === "high") return "high";
+  const raised = entries.some(
+    (entry) => isMarkerOf(RISK_HIGH, entry) && entry.slice === slice && Date.parse(entry.time) >= Date.parse(wave.time),
+  );
+  return raised ? "high" : "low";
 }
 
 export function newestWave(log: WaveLog): WaveRecord | undefined {

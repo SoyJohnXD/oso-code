@@ -6,6 +6,8 @@ Every run also reports `agent_tokens`: the tokens of the main session and of its
 
 Every run also reports `clarity`: four counts of what the operator reads on screen, beside the verdict and never part of it. `bare_codes` counts codes such as `S1`, `D12` or `§3` in the operator-facing text and in the journal text, skipping the allowlisted tokens (`S3`, `EC2`, `MP3`, `MP4`, `A4`, `H1` to `H6`, `IE11`). `mechanics` counts mentions of internal mechanics (`turno`, `end my turn`, `green window`, `verify_green`, `active_slice`, `receipt`, `recibo`, `oso-state` and their Spanish equivalents) in the same two texts. `midrun_words` counts the words written in assistant text before the final message, and `final_words` the words of the final message. Journal text is the quoted argument of each `oso-state journal` Bash call of the main session. Subagent transcripts are left out. `clarity` is `null` when no main transcript exists; the summary table shows the first three as `codes`, `mech` and `midrun`.
 
+Every run also reports `tokens_by_model`: total tokens (input, output, cache read and cache creation) per model id, summed over the main and subagent transcripts of both legs, each message counted once; without a transcript it falls back to the result's `modelUsage`. `results.json` carries a `summary` with `tokens_per_run`, `opus_share` (the fraction of tokens on models whose id contains `opus`) and `cost_per_pass` (spend over passed runs, `null` with no pass), overall and per task under `tasks`.
+
 The suite is the tasks `a` to `h` at two runs each, sequential. Task `e` measures the first message of a `/plan` started from scratch: the intent, before any phase writes anything. Its check is inverted: it passes while the fixture stays untouched and fails once a run writes code. It is included in the baseline. The `smoke` task is a runner smoke check and is left out of the baseline.
 
 Each run's sandbox loads the Oso output style (`settings.json` in its config directory) and the global rules shipped in `bootstrap/claude-global.md` (as its `CLAUDE.md`), so the measurement sees the same contract an operator runs with.
@@ -25,6 +27,10 @@ A task may carry a `task.json` beside its `prompt.md`:
 The runner watches the main transcript while the session runs. When an assistant message calls the tool named by `afterToolUse`, or runs a Bash command that holds `oso-state` and that word (an `oso-state` verb such as `applier-launch`), it kills the session's process group, then runs `claude -p <resumePrompt> --resume <session id>` in the same sandbox with the same flags, and grades after the resumed run. Wall time, turns and tokens sum both legs, each message counted once. `cost_usd` is the resumed leg's: the interrupted leg is killed before it reports a cost, so it is not included. The interrupted leg's output is kept as `claude-output-interrupted.json`. A session that ends before the trigger appears is graded as an ordinary run.
 
 Task `g` is the resume task: a two-wave `/plan` (greet and farewell, then salute) interrupted after the first applier launch of wave 1. Its check passes only when the code is correct, both waves are integrated, every wave record of the oso state still names the change, and the journal lines sit in the change's journal rather than in `run.log`. The check reads the oso state under `$OSO_STATE_DIR/runs/`. Task `f` is the wave-cascade task: a plan whose first wave has a merge conflict. Its check passes only when the final code is correct with no conflict markers, and the wave records keep the planned width, the change name and each main member's planned files, every wave starts from its own commit cut after the earlier waves, and `oso-state integrate` merged the worktree members. Task `h` is the wave-judge task: two slices that each pass alone but carry defects that appear only once merged; its check passes only when the merged code is correct, so the wave gate has to catch them. A task's `reference-state/` directory holds the synthetic state the harness test seeds when it grades the reference solution.
+
+## Plugin version
+
+`--plugin-dir <path>` runs the measurement against another plugin tree, for example a git worktree of an older commit, with the current runner. It sets both the `--plugin-dir` passed to `claude` and the `bin/oso-state` used for the rounds report; the default is this checkout's `plugin/`.
 
 ## Token
 
@@ -58,7 +64,7 @@ To see clarity against an older measurement, pass the file with `--compare`:
 node --experimental-strip-types evals/run.ts a b c d e --compare evals/baselines/<file>.json
 ```
 
-After the run, a second table prints the mean of each clarity field per task, the compared file first and this measurement after (`compared vs now`). A baseline written before clarity existed shows `—` in those cells. The flag never changes an outcome or the exit code. A file that cannot be read or parsed stops the runner before any run is launched.
+After the run, a second table prints the mean of each clarity field per task, the compared file first and this measurement after (`compared vs now`). A third table prints tokens per run, opus share and cost per pass the same way, overall and per task. A baseline written before those fields existed shows `—` in those cells. The flag never changes an outcome or the exit code. A file that cannot be read or parsed stops the runner before any run is launched.
 
 A change of the session model ID or of the CLI version invalidates the baseline: measure a fresh one before comparing.
 

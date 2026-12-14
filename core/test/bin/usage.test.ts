@@ -34,7 +34,7 @@ const WATCH_PARAGRAPH =
 const SCAN_LINES =
   "       oso-state scan comments <ref>\n" + "       oso-state scan abstractions <ref>\n";
 const APPLIER_LAUNCH_LINE =
-  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n" +
+  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued|piece] [child] [--files <file> ...]\n" +
   "       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>\n";
 const REPORT_LINE = "       oso-state report [--json]\n";
 const APPLIER_PARAGRAPH =
@@ -42,20 +42,30 @@ const APPLIER_PARAGRAPH =
   "(low, medium, high, xhigh, max or default) and its risk (low, high or none), so\n" +
   "report can cross each slice's first verdict with the model that built it. Its\n" +
   "route is inline when the orchestrator writes the slice itself, fresh (the\n" +
-  "default) for a new child and continued for a child resumed by its id, which a\n" +
-  "continued launch must name. applier-done records the outcome of a child's\n" +
-  "report once it was read. Both record the session --session names, or none\n" +
-  "without it. Any other argument list is refused with this usage. wave start and\n" +
-  "applier-launch are also refused when they break the model profile's knobs.\n";
+  "default) for a new child, continued for a child resumed by its id, which a\n" +
+  "continued launch must name, and piece for any separable assignment inside a\n" +
+  "slice, allowed only before the slice's first verdict since its wave start and\n" +
+  "counted neither as a fix launch nor in the blocked streak. --files names the\n" +
+  "files the launch writes; a file another open launch of the armed wave also\n" +
+  "names is warned on stderr, never refused. applier-done records the outcome of a\n" +
+  "child's report once it was read. Both record the session --session names, or\n" +
+  "none without it. Any other argument list is refused with this usage. wave start\n" +
+  "and applier-launch are also refused when they break the model profile's knobs.\n" +
+  "\nstrong-launch records the reason one main-thread launch under an armed flow\n" +
+  "runs on an opus- or fable-class model, or as a fork when <model> is fork; the\n" +
+  "next such launch of the session nothing else justifies uses it up. It is\n" +
+  "refused for any other model.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> [--change <name>] [--narrowed <cause>] [--generated <pathspec> ...] <member> [<member> ...]\n" +
   "       oso-state --session <id> wave files <wave> <slice> <file> [<file> ...]\n" +
   "       oso-state --session <id> launch-token <wave> <token> <slice> [<slice> ...]\n" +
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
+  "       oso-state --session <id> promote <slice> <reason>\n" +
   "       oso-state --session <id> recheck [slice] [--verify <command> ...]\n" +
   "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n" +
-  "       oso-state --session <id> env-report [--park] <text>\n";
+  "       oso-state --session <id> env-report [--park] <text>\n" +
+  "       oso-state --session <id> strong-launch <model> <reason>\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
@@ -89,6 +99,9 @@ const MARK_PARAGRAPH =
   "gate records the verdict of a started wave's scripted integration gate with the\n" +
   "check that failed, or none when it passed, and logs a failing one as an\n" +
   "integration red.\n" +
+  "\npromote records that a slice of the armed wave became high risk, with its\n" +
+  "reason; the slice is then refused a verify recheck and needs its own verifier\n" +
+  "pass.\n" +
   "\nrecheck runs the recheck commands of the armed slice's newest fail verdict in\n" +
   "the main checkout, or in its worktree for a worktree member of a started wave,\n" +
   "and records a recheck-pass only when every one exits 0; it is refused when a\n" +

@@ -140,6 +140,52 @@ describe(
   },
 );
 
+type SubagentReading = Readonly<{ payload: string; subagentType: string; subagentModel: string }>;
+
+const SUBAGENT_FIELDS_READ_FROM_THE_TOOL_INPUT: readonly SubagentReading[] = [
+  {
+    payload: '{"model":"opus","subagent_type":"fork","tool_input":{"prompt":"p"}}',
+    subagentType: "",
+    subagentModel: "",
+  },
+  {
+    payload: '{"tool_input":{"prompt":"p","options":{"model":"opus","subagent_type":"fork"}}}',
+    subagentType: "",
+    subagentModel: "",
+  },
+  {
+    payload: '{"context":{"model":"opus"},"tool_input":{"subagent_type":"general-purpose","model":"sonnet"}}',
+    subagentType: "general-purpose",
+    subagentModel: "sonnet",
+  },
+  {
+    payload: '{"tool_input":{"subagent_type":7,"model":["opus"]}}',
+    subagentType: "",
+    subagentModel: "",
+  },
+  {
+    payload: '{"model":"opus","tool_input":{"model":"sonnet"',
+    subagentType: "",
+    subagentModel: "",
+  },
+];
+
+describe(
+  "core/src/hosts/envelope.ts: a launch's subagent type and model are the strings its tool_input names " +
+    "directly, never a same-named field elsewhere in the payload",
+  () => {
+    for (const { payload, subagentType, subagentModel } of SUBAGENT_FIELDS_READ_FROM_THE_TOOL_INPUT) {
+      test(`${JSON.stringify(payload)} reads type ${JSON.stringify(subagentType)} and model ${JSON.stringify(subagentModel)}`, () => {
+        const envelope = spawnedEnvelope(payload, {});
+        assert.deepEqual(
+          { subagentType: envelope.subagentType, subagentModel: envelope.subagentModel },
+          { subagentType, subagentModel },
+        );
+      });
+    }
+  },
+);
+
 describe(
   "core/src/hosts/envelope.ts: the walk carries no recursion, so nesting deeper than any call stack reads the " +
     "same field the shallow payloads above read rather than throwing past every gate's own error handling",

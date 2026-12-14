@@ -33,7 +33,7 @@ The two delegates the body names — `oso-applier`, `oso-verifier` — are agent
 
 ## The explorer
 
-§4's diagnosis agent is the built-in `Explore` agent, launched with the strong-tier `model`.
+§4's diagnosis agent is `oso-code:oso-explorer` on `model: sonnet` (`haiku` for a point lookup, `opus` only after a recorded `strong-launch`).
 
 ## Delegation-wait binding
 

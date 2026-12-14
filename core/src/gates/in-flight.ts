@@ -25,6 +25,7 @@ import {
 } from "../state/store.ts";
 import { captureVerifierReport, isVerifierAgent } from "../verdict/capture.ts";
 import { parseAgentVerdict } from "../verdict/grammar.ts";
+import { recordUsage, roleOfAgent } from "../verdict/usage.ts";
 import {
   hookSessionId,
   ownRunState,
@@ -84,6 +85,7 @@ function registerStartedAgent({ envelope }: GateRequest): GateOutcome<NoVerdictV
 
 function forgetStoppedAgent({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict> {
   captureVerifierStop(envelope);
+  recordSubagentUsage(envelope);
   const run = armedRunOf(envelope);
   if (run === undefined) return NO_VERDICT;
   if (!isNameToken(envelope.agentId)) return unregistered(envelope, "subagentstop");
@@ -91,6 +93,19 @@ function forgetStoppedAgent({ envelope }: GateRequest): GateOutcome<NoVerdictVer
   recordCompletion(completedAgentsLogOf(run.stateFile, run.sessionId), envelope.agentId);
   flagEndedWithoutNotice(envelope);
   return NO_VERDICT;
+}
+
+function recordSubagentUsage(envelope: HookEnvelope): void {
+  const session = hookSessionId(envelope);
+  if (session === "" || !isDirectory(envelope.cwd) || !isNameToken(envelope.agentId)) return;
+  recordUsage({
+    stateFile: stateFileFor(envelope.cwd),
+    session,
+    scope: "subagent",
+    agent: envelope.agentId,
+    role: roleOfAgent(envelope.agentType),
+    transcript: agentTranscriptOf(envelope),
+  });
 }
 
 function captureVerifierStop(envelope: HookEnvelope): void {

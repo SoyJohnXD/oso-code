@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
-import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens } from "./transcript.ts";
+import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
 
@@ -26,6 +26,7 @@ export type RunRecord = Readonly<{
   timed_waits: number | null;
   tokens: number | null;
   agent_tokens: AgentTokens | null;
+  tokens_by_model: Readonly<Record<string, number>> | null;
   cost_usd: number | null;
   rounds: Rounds | null;
   clarity: Clarity | null;
@@ -33,6 +34,7 @@ export type RunRecord = Readonly<{
 
 export type RunSettings = Readonly<{
   repoRoot: string;
+  pluginDir: string;
   claudeBin: string;
   orchestratorModel: string;
   token: string;
@@ -103,8 +105,9 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       timed_waits: timedWaitsFromTranscripts(sandbox.configDir),
       tokens: tokensOverEveryModel(result, session.interrupted),
       agent_tokens: agentTokensOf(transcripts),
+      tokens_by_model: tokensByModelOf(transcripts, result),
       cost_usd: result?.total_cost_usd ?? null,
-      rounds: roundsFromStateReport(sandbox, settings.repoRoot),
+      rounds: roundsFromStateReport(sandbox, settings.pluginDir),
       clarity: clarityFromTranscripts(transcripts),
     };
   } catch (error) {
@@ -118,6 +121,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       timed_waits: null,
       tokens: null,
       agent_tokens: null,
+      tokens_by_model: null,
       cost_usd: null,
       rounds: null,
       clarity: null,
@@ -191,7 +195,7 @@ function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSetting
 function sessionFlags(settings: RunSettings): string[] {
   return [
     "--plugin-dir",
-    path.join(settings.repoRoot, "plugin"),
+    settings.pluginDir,
     "--output-format",
     "json",
     "--model",
@@ -326,6 +330,23 @@ function agentTokensOf(transcripts: Transcripts): AgentTokens | null {
   return { main: usageTokens(transcripts.main.map(readTranscript)), subagents: usageTokens(transcripts.subagents.map(readTranscript)) };
 }
 
+function tokensByModelOf(transcripts: Transcripts, result: ClaudeResult | null): Record<string, number> | null {
+  const files = [...transcripts.main, ...transcripts.subagents];
+  if (files.length > 0) return usageTokensByModel(files.map(readTranscript));
+  return tokensByModelFromUsage(result?.modelUsage);
+}
+
+export function tokensByModelFromUsage(modelUsage: Record<string, ModelUsage> | undefined): Record<string, number> | null {
+  const entries = Object.entries(modelUsage ?? {});
+  if (entries.length === 0) return null;
+  return Object.fromEntries(
+    entries.map(([model, usage]) => [
+      model,
+      (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) + (usage.cacheReadInputTokens ?? 0) + (usage.cacheCreationInputTokens ?? 0),
+    ]),
+  );
+}
+
 function turnsFromTranscripts(transcripts: Transcripts, result: ClaudeResult | null): number | null {
   if (transcripts.main.length > 0) return countAssistantMessages(transcripts.main.map(readTranscript));
   return result?.num_turns ?? null;
@@ -386,8 +407,8 @@ function isTimedWaitCall(block: ContentBlock): boolean {
   return block.type === "tool_use" && block.name !== undefined && TIMED_WAIT_TOOLS.has(block.name);
 }
 
-function roundsFromStateReport(sandbox: Sandbox, repoRoot: string): Rounds | null {
-  const stateCli = path.join(repoRoot, "plugin", "bin", "oso-state");
+function roundsFromStateReport(sandbox: Sandbox, pluginDir: string): Rounds | null {
+  const stateCli = path.join(pluginDir, "bin", "oso-state");
   const report = runChecked(process.execPath, [stateCli, "report", "--json"], { cwd: sandbox.work, env: sandbox.env });
   return (JSON.parse(report) as { rounds_per_slice: Rounds | null }).rounds_per_slice;
 }

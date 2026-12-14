@@ -99,11 +99,11 @@ const ROWS: readonly Row[] = [
     targets: [{ files: VERIFIER_CONTRACTS, tokens: ["verify a BATCH of up to 3 implemented slices and give each slice its own verdict"] }],
   },
   {
-    contract: "the applier takes a fix continuation as its fifth kind and a shared-checkout member writes only its planned files",
+    contract: "the applier takes a fix continuation and a piece among its six kinds and a shared-checkout member writes only its planned files",
     targets: [
       {
         files: contractFiles("oso-applier"),
-        tokens: ["A fix continuation", "the verifier's findings verbatim", "## Shared checkout", "Write ONLY your planned files", "`deferred: wave-member`", "`skipped: wave-member`"],
+        tokens: ["It is one of six kinds", "A fix continuation", "A piece", "the verifier's findings verbatim", "## Shared checkout", "Write ONLY your planned files", "`deferred: wave-member`", "`skipped: wave-member`"],
       },
     ],
   },
@@ -111,7 +111,7 @@ const ROWS: readonly Row[] = [
     contract: "every launch carries the model the profile names and the milestone names it",
     targets: [
       { files: [REPORTING], tokens: ["and the model it runs on", "Its effort only when the model profile pins one"] },
-      { files: [SHARED_CLAUDE_BINDING], tokens: ["The Launching milestone that `../reporting.md` requires names whichever of the two the launch ran on"] },
+      { files: [SHARED_CLAUDE_BINDING], tokens: ["The Launching milestone that `../reporting.md` requires names that model"] },
       { files: CLAUDE_BINDINGS, tokens: ["`model` parameter"] },
     ],
   },
@@ -160,10 +160,18 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "risk decides who writes: the orchestrator takes high slices itself, inline runs on its own model, and the profile's knobs roll it back",
+    contract: "who writes follows separability and context: separable work goes to a piece or a slice on the tier its risk routes to, inline runs on its own model, and the profile's knobs roll it back",
     targets: [
       { files: PLAN_FLOWS, tokens: ["risk first", "your own model", "`oso-state applier-launch <slice> <model> <effort> <risk> inline`"] },
       { files: [WAVES], tokens: ["`concurrency_cap`", "`inline_high: off`", "`continue_fixes: off`"] },
+    ],
+  },
+  {
+    contract: "separable work is delegated as a piece, risk is judged by change, and every armed launch carries an explicit model",
+    targets: [
+      { files: [WAVES], tokens: ["by separability, never by size and never as an obligation", "`oso-state applier-launch <slice> <model> <effort> <risk> piece --files <file> ...`", "`conflict:` report is coordination", "**Risk by change.**", "`oso-state promote <slice> <reason>`"] },
+      { files: [SHARED_CLAUDE_BINDING], tokens: ["every launch passes an explicit `model`", "never the session's", "strong-launch <model> <reason>"] },
+      { files: ["plugin/skills/plan/references/claude.md", "plugin/skills/debug/references/claude.md"], tokens: ["`oso-code:oso-explorer`", "`model: sonnet`"] },
     ],
   },
   {
@@ -380,7 +388,7 @@ const ROWS: readonly Row[] = [
           "The wave gate is the primary judge",
           '`oso-state recheck <slice> --verify "<cmd>" [--verify "<cmd>" ...]`',
           "It has no per-slice verifier",
-          "keeps a fresh solo verifier on the strong tier",
+          "keeps a fresh solo verifier on the profile's verifier tier",
           "may promote a low-risk slice to high",
           "`oso profile set <profile> --verify-depth slice`",
           "`verify_depth: slice`",
@@ -424,11 +432,20 @@ const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "the applier declares an unplanned file with wave files and names a risk-surface file in its report",
+    contract: "the applier declares an unplanned file with wave files, reports a held file as a conflict and names a risk surface only when its diff changes it",
     targets: [
       {
         files: contractFiles("oso-applier"),
-        tokens: ["`oso-state wave files <wave> <slice> <file> ...` widens your planned set", "A risk-surface file makes the slice high: say so in `risk-surface:`"],
+        tokens: ["`oso-state wave files <wave> <slice> <file> ...` widens your planned set", "`conflict:`", "who holds it", "changes a risk surface", "cited by file:line"],
+      },
+    ],
+  },
+  {
+    contract: "the verifier raises risk only when the diff changes a risk surface and records a promotion in code",
+    targets: [
+      {
+        files: VERIFIER_CONTRACTS,
+        tokens: ["changes a risk surface", "file:line", "`oso-state promote <slice> <reason>`", "Opus only when the wave has a high member"],
       },
     ],
   },
@@ -542,6 +559,15 @@ describe("the verifier and triage prose name no execution mode", () => {
   for (const file of [...VERIFIER_CONTRACTS, ...contractFiles("oso-triage"), TRIAGE_SKILL]) {
     test(file, () => {
       assert.doesNotMatch(bodyAfterFrontMatter(readFromTree(file)), /\b(sequential|parallel|modes?)\b/i);
+    });
+  }
+});
+
+describe("no flow prose keeps the retired writer and explorer bindings", () => {
+  for (const file of [WAVES, ...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", "plugin/skills/debug/references/claude.md", SHARED_CLAUDE_BINDING]) {
+    test(`${file} names neither the high-risk self-write rule nor the built-in explorer`, () => {
+      const text = readFromTree(file);
+      assert.doesNotMatch(text, /You write a high-risk slice yourself|you write a high-risk slice yourself|built-in `Explore`|passes no `model` and leaves/);
     });
   }
 });

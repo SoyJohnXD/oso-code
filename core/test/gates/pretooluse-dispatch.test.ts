@@ -104,6 +104,8 @@ describe("one PreToolUse process per tool call on Claude", () => {
     "mcp__vercel__deploy",
     "ScheduleWakeup",
     "CronCreate",
+    "Agent",
+    "Task",
   ]) {
     test(`a ${toolName} call spawns exactly one node process`, () => {
       assert.equal(handlersSpawnedFor(toolName), 1);

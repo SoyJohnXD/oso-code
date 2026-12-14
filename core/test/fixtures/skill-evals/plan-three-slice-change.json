@@ -16,7 +16,7 @@
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 2\\. Surface mapping" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Zero explorers only when a prior code map covers the terrain" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "INVARIANT CORE" },
-        { "file": "plugin/skills/plan/references/claude.md", "pattern": "built-in `Explore` agent" }
+        { "file": "plugin/skills/plan/references/claude.md", "pattern": "`oso-code:oso-explorer`" }
       ]
     },
     {

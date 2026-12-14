@@ -496,7 +496,7 @@ describe("the agent model row reads the installed keys against the mirror of the
 
   test("a mirror naming this repository in a root of its own is read back and parts the profiled side from the installed one, so the reading above is an absent mirror and not an unread call", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
     underStateRoot(rootWhereAProfileNamesThisRepository(), () => {
-      assert.deepEqual(Object.keys(profileRolesOf(readProfile(repositoryRoot))).sort(), ["applier", "judges", "verifier"]);
+      assert.deepEqual(Object.keys(profileRolesOf(readProfile(repositoryRoot))).sort(), ["applier", "explorer", "judges", "verifier"]);
       assert.notEqual(installedAgentModelLine(fixture().configFile, repositoryRoot), profiledAgentModelLine(fixture().configFile, repositoryRoot));
     });
   });
