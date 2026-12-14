@@ -28,6 +28,17 @@ Knob proof: after the session the runner reads the sandbox's wave records. `knob
 
 For a run with the plugin, the runner also keeps the `oso-state report --json` fields it needs as `state` (`first_fail_slices`, `escapes`, `verdicts_by_model`) and `applier_launches` (launches of every route but `inline`). A run with zero applier launches did not exercise the applier. A failing report leaves those fields `null` and never changes the outcome.
 
+## Variants
+
+A variant is a versioned overlay under `evals/variants/<name>/`, measured with `--variant <name>`.
+
+- `no-self-check` replaces `agents/oso-applier.md` with the applier contract minus its final self-check instruction and its `self_check:` report line. The applier still reports its red and green proof.
+- `exec-trim` replaces `skills/plan/SKILL.md` and `skills/_shared/{waves,fix-rounds,closing,reporting}.md` with trimmed copies: phases 0 to 4 of the plan skill stay byte-identical, and each trimmed shared file holds at most 0.6 of the original words while keeping every `oso-state` verb, state key, verdict token and gate-enforced step.
+
+`core/test/evals/variant-contracts.test.ts` guards both: it assembles each variant and checks the flow clauses of `core/test/structure/flow-clause-rows.ts` against the overlaid files, the mechanical contracts, the byte-identical phases and the word ratios. The one clause a variant is expected to lose is `no-self-check`'s `skipped: wave-member`.
+
+An overlay is a frozen copy of its source. When `plugin/` changes a file a variant overlays, regenerate that overlay from the new source before the next measurement and compare against the current `plugin/`, never an older one.
+
 ## Interruption tasks
 
 A task may carry a `task.json` beside its `prompt.md`:
