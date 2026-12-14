@@ -55,3 +55,24 @@ test("cost per pass divides the spend by the passed runs, overall and per task",
   assert.equal(summary.tasks["h"]?.cost_per_pass, null);
   assert.equal(summary.tasks["h"]?.opus_share, null);
 });
+
+test("the share by model sums to 1 overall and per task and splits each task's own tokens", () => {
+  const summary = summarizeRuns(
+    [run("d", "pass", { [OPUS]: 25, [SONNET]: 75 }, 1), run("d", "pass", { [SONNET]: 100 }, 1), run("f", "pass", { [OPUS]: 50, "claude-haiku-4-5": 50 }, 1)],
+    3,
+  );
+  const sum = (shares: Readonly<Record<string, number>> | null) => Object.values(shares ?? {}).reduce((total, share) => total + share, 0);
+  assert.deepEqual(summary.share_by_model, { [OPUS]: 75 / 300, [SONNET]: 175 / 300, "claude-haiku-4-5": 50 / 300 });
+  assert.ok(Math.abs(sum(summary.share_by_model) - 1) < 1e-9);
+  assert.deepEqual(summary.tasks["d"]?.share_by_model, { [OPUS]: 25 / 200, [SONNET]: 175 / 200 });
+  assert.deepEqual(summary.tasks["f"]?.share_by_model, { [OPUS]: 0.5, "claude-haiku-4-5": 0.5 });
+  assert.equal(summarizeRuns([run("h", "fail", null, null)], 3).share_by_model, null);
+});
+
+test("an invalid run is left out of every summary figure", () => {
+  const invalid = { ...run("d", "pass", { [OPUS]: 100 }, 1), invalid: "knobs not applied" };
+  const summary = summarizeRuns([invalid, run("d", "fail", { [SONNET]: 100 }, 1)], 3);
+  assert.equal(summary.runs, 1);
+  assert.equal(summary.passed, 0);
+  assert.deepEqual(summary.share_by_model, { [SONNET]: 1 });
+});

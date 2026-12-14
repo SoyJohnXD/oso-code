@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { SESSION_MODEL } from "../../../evals/lib/run-task.ts";
+import { knobsAppliedIn, runTask, SESSION_MODEL } from "../../../evals/lib/run-task.ts";
+import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessChmodChangesFileMode, skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
 import { EVAL_TASKS, GIT_IDENTITY, gradeTask, INVERTED_TASKS } from "./task-harness.ts";
@@ -508,4 +509,164 @@ test("--compare prints tokens per run, opus share and cost per pass without chan
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /cost\/pass/);
   assert.match(run.stdout, /smoke\s+400 vs 210\s+25% vs 0%\s+\$1\.00 vs \$0\.25/);
+});
+
+function soloTaskDir(): string {
+  const taskDir = path.join(scratchDir("eval-solo-task-"), "smoke");
+  cpSync(SMOKE_TASK, taskDir, { recursive: true });
+  writeFileSync(path.join(taskDir, "prompt.solo.md"), "solo prompt without mechanics\n");
+  return taskDir;
+}
+
+test("--solo launches claude without the plugin, with no global rules, no output style and the solo prompt", SCRIPT_FIXTURES, async () => {
+  const body = [
+    'writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));',
+    'writeFileSync("seen-settings.json", readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    'writeFileSync("seen-listing.json", JSON.stringify(readdirSync(process.env.CLAUDE_CONFIG_DIR)));',
+    'import { readdirSync } from "node:fs";',
+    happyBody(),
+  ].join("\n");
+  const outDir = path.join(scratchDir("eval-solo-out-"), "smoke-1");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: soloTaskDir(), outDir },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "solo" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+    },
+  );
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.deepEqual(record.config, { kind: "solo" });
+  assert.equal(record.rounds, null);
+  assert.equal(record.state, null);
+  assert.equal(record.applier_launches, null);
+  const seen = (file: string) => readFileSync(path.join(outDir, "work", file), "utf8");
+  const args = JSON.parse(seen("seen-args.json")) as string[];
+  assert.ok(!args.includes("--plugin-dir"));
+  assert.equal(args[args.indexOf("-p") + 1], "solo prompt without mechanics\n");
+  assert.ok(!("outputStyle" in (JSON.parse(seen("seen-settings.json")) as object)));
+  assert.ok(!(JSON.parse(seen("seen-listing.json")) as string[]).includes("CLAUDE.md"));
+});
+
+test("--solo on a task without prompt.solo.md is refused before any run is launched", SCRIPT_FIXTURES, () => {
+  const sentinel = path.join(scratchDir("fake-launch-"), "launched");
+  const run = runRunner(fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`), tokenFile(), ["--solo"]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /no prompt\.solo\.md.*no run was launched/);
+  assert.equal(existsSync(sentinel), false);
+  assert.equal(existsSync(path.join(run.outDir, "results.json")), false);
+});
+
+test("--solo together with --variant or --knob is refused before any run is launched", SCRIPT_FIXTURES, () => {
+  const sentinel = path.join(scratchDir("fake-launch-"), "launched");
+  const launching = fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`);
+  for (const extra of [["--variant", "anything"], ["--knob", "verify_depth=slice"]]) {
+    const run = runRunner(launching, tokenFile(), ["--solo", ...extra]);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /--solo .*excludes --variant and --knob/);
+  }
+  assert.equal(existsSync(sentinel), false);
+});
+
+test("--variant naming a missing overlay is refused before any run is launched", SCRIPT_FIXTURES, () => {
+  const sentinel = path.join(scratchDir("fake-launch-"), "launched");
+  const run = runRunner(fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`), tokenFile(), ["--variant", "no-such-variant"]);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /variant overlay .*no-such-variant does not exist/);
+  assert.equal(existsSync(sentinel), false);
+});
+
+test("an unknown knob, an unknown value and a repeated knob are refused before any run is launched", SCRIPT_FIXTURES, () => {
+  const sentinel = path.join(scratchDir("fake-launch-"), "launched");
+  const launching = fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`);
+  for (const knobs of [["bogus=on"], ["verify_depth=sideways"], ["verify_depth=slice", "verify_depth=wave"]]) {
+    const run = runRunner(launching, tokenFile(), knobs.flatMap((knob) => ["--knob", knob]));
+    assert.equal(run.status, 1, knobs.join(" "));
+    assert.match(run.stderr, /--knob/);
+  }
+  assert.equal(existsSync(sentinel), false);
+});
+
+const WAVE_START = [
+  'import { spawnSync } from "node:child_process";',
+  'import { readdirSync } from "node:fs";',
+  `const started = spawnSync(process.execPath, [${JSON.stringify(path.join(repositoryRoot, "plugin", "bin", "oso-state"))}, "--session", "eval-session", "wave", "start", "wave-1", "S1=low@main:greeting.txt"], { encoding: "utf8" });`,
+  'writeFileSync("wave-start.txt", `${started.status} ${started.stdout}${started.stderr}`);',
+  'const profiles = process.env.OSO_STATE_DIR + "/profiles";',
+  'writeFileSync("seen-profiles.json", JSON.stringify(readdirSync(profiles).map((name) => readFileSync(profiles + "/" + name, "utf8"))));',
+].join("\n");
+
+test("a knob is seeded where oso-state reads it and the wave record proves it", SCRIPT_FIXTURES, () => {
+  const run = runRunner(fakeClaude(`${WAVE_START}\n${happyBody()}`), tokenFile(), ["--knob", "verify_depth=slice", "--knob", "concurrency_cap=2"]);
+  const record = passingRecord(run);
+  const work = path.join(run.outDir, "smoke-1", "work");
+  assert.match(readFileSync(path.join(work, "wave-start.txt"), "utf8"), /^0 /);
+  const [profile] = JSON.parse(readFileSync(path.join(work, "seen-profiles.json"), "utf8")) as string[];
+  assert.match(profile!, /knobs\.verify_depth=slice/);
+  assert.equal(record["knobs_applied"], true);
+  assert.equal("invalid" in record, false);
+  assert.deepEqual(record["config"], { kind: "current", knobs: { verify_depth: "slice", concurrency_cap: "2" } });
+  assert.equal(record["applier_launches"], 0);
+  assert.equal((record["state"] as Record<string, unknown>)["first_fail_slices"], 0);
+});
+
+test("a run whose waves never recorded the knob keeps its outcome, is marked invalid and is left out of the summary", SCRIPT_FIXTURES, () => {
+  const run = runRunner(fakeClaude(happyBody()), tokenFile(), ["--knob", "verify_depth=slice"]);
+  const record = passingRecord(run);
+  assert.equal(record["knobs_applied"], false);
+  assert.equal(record["invalid"], "knobs not applied");
+  const results = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { summary: { runs: number } };
+  assert.equal(results.summary.runs, 0);
+});
+
+test("knobs count as applied only when waves exist and each recorded wave carries every requested value", () => {
+  const wave = (knobs: WaveRecord["knobs"]) => ({ knobs }) as WaveRecord;
+  const requested = { verify_depth: "slice" };
+  assert.equal(knobsAppliedIn([], requested), false);
+  assert.equal(knobsAppliedIn([wave(null)], requested), false);
+  assert.equal(knobsAppliedIn([wave(DEFAULT_KNOBS)], requested), false);
+  assert.equal(knobsAppliedIn([wave({ ...DEFAULT_KNOBS, verify_depth: "slice" }), wave(DEFAULT_KNOBS)], requested), false);
+  assert.equal(knobsAppliedIn([wave({ ...DEFAULT_KNOBS, verify_depth: "slice" })], requested), true);
+});
+
+test("a run records its oso-state report fields and a current config", SCRIPT_FIXTURES, () => {
+  const pluginDir = scratchDir("eval-plugin-");
+  const stateCli = path.join(pluginDir, "bin", "oso-state");
+  mkdirSync(path.dirname(stateCli));
+  const report = {
+    rounds_per_slice: { max: 2, median: 1 },
+    first_fail_slices: 1,
+    escapes: { waves: 1, batched_slices: 0 },
+    verdicts_by_model: [{ model: "m", pass: 2, fail: 1, blocked: 0 }],
+    launches_by_route: [
+      { route: "inline", launches: 4 },
+      { route: "fresh", launches: 2 },
+      { route: "continued", launches: 1 },
+    ],
+    extra: "dropped",
+  };
+  writeFileSync(stateCli, `console.log(${JSON.stringify(JSON.stringify(report))});\n`);
+  const record = passingRecord(runRunner(fakeClaude(happyBody()), tokenFile(), ["--plugin-dir", pluginDir]));
+  assert.deepEqual(record["config"], { kind: "current" });
+  assert.deepEqual(record["state"], { first_fail_slices: 1, escapes: report.escapes, verdicts_by_model: report.verdicts_by_model });
+  assert.equal(record["applier_launches"], 3);
+  assert.deepEqual(record["rounds"], { max: 2, median: 1 });
+});
+
+test("a failing oso-state report leaves the state fields null and the outcome as graded", SCRIPT_FIXTURES, () => {
+  const pluginDir = scratchDir("eval-plugin-");
+  const stateCli = path.join(pluginDir, "bin", "oso-state");
+  mkdirSync(path.dirname(stateCli));
+  writeFileSync(stateCli, "process.exit(2);\n");
+  const run = runRunner(fakeClaude(happyBody()), tokenFile(), ["--plugin-dir", pluginDir]);
+  const record = passingRecord(run);
+  assert.equal(record["state"], null);
+  assert.equal(record["rounds"], null);
+  assert.equal(record["applier_launches"], null);
+  assert.match(run.stderr, /oso-state report failed/);
 });

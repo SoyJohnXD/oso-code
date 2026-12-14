@@ -2,6 +2,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setProfile } from "../../core/src/install/profile.ts";
+import { stateFileFor, wavesFileFor } from "../../core/src/state/store.ts";
+import type { Escapes, ModelVerdicts, RouteRow } from "../../core/src/verdict/report.ts";
+import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
@@ -15,6 +19,18 @@ type Outcome = (typeof OUTCOMES)[number];
 type AgentTokens = Readonly<{ main: number; subagents: number }>;
 
 type Rounds = Readonly<{ max: number; median: number }>;
+
+export class EvalSetupError extends Error {}
+
+export type RunConfig = Readonly<{ kind: "current" | "solo" | "variant"; variant?: string; knobs?: Readonly<Record<string, string>> }>;
+
+export type OsoState = Readonly<{
+  first_fail_slices: number | null;
+  escapes: Escapes | null;
+  verdicts_by_model: readonly ModelVerdicts[] | null;
+}>;
+
+const KNOBS_NOT_APPLIED = "knobs not applied";
 
 export type RunRecord = Readonly<{
   task: string;
@@ -30,11 +46,17 @@ export type RunRecord = Readonly<{
   cost_usd: number | null;
   rounds: Rounds | null;
   clarity: Clarity | null;
+  config: RunConfig;
+  state: OsoState | null;
+  applier_launches: number | null;
+  knobs_applied?: boolean;
+  invalid?: string;
 }>;
 
 export type RunSettings = Readonly<{
   repoRoot: string;
   pluginDir: string;
+  config: RunConfig;
   claudeBin: string;
   orchestratorModel: string;
   token: string;
@@ -73,6 +95,14 @@ type LegEnding = Readonly<{ ending: "exited" | "timed-out"; triggeredSession: st
 
 type Transcripts = Readonly<{ main: readonly string[]; subagents: readonly string[] }>;
 
+type StateReport = Readonly<{
+  rounds_per_slice?: Rounds | null;
+  first_fail_slices?: number;
+  escapes?: Escapes;
+  verdicts_by_model?: readonly ModelVerdicts[];
+  launches_by_route?: readonly RouteRow[];
+}>;
+
 type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv }>;
 
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
@@ -88,14 +118,17 @@ const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCr
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
   mkdirSync(taskRun.outDir, { recursive: true });
   const pristineChecks = snapshotChecks(path.join(taskRun.taskDir, CHECKS_DIRECTORY));
-  const sandbox = createSandbox(taskRun.taskDir, settings.repoRoot);
+  const sandbox = createSandbox(taskRun.taskDir, settings);
   const startedMs = Date.now();
   try {
+    const knobs = settings.config.knobs;
+    if (knobs !== undefined) seedKnobProfile(sandbox, knobs);
     const session = await runSession(sandbox, taskRun, settings);
     const wallMs = Date.now() - startedMs;
     const result = readClaudeResult(taskRun.outDir);
     const grade = gradeRun({ invocation: session.ending, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
+    const stateReport = settings.config.kind === "solo" ? null : readStateReport(sandbox, settings.pluginDir);
     return {
       task: taskRun.task,
       run: taskRun.run,
@@ -107,8 +140,12 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       agent_tokens: agentTokensOf(transcripts),
       tokens_by_model: tokensByModelOf(transcripts, result),
       cost_usd: result?.total_cost_usd ?? null,
-      rounds: roundsFromStateReport(sandbox, settings.pluginDir),
+      rounds: stateReport?.rounds_per_slice ?? null,
       clarity: clarityFromTranscripts(transcripts),
+      config: settings.config,
+      state: stateReport === null ? null : osoStateOf(stateReport),
+      applier_launches: stateReport === null ? null : applierLaunchesOf(stateReport),
+      ...(knobs === undefined ? {} : knobProof(sandbox, knobs)),
     };
   } catch (error) {
     return {
@@ -125,6 +162,9 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       cost_usd: null,
       rounds: null,
       clarity: null,
+      config: settings.config,
+      state: null,
+      applier_launches: null,
     };
   } finally {
     keepArtifacts(sandbox, taskRun.outDir);
@@ -142,7 +182,7 @@ function snapshotChecks(checksDir: string): Map<string, Buffer> {
   );
 }
 
-function createSandbox(taskDir: string, repoRoot: string): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -151,8 +191,9 @@ function createSandbox(taskDir: string, repoRoot: string): Sandbox {
   const stateDir = path.join(root, "oso-state");
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = oso eval\n\temail = eval@oso.invalid\n");
-  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ outputStyle: OUTPUT_STYLE }));
-  cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
+  const solo = config.kind === "solo";
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify(solo ? {} : { outputStyle: OUTPUT_STYLE }));
+  if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
   cpSync(path.join(taskDir, "fixture"), work, { recursive: true });
   cpSync(path.join(taskDir, CHECKS_DIRECTORY), path.join(work, CHECKS_DIRECTORY), { recursive: true });
@@ -178,7 +219,7 @@ function runChecked(command: string, args: readonly string[], options: { cwd: st
 }
 
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
-  const prompt = readFileSync(path.join(taskRun.taskDir, "prompt.md"), "utf8");
+  const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8");
   const interrupt = readInterrupt(taskRun.taskDir);
   const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings)], interruptAfter: interrupt?.afterToolUse });
   if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null };
@@ -188,14 +229,17 @@ async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSetti
   return { ending: resumed.ending, interrupted };
 }
 
+export function promptFileOf(config: RunConfig): string {
+  return config.kind === "solo" ? "prompt.solo.md" : "prompt.md";
+}
+
 function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSettings): Leg {
   return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings)], interruptAfter: undefined };
 }
 
 function sessionFlags(settings: RunSettings): string[] {
   return [
-    "--plugin-dir",
-    settings.pluginDir,
+    ...(settings.config.kind === "solo" ? [] : ["--plugin-dir", settings.pluginDir]),
     "--output-format",
     "json",
     "--model",
@@ -407,10 +451,53 @@ function isTimedWaitCall(block: ContentBlock): boolean {
   return block.type === "tool_use" && block.name !== undefined && TIMED_WAIT_TOOLS.has(block.name);
 }
 
-function roundsFromStateReport(sandbox: Sandbox, pluginDir: string): Rounds | null {
+function readStateReport(sandbox: Sandbox, pluginDir: string): StateReport | null {
   const stateCli = path.join(pluginDir, "bin", "oso-state");
-  const report = runChecked(process.execPath, [stateCli, "report", "--json"], { cwd: sandbox.work, env: sandbox.env });
-  return (JSON.parse(report) as { rounds_per_slice: Rounds | null }).rounds_per_slice;
+  try {
+    return JSON.parse(runChecked(process.execPath, [stateCli, "report", "--json"], { cwd: sandbox.work, env: sandbox.env })) as StateReport;
+  } catch (error) {
+    process.stderr.write(`evals: oso-state report failed, state fields left null: ${(error as Error).message}\n`);
+    return null;
+  }
+}
+
+function osoStateOf(report: StateReport): OsoState {
+  return {
+    first_fail_slices: report.first_fail_slices ?? null,
+    escapes: report.escapes ?? null,
+    verdicts_by_model: report.verdicts_by_model ?? null,
+  };
+}
+
+function applierLaunchesOf(report: StateReport): number | null {
+  if (report.launches_by_route === undefined) return null;
+  return report.launches_by_route.filter((row) => row.route !== "inline").reduce((sum, row) => sum + row.launches, 0);
+}
+
+function seedKnobProfile(sandbox: Sandbox, knobs: Readonly<Record<string, string>>): void {
+  const flags = Object.entries(knobs).flatMap(([knob, value]) => [`--${knob.replaceAll("_", "-")}`, value]);
+  withStateDirectory(sandbox, () => setProfile(sandbox.work, "normal", flags));
+}
+
+export function knobsAppliedIn(waves: readonly WaveRecord[], knobs: Readonly<Record<string, string>>): boolean {
+  const recorded = (wave: WaveRecord) => Object.entries(knobs).every(([knob, value]) => String(wave.knobs?.[knob as KnobName]) === value);
+  return waves.length > 0 && waves.every(recorded);
+}
+
+function knobProof(sandbox: Sandbox, knobs: Readonly<Record<string, string>>): Pick<RunRecord, "knobs_applied" | "invalid"> {
+  const waves = withStateDirectory(sandbox, () => readWaveLog(wavesFileFor(stateFileFor(sandbox.work))).waves);
+  return knobsAppliedIn(waves, knobs) ? { knobs_applied: true } : { knobs_applied: false, invalid: KNOBS_NOT_APPLIED };
+}
+
+function withStateDirectory<Result>(sandbox: Sandbox, read: () => Result): Result {
+  const previous = process.env["OSO_STATE_DIR"];
+  process.env["OSO_STATE_DIR"] = sandbox.env["OSO_STATE_DIR"];
+  try {
+    return read();
+  } finally {
+    if (previous === undefined) delete process.env["OSO_STATE_DIR"];
+    else process.env["OSO_STATE_DIR"] = previous;
+  }
 }
 
 function keepArtifacts(sandbox: Sandbox, outDir: string): void {

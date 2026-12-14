@@ -6,7 +6,7 @@ Every run also reports `agent_tokens`: the tokens of the main session and of its
 
 Every run also reports `clarity`: four counts of what the operator reads on screen, beside the verdict and never part of it. `bare_codes` counts codes such as `S1`, `D12` or `§3` in the operator-facing text and in the journal text, skipping the allowlisted tokens (`S3`, `EC2`, `MP3`, `MP4`, `A4`, `H1` to `H6`, `IE11`). `mechanics` counts mentions of internal mechanics (`turno`, `end my turn`, `green window`, `verify_green`, `active_slice`, `receipt`, `recibo`, `oso-state` and their Spanish equivalents) in the same two texts. `midrun_words` counts the words written in assistant text before the final message, and `final_words` the words of the final message. Journal text is the quoted argument of each `oso-state journal` Bash call of the main session. Subagent transcripts are left out. `clarity` is `null` when no main transcript exists; the summary table shows the first three as `codes`, `mech` and `midrun`.
 
-Every run also reports `tokens_by_model`: total tokens (input, output, cache read and cache creation) per model id, summed over the main and subagent transcripts of both legs, each message counted once; without a transcript it falls back to the result's `modelUsage`. `results.json` carries a `summary` with `tokens_per_run`, `opus_share` (the fraction of tokens on models whose id contains `opus`) and `cost_per_pass` (spend over passed runs, `null` with no pass), overall and per task under `tasks`.
+Every run also reports `tokens_by_model`: total tokens (input, output, cache read and cache creation) per model id, summed over the main and subagent transcripts of both legs, each message counted once; without a transcript it falls back to the result's `modelUsage`. `results.json` carries a `summary` with `tokens_per_run`, `opus_share` (the fraction of tokens on models whose id contains `opus`) and `cost_per_pass` (spend over passed runs, `null` with no pass), overall and per task under `tasks`. It also carries `share_by_model`: each model id's fraction of the tokens, summing to 1 (`null` without tokens), overall and per task; `opus_share` stays so older measurement files still compare.
 
 The suite is the tasks `a` to `h` at two runs each, sequential. Task `e` measures the first message of a `/plan` started from scratch: the intent, before any phase writes anything. Its check is inverted: it passes while the fixture stays untouched and fails once a run writes code. It is included in the baseline. The `smoke` task is a runner smoke check and is left out of the baseline.
 
@@ -15,6 +15,18 @@ Each run's sandbox loads the Oso output style (`settings.json` in its config dir
 ## Orchestrator model
 
 `--orchestrator-model <id>` sets the model of the session, passed to `claude` as `--model`; it defaults to the model the baselines were measured with. The chosen model is written as `model` in `results.json` and in a baseline file, so a measurement names the orchestrator it ran with.
+
+## Configurations
+
+A run is one configuration, chosen by flag; every record carries `config`: `{ kind: "current" | "solo" | "variant", variant?, knobs? }`.
+
+- `--solo` is clean Claude Code. `claude` is launched without `--plugin-dir`, the sandbox config holds no `CLAUDE.md` and a `settings.json` without `outputStyle`, and the session reads the task's `prompt.solo.md` instead of `prompt.md`. A task without a `prompt.solo.md` is refused before any run is launched. No `oso-state` call is made: `rounds`, `state` and `applier_launches` are `null`. It excludes `--variant` and `--knob`.
+- `--variant <name>` assembles a temporary plugin copy: the plugin directory (`--plugin-dir`, default this checkout's `plugin/`) copied whole, then every file under `evals/variants/<name>/` copied on top at the same relative path, so `evals/variants/x/agents/oso-applier.md` replaces `agents/oso-applier.md`. The overlay directory must exist and hold files. The copy is passed to `claude` as `--plugin-dir` and deleted after the measurement.
+- `--knob <name>=<value>`, repeatable, seeds the sandbox's model profile (`normal` plus the knobs) at the path its `oso-state` reads. The names and values are those of `oso profile set` (`concurrency_cap`, `inline_high`, `continue_fixes`, `verify_depth`); an unknown name, an unknown value or a repeated name is refused before any run.
+
+Knob proof: after the session the runner reads the sandbox's wave records. `knobs_applied` is `true` only when at least one wave was recorded and every recorded wave carries each requested value. Otherwise `knobs_applied` is `false` and the record gets `invalid: "knobs not applied"`: the outcome stays as graded, and every summary leaves invalid runs out.
+
+For a run with the plugin, the runner also keeps the `oso-state report --json` fields it needs as `state` (`first_fail_slices`, `escapes`, `verdicts_by_model`) and `applier_launches` (launches of every route but `inline`). A run with zero applier launches did not exercise the applier. A failing report leaves those fields `null` and never changes the outcome.
 
 ## Interruption tasks
 
@@ -34,7 +46,7 @@ Task `g` is the resume task: a two-wave `/plan` (greet and farewell, then salute
 
 ## Token
 
-Create the token once with `claude setup-token` and save it as `~/.config/oso-code/eval-token`, mode 600. To use another file, set `OSO_EVAL_TOKEN_FILE`. The token is never written to a results file or to the output.
+Create the token once with `claude setup-token` and save it as `~/.config/oso-code/eval-token`, mode 600. To use another file, set `OSO_EVAL_TOKEN_FILE`, for example to `~/.config/oso-code/eval-token-alt` when the first token has no quota left. The token is never written to a results file or to the output.
 
 When `claude` on your `PATH` is a version-manager shim (mise, asdf), point `OSO_EVAL_CLAUDE_BIN` at the real binary: each run has its own `HOME`, and a shim would install the CLI again inside it.
 
