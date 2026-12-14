@@ -7,7 +7,7 @@ export type MessageUsage = Readonly<{
   cache_creation_input_tokens?: number;
 }>;
 
-export type AssistantMessage = Readonly<{ id?: string; content?: unknown; usage?: MessageUsage }>;
+export type AssistantMessage = Readonly<{ id?: string; model?: string; content?: unknown; usage?: MessageUsage }>;
 
 export type AssistantEntry = Readonly<{ isSidechain?: boolean; message: AssistantMessage }>;
 
@@ -30,9 +30,15 @@ export function completeLines(transcript: string): string {
   return transcript.slice(0, transcript.lastIndexOf("\n") + 1);
 }
 
+const UNKNOWN_MODEL = "unknown";
+
 export function usageTokens(transcripts: readonly string[]): number {
-  const byMessage = new Map<string, number>();
-  let anonymous = 0;
+  return Object.values(usageTokensByModel(transcripts)).reduce((sum, tokens) => sum + tokens, 0);
+}
+
+export function usageTokensByModel(transcripts: readonly string[]): Record<string, number> {
+  const byMessage = new Map<string, Readonly<{ model: string; tokens: number }>>();
+  const totals: Record<string, number> = {};
   for (const entry of transcripts.flatMap((transcript) => assistantEntriesIn(completeLines(transcript)))) {
     const usage = entry.message.usage;
     const tokens =
@@ -40,8 +46,10 @@ export function usageTokens(transcripts: readonly string[]): number {
       (usage?.output_tokens ?? 0) +
       (usage?.cache_read_input_tokens ?? 0) +
       (usage?.cache_creation_input_tokens ?? 0);
-    if (entry.message.id === undefined) anonymous += tokens;
-    else byMessage.set(entry.message.id, tokens);
+    const model = entry.message.model ?? UNKNOWN_MODEL;
+    if (entry.message.id === undefined) totals[model] = (totals[model] ?? 0) + tokens;
+    else byMessage.set(entry.message.id, { model, tokens });
   }
-  return [...byMessage.values()].reduce((sum, tokens) => sum + tokens, anonymous);
+  for (const { model, tokens } of byMessage.values()) totals[model] = (totals[model] ?? 0) + tokens;
+  return totals;
 }

@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { tokensByModelFromUsage } from "../../../evals/lib/run-task.ts";
+import { summarizeRuns, type SummarizedRun } from "../../../evals/lib/summary.ts";
+import { usageTokensByModel } from "../../../evals/lib/transcript.ts";
+
+const OPUS = "claude-opus-4-7";
+const SONNET = "claude-sonnet-5-5";
+
+const assistant = (id: string, model: string, input: number, output: number, cacheRead = 0, cacheCreation = 0) =>
+  JSON.stringify({
+    type: "assistant",
+    message: {
+      id,
+      model,
+      usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheCreation },
+    },
+  });
+
+const mainTranscript = `${[assistant("m1", OPUS, 10, 5, 3, 2), assistant("m1", OPUS, 10, 5, 3, 2), assistant("m2", SONNET, 40, 10)].join("\n")}\n`;
+const subagentTranscript = `${[assistant("s1", SONNET, 100, 20), assistant("s2", OPUS, 1, 1)].join("\n")}\n`;
+
+const run = (task: string, outcome: SummarizedRun["outcome"], byModel: Record<string, number> | null, cost: number | null): SummarizedRun => ({
+  task,
+  outcome,
+  tokens: byModel === null ? null : Object.values(byModel).reduce((sum, tokens) => sum + tokens, 0),
+  tokens_by_model: byModel,
+  cost_usd: cost,
+});
+
+test("tokens are totalled per model across main and subagent transcripts, each message once", () => {
+  assert.deepEqual(usageTokensByModel([mainTranscript, subagentTranscript]), { [OPUS]: 22, [SONNET]: 170 });
+});
+
+test("a model usage map is totalled per model over every token kind", () => {
+  const usage = { [OPUS]: { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4 }, [SONNET]: { inputTokens: 5 } };
+  assert.deepEqual(tokensByModelFromUsage(usage), { [OPUS]: 10, [SONNET]: 5 });
+  assert.equal(tokensByModelFromUsage({}), null);
+});
+
+test("the opus share is the fraction of tokens on models whose id contains opus", () => {
+  const summary = summarizeRuns([run("d", "pass", { [OPUS]: 25, [SONNET]: 75 }, 1)], 3);
+  assert.equal(summary.opus_share, 0.25);
+  assert.equal(summary.tasks["d"]?.opus_share, 0.25);
+});
+
+test("cost per pass divides the spend by the passed runs, overall and per task", () => {
+  const summary = summarizeRuns(
+    [run("d", "pass", { [SONNET]: 10 }, 2), run("d", "fail", { [SONNET]: 10 }, 4), run("f", "pass", { [SONNET]: 10 }, 1), run("h", "fail", null, null)],
+    3,
+  );
+  assert.equal(summary.cost_per_pass, 10 / 2);
+  assert.equal(summary.tasks["d"]?.cost_per_pass, 6);
+  assert.equal(summary.tasks["f"]?.cost_per_pass, 1);
+  assert.equal(summary.tasks["h"]?.cost_per_pass, null);
+  assert.equal(summary.tasks["h"]?.opus_share, null);
+});
