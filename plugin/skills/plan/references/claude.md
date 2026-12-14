@@ -20,7 +20,7 @@ A child of the ROADMAP mode's chain never reaches this gate: `${CLAUDE_SKILL_DIR
 
 ## The explorer
 
-§2 step 1's exploration subagents and §6 step 3's diagnosis agent are the built-in `Explore` agent.
+§2 step 1's explorers and §6 step 3's diagnosis agent are `oso-code:oso-explorer` on `model: sonnet` (`haiku` for a point lookup, `opus` only after a recorded `strong-launch`).
 
 ## Shared-file paths
 

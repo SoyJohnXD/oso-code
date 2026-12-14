@@ -16,11 +16,11 @@ The `Agent` tool launches in the background and returns at once with the agent i
 
 ## The model a launch carries
 
-The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the launched agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → light, `high` → strong, no risk → default, unless a custom profile pins it. A high-risk slice's verifier runs strong; the integration verifier runs on the `integration_verifier_tier` of `oso-state report`. A role the profile names a model for passes that name as written, and one it names an effort for passes that as `effort`; otherwise the launch passes no `effort` and the model's default applies.
+The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → default, `high` → strong, unless a custom profile pins it. A high-risk slice's solo verifier runs on the verifier tier, the integration verifier on `oso-state report`'s `integration_verifier_tier`, the explorer on `sonnet`. A role the profile names a model for passes it as written, an effort as `effort`; otherwise none is passed.
 
-Each applier launch is registered first: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id it ran on, its effort (`default` when none) and its risk (`none` when none).
+Under an armed flow every launch passes an explicit `model`, never the session's: the gate refuses one without. With no profile, `sonnet`. An Opus-class model or `fork` needs its justification registered first: an open `applier-launch` on it, a strong integration tier, or `strong-launch <model> <reason>`.
 
-A record carrying no profile, or a profile leaving the launched role unnamed, passes no `model` and leaves the agent's frontmatter standing. The Launching milestone that `../reporting.md` requires names whichever of the two the launch ran on, and never a model nobody chose.
+Each applier launch is registered first: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id, its effort (`default` when none) and its risk (`none` when none). The Launching milestone that `../reporting.md` requires names that model.
 
 ## Front-surface binding
 
