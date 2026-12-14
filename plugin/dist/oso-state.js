@@ -1,6 +1,6 @@
 // core/src/state/cli.ts
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
-import path11 from "node:path";
+import path12 from "node:path";
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -2244,7 +2244,7 @@ function changedPathsIn(directory, pathspecs) {
   const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
   const run = gitIn(directory, argv);
   if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
-  return statusEntriesOf(run.stdout).map(({ path: path12, index, worktree }) => ({ path: path12, untracked: index === "?" && worktree === "?" }));
+  return statusEntriesOf(run.stdout).map(({ path: path13, index, worktree }) => ({ path: path13, untracked: index === "?" && worktree === "?" }));
 }
 function statusEntriesOf(porcelainZ) {
   return porcelainZ.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
@@ -2358,7 +2358,7 @@ function uncommittedMainMemberRefusalOf(main2, { start, mainMembers, generated }
     if (sources.length === 0) return blocked("it records no planned source file");
     const pending = changedPathsIn(main2, sources);
     if ("failure" in pending) return { refusal: pending.failure };
-    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path12 }) => path12).join(", ")}`);
+    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path13 }) => path13).join(", ")}`);
     const landed = gitIn(main2, ["log", "-1", "--format=%H", `${start}..HEAD`, "--", ...sources]);
     if (!landed.succeeded) return gitFailureRefusal(`log ${start}..HEAD`, main2, landed.message);
     if (landed.stdout.trim() === "") return blocked(`no commit since the wave start ${start} touches its planned files`);
@@ -2369,7 +2369,7 @@ function staleGeneratedIn(main2, regeneration) {
   const changed = changedPathsIn(main2, []);
   if ("failure" in changed) return { refusal: changed.failure };
   const generated = regeneration?.generated ?? [];
-  if (changed.every(({ path: path12 }) => isGeneratedOutput(path12, generated))) return changed;
+  if (changed.every(({ path: path13 }) => isGeneratedOutput(path13, generated))) return changed;
   return { refusal: "the main checkout has uncommitted changes" };
 }
 function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
@@ -2438,7 +2438,7 @@ function integrateWave(request) {
   }
   const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
   if (typeof nextWaveStart !== "string") return nextWaveStart;
-  const discarded = plan.staleGenerated.map(({ path: path12 }) => path12);
+  const discarded = plan.staleGenerated.map(({ path: path13 }) => path13);
   return { kind: "done", merged, alreadyIn: plan.alreadyIn, discarded, nextWaveStart, teardown: teardownOf(plan) };
 }
 function integrationReportOf(report2) {
@@ -2459,7 +2459,7 @@ function reportBodyOf(report2) {
   return [
     ...merged,
     ...report2.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
-    ...report2.discarded.map((path12) => `discarded: ${path12}`),
+    ...report2.discarded.map((path13) => `discarded: ${path13}`),
     `next_wave_start: ${report2.nextWaveStart}`,
     ...report2.teardown.map(teardownLineOf)
   ];
@@ -2473,8 +2473,8 @@ function teardownLineOf(teardown) {
   return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
 }
 function staleGeneratedDiscardOf(main2, stale) {
-  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path12 }) => path12);
-  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path12 }) => path12);
+  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path13 }) => path13);
+  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path13 }) => path13);
   const steps = [
     ...tracked.length > 0 ? [["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]] : [],
     ...untracked.length > 0 ? [["--literal-pathspecs", "clean", "-fq", "--", ...untracked]] : []
@@ -2532,7 +2532,7 @@ function generatedConclusionOf(main2, unmerged, generated) {
   return { succeeded: true, stdout: "", message: "" };
 }
 function conflictOf(plan, at, merged, files) {
-  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path12) => files.includes(path12));
+  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path13) => files.includes(path13));
   const slices = plan.members.filter(touchesAConflict).map(({ slice }) => slice);
   return { kind: "conflict", at, merged, files, slices };
 }
@@ -2541,8 +2541,8 @@ function regenerationFailureOf(main2, wave, { generated, regenerate, check }, me
   const regenerateFailure = commandFailureOf(regenerate, main2, "stderr");
   if (regenerateFailure !== void 0) return failed("regenerate", [regenerateFailure]);
   const declared = changedPathsReadIn(main2, generated);
-  const outside = changedPathsReadIn(main2, []).filter((path12) => !declared.includes(path12));
-  if (outside.length > 0) return failed("regenerate", outside.map((path12) => `${path12} changed outside the declared generated files`));
+  const outside = changedPathsReadIn(main2, []).filter((path13) => !declared.includes(path13));
+  if (outside.length > 0) return failed("regenerate", outside.map((path13) => `${path13} changed outside the declared generated files`));
   if (declared.length > 0) {
     const committed = commitRegenerated(main2, declared, wave);
     if (!committed.succeeded) return gitFailureOf("regenerate", merged, committed);
@@ -2556,7 +2556,7 @@ function commitRegenerated(main2, paths, wave) {
   return gitIn(main2, ["commit", "-q", "-m", `chore(build): regenerate generated outputs after ${wave}`]);
 }
 function teardownOf({ main: main2, members, standing }) {
-  const removals = standing.map(({ slice, path: path12 }) => teardownOutcomeOf(slice, path12, gitIn(main2, ["worktree", "remove", path12])));
+  const removals = standing.map(({ slice, path: path13 }) => teardownOutcomeOf(slice, path13, gitIn(main2, ["worktree", "remove", path13])));
   const deletions = members.map(({ slice, branch }) => teardownOutcomeOf(slice, branch, gitIn(main2, ["branch", "-d", branch])));
   return [...removals, ...deletions];
 }
@@ -2570,10 +2570,10 @@ function unmergedPathsIn(main2, pathspecs) {
 function changedPathsReadIn(main2, pathspecs) {
   const changed = changedPathsIn(main2, pathspecs);
   if ("failure" in changed) throw new GitReadFailure(changed.failure);
-  return changed.map(({ path: path12 }) => path12);
+  return changed.map(({ path: path13 }) => path13);
 }
 function pathsOf(nulSeparated) {
-  return nulSeparated.split("\0").filter((path12) => path12 !== "");
+  return nulSeparated.split("\0").filter((path13) => path13 !== "");
 }
 function headOf(main2) {
   return gitStdoutIn(main2, ["rev-parse", "HEAD"]).trim();
@@ -2741,8 +2741,43 @@ function holdsTheSliceBranch({ branch }, slice) {
   return refs === "refs" && heads === "heads" && oso === "oso" && change !== void 0 && branchSlice === slice && rest.length === 0;
 }
 
+// core/src/verdict/usage.ts
+import path8 from "node:path";
+var USAGE_ROLES = ["orchestrator", "applier", "verifier", "explorer", "other"];
+var NO_TOKENS = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+var TOKEN_FIELDS = Object.keys(NO_TOKENS);
+function usageFileFor(stateFile) {
+  return path8.join(runsDirectoryOf(stateFile), "usage.jsonl");
+}
+function sumOf(left, right) {
+  return Object.fromEntries(TOKEN_FIELDS.map((field) => [field, left[field] + right[field]]));
+}
+function readUsage(usageFile) {
+  return readJsonLines(usageFile, "skip").filter(isUsageRecord);
+}
+function isUsageRecord(entry) {
+  return typeof entry["session"] === "string" && (entry["scope"] === "subagent" || entry["scope"] === "session") && USAGE_ROLES.includes(entry["role"]) && Array.isArray(entry["models"]);
+}
+function usageTotalsOf(records) {
+  const newestOfSession = /* @__PURE__ */ new Map();
+  for (const record of records) if (record.scope === "session") newestOfSession.set(record.session, record);
+  const counted = records.filter((record) => record.scope === "subagent" || newestOfSession.get(record.session) === record);
+  const byModel = /* @__PURE__ */ new Map();
+  const byRole = /* @__PURE__ */ new Map();
+  for (const { role, models } of counted) {
+    for (const { model, ...tokens } of models) {
+      byModel.set(model, sumOf(byModel.get(model) ?? NO_TOKENS, tokens));
+      byRole.set(role, sumOf(byRole.get(role) ?? NO_TOKENS, tokens));
+    }
+  }
+  return {
+    by_model: [...byModel].map(([model, tokens]) => ({ model, ...tokens })),
+    by_role: USAGE_ROLES.filter((role) => byRole.has(role)).map((role) => ({ role, ...byRole.get(role) }))
+  };
+}
+
 // core/src/verdict/report.ts
-function verdictMetrics(log, greensRead, armedSlice, launchesRead) {
+function verdictMetrics(log, greensRead, armedSlice, launchesRead, usageRecords = []) {
   const { everyArming, armMarkers } = armingsOf(log.entries);
   const roundsOfEachSlice = everyArming.map((arming) => arming.filter(isVerifierRecord)).filter((rounds) => rounds.length > 0);
   const verifierRecords = roundsOfEachSlice.flat();
@@ -2771,6 +2806,7 @@ function verdictMetrics(log, greensRead, armedSlice, launchesRead) {
     verdicts_by_model: verdictsByModel(verifierRecords),
     applier_models: applierRowsOf(applierOutcomes),
     launches_by_route: routeRowsOf(launches, applierOutcomes),
+    usage: { ...usageTotalsOf(usageRecords), inline_share: inlineShareOf(launches) },
     pending_launches: pendingLaunchesOf(launchesRead),
     integration_verifier_tier: launchesRead.integrationVerifierTier,
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
@@ -2803,6 +2839,9 @@ function renderReportTable(metrics) {
     ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
     ["applier models", applierRowsText(metrics.applier_models)],
     ["launches by route", metrics.launches_by_route.map(routeRowText)],
+    ["tokens by model", usageRowsText(metrics.usage.by_model.map((row) => [row.model, row]))],
+    ["tokens by role", usageRowsText(metrics.usage.by_role.map((row) => [row.role, row]))],
+    ["inline-written share", [inlineShareText(metrics.usage.inline_share)]],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
     ["integration verifier tier", [metrics.integration_verifier_tier ?? "no wave started"]],
     ["malformed reports", [String(metrics.malformed)]],
@@ -3011,6 +3050,25 @@ function routeRowsOf(launches, outcomes) {
     };
   });
 }
+function inlineShareOf(launches) {
+  const inline = launches.filter((launch) => launch.route === "inline").length;
+  const delegated = launches.length - inline;
+  return {
+    inline_launches: inline,
+    delegated_launches: delegated,
+    inline_percent: launches.length === 0 ? null : oneDecimal(inline * 100 / launches.length)
+  };
+}
+function usageRowsText(rows) {
+  if (rows.length === 0) return ["none \u2014 no usage recorded"];
+  return rows.map(
+    ([label, tokens]) => `${label}: input ${tokens.input_tokens}, output ${tokens.output_tokens}, cache read ${tokens.cache_read_input_tokens}, cache write ${tokens.cache_creation_input_tokens}`
+  );
+}
+function inlineShareText({ inline_launches: inline, delegated_launches: delegated, inline_percent: percent }) {
+  if (percent === null) return "none \u2014 no launches recorded";
+  return `${percent.toFixed(1)} % (${inline} inline, ${delegated} delegated launches)`;
+}
 function pendingLaunchesOf({ log, wave }) {
   const sinceTime = wave === null ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
   const unread2 = [];
@@ -3130,7 +3188,7 @@ function pairRejection(pair) {
 
 // core/src/state/plan.ts
 import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
-import path8 from "node:path";
+import path9 from "node:path";
 
 // core/src/state/transitions.ts
 function closeSlice() {
@@ -3150,14 +3208,14 @@ function isValidPlanDigest(value) {
   return PLAN_DIGEST_PATTERN.test(value);
 }
 function planPaths(stateFile, digest) {
-  const root = path8.join(stateRootDirectory(), "plans");
-  const dir = path8.join(root, repositoryIdFor(stateFile));
+  const root = path9.join(stateRootDirectory(), "plans");
+  const dir = path9.join(root, repositoryIdFor(stateFile));
   return {
     root,
     dir,
-    presentedFile: path8.join(dir, `presented-${digest}.md`),
-    approvedFile: path8.join(dir, `approved-${digest}.md`),
-    currentFile: path8.join(dir, "current.md")
+    presentedFile: path9.join(dir, `presented-${digest}.md`),
+    approvedFile: path9.join(dir, `approved-${digest}.md`),
+    currentFile: path9.join(dir, "current.md")
   };
 }
 function ensurePlanDirectory(paths) {
@@ -3429,11 +3487,11 @@ function namesAVerifyCheck(blockText) {
 
 // core/src/state/watch.ts
 import { rmSync as rmSync4, statSync as statSync2 } from "node:fs";
-import path10 from "node:path";
+import path11 from "node:path";
 
 // core/src/state/in-flight-registry.ts
 import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync3, writeSync } from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -3444,7 +3502,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path9.join(registry, agentId);
+  const entryFile = path10.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -3468,7 +3526,7 @@ function markReported(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path9.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync(path10.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
@@ -3481,7 +3539,7 @@ function appendMark(registry, agentId, mark) {
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync3(path9.join(registry, agentId), { recursive: true, force: true });
+  rmSync3(path10.join(registry, agentId), { recursive: true, force: true });
 }
 
 // core/src/state/watch.ts
@@ -3515,7 +3573,7 @@ function watchdogRecordOf(pid) {
 }
 function heartbeat(pidFile) {
   const record = watchdogRecordOf(process.pid);
-  withOwnerOnlyUmask(() => writeFileAtomically(path10.dirname(pidFile), pidFile, record, ".watch-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(path11.dirname(pidFile), pidFile, record, ".watch-"));
 }
 function pollOnce(registry, limits) {
   const { agents, unreadable } = readRegistry(registry);
@@ -4031,7 +4089,7 @@ function restartWave(sessionId, wavesFile, stored, requested, workspaces) {
 function runWaveFiles(sessionId, wave, remaining) {
   const [slice, ...listed] = remaining;
   if (slice === void 0 || listed.length === 0 || listed.includes("")) throw new UsageError();
-  const files = listed.map((file) => path11.posix.normalize(file));
+  const files = listed.map((file) => path12.posix.normalize(file));
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -4102,7 +4160,7 @@ function memberPlacementOf2(placement) {
   if (place === void 0) return void 0;
   if (fileList === void 0) return { place, files: [] };
   const files = fileList.split(",");
-  return files.includes("") ? void 0 : { place, files: files.map((file) => path11.posix.normalize(file)) };
+  return files.includes("") ? void 0 : { place, files: files.map((file) => path12.posix.normalize(file)) };
 }
 function runLaunchToken(sessionId, remaining) {
   const [wave, token, ...slices] = remaining;
@@ -4220,7 +4278,8 @@ function runReport(remaining) {
     readVerdicts(verdictsFileFor(stateFile)),
     readGreens(),
     activeSliceIn(stateFile),
-    launchesRead
+    launchesRead,
+    readUsage(usageFileFor(stateFile))
   );
   process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}
 ` : renderReportTable(metrics));
@@ -4350,7 +4409,7 @@ function runDenyPattern(sessionId, remaining) {
     }
     const content = [...existing, pattern].map((line) => `${line}
 `).join("");
-    writeFileAtomically(path11.dirname(patternsFile), patternsFile, content, ".patterns.");
+    writeFileAtomically(path12.dirname(patternsFile), patternsFile, content, ".patterns.");
     logEvent({ event: "deny-pattern-add", session: sessionId, command: pattern });
     process.stdout.write(`oso-state: wrote ${patternsFile}
 `);
