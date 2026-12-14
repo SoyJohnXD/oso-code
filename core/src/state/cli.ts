@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { integrationVerifierTierFor, readProfile, readProfileKnobs } from "../install/profile.ts";
+import { integrationVerifierTierOfWave, readProfileKnobs } from "../install/profile.ts";
 import { abstractionScanReport } from "../scan/abstraction-scan.ts";
 import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
@@ -20,7 +20,6 @@ import {
   LAUNCH_EFFORTS,
   LAUNCH_RISKS,
   launchesFileFor,
-  launchesOfWave,
   launchKnobRefusal,
   launchPathOf,
   newestArmTimeOf,
@@ -72,6 +71,7 @@ import {
   workspacesDeclaredIn,
 } from "../verdict/wave.ts";
 import { readUsage, usageFileFor } from "../verdict/usage.ts";
+import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } from "../verdict/strong-launch.ts";
 import { type GreensRead, INTEGRATION_RED, integrationRedsIn, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
 import { checkoutRootOf, checkoutStateOf } from "../verdict/worktrees.ts";
 import * as knownKeys from "./known-keys.ts";
@@ -103,6 +103,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> recheck [slice] [--verify <command> ...]
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state --session <id> env-report [--park] <text>
+       oso-state --session <id> strong-launch <model> <reason>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -135,6 +136,11 @@ names is warned on stderr, never refused. applier-done records the outcome of a
 child's report once it was read. Both record the session --session names, or
 none without it. Any other argument list is refused with this usage. wave start
 and applier-launch are also refused when they break the model profile's knobs.
+
+strong-launch records the reason one main-thread launch under an armed flow
+runs on an opus- or fable-class model, or as a fork when <model> is fork; the
+next such launch of the session nothing else justifies uses it up. It is
+refused for any other model.
 
 report reads this repository's verdict records and prints the armed slice with
 its rounds since its arming and since its newest diagnosis, the first-fail
@@ -330,6 +336,8 @@ function dispatch(argv: readonly string[]): number {
       return runApplierLaunch(sessionId, remaining);
     case "applier-done":
       return runApplierDone(sessionId, remaining);
+    case "strong-launch":
+      return runStrongLaunch(sessionId, remaining);
     case "scan":
       return dispatchScan(remaining);
     case "report":
@@ -788,6 +796,21 @@ function runApplierDone(session: string | null, remaining: readonly string[]): n
   return 0;
 }
 
+function runStrongLaunch(sessionId: string, remaining: readonly string[]): number {
+  const [model, reason, ...rest] = remaining;
+  if (rest.length > 0 || model === undefined || reason === undefined || reason.trim() === "" || !store.isModelToken(model)) {
+    throw new UsageError();
+  }
+  if (strongClassOfReason(model) === undefined) {
+    throw new RefusedError("strong-launch", `${model} is neither an opus- or fable-class model nor fork, so a launch on it needs no reason`);
+  }
+  const stateFile = store.stateFileFor(process.cwd());
+  if (!recordStrongLaunchReason(strongLaunchesFileFor(stateFile), { session: sessionId, model, reason })) {
+    throw new RefusedError("strong-launch", "the reason could not be written");
+  }
+  return 0;
+}
+
 function escalateOnBlockedStreak(stateFile: string, slice: string, change: string | null, session: string | null): void {
   const entries = readVerdicts(verdictsFileFor(stateFile)).entries;
   const streak = hasBlockedStreak(readLaunchLog(launchesFileFor(stateFile)), newestArmTimeOf(entries, slice), slice);
@@ -807,10 +830,7 @@ function runReport(remaining: readonly string[]): number {
   const launchesRead = {
     log,
     wave,
-    integrationVerifierTier:
-      wave === null
-        ? null
-        : integrationVerifierTierFor(readProfile(process.cwd()), wave, launchesOfWave(log, wave), readVerdicts(verdictsFileFor(stateFile)).entries),
+    integrationVerifierTier: wave === null ? null : integrationVerifierTierOfWave(process.cwd(), wave, log),
   };
   const metrics = verdictMetrics(
     readVerdicts(verdictsFileFor(stateFile)),

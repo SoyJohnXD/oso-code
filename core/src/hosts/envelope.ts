@@ -19,6 +19,8 @@ export type HookEnvelope = Readonly<{
   source: string;
   agentId: string;
   agentType: string;
+  subagentType: string;
+  subagentModel: string;
   permissionMode: string;
   transcriptPath: string;
   turnId: string;
@@ -75,6 +77,8 @@ const NO_HOOK_FIELD_NAMED: Omit<HookEnvelope, "caller"> = {
   source: "",
   agentId: "",
   agentType: "",
+  subagentType: "",
+  subagentModel: "",
   permissionMode: "",
   transcriptPath: "",
   turnId: "",
@@ -114,6 +118,8 @@ export function readEnvelope(hookText: string, caller: HookCaller): HookEnvelope
     source: jsonField(payload, "source"),
     agentId: jsonField(payload, "agent_id"),
     agentType: jsonField(payload, "agent_type"),
+    subagentType: jsonField(payload, "subagent_type"),
+    subagentModel: jsonField(payload, "model"),
     permissionMode: jsonField(payload, "permission_mode"),
     transcriptPath: jsonField(payload, "transcript_path"),
     turnId: jsonField(payload, "turn_id"),

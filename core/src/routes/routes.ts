@@ -126,6 +126,13 @@ export const GATE_ROWS = [
     mechanism: { claude: "subprocess", opencode: "none" },
   },
   {
+    gate: "agentmodel",
+    event: "PreToolUse",
+    script: "require-agent-model",
+    wiring: { claude: "wired", opencode: "none" },
+    mechanism: { claude: "subprocess", opencode: "none" },
+  },
+  {
     gate: "reanchor",
     event: "SessionStart",
     script: "reanchor-after-compact.sh",
@@ -159,6 +166,8 @@ const TOOL_ROWS: readonly ToolRow[] = [
   { gate: "proddeploy", names: { claude: "Bash", opencode: "shell" }, capability: "write", mandated: "no" },
   { gate: "wakeup", names: { claude: "ScheduleWakeup", opencode: "none" }, capability: "write", mandated: "no" },
   { gate: "wakeup", names: { claude: "CronCreate", opencode: "none" }, capability: "write", mandated: "no" },
+  { gate: "agentmodel", names: { claude: "Agent", opencode: "none" }, capability: "role", mandated: "no" },
+  { gate: "agentmodel", names: { claude: "Task", opencode: "none" }, capability: "role", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "shell" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "patch" }, capability: "write", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "subagent" }, capability: "write", mandated: "no" },

@@ -24,6 +24,8 @@ function everyTextFieldCarrying(value: string): Readonly<Record<HookTextField, s
     source: value,
     agentId: value,
     agentType: value,
+    subagentType: value,
+    subagentModel: value,
     permissionMode: value,
     transcriptPath: value,
     turnId: value,

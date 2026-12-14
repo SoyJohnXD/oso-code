@@ -6,6 +6,7 @@ import { sessionStartRun } from "../hosts/sessionstart.ts";
 import { stopRun } from "../hosts/stop.ts";
 import { claudePreToolUseGatesFor, PRE_TOOL_USE_ROUTE } from "../routes/routes.ts";
 import type { LoggedEvent } from "../state/store.ts";
+import { AGENT_MODEL_GATE } from "./agent-model.ts";
 import { AUTOCONTINUE_GATE } from "./autocontinue.ts";
 import { COMMIT_GATE } from "./commit.ts";
 import { EDITS_GATE } from "./edits.ts";
@@ -30,6 +31,7 @@ const PRE_TOOL_USE_GATES: readonly GateDefinition[] = [
   UNKNOWN_TOOL_GATE,
   PROD_DEPLOY_GATE,
   WAKEUP_GATE,
+  AGENT_MODEL_GATE,
 ];
 
 const SESSION_START_GATES: readonly GateDefinition<Extract<GateVerdict, { kind: "allow" | "context" | "gateError" }>>[] =

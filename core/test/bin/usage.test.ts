@@ -50,7 +50,11 @@ const APPLIER_PARAGRAPH =
   "names is warned on stderr, never refused. applier-done records the outcome of a\n" +
   "child's report once it was read. Both record the session --session names, or\n" +
   "none without it. Any other argument list is refused with this usage. wave start\n" +
-  "and applier-launch are also refused when they break the model profile's knobs.\n";
+  "and applier-launch are also refused when they break the model profile's knobs.\n" +
+  "\nstrong-launch records the reason one main-thread launch under an armed flow\n" +
+  "runs on an opus- or fable-class model, or as a fork when <model> is fork; the\n" +
+  "next such launch of the session nothing else justifies uses it up. It is\n" +
+  "refused for any other model.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result> [slice]\n" +
   "       oso-state --session <id> wave start <wave> [--change <name>] [--narrowed <cause>] [--generated <pathspec> ...] <member> [<member> ...]\n" +
@@ -60,7 +64,8 @@ const MARK_LINE =
   "       oso-state --session <id> promote <slice> <reason>\n" +
   "       oso-state --session <id> recheck [slice] [--verify <command> ...]\n" +
   "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n" +
-  "       oso-state --session <id> env-report [--park] <text>\n";
+  "       oso-state --session <id> env-report [--park] <text>\n" +
+  "       oso-state --session <id> strong-launch <model> <reason>\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's verdict records and prints the armed slice with\n" +
   "its rounds since its arming and since its newest diagnosis, the first-fail\n" +

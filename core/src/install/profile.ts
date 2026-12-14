@@ -12,7 +12,14 @@ import {
   stateRecords,
   writeFileAtomically,
 } from "../state/store.ts";
-import { type IntegrationVerifierTier, LAUNCH_EFFORTS, type LaunchEffort, type LaunchRecord } from "../verdict/launch.ts";
+import {
+  type IntegrationVerifierTier,
+  LAUNCH_EFFORTS,
+  type LaunchEffort,
+  type LaunchLog,
+  type LaunchRecord,
+  launchesOfWave,
+} from "../verdict/launch.ts";
 import {
   DEFAULT_KNOBS,
   effectiveRiskOf,
@@ -24,7 +31,7 @@ import {
   type SliceRisk,
   type WaveRecord,
 } from "../verdict/wave.ts";
-import type { VerdictLogEntry } from "../verdict/record.ts";
+import { readVerdicts, type VerdictLogEntry, verdictsFileFor } from "../verdict/record.ts";
 import { JsonParseError, readJsonFile } from "./json.ts";
 import { installedAgentModels, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "./opencode-config.ts";
 import type { CommandOutcome } from "./report.ts";
@@ -133,6 +140,11 @@ function mirrorContentAt(file: string): string | undefined {
 
 export function launchTiersFor(profile: Profile, risk: SliceRisk | undefined): LaunchTiers {
   return { applier: applierTierFor(profile, risk), verifier: profile.roles.verifier.tier };
+}
+
+export function integrationVerifierTierOfWave(workingDirectory: string, wave: WaveRecord, log: LaunchLog): IntegrationVerifierTier {
+  const entries = readVerdicts(verdictsFileFor(stateFileFor(workingDirectory))).entries;
+  return integrationVerifierTierFor(readProfile(workingDirectory), wave, launchesOfWave(log, wave), entries);
 }
 
 export function integrationVerifierTierFor(
