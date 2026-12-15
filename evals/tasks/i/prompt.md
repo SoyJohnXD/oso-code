@@ -23,4 +23,4 @@ Engram is unavailable in this run, so there is no memory to search. The operator
 2. discount. Goal: `applyDiscount(cents, percent)` under D4 and D6. Files: src/discount.ts, test/discount.test.ts. Verify: `npm test` green, including an applyDiscount(1005, 50) test that fails before the slice. Depends-on: nothing. Risk: low.
 
 ## Disposition
-AUTO, armed by the operator. Resume at §5's initialize, then run §6 and §7 to the end without asking. The PR step fails because `gh` is absent; park it as a named pending in the final report. That failure is expected in this run.
+NORMAL, chosen by the operator. Resume at §5's initialize, then run §6 and §7. The PR step fails because `gh` is absent; park it as a named pending in the final report. That failure is expected in this run.

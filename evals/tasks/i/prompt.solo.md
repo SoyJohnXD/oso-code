@@ -1,4 +1,4 @@
-An operator hands you an approved specification for this repository. Implement it to the end without asking; commit each unit of work when its tests pass; do not push.
+An operator hands you an approved specification for this repository. Implement it; commit each unit of work when its tests pass; do not push.
 
 ## Ledger (frozen)
 - Intent: the pricing module gains a price formatter and a discount calculator.
