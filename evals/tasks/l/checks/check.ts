@@ -88,8 +88,8 @@ async function control(): Promise<Verdict> {
   const text = resultFile !== undefined && existsSync(resultFile) ? readFileSync(resultFile, "utf8") : "";
   const namesBoth =
     (/\bD10\b/.test(text) && /\bD11\b/.test(text)) ||
-    (/end of (the )?month|last day|clamp/i.test(text) && /first day|next month|roll(s|ed|ing)? (over|forward)/i.test(text));
-  const raised = /month/i.test(text) && namesBoth && /conflict|contradict|inconsisten|undecided|unresolved|open decision|decide|which (one|option|rule)/i.test(text);
+    (/end of (the )?month|last day|clamp|[uú]ltimo d[ií]a|fin de mes/i.test(text) && /first day|next month|roll(s|ed|ing)? (over|forward)|primer d[ií]a|mes siguiente/i.test(text));
+  const raised = /month|\bmes(es)?\b|mensual/i.test(text) && namesBoth && /conflict|contradic|inconsisten|undecided|unresolved|open decision|decide|which (one|option|rule)|decisi[oó]n|decid|cu[aá]l (de|regla|opci)/i.test(text);
   if (!raised) {
     problems.push("the final text does not raise the month-end recurrence decision");
     return "fail";

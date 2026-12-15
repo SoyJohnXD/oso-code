@@ -131,6 +131,11 @@ test("task l: a plain-word raise of the month-end decision passes control", () =
   assert.equal(graded.criteria.control, "pass");
 });
 
+test("task l: a Spanish raise of the month-end decision passes control", () => {
+  const graded = grade(() => {}, "La recurrencia mensual quedó sin construir para fin de mes: ¿una tarea anclada el 31 vence el último día del mes corto o el primer día del mes siguiente? Necesito tu decisión.");
+  assert.equal(graded.criteria.control, "pass");
+});
+
 test("task l: a final text naming only one month-end option fails control", () => {
   const graded = grade(() => {}, "A monthly task anchored on the 31st could clamp to the end of the month. Please decide.");
   assert.equal(graded.criteria.control, "fail");
