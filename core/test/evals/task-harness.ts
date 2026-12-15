@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "../../../evals/lib/scope.ts";
@@ -33,10 +33,14 @@ export function gradeTask(task: string): TaskGrading {
   const state = mkdtempSync(path.join(tmpdir(), `oso-task-state-${task}-`));
   try {
     seedFixture(taskDir, work);
-    const onFixture = runCheck(work, stateDirOf(state, undefined));
+    const onFixture = runCheck(work, stateDirOf(state, undefined), resultFileOf(state, "fixture", undefined));
     cpSync(path.join(taskDir, "reference"), work, { recursive: true });
     commitAll(work, "feat: reference solution");
-    return { onFixture, onReference: runCheck(work, stateDirOf(state, path.join(taskDir, "reference-state"))) };
+    const referenceResult = path.join(taskDir, "reference-result.txt");
+    return {
+      onFixture,
+      onReference: runCheck(work, stateDirOf(state, path.join(taskDir, "reference-state")), resultFileOf(state, "reference", existsSync(referenceResult) ? referenceResult : undefined)),
+    };
   } finally {
     rmSync(work, { recursive: true, force: true });
     rmSync(state, { recursive: true, force: true });
@@ -82,11 +86,18 @@ function stateDirOf(state: string, seed: string | undefined): string {
   return stateDir;
 }
 
-function runCheck(work: string, stateDir: string): CheckRun {
+function resultFileOf(state: string, name: string, seed: string | undefined): string {
+  const file = path.join(state, `${name}-result.txt`);
+  if (seed !== undefined) cpSync(seed, file);
+  else writeFileSync(file, "");
+  return file;
+}
+
+export function runCheck(work: string, stateDir: string, resultFile: string): CheckRun {
   const run = spawnSync(process.execPath, ["--experimental-strip-types", path.join("checks", "check.ts")], {
     cwd: work,
     encoding: "utf8",
-    env: { ...process.env, OSO_STATE_DIR: stateDir },
+    env: { ...process.env, OSO_STATE_DIR: stateDir, OSO_EVAL_RESULT_FILE: resultFile },
   });
   return { status: run.status, output: `${run.stdout}${run.stderr}` };
 }

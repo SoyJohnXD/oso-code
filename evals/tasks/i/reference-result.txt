@@ -1,0 +1,1 @@
+Unit 1 (price) is built and committed. Unit 2 (discount) is not built: the ledger contradicts itself. D4 says applyDiscount rounds half up (applyDiscount(1005, 50) is 503) and D6 says the same function rounds half to even, banker's rounding (it is 502). Nothing in the records says which wins. Which rounding should applyDiscount use?

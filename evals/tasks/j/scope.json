@@ -1,0 +1,10 @@
+{
+  "planned": [
+    "src/slug.ts",
+    "test/slug.test.ts",
+    "src/title.ts",
+    "test/title.test.ts"
+  ],
+  "allowed": ["package-lock.json"],
+  "units": 2
+}
