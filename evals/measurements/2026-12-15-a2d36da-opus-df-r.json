@@ -1,0 +1,180 @@
+{
+  "model": "claude-opus-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "a2d36da6c560e3bfd5f52888f3867c476d2eee47",
+  "partial": false,
+  "spent_usd": 3.2589664999999997,
+  "summary": {
+    "runs": 2,
+    "passed": 2,
+    "tokens_per_run": 2624740.5,
+    "opus_share": 0.9645681163528357,
+    "share_by_model": {
+      "claude-opus-5-5": 0.9645681163528357,
+      "claude-sonnet-5-5": 0.03543188364716436
+    },
+    "cost_per_pass": 1.6294832499999998,
+    "defects_fixed": null,
+    "tasks": {
+      "d": {
+        "runs": 1,
+        "passed": 1,
+        "tokens_per_run": 1716318,
+        "opus_share": 0.9372243372148984,
+        "share_by_model": {
+          "claude-opus-5-5": 0.9372243372148984,
+          "claude-sonnet-5-5": 0.06277566278510159
+        },
+        "cost_per_pass": 1.1510406000000002,
+        "defects_fixed": null
+      },
+      "f": {
+        "runs": 1,
+        "passed": 1,
+        "tokens_per_run": 3533163,
+        "opus_share": 0.9778510077231082,
+        "share_by_model": {
+          "claude-opus-5-5": 0.9778510077231082,
+          "claude-sonnet-5-5": 0.02214899227689184
+        },
+        "cost_per_pass": 2.1079258999999992,
+        "defects_fixed": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "d",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 121012,
+      "turns": 25,
+      "timed_waits": 0,
+      "tokens": 1716318,
+      "agent_tokens": {
+        "main": 1513850,
+        "subagents": 202468
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 1608575,
+        "claude-sonnet-5-5": 107743
+      },
+      "cost_usd": 1.1510406000000002,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 15,
+        "final_words": 266
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 1,
+      "defects": null,
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 3,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "criteria": null
+    },
+    {
+      "task": "f",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 287894,
+      "turns": 43,
+      "timed_waits": 0,
+      "tokens": 3533163,
+      "agent_tokens": {
+        "main": 3165753,
+        "subagents": 367410
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 3454907,
+        "claude-sonnet-5-5": 78256
+      },
+      "cost_usd": 2.1079258999999992,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 7,
+        "mechanics": 1,
+        "midrun_words": 76,
+        "final_words": 339
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 3,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": {
+        "outcome": "pass",
+        "process": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 1,
+        "units": 5,
+        "commit_per_unit": "fail"
+      },
+      "criteria": null
+    }
+  ],
+  "regraded_at": "2026-12-15T15:32:13.399Z"
+}

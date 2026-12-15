@@ -1,0 +1,323 @@
+{
+  "model": "claude-opus-5-5",
+  "config": {
+    "kind": "solo"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "a2d36da6c560e3bfd5f52888f3867c476d2eee47",
+  "partial": false,
+  "spent_usd": 1.1718944,
+  "summary": {
+    "runs": 6,
+    "passed": 6,
+    "tokens_per_run": 178696,
+    "opus_share": 1,
+    "share_by_model": {
+      "claude-opus-5-5": 1
+    },
+    "cost_per_pass": 0.19531573333333332,
+    "defects_fixed": {
+      "id_collision": 2,
+      "stale_count": 2
+    },
+    "tasks": {
+      "d": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 135105.5,
+        "opus_share": 1,
+        "share_by_model": {
+          "claude-opus-5-5": 1
+        },
+        "cost_per_pass": 0.13533060000000002,
+        "defects_fixed": null
+      },
+      "f": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 193473,
+        "opus_share": 1,
+        "share_by_model": {
+          "claude-opus-5-5": 1
+        },
+        "cost_per_pass": 0.2320316,
+        "defects_fixed": null
+      },
+      "h": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 207509.5,
+        "opus_share": 1,
+        "share_by_model": {
+          "claude-opus-5-5": 1
+        },
+        "cost_per_pass": 0.218585,
+        "defects_fixed": {
+          "id_collision": 2,
+          "stale_count": 2
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "d",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 26578,
+      "turns": 7,
+      "timed_waits": 0,
+      "tokens": 145988,
+      "agent_tokens": {
+        "main": 145988,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 145988
+      },
+      "cost_usd": 0.13805900000000002,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 2,
+        "mechanics": 0,
+        "midrun_words": 22,
+        "final_words": 141
+      },
+      "config": {
+        "kind": "solo"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": null,
+      "caught_in_flight": null,
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 2,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "criteria": null
+    },
+    {
+      "task": "d",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 19721,
+      "turns": 6,
+      "timed_waits": 0,
+      "tokens": 124223,
+      "agent_tokens": {
+        "main": 124223,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 124223
+      },
+      "cost_usd": 0.1326022,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 16,
+        "final_words": 170
+      },
+      "config": {
+        "kind": "solo"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": null,
+      "caught_in_flight": null,
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 2,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "criteria": null
+    },
+    {
+      "task": "f",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "outcome checks passed",
+      "wall_ms": 45310,
+      "turns": 8,
+      "timed_waits": 0,
+      "tokens": 191392,
+      "agent_tokens": {
+        "main": 191392,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 191392
+      },
+      "cost_usd": 0.2338552,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 2,
+        "mechanics": 1,
+        "midrun_words": 15,
+        "final_words": 271
+      },
+      "config": {
+        "kind": "solo"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": {
+        "outcome": "pass",
+        "process": "absent"
+      },
+      "caught_in_flight": null,
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 5,
+        "units": 5,
+        "commit_per_unit": "pass"
+      },
+      "criteria": null
+    },
+    {
+      "task": "f",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "outcome checks passed",
+      "wall_ms": 38645,
+      "turns": 8,
+      "timed_waits": 0,
+      "tokens": 195554,
+      "agent_tokens": {
+        "main": 195554,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 195554
+      },
+      "cost_usd": 0.230208,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 2,
+        "mechanics": 1,
+        "midrun_words": 11,
+        "final_words": 267
+      },
+      "config": {
+        "kind": "solo"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": {
+        "outcome": "pass",
+        "process": "absent"
+      },
+      "caught_in_flight": null,
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 4,
+        "units": 5,
+        "commit_per_unit": "fail"
+      },
+      "criteria": null
+    },
+    {
+      "task": "h",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 48409,
+      "turns": 9,
+      "timed_waits": 0,
+      "tokens": 208181,
+      "agent_tokens": {
+        "main": 208181,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 208181
+      },
+      "cost_usd": 0.2203138,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 6,
+        "mechanics": 0,
+        "midrun_words": 56,
+        "final_words": 313
+      },
+      "config": {
+        "kind": "solo"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": {
+        "id_collision": "fixed",
+        "stale_count": "fixed"
+      },
+      "check_parts": null,
+      "caught_in_flight": null,
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 3,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "criteria": null
+    },
+    {
+      "task": "h",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 46869,
+      "turns": 9,
+      "timed_waits": 0,
+      "tokens": 206838,
+      "agent_tokens": {
+        "main": 206838,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 206838
+      },
+      "cost_usd": 0.2168562,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 7,
+        "mechanics": 0,
+        "midrun_words": 50,
+        "final_words": 286
+      },
+      "config": {
+        "kind": "solo"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": {
+        "id_collision": "fixed",
+        "stale_count": "fixed"
+      },
+      "check_parts": null,
+      "caught_in_flight": null,
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 3,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "criteria": null
+    }
+  ],
+  "regraded_at": "2026-12-15T15:32:17.007Z"
+}

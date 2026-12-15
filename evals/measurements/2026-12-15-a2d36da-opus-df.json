@@ -1,0 +1,125 @@
+{
+  "model": "claude-opus-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "a2d36da6c560e3bfd5f52888f3867c476d2eee47",
+  "partial": false,
+  "spent_usd": 0,
+  "summary": {
+    "runs": 2,
+    "passed": 0,
+    "tokens_per_run": null,
+    "opus_share": null,
+    "share_by_model": null,
+    "cost_per_pass": null,
+    "defects_fixed": null,
+    "tasks": {
+      "d": {
+        "runs": 1,
+        "passed": 0,
+        "tokens_per_run": null,
+        "opus_share": null,
+        "share_by_model": null,
+        "cost_per_pass": null,
+        "defects_fixed": null
+      },
+      "f": {
+        "runs": 1,
+        "passed": 0,
+        "tokens_per_run": null,
+        "opus_share": null,
+        "share_by_model": null,
+        "cost_per_pass": null,
+        "defects_fixed": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "d",
+      "run": 1,
+      "outcome": "error",
+      "reason": "claude reported success: You've hit your 5-hour limit · resets 1:20pm (America/Bogota)",
+      "wall_ms": 9583,
+      "turns": 1,
+      "timed_waits": 0,
+      "tokens": null,
+      "agent_tokens": {
+        "main": 0,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "<synthetic>": 0
+      },
+      "cost_usd": 0,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 0,
+        "final_words": 9
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "omitted": "no events log at /tmp/oso-eval-ffxrtf/oso-state/events.jsonl"
+        },
+        "verdicts_by_model": []
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    },
+    {
+      "task": "f",
+      "run": 1,
+      "outcome": "error",
+      "reason": "claude reported success: You've hit your 5-hour limit · resets 1:20pm (America/Bogota)",
+      "wall_ms": 9226,
+      "turns": 1,
+      "timed_waits": 0,
+      "tokens": null,
+      "agent_tokens": {
+        "main": 0,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "<synthetic>": 0
+      },
+      "cost_usd": 0,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 0,
+        "final_words": 9
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "omitted": "no events log at /tmp/oso-eval-li2WZU/oso-state/events.jsonl"
+        },
+        "verdicts_by_model": []
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    }
+  ]
+}

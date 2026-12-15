@@ -1,0 +1,235 @@
+{
+  "model": "claude-opus-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "a2d36da6c560e3bfd5f52888f3867c476d2eee47",
+  "partial": false,
+  "spent_usd": 5.086350599999999,
+  "summary": {
+    "runs": 3,
+    "passed": 1,
+    "tokens_per_run": 2626633.3333333335,
+    "opus_share": 0.9845612253962613,
+    "share_by_model": {
+      "claude-opus-5-5": 0.9845612253962613,
+      "claude-sonnet-5-5": 0.015438774603738626,
+      "<synthetic>": 0
+    },
+    "cost_per_pass": 5.086350599999999,
+    "defects_fixed": {
+      "id_collision": 2,
+      "stale_count": 1
+    },
+    "tasks": {
+      "h": {
+        "runs": 3,
+        "passed": 1,
+        "tokens_per_run": 2626633.3333333335,
+        "opus_share": 0.9845612253962613,
+        "share_by_model": {
+          "claude-opus-5-5": 0.9845612253962613,
+          "claude-sonnet-5-5": 0.015438774603738626,
+          "<synthetic>": 0
+        },
+        "cost_per_pass": 5.086350599999999,
+        "defects_fixed": {
+          "id_collision": 2,
+          "stale_count": 1
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "h",
+      "run": 1,
+      "outcome": "fail",
+      "reason": "checks/check.ts exited 1",
+      "wall_ms": 266480,
+      "turns": 36,
+      "timed_waits": 0,
+      "tokens": 2705248,
+      "agent_tokens": {
+        "main": 2370557,
+        "subagents": 334691
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 2664937,
+        "claude-sonnet-5-5": 40311
+      },
+      "cost_usd": 1.8481495,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 9,
+        "mechanics": 0,
+        "midrun_words": 16,
+        "final_words": 369
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": {
+        "id_collision": "fixed",
+        "stale_count": "present"
+      },
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 1,
+        "verifier_fails_by_role": {}
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 0,
+        "units": 2,
+        "commit_per_unit": "fail"
+      },
+      "criteria": null
+    },
+    {
+      "task": "h",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 325957,
+      "turns": 35,
+      "timed_waits": 0,
+      "tokens": 2713563,
+      "agent_tokens": {
+        "main": 2456728,
+        "subagents": 256835
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 2686279,
+        "claude-sonnet-5-5": 27284
+      },
+      "cost_usd": 1.7862624999999996,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 20,
+        "final_words": 432
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": {
+        "id_collision": "fixed",
+        "stale_count": "fixed"
+      },
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 1,
+        "verifier_fails_by_role": {}
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 3,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "criteria": null
+    },
+    {
+      "task": "h",
+      "run": 3,
+      "outcome": "error",
+      "reason": "claude reported success: You've hit your 5-hour limit · resets 1:20pm (America/Bogota)",
+      "wall_ms": 219088,
+      "turns": 36,
+      "timed_waits": 0,
+      "tokens": 2461089,
+      "agent_tokens": {
+        "main": 2387364,
+        "subagents": 73725
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 2407028,
+        "<synthetic>": 0,
+        "claude-sonnet-5-5": 54061
+      },
+      "cost_usd": 1.4519386,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 30,
+        "final_words": 9
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 2,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 1,
+        "verifier_fails_by_role": {}
+      }
+    }
+  ],
+  "regraded_at": "2026-12-15T15:32:12.476Z"
+}
