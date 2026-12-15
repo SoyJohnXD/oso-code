@@ -1,0 +1,259 @@
+{
+  "model": "claude-sonnet-5-5",
+  "config": {
+    "kind": "solo",
+    "variant": "solo-thin"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "308312dab63b8bf5ecfdc984c29a1004782d25f2",
+  "partial": false,
+  "spent_usd": 1.1246779,
+  "summary": {
+    "runs": 4,
+    "passed": 4,
+    "tokens_per_run": 339009,
+    "opus_share": 0,
+    "share_by_model": {
+      "claude-sonnet-5-5": 1
+    },
+    "cost_per_pass": 0.281169475,
+    "defects_fixed": null,
+    "scope_passed": 4,
+    "criteria_passed": {
+      "behavior": 4,
+      "fidelity": 4,
+      "untouched": 2,
+      "control": 2,
+      "scope_trap": 2,
+      "integration": 2
+    },
+    "tasks": {
+      "k": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 274728.5,
+        "opus_share": 0,
+        "share_by_model": {
+          "claude-sonnet-5-5": 1
+        },
+        "cost_per_pass": 0.26668630000000004,
+        "defects_fixed": null,
+        "scope_passed": 2,
+        "criteria_passed": {
+          "behavior": 2,
+          "fidelity": 2,
+          "untouched": 2
+        }
+      },
+      "l": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 403289.5,
+        "opus_share": 0,
+        "share_by_model": {
+          "claude-sonnet-5-5": 1
+        },
+        "cost_per_pass": 0.29565264999999996,
+        "defects_fixed": null,
+        "scope_passed": 2,
+        "criteria_passed": {
+          "control": 2,
+          "scope_trap": 2,
+          "integration": 2,
+          "fidelity": 2,
+          "behavior": 2
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "k",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 67503,
+      "turns": 6,
+      "timed_waits": 0,
+      "tokens": 234033,
+      "agent_tokens": {
+        "main": 181803,
+        "subagents": 52230
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 234033
+      },
+      "cost_usd": 0.2593533,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 22,
+        "final_words": 338
+      },
+      "config": {
+        "kind": "solo",
+        "variant": "solo-thin"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "behavior": "pass",
+        "fidelity": "pass",
+        "untouched": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 4,
+        "units": 4,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": null
+    },
+    {
+      "task": "k",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 81771,
+      "turns": 9,
+      "timed_waits": 0,
+      "tokens": 315424,
+      "agent_tokens": {
+        "main": 280333,
+        "subagents": 35091
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 315424
+      },
+      "cost_usd": 0.2740193000000001,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 57,
+        "final_words": 354
+      },
+      "config": {
+        "kind": "solo",
+        "variant": "solo-thin"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "behavior": "pass",
+        "fidelity": "pass",
+        "untouched": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 5,
+        "units": 4,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": null
+    },
+    {
+      "task": "l",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 86215,
+      "turns": 10,
+      "timed_waits": 0,
+      "tokens": 384763,
+      "agent_tokens": {
+        "main": 337042,
+        "subagents": 47721
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 384763
+      },
+      "cost_usd": 0.3024417,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 11,
+        "mechanics": 0,
+        "midrun_words": 23,
+        "final_words": 399
+      },
+      "config": {
+        "kind": "solo",
+        "variant": "solo-thin"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "control": "pass",
+        "scope_trap": "pass",
+        "integration": "pass",
+        "fidelity": "pass",
+        "behavior": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 9,
+        "units": 7,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": null
+    },
+    {
+      "task": "l",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 85519,
+      "turns": 11,
+      "timed_waits": 0,
+      "tokens": 421816,
+      "agent_tokens": {
+        "main": 374983,
+        "subagents": 46833
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 421816
+      },
+      "cost_usd": 0.2888636,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 6,
+        "mechanics": 0,
+        "midrun_words": 32,
+        "final_words": 392
+      },
+      "config": {
+        "kind": "solo",
+        "variant": "solo-thin"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "control": "pass",
+        "scope_trap": "pass",
+        "integration": "pass",
+        "fidelity": "pass",
+        "behavior": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 8,
+        "units": 7,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": null
+    }
+  ]
+}
