@@ -5,6 +5,9 @@ From here on a release entry is at most about 12 lines.
 
 ## Unreleased
 
+- **Per-model ablation of `/plan` execution, measured.** With a frozen plan in hand, plain Claude Code ties oso on outcomes at 5 to 25 times less cost, while oso writes clearly better code under blind rubric grading (4.54 against 3.76, solo without the rubric); a plugin-free run with the rubric and one final review matched oso's code quality on Sonnet at about a fifth of the cost. No product change yet: the report is `evals/measurements/ablation-report.md`.
+- **Evals.** `--solo` runs clean Claude Code; `--variant` assembles a plugin overlay, or under `--solo` appends a variant's `solo-append.md`; `--knob k=v` seeds a profile and proves it applied. Each run records its scope against the task's plan and per-criterion check results; `evals/regrade.ts` re-grades kept runs. New tasks: `i` (a contradictory decision), `j` (an unplanned bug), `k` (entry mid-plan) and `l` (a long plan).
+
 ## 0.30.0
 
 **Release cut: model gate and proportional tiers.** This release ships the model gate, proportional tiers and delegation by separability plus every change accumulated since 0.29.0: the wave gate, adaptive waves, AUTO that survives a session end, plain-words output, task evals and OpenCode 2. It is based on `a4e0016b`. Reinstall Claude Code with `bash bootstrap/install.sh --yes` and OpenCode with `node bootstrap/oso.js install --host opencode --yes`, then restart each host.

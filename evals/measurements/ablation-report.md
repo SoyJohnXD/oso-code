@@ -1,11 +1,11 @@
 # Per-model ablation of the /plan execution apparatus
 
-Measured 2026-12-15 on branch `oso-run/ablacion-por-modelo`, Claude Code 2.1.341, orchestrators Sonnet 5.5 and Opus 5.5. Every task enters `/plan` at execution with a frozen ledger and an approved plan; the solo configuration gets the same ledger and plan verbatim, without the plugin, the oso global rules or the Oso output style. Planning was not measured. Total spend about 40 USD.
+Measured 2026-12-15 on branch `oso-run/ablacion-por-modelo`, Claude Code 2.1.341, orchestrators Sonnet 5.5 and Opus 5.5. Every task enters `/plan` at execution with a frozen ledger and an approved plan; the solo configuration gets the same ledger and plan verbatim except the quality-bar line, which points to the plugin's rubric file, and it runs without the plugin, the oso global rules or the Oso output style. So plain solo never saw the rubric; the `solo-rubric` and `solo-thin` variants put it back. Planning was not measured. Total spend about 40 USD.
 
 ## Verdict
 
 - **Outcomes: solo ties or beats oso, at 5 to 25 times less cost.** With the plan in hand, the model alone built what was planned, kept scope and raised every contradictory decision as often as oso did.
-- **Code quality: oso clearly beats solo.** Blind rubric grading puts oso at 4.54 and solo at 3.76 overall (1–5), and the gap grows with task size.
+- **Code quality: oso clearly beats plain solo.** Blind rubric grading puts oso at 4.54 and solo at 3.76 overall (1–5), and the gap grows with task size. Plain solo never received the rubric, so this gap measures the rubric plus oso's apparatus together; the variants below separate the two.
 - **The quality comes from the rubric and one final independent review, not from the per-unit apparatus.** A plugin-free run with the rubric appended and one fresh reviewer at the end (`solo-thin`) matched oso's code quality on Sonnet (4.00 vs 4.00) at about a fifth of the cost and a third of the time, with 4/4 outcomes.
 - **No product cut in this change.** The redesign the data supports (thin execution on host-native pieces) moves to its own change, together with a planning measurement.
 
@@ -65,6 +65,8 @@ Judge noise: every duplicate scored identically within a round (9/9); the same r
 - **Planning was given away.** Solo received the plan oso's planning would have produced; the contradictions sat in a 15-line ledger. Planning's value is unmeasured.
 - **Grader fixes.** Three text criteria missed Spanish or plain-word raises (`10bc8e31`, `e461cece`); two runs were regraded and say so in their `reason`. Commit counts recomputed by `evals/regrade.ts` for batch 1 are approximate. Task k's check crashes, with no criteria, when `stockValue` requires its options argument.
 - **Judge.** One Opus judge family, blind but not cross-checked by a second model.
+- **Not measured as planned.** The `verify_depth=slice` variant was never built, and `no-self-check` and `exec-trim` got smoke runs only: the planned condition, an outcome advantage for oso, never appeared, and the code-quality advantage was found later and probed with the solo variants instead. No cost or token noise band per task and model was computed; only the judge's noise was.
+- **Added by the operator during the run.** The `solo-rubric` and `solo-thin` variants and the blind code-quality grading were approved in the session after the outcome results, as amendment A3 of the ledger.
 
 ## Decision checkpoint (2026-12-15, operator)
 
