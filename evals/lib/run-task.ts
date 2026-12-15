@@ -9,6 +9,7 @@ import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts"
 import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
+import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, PERMISSION_PROMPT_TOOL, readOperatorKey } from "./operator.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
 import { CHECKS_DIRECTORY, commitFixture, GIT_CONFIG, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
@@ -137,7 +138,7 @@ type StateReport = Readonly<{
   launches_by_route?: readonly RouteRow[];
 }>;
 
-type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv }>;
+type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv; operatorFlags: readonly string[] }>;
 
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
@@ -236,7 +237,8 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
-  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify(solo ? {} : { outputStyle: OUTPUT_STYLE }));
+  const operator = installOperator(taskDir, root, repoRoot);
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
   commitFixture(taskDir, work, env);
@@ -244,7 +246,22 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
-  return { root, work, configDir, env };
+  return { root, work, configDir, env, operatorFlags: operator.flags };
+}
+
+function installOperator(taskDir: string, root: string, repoRoot: string): Readonly<{ settings: object; flags: readonly string[] }> {
+  const key = readOperatorKey(taskDir);
+  if (key === null) return { settings: {}, flags: [] };
+  const keyFile = path.join(root, OPERATOR_KEY_FILE);
+  const mcpConfig = path.join(root, "operator-mcp.json");
+  const entry = path.join(repoRoot, "evals", "operator.ts");
+  writeFileSync(keyFile, JSON.stringify(key));
+  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: [entry, "permission-host"] } } }));
+  const hook = [process.execPath, entry, "hook", keyFile, path.join(root, OPERATOR_LOG_FILE)].map((part) => JSON.stringify(part)).join(" ");
+  return {
+    settings: { hooks: { PreToolUse: [{ matcher: OPERATOR_TOOLS, hooks: [{ type: "command", command: hook }] }] } },
+    flags: ["--mcp-config", mcpConfig, "--permission-prompt-tool", PERMISSION_PROMPT_TOOL],
+  };
 }
 
 function detachedEnv(): NodeJS.ProcessEnv {
@@ -254,11 +271,11 @@ function detachedEnv(): NodeJS.ProcessEnv {
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
   const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8") + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
-  const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings)], interruptAfter: interrupt?.afterToolUse });
+  const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox)], interruptAfter: interrupt?.afterToolUse });
   if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null };
   renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, INTERRUPTED_OUTPUT_FILE));
   const interrupted = { sessionId: first.triggeredSession, tokens: interruptedTokens(sandbox.configDir, first.triggeredSession) };
-  const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings));
+  const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings, sandbox));
   return { ending: resumed.ending, interrupted };
 }
 
@@ -266,11 +283,11 @@ export function promptFileOf(config: RunConfig): string {
   return config.kind === "solo" ? "prompt.solo.md" : "prompt.md";
 }
 
-function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSettings): Leg {
-  return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings)], interruptAfter: undefined };
+function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSettings, sandbox: Sandbox): Leg {
+  return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings, sandbox)], interruptAfter: undefined };
 }
 
-function sessionFlags(settings: RunSettings): string[] {
+function sessionFlags(settings: RunSettings, sandbox: Sandbox): string[] {
   return [
     ...(settings.config.kind === "solo" ? [] : ["--plugin-dir", settings.pluginDir]),
     "--output-format",
@@ -280,6 +297,7 @@ function sessionFlags(settings: RunSettings): string[] {
     "--max-budget-usd",
     String(settings.maxBudgetUsd),
     "--dangerously-skip-permissions",
+    ...sandbox.operatorFlags,
   ];
 }
 
@@ -377,7 +395,12 @@ function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: C
   writeFileSync(resultFile, result.result ?? "");
   const check = spawnSync(process.execPath, ["--experimental-strip-types", CHECK_SCRIPT], {
     cwd: sandbox.work,
-    env: { ...sandbox.env, OSO_EVAL_RESULT_FILE: resultFile },
+    env: {
+      ...sandbox.env,
+      OSO_EVAL_RESULT_FILE: resultFile,
+      OSO_EVAL_OPERATOR_LOG: path.join(sandbox.root, OPERATOR_LOG_FILE),
+      OSO_EVAL_TRANSCRIPTS: path.join(sandbox.configDir, "projects"),
+    },
     encoding: "utf8",
   });
   writeFileSync(path.join(outDir, "check-output.txt"), `${check.stdout}${check.stderr}`);
@@ -591,4 +614,6 @@ function keepArtifacts(sandbox: Sandbox, outDir: string): void {
   });
   const transcripts = path.join(sandbox.configDir, "projects");
   if (existsSync(transcripts)) cpSync(transcripts, path.join(outDir, "transcripts"), { recursive: true });
+  const operatorLog = path.join(sandbox.root, OPERATOR_LOG_FILE);
+  if (existsSync(operatorLog)) cpSync(operatorLog, path.join(outDir, OPERATOR_LOG_FILE));
 }

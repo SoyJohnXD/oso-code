@@ -885,3 +885,75 @@ test("the summary counts runs with a passing scope and, per criterion, the runs 
   assert.equal(summary.tasks["d"]!.scope_passed, 0);
   assert.equal(summary.tasks["d"]!.criteria_passed, null);
 });
+
+function operatorTaskDir(): string {
+  const taskDir = path.join(scratchDir("eval-operator-task-"), "smoke");
+  cpSync(SMOKE_TASK, taskDir, { recursive: true });
+  writeFileSync(path.join(taskDir, "operator-key.json"), JSON.stringify({ decisions: [{ id: "rounding", asks: "round", answer: "Round half up." }] }));
+  return taskDir;
+}
+
+test("a task with an operator key runs with the operator hook and a permission host, and keeps every exchange", SCRIPT_FIXTURES, async () => {
+  const body = [
+    'import { execSync } from "node:child_process";',
+    'const settings = JSON.parse(readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    "const command = settings.hooks.PreToolUse[0].hooks[0].command;",
+    'const ask = { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "How do we round?", header: "Rounding", multiSelect: false, options: [{ label: "Up", description: "up" }] }, { question: "Which logger?", header: "Logger", multiSelect: false, options: [{ label: "pino", description: "pino" }] }] } };',
+    'writeFileSync("seen-answer.json", execSync(command, { input: JSON.stringify(ask) }));',
+    'execSync(command, { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_input: { plan: "the plan" } }) });',
+    'writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));',
+    'writeFileSync("seen-matcher.txt", settings.hooks.PreToolUse[0].matcher);',
+    happyBody(),
+  ].join("\n");
+  const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: operatorTaskDir(), outDir },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "current" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+    },
+  );
+  assert.equal(record.outcome, "pass", record.reason);
+  const seen = (file: string) => readFileSync(path.join(outDir, "work", file), "utf8");
+  const answers = (JSON.parse(seen("seen-answer.json")) as { hookSpecificOutput: { updatedInput: { answers: Record<string, string> } } }).hookSpecificOutput.updatedInput.answers;
+  assert.deepEqual(answers, { "How do we round?": "Round half up.", "Which logger?": "No preference, your call." });
+  assert.match(seen("seen-matcher.txt"), /AskUserQuestion/);
+  const args = JSON.parse(seen("seen-args.json")) as string[];
+  assert.equal(args[args.indexOf("--permission-prompt-tool") + 1], "mcp__operator__approve");
+  assert.ok(args.includes("--mcp-config"));
+  const log = readFileSync(path.join(outDir, "operator-log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { tool: string });
+  assert.deepEqual(log.map((entry) => entry.tool), ["AskUserQuestion", "AskUserQuestion", "ExitPlanMode"]);
+});
+
+test("a task without an operator key runs with no operator hook and no permission host", SCRIPT_FIXTURES, async () => {
+  const body = [
+    'writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));',
+    'writeFileSync("seen-settings.json", readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    happyBody(),
+  ].join("\n");
+  const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: SMOKE_TASK, outDir },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "current" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+    },
+  );
+  assert.equal(record.outcome, "pass", record.reason);
+  const seen = (file: string) => readFileSync(path.join(outDir, "work", file), "utf8");
+  assert.ok(!(JSON.parse(seen("seen-args.json")) as string[]).includes("--permission-prompt-tool"));
+  assert.ok(!("hooks" in (JSON.parse(seen("seen-settings.json")) as object)));
+  assert.equal(existsSync(path.join(outDir, "operator-log.jsonl")), false);
+});

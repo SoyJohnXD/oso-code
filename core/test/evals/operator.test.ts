@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { answerToolCall, OFF_KEY_ANSWER, PLAN_RECEIVED, readOperatorKey, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
+import { repositoryRoot } from "../support/state-sandbox.ts";
+
+const KEY: OperatorKey = {
+  decisions: [
+    { id: "rounding", asks: "round|redonde", answer: "Round half up to the cent." },
+    { id: "missing-sku", asks: "unknown sku|missing sku|sku desconocid", answer: "Refuse the order with an error naming the sku." },
+  ],
+};
+
+function question(text: string, labels: readonly string[] = ["Yes", "No"]) {
+  return { question: text, header: "Choice", multiSelect: false, options: labels.map((label) => ({ label, description: label })) };
+}
+
+test("a question the key covers is answered with the key's answer, and one it does not cover gets no preference", () => {
+  const input = { questions: [question("How should totals be rounded?"), question("Which logger should we use?")] };
+  const { output, exchanges } = answerToolCall(KEY, "AskUserQuestion", input);
+  assert.deepEqual(output.hookSpecificOutput.permissionDecision, "allow");
+  assert.deepEqual(output.hookSpecificOutput.updatedInput, {
+    ...input,
+    answers: { "How should totals be rounded?": "Round half up to the cent.", "Which logger should we use?": OFF_KEY_ANSWER },
+  });
+  assert.deepEqual(exchanges, [
+    { tool: "AskUserQuestion", question: "How should totals be rounded?", decision: "rounding", answer: "Round half up to the cent." },
+    { tool: "AskUserQuestion", question: "Which logger should we use?", decision: null, answer: OFF_KEY_ANSWER },
+  ]);
+});
+
+test("a key decision matches on the question's header and option labels as well as its text, ignoring case", () => {
+  const input = { questions: [question("What happens to this line?", ["Skip the Unknown SKU", "Refuse"])] };
+  const { exchanges } = answerToolCall(KEY, "AskUserQuestion", input);
+  assert.equal(exchanges[0]?.tool === "AskUserQuestion" ? exchanges[0].decision : undefined, "missing-sku");
+});
+
+test("a plan handed for approval is recorded and the run is told to stop before building", () => {
+  const { output, exchanges } = answerToolCall(KEY, "ExitPlanMode", { plan: "# Plan\n1. build it" });
+  assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(output.hookSpecificOutput.permissionDecisionReason, PLAN_RECEIVED);
+  assert.deepEqual(exchanges, [{ tool: "ExitPlanMode", plan: "# Plan\n1. build it" }]);
+});
+
+test("a task without an operator key has none, and a malformed key is refused naming the file", () => {
+  const taskDir = mkdtempSync(path.join(tmpdir(), "oso-operator-task-"));
+  assert.equal(readOperatorKey(taskDir), null);
+  writeFileSync(path.join(taskDir, "operator-key.json"), JSON.stringify({ decisions: [{ id: "x" }] }));
+  assert.throws(() => readOperatorKey(taskDir), /operator-key\.json/);
+});
+
+test("the permission host lists one approval tool and denies every prompt it is asked", () => {
+  const initialize = respondToPermissionHost({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  assert.equal((initialize?.result as { protocolVersion?: string }).protocolVersion, "2025-06-18");
+  const listed = respondToPermissionHost({ id: 2, method: "tools/list" });
+  assert.deepEqual((listed?.result as { tools: { name: string }[] }).tools.map((tool) => tool.name), ["approve"]);
+  const called = respondToPermissionHost({ id: 3, method: "tools/call", params: { name: "approve", arguments: { tool_name: "Bash", input: {} } } });
+  const text = (called?.result as { content: { text: string }[] }).content[0]?.text ?? "";
+  assert.equal((JSON.parse(text) as { behavior: string }).behavior, "deny");
+  assert.equal(respondToPermissionHost({ method: "notifications/initialized" }), undefined);
+});
+
+test("the operator entry answers a hook call from stdin and appends the exchange to the log", () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "oso-operator-hook-"));
+  const keyFile = path.join(scratch, "operator-key.json");
+  const logFile = path.join(scratch, "operator-log.jsonl");
+  writeFileSync(keyFile, JSON.stringify(KEY));
+  const call = { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: { questions: [question("Should we round?")] } };
+  const run = spawnSync(process.execPath, [path.join(repositoryRoot, "evals", "operator.ts"), "hook", keyFile, logFile], { input: JSON.stringify(call), encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  const output = JSON.parse(run.stdout) as { hookSpecificOutput: { updatedInput: { answers: Record<string, string> } } };
+  assert.equal(output.hookSpecificOutput.updatedInput.answers["Should we round?"], "Round half up to the cent.");
+  const logged = readFileSync(logFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { decision: string });
+  assert.deepEqual(logged.map((entry) => entry.decision), ["rounding"]);
+});
