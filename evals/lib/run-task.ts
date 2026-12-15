@@ -87,6 +87,7 @@ export type RunSettings = Readonly<{
   token: string;
   maxBudgetUsd: number;
   timeoutMs: number;
+  promptAppendix?: string;
 }>;
 
 type TaskRun = Readonly<{ task: string; run: number; taskDir: string; outDir: string }>;
@@ -259,7 +260,7 @@ function runChecked(command: string, args: readonly string[], options: { cwd: st
 }
 
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
-  const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8");
+  const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8") + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
   const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings)], interruptAfter: interrupt?.afterToolUse });
   if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null };

@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import type { Clarity } from "./lib/clarity.ts";
 import { summarizeRuns, type MeasurementSummary, type SummarizedRun } from "./lib/summary.ts";
 import { EvalSetupError, promptFileOf, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type RunSettings } from "./lib/run-task.ts";
-import { assembleVariant } from "./lib/variant.ts";
+import { assembleVariant, soloAppendix } from "./lib/variant.ts";
 import { KNOB_NAMES, KNOB_VOCABULARIES } from "../core/src/verdict/wave.ts";
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -57,6 +57,7 @@ async function main(): Promise<void> {
     },
   });
   const config = runConfigFrom(values.solo, values.variant, values.knob ?? []);
+  const promptAppendix = config.kind === "solo" && config.variant !== undefined ? soloAppendix(CHECKOUT_ROOT, path.join(VARIANTS_DIR, config.variant)) : undefined;
   const comparison = values.compare === undefined ? undefined : readComparison(values.compare);
   if (values.baseline) refuseDirtyTree();
   const tasks = positionals.length > 0 ? positionals : defaultTasks(values.baseline);
@@ -75,6 +76,7 @@ async function main(): Promise<void> {
     claudeBin,
     orchestratorModel: modelToken(values["orchestrator-model"]),
     token: readToken(),
+    ...(promptAppendix !== undefined && { promptAppendix }),
     maxBudgetUsd: positiveNumber("--max-budget-usd", values["max-budget-usd"]),
     timeoutMs: positiveNumber("--timeout-ms", values["timeout-ms"]),
   };
@@ -93,12 +95,10 @@ async function main(): Promise<void> {
 
 function runConfigFrom(solo: boolean, variant: string | undefined, rawKnobs: readonly string[]): RunConfig {
   const knobs = rawKnobs.length === 0 ? undefined : knobsFrom(rawKnobs);
-  if (solo && (variant !== undefined || knobs !== undefined)) {
-    throw new EvalSetupError("--solo runs without the plugin and excludes --variant and --knob; no run was launched");
-  }
-  if (solo) return { kind: "solo" };
+  if (solo && knobs !== undefined) throw new EvalSetupError("--solo runs without the plugin and excludes --knob; no run was launched");
+  if (variant !== undefined && !VARIANT_NAME.test(variant)) throw new EvalSetupError(`--variant ${variant} is not a variant name; no run was launched`);
+  if (solo) return { kind: "solo", ...(variant !== undefined && { variant }) };
   if (variant === undefined) return { kind: "current", ...(knobs && { knobs }) };
-  if (!VARIANT_NAME.test(variant)) throw new EvalSetupError(`--variant ${variant} is not a variant name; no run was launched`);
   return { kind: "variant", variant, ...(knobs && { knobs }) };
 }
 
@@ -120,7 +120,7 @@ function knobsFrom(raw: readonly string[]): Record<string, string> {
 
 async function measureConfigured(tasks: readonly string[], runsPerTask: number, settings: RunSettings, outDir: string): Promise<Measurement> {
   const variant = settings.config.variant;
-  if (variant === undefined) return measure(tasks, runsPerTask, settings, outDir);
+  if (variant === undefined || settings.config.kind === "solo") return measure(tasks, runsPerTask, settings, outDir);
   const assembled = assembleVariant(settings.pluginDir, path.join(VARIANTS_DIR, variant));
   try {
     return await measure(tasks, runsPerTask, { ...settings, pluginDir: assembled }, outDir);

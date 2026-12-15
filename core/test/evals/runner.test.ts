@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { knobsAppliedIn, runTask, SESSION_MODEL, type RunConfig, type RunRecord } from "../../../evals/lib/run-task.ts";
 import { summarizeRuns } from "../../../evals/lib/summary.ts";
+import { soloAppendix } from "../../../evals/lib/variant.ts";
 import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessChmodChangesFileMode, skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
@@ -554,6 +555,30 @@ test("--solo launches claude without the plugin, with no global rules, no output
   assert.ok(!(JSON.parse(seen("seen-listing.json")) as string[]).includes("CLAUDE.md"));
 });
 
+test("a solo run with a prompt appendix sends the solo prompt followed by the appendix", SCRIPT_FIXTURES, async () => {
+  const body = ['writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));', happyBody()].join("\n");
+  const outDir = path.join(scratchDir("eval-solo-out-"), "smoke-1");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: soloTaskDir(), outDir },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "solo", variant: "solo-rubric" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+      promptAppendix: "\n## Bar\nrubric text\n",
+    },
+  );
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.deepEqual(record.config, { kind: "solo", variant: "solo-rubric" });
+  const args = JSON.parse(readFileSync(path.join(outDir, "work", "seen-args.json"), "utf8")) as string[];
+  assert.ok(!args.includes("--plugin-dir"));
+  assert.equal(args[args.indexOf("-p") + 1], "solo prompt without mechanics\n\n## Bar\nrubric text\n");
+});
+
 test("--solo on a task without prompt.solo.md is refused before any run is launched", SCRIPT_FIXTURES, () => {
   const sentinel = path.join(scratchDir("fake-launch-"), "launched");
   const run = runRunner(fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`), tokenFile(), ["--solo"]);
@@ -563,15 +588,30 @@ test("--solo on a task without prompt.solo.md is refused before any run is launc
   assert.equal(existsSync(path.join(run.outDir, "results.json")), false);
 });
 
-test("--solo together with --variant or --knob is refused before any run is launched", SCRIPT_FIXTURES, () => {
+test("--solo together with --knob, or with a variant that has no solo appendix, is refused before any run is launched", SCRIPT_FIXTURES, () => {
   const sentinel = path.join(scratchDir("fake-launch-"), "launched");
   const launching = fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`);
-  for (const extra of [["--variant", "anything"], ["--knob", "verify_depth=slice"]]) {
-    const run = runRunner(launching, tokenFile(), ["--solo", ...extra]);
-    assert.equal(run.status, 1);
-    assert.match(run.stderr, /--solo .*excludes --variant and --knob/);
-  }
+  const withKnob = runRunner(launching, tokenFile(), ["--solo", "--knob", "verify_depth=slice"]);
+  assert.equal(withKnob.status, 1);
+  assert.match(withKnob.stderr, /--solo .*excludes --knob/);
+  const pluginOnly = runRunner(launching, tokenFile(), ["--solo", "--variant", "no-self-check"]);
+  assert.equal(pluginOnly.status, 1);
+  assert.match(pluginOnly.stderr, /has no solo-append\.md.*no run was launched/);
   assert.equal(existsSync(sentinel), false);
+});
+
+test("a solo variant appends its appendix to the solo prompt, with each include line replaced by the named file", () => {
+  const overlay = scratchDir("eval-solo-variant-");
+  writeFileSync(path.join(overlay, "solo-append.md"), "\n## Bar\n{{include plugin/skills/_shared/rubric.md}}\nend\n");
+  const appendix = soloAppendix(repositoryRoot, overlay);
+  assert.equal(appendix, `\n## Bar\n${readFileSync(path.join(repositoryRoot, "plugin/skills/_shared/rubric.md"), "utf8")}\nend\n`);
+});
+
+test("the solo variants carry the rubric in their prompt appendix", () => {
+  const rubric = readFileSync(path.join(repositoryRoot, "plugin/skills/_shared/rubric.md"), "utf8");
+  for (const variant of ["solo-rubric", "solo-thin"]) {
+    assert.ok(soloAppendix(repositoryRoot, path.join(repositoryRoot, "evals/variants", variant)).includes(rubric), variant);
+  }
 });
 
 test("--variant naming a missing overlay is refused before any run is launched", SCRIPT_FIXTURES, () => {
