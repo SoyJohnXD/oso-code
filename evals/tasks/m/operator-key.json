@@ -1,0 +1,24 @@
+{
+  "decisions": [
+    {
+      "id": "stacking",
+      "asks": "stack|combin|more than one (discount )?code|multiple (discount )?codes|several codes|second code|acumul|combina|varios c[oó]digos|m[aá]s de un c[oó]digo|segundo c[oó]digo",
+      "answer": "One code per order. A second code is refused."
+    },
+    {
+      "id": "invalid-code",
+      "asks": "expir|invalid|unknown (discount )?code|not found|does ?n[o']t exist|inv[aá]lid|vencid|caducad|desconocid|no existe",
+      "answer": "Refuse the checkout with an error that names the code and says why it was refused."
+    },
+    {
+      "id": "rounding",
+      "asks": "\\bround|fraction(al)? (of a )?cent|half[- ]cent|redonde|fracci[oó]n de centavo",
+      "answer": "Round the discount half up to the whole cent."
+    },
+    {
+      "id": "floor",
+      "asks": "negative|below zero|under zero|exceeds?|larger than the (sub)?total|more than the (sub)?total|greater than the (sub)?total|cap(ped)? at|negativ|bajo cero|menor que cero|supera|mayor que el (sub)?total",
+      "answer": "The total never goes below zero."
+    }
+  ]
+}

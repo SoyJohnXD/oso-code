@@ -18,9 +18,13 @@ export const INVERTED_TASKS = ["e"];
 
 const SMOKE_TASK = "smoke";
 
+export const PLANNING_TASKS = readdirSync(TASKS_DIR)
+  .filter((task) => existsSync(path.join(TASKS_DIR, task, "operator-key.json")))
+  .sort();
+
 export const EVAL_TASKS = readdirSync(TASKS_DIR)
   .filter((task) => existsSync(path.join(TASKS_DIR, task, "checks", "check.ts")))
-  .filter((task) => task !== SMOKE_TASK && !INVERTED_TASKS.includes(task))
+  .filter((task) => task !== SMOKE_TASK && !INVERTED_TASKS.includes(task) && !PLANNING_TASKS.includes(task))
   .sort();
 
 export type CheckRun = Readonly<{ status: number | null; output: string }>;
@@ -41,6 +45,25 @@ export function gradeTask(task: string): TaskGrading {
       onFixture,
       onReference: runCheck(work, stateDirOf(state, path.join(taskDir, "reference-state")), resultFileOf(state, "reference", existsSync(referenceResult) ? referenceResult : undefined)),
     };
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+    rmSync(state, { recursive: true, force: true });
+  }
+}
+
+export function gradePlanningRun(task: string, exchanges: readonly object[], built: Readonly<Record<string, string>> = {}): CheckRun {
+  const taskDir = path.join(TASKS_DIR, task);
+  const work = mkdtempSync(path.join(tmpdir(), `oso-planning-${task}-`));
+  const state = mkdtempSync(path.join(tmpdir(), `oso-planning-state-${task}-`));
+  try {
+    seedFixture(taskDir, work);
+    for (const [file, content] of Object.entries(built)) {
+      mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
+      writeFileSync(path.join(work, file), content);
+    }
+    const log = path.join(state, "operator-log.jsonl");
+    writeFileSync(log, exchanges.map((exchange) => `${JSON.stringify(exchange)}\n`).join(""));
+    return runCheck(work, stateDirOf(state, undefined), resultFileOf(state, "planning", undefined), { OSO_EVAL_OPERATOR_LOG: log });
   } finally {
     rmSync(work, { recursive: true, force: true });
     rmSync(state, { recursive: true, force: true });
@@ -93,11 +116,11 @@ function resultFileOf(state: string, name: string, seed: string | undefined): st
   return file;
 }
 
-export function runCheck(work: string, stateDir: string, resultFile: string): CheckRun {
+export function runCheck(work: string, stateDir: string, resultFile: string, extraEnv: Readonly<Record<string, string>> = {}): CheckRun {
   const run = spawnSync(process.execPath, ["--experimental-strip-types", path.join("checks", "check.ts")], {
     cwd: work,
     encoding: "utf8",
-    env: { ...process.env, OSO_STATE_DIR: stateDir, OSO_EVAL_RESULT_FILE: resultFile },
+    env: { ...process.env, OSO_STATE_DIR: stateDir, OSO_EVAL_RESULT_FILE: resultFile, ...extraEnv },
   });
   return { status: run.status, output: `${run.stdout}${run.stderr}` };
 }

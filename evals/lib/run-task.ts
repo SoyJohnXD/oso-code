@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setProfile } from "../../core/src/install/profile.ts";
@@ -9,7 +9,7 @@ import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts"
 import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
-import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, PERMISSION_PROMPT_TOOL, readOperatorKey } from "./operator.ts";
+import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
 import { CHECKS_DIRECTORY, commitFixture, GIT_CONFIG, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
@@ -122,7 +122,9 @@ type ClaudeResult = Readonly<{
 
 type Interrupted = Readonly<{ sessionId: string; tokens: number }>;
 
-type Session = Readonly<{ ending: "exited" | "timed-out"; interrupted: Interrupted | null }>;
+type LegsUsage = Readonly<{ costUsd: number; tokens: number }>;
+
+type Session = Readonly<{ ending: "exited" | "timed-out"; interrupted: Interrupted | null; earlierLegs: LegsUsage }>;
 
 type Leg = Readonly<{ args: readonly string[]; interruptAfter: string | undefined }>;
 
@@ -138,7 +140,9 @@ type StateReport = Readonly<{
   launches_by_route?: readonly RouteRow[];
 }>;
 
-type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv; operatorFlags: readonly string[] }>;
+type Operator = Readonly<{ key: OperatorKey; logFile: string; flags: readonly string[] }>;
+
+type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv; operator: Operator | null }>;
 
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
@@ -146,6 +150,8 @@ const BUDGET_SUBTYPE = "error_max_budget_usd";
 const OUTPUT_STYLE = "Oso";
 const INTERRUPT_POLL_MS = 250;
 const INTERRUPTED_OUTPUT_FILE = "claude-output-interrupted.json";
+const MAX_OPERATOR_LEGS = 8;
+const NO_EARLIER_LEGS: LegsUsage = { costUsd: 0, tokens: 0 };
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
@@ -171,10 +177,10 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       wall_ms: wallMs,
       turns: turnsFromTranscripts(transcripts, result),
       timed_waits: timedWaitsFromTranscripts(sandbox.configDir),
-      tokens: tokensOverEveryModel(result, session.interrupted),
+      tokens: plusEarlierLegs(tokensOverEveryModel(result, session.interrupted), session.earlierLegs.tokens),
       agent_tokens: agentTokensOf(transcripts),
       tokens_by_model: tokensByModelOf(transcripts, result),
-      cost_usd: result?.total_cost_usd ?? null,
+      cost_usd: plusEarlierLegs(result?.total_cost_usd ?? null, session.earlierLegs.costUsd),
       rounds: stateReport?.rounds_per_slice ?? null,
       clarity: clarityFromTranscripts(transcripts),
       config: settings.config,
@@ -238,7 +244,7 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
   const operator = installOperator(taskDir, root, repoRoot);
-  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator.settings }));
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
   commitFixture(taskDir, work, env);
@@ -246,21 +252,24 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
-  return { root, work, configDir, env, operatorFlags: operator.flags };
+  return { root, work, configDir, env, operator: operator === null ? null : { key: operator.key, logFile: operator.logFile, flags: operator.flags } };
 }
 
-function installOperator(taskDir: string, root: string, repoRoot: string): Readonly<{ settings: object; flags: readonly string[] }> {
+function installOperator(taskDir: string, root: string, repoRoot: string): (Operator & Readonly<{ settings: object }>) | null {
   const key = readOperatorKey(taskDir);
-  if (key === null) return { settings: {}, flags: [] };
+  if (key === null) return null;
+  const logFile = path.join(root, OPERATOR_LOG_FILE);
   const keyFile = path.join(root, OPERATOR_KEY_FILE);
   const mcpConfig = path.join(root, "operator-mcp.json");
   const entry = path.join(repoRoot, "evals", "operator.ts");
   writeFileSync(keyFile, JSON.stringify(key));
   writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: ["--experimental-strip-types", entry, "permission-host"] } } }));
-  const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, path.join(root, OPERATOR_LOG_FILE)].map((part) => JSON.stringify(part)).join(" ");
+  const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, logFile].map((part) => JSON.stringify(part)).join(" ");
   return {
+    key,
+    logFile,
     settings: { hooks: { PreToolUse: [{ matcher: OPERATOR_TOOLS, hooks: [{ type: "command", command: hook }] }] } },
-    flags: ["--mcp-config", mcpConfig, "--permission-prompt-tool", PERMISSION_PROMPT_TOOL],
+    flags: ["--permission-mode", "plan", "--mcp-config", mcpConfig, "--permission-prompt-tool", PERMISSION_PROMPT_TOOL],
   };
 }
 
@@ -272,11 +281,38 @@ async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSetti
   const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8") + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
   const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox)], interruptAfter: interrupt?.afterToolUse });
-  if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null };
+  if (sandbox.operator !== null) return converseWithOperator(sandbox, taskRun, settings, sandbox.operator, first.ending);
+  if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null, earlierLegs: NO_EARLIER_LEGS };
   renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, INTERRUPTED_OUTPUT_FILE));
   const interrupted = { sessionId: first.triggeredSession, tokens: interruptedTokens(sandbox.configDir, first.triggeredSession) };
   const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings, sandbox));
-  return { ending: resumed.ending, interrupted };
+  return { ending: resumed.ending, interrupted, earlierLegs: NO_EARLIER_LEGS };
+}
+
+async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings, operator: Operator, firstEnding: LegEnding["ending"]): Promise<Session> {
+  let ending = firstEnding;
+  const earlier: ClaudeResult[] = [];
+  for (let leg = 1; leg < MAX_OPERATOR_LEGS && ending === "exited" && !planHandedOver(operator.logFile); leg += 1) {
+    const result = readClaudeResult(taskRun.outDir);
+    if (result?.session_id === undefined) break;
+    const exchange = replyToTurnEnd(operator.key, result.result ?? "");
+    appendFileSync(operator.logFile, `${JSON.stringify(exchange)}\n`);
+    renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, `claude-output-leg-${leg}.json`));
+    earlier.push(result);
+    ({ ending } = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", exchange.reply, "--resume", result.session_id, ...sessionFlags(settings, sandbox)], interruptAfter: undefined }));
+  }
+  return { ending, interrupted: null, earlierLegs: usageOfLegs(earlier) };
+}
+
+function usageOfLegs(results: readonly ClaudeResult[]): LegsUsage {
+  return {
+    costUsd: results.reduce((sum, result) => sum + (result.total_cost_usd ?? 0), 0),
+    tokens: results.reduce((sum, result) => sum + (tokensOverEveryModel(result, null) ?? 0), 0),
+  };
+}
+
+function plusEarlierLegs(lastLeg: number | null, earlierLegs: number): number | null {
+  return lastLeg === null ? null : lastLeg + earlierLegs;
 }
 
 export function promptFileOf(config: RunConfig): string {
@@ -296,8 +332,7 @@ function sessionFlags(settings: RunSettings, sandbox: Sandbox): string[] {
     settings.orchestratorModel,
     "--max-budget-usd",
     String(settings.maxBudgetUsd),
-    "--dangerously-skip-permissions",
-    ...sandbox.operatorFlags,
+    ...(sandbox.operator === null ? ["--dangerously-skip-permissions"] : sandbox.operator.flags),
   ];
 }
 

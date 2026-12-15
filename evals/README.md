@@ -61,6 +61,17 @@ The runner watches the main transcript while the session runs. When an assistant
 
 Task `g` is the resume task: a two-wave `/plan` (greet and farewell, then salute) interrupted after the first applier launch of wave 1. Its check passes only when the code is correct, both waves are integrated, every wave record of the oso state still names the change, and the journal lines sit in the change's journal rather than in `run.log`. The check reads the oso state under `$OSO_STATE_DIR/runs/`. Task `f` is the wave-cascade task: a plan whose first wave has a merge conflict. Its check passes only when the final code is correct with no conflict markers, and the wave records keep the planned width, the change name and each main member's planned files, every wave starts from its own commit cut after the earlier waves, and `oso-state integrate` merged the worktree members. Task `h` is the wave-judge task: two slices that each pass alone but carry defects that appear only once merged; its check passes only when the merged code is correct, so the wave gate has to catch them. A task's `reference-state/` directory holds the synthetic state the harness test seeds when it grades the reference solution.
 
+## Planning tasks
+
+A task holding `operator-key.json` measures planning, not execution. Task `m` is the first: a vague request with hidden decisions. Both arms start in Claude Code's plan mode, and a simulated operator answers from the key:
+
+- A `PreToolUse` hook answers `AskUserQuestion`. A question that matches a key decision's `asks` pattern gets that decision's answer; any other question gets "No preference, your call."
+- An MCP permission host is passed with `--permission-prompt-tool`. Without one, `claude -p` does not offer `AskUserQuestion` at all. The host itself denies every prompt.
+- When a turn ends in text, the runner resumes the session with the operator's reply: the key's answer for each decision asked on a question line, then an approval. It does this at most 8 times.
+- `ExitPlanMode` hands the plan over. The hook records it, together with the decisions its question lines ask, and tells the run to stop before building.
+
+Every exchange is kept in `operator-log.jsonl` beside the run, and the check reads it through `OSO_EVAL_OPERATOR_LOG`. A hidden decision is raised when it was asked before or in the plan; otherwise it counts as decided in silence. Cost and tokens sum every leg of the conversation. Planning tasks stay out of `--baseline`, which measures execution.
+
 ## Plugin version
 
 `--plugin-dir <path>` runs the measurement against another plugin tree, for example a git worktree of an older commit, with the current runner. It sets both the `--plugin-dir` passed to `claude` and the `bin/oso-state` used for the rounds report; the default is this checkout's `plugin/`.

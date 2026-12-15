@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Clarity } from "./lib/clarity.ts";
+import { OPERATOR_KEY_FILE } from "./lib/operator.ts";
 import { summarizeRuns, type MeasurementSummary, type SummarizedRun } from "./lib/summary.ts";
 import { EvalSetupError, promptFileOf, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type RunSettings } from "./lib/run-task.ts";
 import { renderTable } from "./lib/table.ts";
@@ -160,7 +161,7 @@ function refuseDirtyTree(): void {
 
 function defaultTasks(baseline: boolean): string[] {
   const all = readdirSync(TASKS_DIR);
-  return baseline ? all.filter((task) => task !== SMOKE_TASK) : all;
+  return baseline ? all.filter((task) => task !== SMOKE_TASK && !existsSync(path.join(TASKS_DIR, task, OPERATOR_KEY_FILE))) : all;
 }
 
 function writeMeasurement(file: string, measurement: Measurement): void {

@@ -6,6 +6,7 @@ export const OPERATOR_LOG_FILE = "operator-log.jsonl";
 export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
+export const APPROVED_REPLY = "Approved. Anything I have not answered is your call; continue.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
 const PERMISSION_HOST_REFUSAL = "No operator is present to approve this; it is denied.";
@@ -24,9 +25,12 @@ type QuestionOption = Readonly<{ label?: string }>;
 
 type Question = Readonly<{ question: string; header?: string; options?: readonly QuestionOption[] }>;
 
+type TurnEndExchange = Readonly<{ tool: "turn-end"; text: string; decisions: readonly string[]; reply: string }>;
+
 export type OperatorExchange =
   | Readonly<{ tool: "AskUserQuestion"; question: string; decision: string | null; answer: string }>
-  | Readonly<{ tool: "ExitPlanMode"; plan: string }>;
+  | Readonly<{ tool: "ExitPlanMode"; plan: string; decisions: readonly string[] }>
+  | TurnEndExchange;
 
 type HookOutput = Readonly<{
   hookSpecificOutput: Readonly<{
@@ -54,8 +58,22 @@ export function readOperatorKey(taskDir: string): OperatorKey | null {
 }
 
 export function answerToolCall(key: OperatorKey, toolName: string, toolInput: Readonly<Record<string, unknown>>): ToolCallAnswer {
-  if (toolName === "ExitPlanMode") return stopAtPlan(String(toolInput["plan"] ?? ""));
+  if (toolName === "ExitPlanMode") return stopAtPlan(key, String(toolInput["plan"] ?? ""));
   return answerQuestions(key, toolInput);
+}
+
+export function replyToTurnEnd(key: OperatorKey, text: string): TurnEndExchange {
+  const asked = decisionsAskedIn(key, text);
+  const reply = [...asked.map((decision) => decision.answer), APPROVED_REPLY].join("\n");
+  return { tool: "turn-end", text, decisions: asked.map((decision) => decision.id), reply };
+}
+
+export function planHandedOver(logFile: string): boolean {
+  if (!existsSync(logFile)) return false;
+  return readFileSync(logFile, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .some((line) => (JSON.parse(line) as OperatorExchange).tool === "ExitPlanMode");
 }
 
 export function respondToPermissionHost(request: JsonRpcRequest): JsonRpcResponse | undefined {
@@ -87,10 +105,15 @@ function compiles(pattern: string): boolean {
   }
 }
 
-function stopAtPlan(plan: string): ToolCallAnswer {
+function decisionsAskedIn(key: OperatorKey, text: string): readonly KeyedDecision[] {
+  const questions = text.split("\n").filter((line) => line.includes("?"));
+  return key.decisions.filter((decision) => questions.some((line) => new RegExp(decision.asks, "i").test(line)));
+}
+
+function stopAtPlan(key: OperatorKey, plan: string): ToolCallAnswer {
   return {
     output: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: PLAN_RECEIVED } },
-    exchanges: [{ tool: "ExitPlanMode", plan }],
+    exchanges: [{ tool: "ExitPlanMode", plan, decisions: decisionsAskedIn(key, plan).map((decision) => decision.id) }],
   };
 }
 

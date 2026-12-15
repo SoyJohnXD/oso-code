@@ -250,7 +250,7 @@ test("--baseline on a dirty tree is refused before any run is launched", SCRIPT_
   assert.equal(existsSync(path.join(repo, "evals", "baselines")), false);
 });
 
-test("--baseline on a clean tree writes a baseline file for every task but smoke, two runs each", SCRIPT_FIXTURES, () => {
+test("--baseline on a clean tree writes a baseline file for every execution task, two runs each, leaving out smoke and the planning tasks", SCRIPT_FIXTURES, () => {
   const repo = throwawayRepo(false);
   const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
   const run = runBaseline(repo, fakeClaude(happyBody()), tokenFile());
@@ -956,4 +956,49 @@ test("a task without an operator key runs with no operator hook and no permissio
   assert.ok(!(JSON.parse(seen("seen-args.json")) as string[]).includes("--permission-prompt-tool"));
   assert.ok(!("hooks" in (JSON.parse(seen("seen-settings.json")) as object)));
   assert.equal(existsSync(path.join(outDir, "operator-log.jsonl")), false);
+});
+
+test("a planning task resumes the session with the operator's reply each time a turn ends, until the plan is handed over", SCRIPT_FIXTURES, async () => {
+  const body = [
+    'import { execSync } from "node:child_process";',
+    'import { appendFileSync, existsSync } from "node:fs";',
+    'appendFileSync("seen-legs.jsonl", JSON.stringify(process.argv.slice(2)) + "\\n");',
+    'const resumed = process.argv.includes("--resume");',
+    "if (resumed) {",
+    '  const settings = JSON.parse(readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    '  execSync(settings.hooks.PreToolUse[0].hooks[0].command, { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_input: { plan: "the plan" } }) });',
+    "}",
+    'const text = resumed ? "Plan handed over." : "Intent drafted.\\nHow do we round the discount?";',
+    'console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 2, session_id: "session-1", result: text, total_cost_usd: 0.25, modelUsage: { "claude-sonnet-5-5": { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }));',
+    'writeFileSync("greeting.txt", "hello from a subagent\\n");',
+  ].join("\n");
+  const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: operatorTaskDir(), outDir },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "current" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+    },
+  );
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.equal(record.cost_usd, 0.5);
+  assert.equal(record.tokens, 30);
+  const legs = readFileSync(path.join(outDir, "work", "seen-legs.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]);
+  assert.equal(legs.length, 2);
+  for (const leg of legs) {
+    assert.equal(leg[leg.indexOf("--permission-mode") + 1], "plan");
+    assert.ok(!leg.includes("--dangerously-skip-permissions"));
+  }
+  const resumedLeg = legs[1]!;
+  assert.equal(resumedLeg[resumedLeg.indexOf("--resume") + 1], "session-1");
+  assert.equal(resumedLeg[resumedLeg.indexOf("-p") + 1], "Round half up.\nApproved. Anything I have not answered is your call; continue.");
+  const log = readFileSync(path.join(outDir, "operator-log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { tool: string; decisions?: string[] });
+  assert.deepEqual(log.map((entry) => entry.tool), ["turn-end", "ExitPlanMode"]);
+  assert.deepEqual(log[0]?.decisions, ["rounding"]);
 });

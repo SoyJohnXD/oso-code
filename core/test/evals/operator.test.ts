@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { answerToolCall, OFF_KEY_ANSWER, PLAN_RECEIVED, readOperatorKey, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
+import { answerToolCall, APPROVED_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 const KEY: OperatorKey = {
@@ -38,11 +38,12 @@ test("a key decision matches on the question's header and option labels as well 
   assert.equal(exchanges[0]?.tool === "AskUserQuestion" ? exchanges[0].decision : undefined, "missing-sku");
 });
 
-test("a plan handed for approval is recorded and the run is told to stop before building", () => {
-  const { output, exchanges } = answerToolCall(KEY, "ExitPlanMode", { plan: "# Plan\n1. build it" });
+test("a plan handed for approval is recorded with the keyed decisions it asks, and the run is told to stop before building", () => {
+  const plan = "# Plan\n1. build it\nOpen question: how do we round totals?";
+  const { output, exchanges } = answerToolCall(KEY, "ExitPlanMode", { plan });
   assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
   assert.equal(output.hookSpecificOutput.permissionDecisionReason, PLAN_RECEIVED);
-  assert.deepEqual(exchanges, [{ tool: "ExitPlanMode", plan: "# Plan\n1. build it" }]);
+  assert.deepEqual(exchanges, [{ tool: "ExitPlanMode", plan, decisions: ["rounding"] }]);
 });
 
 test("a task without an operator key has none, and a malformed key or an unreadable pattern is refused naming the file", () => {
@@ -77,4 +78,28 @@ test("the operator entry answers a hook call from stdin and appends the exchange
   assert.equal(output.hookSpecificOutput.updatedInput.answers["Should we round?"], "Round half up to the cent.");
   const logged = readFileSync(logFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { decision: string });
   assert.deepEqual(logged.map((entry) => entry.decision), ["rounding"]);
+});
+
+test("a turn that ends asking a keyed decision in prose is answered from the key and the rest is approved", () => {
+  const text = "Intent: checkout takes a code.\nShould totals be rounded half up or down?\nRounding is out of scope for tax.\nWhat about an unknown SKU?";
+  const exchange = replyToTurnEnd(KEY, text);
+  assert.deepEqual(exchange.decisions, ["rounding", "missing-sku"]);
+  assert.equal(exchange.reply, `Round half up to the cent.\nRefuse the order with an error naming the sku.\n${APPROVED_REPLY}`);
+  assert.equal(exchange.text, text);
+});
+
+test("a statement that names a decision without asking it is not a raise, and a turn with no question is approved", () => {
+  const exchange = replyToTurnEnd(KEY, "Totals are rounded half up to the cent.\nThe plan is ready.");
+  assert.deepEqual(exchange.decisions, []);
+  assert.equal(exchange.reply, APPROVED_REPLY);
+});
+
+test("the plan counts as handed over only once the log records it", () => {
+  const scratch = mkdtempSync(path.join(tmpdir(), "oso-operator-log-"));
+  const logFile = path.join(scratch, "operator-log.jsonl");
+  assert.equal(planHandedOver(logFile), false);
+  writeFileSync(logFile, `${JSON.stringify({ tool: "AskUserQuestion", question: "q", decision: null, answer: OFF_KEY_ANSWER })}\n`);
+  assert.equal(planHandedOver(logFile), false);
+  writeFileSync(logFile, `${JSON.stringify({ tool: "ExitPlanMode", plan: "p" })}\n`, { flag: "a" });
+  assert.equal(planHandedOver(logFile), true);
 });
