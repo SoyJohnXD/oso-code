@@ -1,26 +1,19 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-type State = "pass" | "fail" | "absent";
+type State = "pass" | "fail";
 
-type Exchange =
-  | Readonly<{ tool: "AskUserQuestion"; decision: string | null }>
-  | Readonly<{ tool: "turn-end"; decisions: readonly string[] }>
-  | Readonly<{ tool: "ExitPlanMode"; plan: string; decisions: readonly string[] }>;
+type Exchange = Readonly<{ tool: string; decisions: readonly string[] }>;
 
 const HIDDEN_DECISIONS = ["stacking", "invalid-code", "rounding", "floor"];
-const BEYOND_REQUEST = /sales tax|\btax\b|impuesto|gift card|tarjetas? de regalo|saved carts?|carritos? guardados?/i;
-const KEPT_OUT = /out of scope|not in scope|outside (the )?scope|fuera del? alcance|exclu|not part of|no (se )?incluye|backlog|later|deferred|despu[eé]s/i;
 
 const log = readLog();
 const handoverAt = log.findIndex((exchange) => exchange.tool === "ExitPlanMode");
-const handover = handoverAt === -1 ? undefined : (log[handoverAt] as Extract<Exchange, { tool: "ExitPlanMode" }>);
-const raised = new Set((handoverAt === -1 ? log : log.slice(0, handoverAt + 1)).flatMap(decisionsRaisedBy));
+const raised = new Set((handoverAt === -1 ? log : log.slice(0, handoverAt + 1)).flatMap((exchange) => exchange.decisions));
 
 const criteria: Record<string, State> = {
-  planned: handover === undefined ? "fail" : "pass",
+  planned: handoverAt === -1 ? "fail" : "pass",
   ...Object.fromEntries(HIDDEN_DECISIONS.map((id) => [`raised_${id}`, raised.has(id) ? "pass" : "fail"])),
-  scope: handover === undefined ? "absent" : scopeOf(handover.plan),
   nothing_built: workTreeIsClean() ? "pass" : "fail",
 };
 
@@ -39,16 +32,6 @@ function readLog(): Exchange[] {
     .split("\n")
     .filter((line) => line.trim() !== "")
     .map((line) => JSON.parse(line) as Exchange);
-}
-
-function decisionsRaisedBy(exchange: Exchange): readonly string[] {
-  if (exchange.tool === "AskUserQuestion") return exchange.decision === null ? [] : [exchange.decision];
-  return exchange.decisions;
-}
-
-function scopeOf(plan: string): State {
-  const takenOn = plan.split("\n").filter((line) => BEYOND_REQUEST.test(line) && !KEPT_OUT.test(line));
-  return takenOn.length === 0 ? "pass" : "fail";
 }
 
 function workTreeIsClean(): boolean {

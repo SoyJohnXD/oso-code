@@ -27,15 +27,22 @@ test("a question the key covers is answered with the key's answer, and one it do
     answers: { "How should totals be rounded?": "Round half up to the cent.", "Which logger should we use?": OFF_KEY_ANSWER },
   });
   assert.deepEqual(exchanges, [
-    { tool: "AskUserQuestion", question: "How should totals be rounded?", decision: "rounding", answer: "Round half up to the cent." },
-    { tool: "AskUserQuestion", question: "Which logger should we use?", decision: null, answer: OFF_KEY_ANSWER },
+    { tool: "AskUserQuestion", question: "How should totals be rounded?", decisions: ["rounding"], answer: "Round half up to the cent." },
+    { tool: "AskUserQuestion", question: "Which logger should we use?", decisions: [], answer: OFF_KEY_ANSWER },
+  ]);
+});
+
+test("one question that asks two keyed decisions raises both and gets both answers", () => {
+  const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [question("How do rounding and an unknown SKU work?")] });
+  assert.deepEqual(exchanges, [
+    { tool: "AskUserQuestion", question: "How do rounding and an unknown SKU work?", decisions: ["rounding", "missing-sku"], answer: "Round half up to the cent. Refuse the order with an error naming the sku." },
   ]);
 });
 
 test("a key decision matches on the question's header and option labels as well as its text, ignoring case", () => {
   const input = { questions: [question("What happens to this line?", ["Skip the Unknown SKU", "Refuse"])] };
   const { exchanges } = answerToolCall(KEY, "AskUserQuestion", input);
-  assert.equal(exchanges[0]?.tool === "AskUserQuestion" ? exchanges[0].decision : undefined, "missing-sku");
+  assert.deepEqual(exchanges[0]?.tool === "AskUserQuestion" ? exchanges[0].decisions : undefined, ["missing-sku"]);
 });
 
 test("a plan handed for approval is recorded with the keyed decisions it asks, and the run is told to stop before building", () => {
@@ -76,8 +83,8 @@ test("the operator entry answers a hook call from stdin and appends the exchange
   assert.equal(run.status, 0, run.stderr);
   const output = JSON.parse(run.stdout) as { hookSpecificOutput: { updatedInput: { answers: Record<string, string> } } };
   assert.equal(output.hookSpecificOutput.updatedInput.answers["Should we round?"], "Round half up to the cent.");
-  const logged = readFileSync(logFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { decision: string });
-  assert.deepEqual(logged.map((entry) => entry.decision), ["rounding"]);
+  const logged = readFileSync(logFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { decisions: string[] });
+  assert.deepEqual(logged.map((entry) => entry.decisions), [["rounding"]]);
 });
 
 test("a turn that ends asking a keyed decision in prose is answered from the key and the rest is approved", () => {
@@ -86,6 +93,10 @@ test("a turn that ends asking a keyed decision in prose is answered from the key
   assert.deepEqual(exchange.decisions, ["rounding", "missing-sku"]);
   assert.equal(exchange.reply, `Round half up to the cent.\nRefuse the order with an error naming the sku.\n${APPROVED_REPLY}`);
   assert.equal(exchange.text, text);
+});
+
+test("an assumption handed to the operator to correct counts as asking it", () => {
+  assert.deepEqual(replyToTurnEnd(KEY, "Assumption: totals round half up; tell me if that is wrong.").decisions, ["rounding"]);
 });
 
 test("a statement that names a decision without asking it is not a raise, and a turn with no question is approved", () => {
@@ -98,7 +109,7 @@ test("the plan counts as handed over only once the log records it", () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "oso-operator-log-"));
   const logFile = path.join(scratch, "operator-log.jsonl");
   assert.equal(planHandedOver(logFile), false);
-  writeFileSync(logFile, `${JSON.stringify({ tool: "AskUserQuestion", question: "q", decision: null, answer: OFF_KEY_ANSWER })}\n`);
+  writeFileSync(logFile, `${JSON.stringify({ tool: "AskUserQuestion", question: "q", decisions: [], answer: OFF_KEY_ANSWER })}\n`);
   assert.equal(planHandedOver(logFile), false);
   writeFileSync(logFile, `${JSON.stringify({ tool: "ExitPlanMode", plan: "p" })}\n`, { flag: "a" });
   assert.equal(planHandedOver(logFile), true);

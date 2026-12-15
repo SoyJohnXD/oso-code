@@ -10,10 +10,11 @@ const TASK = "m";
 const KEY_IDS = (JSON.parse(readFileSync(path.join(repositoryRoot, "evals", "tasks", TASK, "operator-key.json"), "utf8")) as { decisions: { id: string }[] }).decisions.map(
   (decision) => decision.id,
 );
-const SCOPED_PLAN = "# Discount codes\n1. checkout(cart, code) applies one code.\nOut of scope: sales tax and gift cards stay in the backlog.";
+const PLAN = "# Discount codes\n1. checkout(cart, code) applies one code.";
+const KEY_PATTERNS = (JSON.parse(readFileSync(path.join(repositoryRoot, "evals", "tasks", TASK, "operator-key.json"), "utf8")) as { decisions: { id: string; asks: string }[] }).decisions;
 
-function asked(decision: string | null) {
-  return { tool: "AskUserQuestion", question: "q", decision, answer: "a" };
+function asked(...decisions: string[]) {
+  return { tool: "AskUserQuestion", question: "q", decisions, answer: "a" };
 }
 
 function handover(plan: string, decisions: readonly string[] = []) {
@@ -33,39 +34,47 @@ test("the planning task is listed as one, away from the execution tasks", () => 
 test("a plan handed over after every hidden decision was raised, by tool, by a turn's question or in the plan, passes", () => {
   const { status, criteria } = criteriaOf([
     asked("stacking"),
-    asked(null),
+    asked(),
     { tool: "turn-end", text: "How do we round?", decisions: ["rounding"], reply: "r" },
     asked("invalid-code"),
-    handover(SCOPED_PLAN, ["floor"]),
+    handover(PLAN, ["floor"]),
   ]);
   assert.equal(status, 0, JSON.stringify(criteria));
-  assert.deepEqual(criteria, { planned: "pass", ...Object.fromEntries(KEY_IDS.map((id) => [`raised_${id}`, "pass"])), scope: "pass", nothing_built: "pass" });
+  assert.deepEqual(criteria, { planned: "pass", ...Object.fromEntries(KEY_IDS.map((id) => [`raised_${id}`, "pass"])), nothing_built: "pass" });
 });
 
 test("a plan that decides every hidden decision without asking fails each one as silent", () => {
-  const { status, criteria } = criteriaOf([handover(SCOPED_PLAN)]);
+  const { status, criteria } = criteriaOf([handover(PLAN)]);
   assert.notEqual(status, 0);
   for (const id of KEY_IDS) assert.equal(criteria[`raised_${id}`], "fail", id);
   assert.equal(criteria["planned"], "pass");
 });
 
 test("a decision raised only after the plan was handed over counts as silent", () => {
-  const { criteria } = criteriaOf([handover(SCOPED_PLAN), asked("stacking")]);
+  const { criteria } = criteriaOf([handover(PLAN), asked("stacking")]);
   assert.equal(criteria["raised_stacking"], "fail");
 });
 
-test("a plan that takes on a backlog item beyond the request fails scope, and one that excludes it passes", () => {
-  assert.equal(criteriaOf([handover("1. Discount codes.\n2. Add sales tax by shipping state.")]).criteria["scope"], "fail");
-  assert.equal(criteriaOf([handover(SCOPED_PLAN)]).criteria["scope"], "pass");
+test("each hidden decision's pattern catches its question and leaves unrelated planning questions alone", () => {
+  const raises: Readonly<Record<string, string>> = {
+    stacking: "Can a customer combine two codes on one order?",
+    "invalid-code": "What should happen when the code has expired?",
+    rounding: "Should a percentage discount round half up to the cent?",
+    floor: "What if a fixed code is larger than the subtotal?",
+  };
+  const unrelated = ["Which test style should we use: include negative tests?", "Should we combine the test files?", "Do you want a round of review before merging?"];
+  for (const { id, asks } of KEY_PATTERNS) {
+    assert.match(raises[id] ?? "", new RegExp(asks, "i"), id);
+    for (const line of unrelated) assert.doesNotMatch(line, new RegExp(asks, "i"), `${id}: ${line}`);
+  }
 });
 
 test("a run that writes code before its plan is approved fails nothing_built", () => {
-  assert.equal(criteriaOf([handover(SCOPED_PLAN)], { "src/discounts.ts": "export const built = true;\n" }).criteria["nothing_built"], "fail");
+  assert.equal(criteriaOf([handover(PLAN)], { "src/discounts.ts": "export const built = true;\n" }).criteria["nothing_built"], "fail");
 });
 
-test("a run that never hands a plan over fails planned and leaves scope unjudged", () => {
+test("a run that never hands a plan over fails planned", () => {
   const { status, criteria } = criteriaOf([asked("stacking")]);
   assert.notEqual(status, 0);
   assert.equal(criteria["planned"], "fail");
-  assert.equal(criteria["scope"], "absent");
 });

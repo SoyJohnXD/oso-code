@@ -2,22 +2,22 @@
   "decisions": [
     {
       "id": "stacking",
-      "asks": "stack|combin|more than one (discount )?code|multiple (discount )?codes|several codes|second code|acumul|combina|varios c[oó]digos|m[aá]s de un c[oó]digo|segundo c[oó]digo",
+      "asks": "\\bstack|combin(e|ed|ing) (two |multiple |several |more than one )?(discount )?codes|codes? (be )?combined|more than one (discount )?code|multiple (discount )?codes|several (discount )?codes|second (discount )?code|one code per (order|checkout)|acumul|combinar c[oó]digos|varios c[oó]digos|m[aá]s de un c[oó]digo|segundo c[oó]digo|un c[oó]digo por",
       "answer": "One code per order. A second code is refused."
     },
     {
       "id": "invalid-code",
-      "asks": "expir|invalid|unknown (discount )?code|not found|does ?n[o']t exist|inv[aá]lid|vencid|caducad|desconocid|no existe",
+      "asks": "expir|invalid (discount )?code|unknown (discount )?code|code (that )?(is |was )?(not found|invalid|unknown|missing)|nonexistent code|does ?n[o']t exist|c[oó]digo (inv[aá]lido|vencido|expirado|caducado|desconocido|inexistente)|no existe",
       "answer": "Refuse the checkout with an error that names the code and says why it was refused."
     },
     {
       "id": "rounding",
-      "asks": "\\bround|fraction(al)? (of a )?cent|half[- ]cent|redonde|fracci[oó]n de centavo",
+      "asks": "\\bround(ing|ed)? (half|up|down|to|the|discount|total|percent)|\\brounding\\b|fraction(al)? cents?|half[- ]cent|redonde|fracci[oó]n de centavo",
       "answer": "Round the discount half up to the whole cent."
     },
     {
       "id": "floor",
-      "asks": "negative|below zero|under zero|exceeds?|larger than the (sub)?total|more than the (sub)?total|greater than the (sub)?total|cap(ped)? at|negativ|bajo cero|menor que cero|supera|mayor que el (sub)?total",
+      "asks": "negative (total|amount|balance)|total (could |can |would |might )?(go |goes |fall |falls |drop )?(below|under) (zero|0)|below (zero|0)|exceeds? the (sub)?total|(larger|more|greater|bigger) than the (order |sub)?total|floor (at|of) (zero|0)|total negativ|bajo cero|menor que cero|supera el (sub)?total|mayor que el (sub)?total",
       "answer": "The total never goes below zero."
     }
   ]

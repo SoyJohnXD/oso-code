@@ -9,6 +9,8 @@ export const OFF_KEY_ANSWER = "No preference, your call.";
 export const APPROVED_REPLY = "Approved. Anything I have not answered is your call; continue.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
+const OPEN_TO_THE_OPERATOR = /\?|assum|supon|asum|tell me if|let me know if|confirm|corr[ií]geme|av[ií]same si/i;
+
 const PERMISSION_HOST_REFUSAL = "No operator is present to approve this; it is denied.";
 
 const APPROVAL_TOOL = {
@@ -28,7 +30,7 @@ type Question = Readonly<{ question: string; header?: string; options?: readonly
 type TurnEndExchange = Readonly<{ tool: "turn-end"; text: string; decisions: readonly string[]; reply: string }>;
 
 export type OperatorExchange =
-  | Readonly<{ tool: "AskUserQuestion"; question: string; decision: string | null; answer: string }>
+  | Readonly<{ tool: "AskUserQuestion"; question: string; decisions: readonly string[]; answer: string }>
   | Readonly<{ tool: "ExitPlanMode"; plan: string; decisions: readonly string[] }>
   | TurnEndExchange;
 
@@ -106,8 +108,8 @@ function compiles(pattern: string): boolean {
 }
 
 function decisionsAskedIn(key: OperatorKey, text: string): readonly KeyedDecision[] {
-  const questions = text.split("\n").filter((line) => line.includes("?"));
-  return key.decisions.filter((decision) => questions.some((line) => new RegExp(decision.asks, "i").test(line)));
+  const openLines = text.split("\n").filter((line) => OPEN_TO_THE_OPERATOR.test(line));
+  return key.decisions.filter((decision) => openLines.some((line) => new RegExp(decision.asks, "i").test(line)));
 }
 
 function stopAtPlan(key: OperatorKey, plan: string): ToolCallAnswer {
@@ -128,8 +130,9 @@ function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, un
 }
 
 function exchangeFor(key: OperatorKey, question: Question): Extract<OperatorExchange, { tool: "AskUserQuestion" }> {
-  const decision = key.decisions.find((candidate) => new RegExp(candidate.asks, "i").test(searchableText(question)));
-  return { tool: "AskUserQuestion", question: question.question, decision: decision?.id ?? null, answer: decision?.answer ?? OFF_KEY_ANSWER };
+  const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(searchableText(question)));
+  const answer = asked.length === 0 ? OFF_KEY_ANSWER : asked.map((decision) => decision.answer).join(" ");
+  return { tool: "AskUserQuestion", question: question.question, decisions: asked.map((decision) => decision.id), answer };
 }
 
 function searchableText(question: Question): string {
