@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { aggregateScores, bundleResults, type BlindKey, type JudgeScores } from "../../../evals/lib/blind.ts";
+import { EvalSetupError } from "../../../evals/lib/run-task.ts";
+
+function write(root: string, files: Readonly<Record<string, string>>): string {
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), content);
+  }
+  return root;
+}
+
+function sandbox(): string {
+  return mkdtempSync(path.join(tmpdir(), "oso-blind-test-"));
+}
+
+function filesUnder(root: string): string[] {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name).slice(root.length + 1))
+    .sort();
+}
+
+function fakeTasks(root: string): string {
+  const tasksDir = path.join(root, "tasks");
+  write(tasksDir, {
+    "k/fixture/src/keep.ts": "keep",
+    "k/fixture/src/edit.ts": "before",
+    "k/fixture/test/old.test.ts": "old",
+    "k/fixture/package.json": "{}",
+    "k/checks/check.ts": "check",
+    "k/prompt.solo.md": "the k spec",
+    "l/fixture/src/keep.ts": "keep",
+    "l/prompt.solo.md": "the l spec",
+  });
+  return tasksDir;
+}
+
+function fakeConfig(root: string, group: string, config: string, runs: Readonly<Record<string, Record<string, string>>>): string {
+  const dir = path.join(root, "results", group, config);
+  for (const [run, files] of Object.entries(runs)) {
+    for (const [file, content] of Object.entries(files)) write(path.join(dir, run, "work"), { [file]: content });
+  }
+  return dir;
+}
+
+const firstOfEach = (max: number): number => max - 1;
+const alwaysZero = (): number => 0;
+
+function bundleFixture(random: (max: number) => number = alwaysZero) {
+  const root = sandbox();
+  const tasksDir = fakeTasks(root);
+  const solo = fakeConfig(root, "g3", "sonnet-solo-thin", {
+    "k-1": { "src/keep.ts": "keep", "src/edit.ts": "after", "src/new.ts": "new", "test/old.test.ts": "old", "test/new.test.ts": "t", "checks/check.ts": "mine", "package.json": "{}" },
+    "k-2": { "src/keep.ts": "keep", "src/edit.ts": "other" },
+    "l-1": { "src/keep.ts": "keep" },
+  });
+  const opus = fakeConfig(root, "g3", "opus-oso", { "k-1": { "src/edit.ts": "third" } });
+  const out = path.join(root, "bundle", "blind");
+  const result = bundleResults({ resultsDirs: [solo, opus], tasks: ["k", "l"], tasksDir, out, random });
+  return { root, out, result, keyFile: path.join(root, "bundle", "key.json") };
+}
+
+test("bundling selects only created or changed src and test files and skips a run with no src change", () => {
+  const { out, result } = bundleFixture();
+  const bundled = filesUnder(path.join(out, "k")).filter((file) => !file.startsWith("_task")).map((file) => file.split(path.sep).slice(1).join("/"));
+  assert.deepEqual([...new Set(bundled)].sort(), ["src/edit.ts", "src/new.ts", "test/new.test.ts"]);
+  assert.ok(!bundled.some((file) => file.includes("keep.ts")));
+  assert.ok(!bundled.some((file) => file.includes("old.test.ts")));
+  assert.ok(!bundled.some((file) => file.includes("checks")));
+  assert.ok(!bundled.some((file) => file.includes("package.json")));
+  assert.ok(!existsSync(path.join(out, "l")));
+  assert.deepEqual(result.skipped, ["g3/sonnet-solo-thin/l-1"]);
+});
+
+test("bundling writes the task spec and the fixture file list for the judges", () => {
+  const { out } = bundleFixture();
+  assert.equal(readFileSync(path.join(out, "k", "_task", "spec.md"), "utf8"), "the k spec");
+  assert.deepEqual(
+    readFileSync(path.join(out, "k", "_task", "fixture-files.txt"), "utf8").trim().split("\n").sort(),
+    ["package.json", "src/edit.ts", "src/keep.ts", "test/old.test.ts"],
+  );
+});
+
+test("each task gets every run plus exactly one duplicate and the key maps every label back to its run", () => {
+  const { out, keyFile } = bundleFixture(firstOfEach);
+  const key = JSON.parse(readFileSync(keyFile, "utf8")) as BlindKey;
+  const labels = readdirSync(path.join(out, "k")).filter((name) => name !== "_task").sort();
+  assert.deepEqual(labels, ["K01", "K02", "K03", "K04"]);
+  assert.deepEqual(Object.keys(key).sort(), labels);
+  const entries = labels.map((label) => key[label]!);
+  assert.equal(entries.filter((entry) => entry.duplicate).length, 1);
+  assert.deepEqual(
+    entries.filter((entry) => !entry.duplicate).map((entry) => entry.id).sort(),
+    ["g3/opus-oso/k-1", "g3/sonnet-solo-thin/k-1", "g3/sonnet-solo-thin/k-2"],
+  );
+  const duplicate = entries.find((entry) => entry.duplicate)!;
+  assert.equal(duplicate.of, duplicate.id);
+  const original = labels.find((label) => !key[label]!.duplicate && key[label]!.id === duplicate.of)!;
+  assert.deepEqual(filesUnder(path.join(out, "k", original)), filesUnder(path.join(out, "k", labels.find((label) => key[label]!.duplicate)!)));
+});
+
+test("a key entry carries the config, its group and the model read from the config name", () => {
+  const { keyFile } = bundleFixture();
+  const key = JSON.parse(readFileSync(keyFile, "utf8")) as BlindKey;
+  const opus = Object.values(key).find((entry) => entry.id === "g3/opus-oso/k-1")!;
+  assert.equal(opus.config, "opus-oso");
+  assert.equal(opus.model, "opus");
+  const sonnet = Object.values(key).find((entry) => entry.id === "g3/sonnet-solo-thin/k-1")!;
+  assert.equal(sonnet.model, "sonnet");
+});
+
+test("the key is written beside the bundle directory, never inside it", () => {
+  const { out, keyFile } = bundleFixture();
+  assert.equal(keyFile, path.join(path.dirname(out), "key.json"));
+  assert.ok(existsSync(keyFile));
+  assert.ok(!filesUnder(out).some((file) => file.endsWith("key.json")));
+});
+
+test("a results directory with no run folders for the requested tasks is refused", () => {
+  const root = sandbox();
+  const tasksDir = fakeTasks(root);
+  const empty = path.join(root, "results", "g1", "none");
+  mkdirSync(empty, { recursive: true });
+  assert.throws(
+    () => bundleResults({ resultsDirs: [empty], tasks: ["k"], tasksDir, out: path.join(root, "b", "blind"), random: alwaysZero }),
+    EvalSetupError,
+  );
+});
+
+const CRITERIA = ["naming", "readability", "separation", "abstraction_discipline", "errors", "tests", "comments", "overall"] as const;
+
+function scored(value: number, overrides: Partial<Record<(typeof CRITERIA)[number], number>> = {}): JudgeScores[string] {
+  return { ...Object.fromEntries(CRITERIA.map((criterion) => [criterion, value])), ...overrides, hard_blockers: [], findings: [] } as JudgeScores[string];
+}
+
+const KEY: BlindKey = {
+  K01: { id: "g/alpha/k-1", config: "alpha", model: "sonnet", duplicate: false },
+  K02: { id: "g/beta/k-1", config: "beta", model: "opus", duplicate: false },
+  K03: { id: "g/alpha/k-1", config: "alpha", model: "sonnet", duplicate: true, of: "g/alpha/k-1" },
+  L01: { id: "g/alpha/l-1", config: "alpha", model: "sonnet", duplicate: false },
+  L02: { id: "g/beta/l-1", config: "beta", model: "opus", duplicate: false },
+};
+
+const PROMPT = { path: "evals/judge/code-quality.md", sha256: "abc" };
+
+test("aggregate computes per-config and per-task means and leaves duplicates out of them", () => {
+  const scores: JudgeScores = {
+    K01: scored(4),
+    K02: scored(2),
+    K03: scored(1),
+    L01: scored(2, { naming: 5 }),
+    L02: scored(3),
+  };
+  const measurement = aggregateScores({ key: KEY, scores: [scores], prompt: PROMPT, method: "m" });
+  assert.equal(measurement.configs["alpha"]!.runs, 2);
+  assert.equal(measurement.configs["alpha"]!.means["overall"], 3);
+  assert.equal(measurement.configs["alpha"]!.means["naming"], 4.5);
+  assert.equal(measurement.configs["beta"]!.means["overall"], 2.5);
+  assert.equal(measurement.tasks["k"]!.configs["alpha"]!.means["overall"], 4);
+  assert.equal(measurement.tasks["l"]!.configs["alpha"]!.means["naming"], 5);
+  assert.equal(measurement.tasks["k"]!.runs["K03"]!.duplicate, true);
+  assert.equal(measurement.tasks["k"]!.runs["K01"]!.config, "alpha");
+  assert.deepEqual(measurement.judge_prompt, PROMPT);
+});
+
+test("aggregate reports whether each duplicate matched its original on every criterion and by how much it differed", () => {
+  const same = aggregateScores({ key: KEY, scores: [{ K01: scored(4), K02: scored(2), K03: scored(4), L01: scored(3), L02: scored(3) }], prompt: PROMPT, method: "m" });
+  assert.deepEqual(same.duplicates, [{ task: "k", label: "K03", of: "K01", identical: true, maxDifference: 0 }]);
+  const apart = aggregateScores({
+    key: KEY,
+    scores: [{ K01: scored(4), K02: scored(2), K03: scored(4, { tests: 2 }), L01: scored(3), L02: scored(3) }],
+    prompt: PROMPT,
+    method: "m",
+  });
+  assert.deepEqual(apart.duplicates, [{ task: "k", label: "K03", of: "K01", identical: false, maxDifference: 2 }]);
+});
+
+test("aggregate merges several score files", () => {
+  const measurement = aggregateScores({
+    key: KEY,
+    scores: [{ K01: scored(4), K02: scored(2), K03: scored(4) }, { L01: scored(3), L02: scored(3) }],
+    prompt: PROMPT,
+    method: "m",
+  });
+  assert.deepEqual(Object.keys(measurement.tasks).sort(), ["k", "l"]);
+});
+
+test("a key label with no score fails naming the label", () => {
+  assert.throws(
+    () => aggregateScores({ key: KEY, scores: [{ K01: scored(4), K02: scored(2), K03: scored(4), L01: scored(3) }], prompt: PROMPT, method: "m" }),
+    (error: unknown) => error instanceof EvalSetupError && error.message.includes("L02"),
+  );
+});
+
+test("a score for a label the key does not hold fails naming the label", () => {
+  assert.throws(
+    () => aggregateScores({ key: KEY, scores: [{ K01: scored(4), K02: scored(2), K03: scored(4), L01: scored(3), L02: scored(3), K09: scored(1) }], prompt: PROMPT, method: "m" }),
+    (error: unknown) => error instanceof EvalSetupError && error.message.includes("K09"),
+  );
+});
+
+test("a score missing a criterion fails naming the label and the criterion", () => {
+  const broken = { ...scored(4) } as Record<string, unknown>;
+  delete broken["errors"];
+  assert.throws(
+    () => aggregateScores({ key: KEY, scores: [{ K01: broken as JudgeScores[string], K02: scored(2), K03: scored(4), L01: scored(3), L02: scored(3) }], prompt: PROMPT, method: "m" }),
+    (error: unknown) => error instanceof EvalSetupError && error.message.includes("K01") && error.message.includes("errors"),
+  );
+});

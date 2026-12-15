@@ -101,6 +101,24 @@ After the run, a second table prints the mean of each clarity field per task, th
 
 A change of the session model ID or of the CLI version invalidates the baseline: measure a fresh one before comparing.
 
+## Blind code-quality judging
+
+Judge how the kept runs were written without knowing who wrote them. Bundle one or more configuration folders (each holds `<task>-<n>` run folders with a kept `work/` tree):
+
+```bash
+node --experimental-strip-types evals/blind.ts bundle --out /tmp/round/blind --tasks k,l evals/results-local/g3/sonnet-solo-thin evals/results-local/g1/sonnet-oso
+```
+
+Per task, the bundle holds `<task>/<label>/` with only the `src/` and `test/` files each run created or changed against the task fixture, plus `<task>/_task/spec.md` and `fixture-files.txt`. Every run appears once and one randomly chosen run appears a second time under another label, all shuffled. A run with no changed `src/` file is skipped and printed. The hidden key is written as `key.json` in the parent of `--out`, outside what the judges read; keep it away from them.
+
+Hand each task folder to a fresh judge session (a subagent, not eval tokens) with `evals/judge/code-quality.md`, replacing `{{RUBRIC}}` with the path to `plugin/skills/_shared/rubric.md`, `{{TASK_DIR}}` with the task folder and `{{OUT}}` with the scores file to write. Each judge returns a JSON object keyed by label.
+
+```bash
+node --experimental-strip-types evals/blind.ts aggregate --key /tmp/round/key.json --out evals/measurements/<date>-code-quality-blind.json /tmp/round/k.json /tmp/round/l.json
+```
+
+The measurement records the judge prompt path and sha256, each run's scores joined to its key entry, the mean of every criterion per configuration and per task (duplicates left out), and whether each duplicate matched its original. A key label with no score, or a score for a label the key lacks, stops the aggregate and names the label. A configuration's model is `opus` when its folder name starts with `opus`, otherwise `sonnet`.
+
 ## Retired wording in fixtures
 
 The task prompts under `evals/tasks/` may still carry the retired SEQUENTIAL and PARALLEL ledger wording as fixture text. The runner passes each `prompt.md` verbatim to `claude -p`, so that wording reaches the session. `/plan` no longer derives an execution mode from it: every slice runs in an adaptive wave. Read a run's transcript before attributing a difference to that wording.
