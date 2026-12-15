@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { aggregateScores, bundleResults, type BlindKey, type JudgeScores } from "../../../evals/lib/blind.ts";
 import { EvalSetupError } from "../../../evals/lib/run-task.ts";
+import { posixSpelled } from "../support/repository-paths.ts";
 
 function write(root: string, files: Readonly<Record<string, string>>): string {
   for (const [file, content] of Object.entries(files)) {
@@ -67,7 +68,7 @@ function bundleFixture(random: (max: number) => number = alwaysZero) {
 
 test("bundling selects only created or changed src and test files and skips a run with no src change", () => {
   const { out, result } = bundleFixture();
-  const bundled = filesUnder(path.join(out, "k")).filter((file) => !file.startsWith("_task")).map((file) => file.split(path.sep).slice(1).join("/"));
+  const bundled = filesUnder(path.join(out, "k")).filter((file) => !file.startsWith("_task")).map((file) => posixSpelled(file).split("/").slice(1).join("/"));
   assert.deepEqual([...new Set(bundled)].sort(), ["src/edit.ts", "src/new.ts", "test/new.test.ts"]);
   assert.ok(!bundled.some((file) => file.includes("keep.ts")));
   assert.ok(!bundled.some((file) => file.includes("old.test.ts")));
