@@ -48,7 +48,7 @@ export function readOperatorKey(taskDir: string): OperatorKey | null {
   if (!existsSync(file)) return null;
   const key = JSON.parse(readFileSync(file, "utf8")) as Partial<OperatorKey>;
   if (!Array.isArray(key.decisions) || !key.decisions.every(isKeyedDecision)) {
-    throw new Error(`${file} must hold { decisions: [{ id, asks, answer }] }`);
+    throw new Error(`${file} must hold { decisions: [{ id, asks, answer }] } with each asks a valid pattern`);
   }
   return { decisions: key.decisions };
 }
@@ -75,7 +75,16 @@ export function respondToPermissionHost(request: JsonRpcRequest): JsonRpcRespons
 
 function isKeyedDecision(value: unknown): value is KeyedDecision {
   const decision = value as Partial<KeyedDecision>;
-  return typeof decision.id === "string" && typeof decision.asks === "string" && typeof decision.answer === "string";
+  return typeof decision.id === "string" && typeof decision.asks === "string" && typeof decision.answer === "string" && compiles(decision.asks);
+}
+
+function compiles(pattern: string): boolean {
+  try {
+    new RegExp(pattern);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function stopAtPlan(plan: string): ToolCallAnswer {

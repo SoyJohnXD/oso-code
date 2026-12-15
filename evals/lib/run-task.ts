@@ -256,8 +256,8 @@ function installOperator(taskDir: string, root: string, repoRoot: string): Reado
   const mcpConfig = path.join(root, "operator-mcp.json");
   const entry = path.join(repoRoot, "evals", "operator.ts");
   writeFileSync(keyFile, JSON.stringify(key));
-  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: [entry, "permission-host"] } } }));
-  const hook = [process.execPath, entry, "hook", keyFile, path.join(root, OPERATOR_LOG_FILE)].map((part) => JSON.stringify(part)).join(" ");
+  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: ["--experimental-strip-types", entry, "permission-host"] } } }));
+  const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, path.join(root, OPERATOR_LOG_FILE)].map((part) => JSON.stringify(part)).join(" ");
   return {
     settings: { hooks: { PreToolUse: [{ matcher: OPERATOR_TOOLS, hooks: [{ type: "command", command: hook }] }] } },
     flags: ["--mcp-config", mcpConfig, "--permission-prompt-tool", PERMISSION_PROMPT_TOOL],

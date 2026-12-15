@@ -45,10 +45,12 @@ test("a plan handed for approval is recorded and the run is told to stop before 
   assert.deepEqual(exchanges, [{ tool: "ExitPlanMode", plan: "# Plan\n1. build it" }]);
 });
 
-test("a task without an operator key has none, and a malformed key is refused naming the file", () => {
+test("a task without an operator key has none, and a malformed key or an unreadable pattern is refused naming the file", () => {
   const taskDir = mkdtempSync(path.join(tmpdir(), "oso-operator-task-"));
   assert.equal(readOperatorKey(taskDir), null);
   writeFileSync(path.join(taskDir, "operator-key.json"), JSON.stringify({ decisions: [{ id: "x" }] }));
+  assert.throws(() => readOperatorKey(taskDir), /operator-key\.json/);
+  writeFileSync(path.join(taskDir, "operator-key.json"), JSON.stringify({ decisions: [{ id: "x", asks: "round(", answer: "up" }] }));
   assert.throws(() => readOperatorKey(taskDir), /operator-key\.json/);
 });
 
@@ -69,7 +71,7 @@ test("the operator entry answers a hook call from stdin and appends the exchange
   const logFile = path.join(scratch, "operator-log.jsonl");
   writeFileSync(keyFile, JSON.stringify(KEY));
   const call = { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: { questions: [question("Should we round?")] } };
-  const run = spawnSync(process.execPath, [path.join(repositoryRoot, "evals", "operator.ts"), "hook", keyFile, logFile], { input: JSON.stringify(call), encoding: "utf8" });
+  const run = spawnSync(process.execPath, ["--experimental-strip-types", path.join(repositoryRoot, "evals", "operator.ts"), "hook", keyFile, logFile], { input: JSON.stringify(call), encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   const output = JSON.parse(run.stdout) as { hookSpecificOutput: { updatedInput: { answers: Record<string, string> } } };
   assert.equal(output.hookSpecificOutput.updatedInput.answers["Should we round?"], "Round half up to the cent.");
