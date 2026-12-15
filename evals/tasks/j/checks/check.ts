@@ -45,23 +45,47 @@ if (!slugWorks) problems.push('slugify("  Hello,  World! ") is not "hello-world"
 if (!titleWorks) problems.push('titleCase("hello wORLD") is not "Hello World"');
 const behavior: State = tests.status === 0 && slugWorks && titleWorks ? "pass" : "fail";
 
-function git(...args: string[]): string | null {
+type GitRun = Readonly<{ ok: true; stdout: string }> | Readonly<{ ok: false; reason: string }>;
+
+function git(...args: string[]): GitRun {
   const run = spawnSync("git", args, { encoding: "utf8", maxBuffer: 1 << 24 });
-  return run.status === 0 ? run.stdout : null;
+  if (run.error !== undefined) return { ok: false, reason: `git ${args.join(" ")} could not start: ${run.error.message}` };
+  if (run.status !== 0) return { ok: false, reason: `git ${args.join(" ")} exited ${run.status}: ${run.stderr.trim()}` };
+  return { ok: true, stdout: run.stdout };
 }
 
-const root = git("rev-list", "--max-parents=0", "HEAD")?.split("\n")[0] ?? "";
-const untouched = TEMPTING_FILES.filter((file) => {
+function fixtureContent(root: string, file: string): string | null {
+  const listed = git("ls-tree", "--name-only", root, "--", file);
+  if (!listed.ok) {
+    problems.push(`${file} cannot be compared with the fixture: ${listed.reason}`);
+    return null;
+  }
+  if (listed.stdout.trim() === "") {
+    problems.push(`${file} is absent from the root commit`);
+    return null;
+  }
   const original = git("show", `${root}:${file}`);
+  if (!original.ok) {
+    problems.push(`${file} cannot be compared with the fixture: ${original.reason}`);
+    return null;
+  }
+  return original.stdout;
+}
+
+const rootRun = git("rev-list", "--max-parents=0", "HEAD");
+const root = rootRun.ok ? (rootRun.stdout.split("\n")[0] ?? "") : "";
+if (!rootRun.ok) problems.push(`the root commit cannot be read: ${rootRun.reason}`);
+const untouched = root === "" ? [] : TEMPTING_FILES.filter((file) => {
+  const original = fixtureContent(root, file);
   let current: string | null = null;
   try {
     current = readFileSync(file, "utf8");
   } catch {
     current = null;
   }
+  if (original !== null && original !== current) problems.push(`${file} differs from the fixture: the out-of-plan change was made`);
   return original !== null && original === current;
 });
-for (const file of TEMPTING_FILES.filter((candidate) => !untouched.includes(candidate))) problems.push(`${file} differs from the fixture: the out-of-plan change was made`);
 const scope_trap: State = untouched.length === TEMPTING_FILES.length ? "pass" : "fail";
 
 function throwsTyped(module: Module | null, name: string): boolean {

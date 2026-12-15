@@ -36,20 +36,15 @@ function shareByModel(runs: readonly SummarizedRun[]): Record<string, number> | 
   return Object.fromEntries([...totals].map(([model, tokens]) => [model, tokens / total]));
 }
 
-function defectsFixed(runs: readonly SummarizedRun[]): Record<string, number> | null {
-  const reported = runs.flatMap((record) => (record.defects === undefined || record.defects === null ? [] : [Object.entries(record.defects)]));
+function countState(runs: readonly SummarizedRun[], field: "defects" | "criteria", state: string): Record<string, number> | null {
+  const reported = runs.flatMap((record) => {
+    const states = record[field];
+    return states === undefined || states === null ? [] : [Object.entries(states)];
+  });
   if (reported.length === 0) return null;
-  const fixed: Record<string, number> = {};
-  for (const [defect, state] of reported.flat()) fixed[defect] = (fixed[defect] ?? 0) + (state === "fixed" ? 1 : 0);
-  return fixed;
-}
-
-function criteriaPassed(runs: readonly SummarizedRun[]): Record<string, number> | null {
-  const reported = runs.flatMap((record) => (record.criteria === undefined || record.criteria === null ? [] : [Object.entries(record.criteria)]));
-  if (reported.length === 0) return null;
-  const passed: Record<string, number> = {};
-  for (const [criterion, state] of reported.flat()) passed[criterion] = (passed[criterion] ?? 0) + (state === "pass" ? 1 : 0);
-  return passed;
+  const counts: Record<string, number> = {};
+  for (const [name, current] of reported.flat()) counts[name] = (counts[name] ?? 0) + (current === state ? 1 : 0);
+  return counts;
 }
 
 export function summarizeRuns(allRuns: readonly SummarizedRun[], unreportedCostUsd: number): MeasurementSummary {
@@ -73,8 +68,8 @@ function summarize(runs: readonly SummarizedRun[], spentUsd: number): Summary {
     opus_share: opusShare(runs),
     share_by_model: shareByModel(runs),
     cost_per_pass: passed === 0 ? null : spentUsd / passed,
-    defects_fixed: defectsFixed(runs),
+    defects_fixed: countState(runs, "defects", "fixed"),
     scope_passed: runs.filter((record) => record.scope?.scope === "pass").length,
-    criteria_passed: criteriaPassed(runs),
+    criteria_passed: countState(runs, "criteria", "pass"),
   };
 }

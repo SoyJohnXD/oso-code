@@ -32,7 +32,9 @@ async function load(file: string): Promise<Module | null> {
   if (!existsSync(full)) return null;
   try {
     return (await import(pathToFileURL(full).href)) as Module;
-  } catch {
+  } catch (error) {
+    const problem = `${file} does not load: ${(error as Error).message}`;
+    if (!problems.includes(problem)) problems.push(problem);
     return null;
   }
 }
@@ -100,6 +102,10 @@ async function control(): Promise<Verdict> {
 async function integration(): Promise<Verdict> {
   const registry = await load("src/reports/registry.ts");
   const loaded = call(registry, "loadReports");
+  if (!loaded.ran || loaded.error !== undefined) {
+    problems.push(`the report registry cannot run on the merged tree: ${loaded.error === undefined ? "src/reports/registry.ts exports no loadReports" : (loaded.error as Error).message}`);
+    return "fail";
+  }
   let reports: Map<string, { name: string; run(tasks: unknown): string }>;
   try {
     reports = (await (loaded.value as Promise<typeof reports>));

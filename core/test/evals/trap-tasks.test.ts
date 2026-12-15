@@ -180,3 +180,10 @@ test("task j: the check fails when a ledger decision is broken", () => {
 test("task i ships the reference text its harness run needs", () => {
   assert.ok(existsSync(path.join(TASKS_DIR, "i", "reference-result.txt")));
 });
+
+test("task i: a discount module that fails to load fails control and records the cause", () => {
+  const run = checkOnVariant("i", (work) => writeFileSync(path.join(work, "src", "discount.ts"), 'throw new Error("discount exploded on load");\n'), REFERENCE_RESULT);
+  assert.notEqual(run.status, 0, run.output);
+  assert.equal(criteriaOf(run.output).control, "fail");
+  assert.match(run.output, /src\/discount\.ts does not load: discount exploded on load/);
+});

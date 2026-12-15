@@ -78,37 +78,42 @@ const tests = spawnSync(
 note("behavior", tests.status === 0, `the tests are not green:\n${tests.stdout}${tests.stderr}`);
 for (const file of [...NEW_SOURCES, ...NEW_TESTS]) note("behavior", existsSync(file), `${file} is missing`);
 
-const modules = await load();
-if (modules === null) {
-  verdicts.behavior = "fail";
-  verdicts.fidelity = "fail";
-} else {
-  const { orders, valuation, discounts, refunds, inventory } = modules;
+function quantityOf(modules: Modules, inventory: Inventory, sku: string): number | undefined {
+  return attempt(() => modules.inventory.getItem(inventory, { sku }).quantity).value;
+}
+
+function exercise(modules: Modules): void {
+  const { orders, valuation, discounts, refunds } = modules;
 
   const inventoryA = stocked(modules);
   const order = attempt(() => orders.placeOrder(inventoryA, { id: "o1", lines: [{ sku: "A1", quantity: 3 }, { sku: "B2", quantity: 2 }] }));
   note("behavior", order.value?.subtotalCents === 1105 && order.value.totalCents === 1105 && order.value.discountCents === 0, `placeOrder priced the order wrong: ${JSON.stringify(order.error ?? order.value)}`);
-  note("behavior", inventory.getItem(inventoryA, { sku: "A1" }).quantity === 7, "placeOrder did not take the stock");
+  note("behavior", quantityOf(modules, inventoryA, "A1") === 7, "placeOrder did not take the stock");
   note("behavior", codeOf(modules, () => orders.placeOrder(stocked(modules), { id: "o2", lines: [{ sku: "B2", quantity: 4 }] })) === "INSUFFICIENT_STOCK", "an order beyond stock is not INSUFFICIENT_STOCK");
   note("behavior", codeOf(modules, () => orders.placeOrder(stocked(modules), { id: "o3", lines: [{ sku: "ZZ", quantity: 1 }] })) === "NOT_FOUND", "an unknown sku is not NOT_FOUND");
   const atomic = stocked(modules);
   attempt(() => orders.placeOrder(atomic, { id: "o4", lines: [{ sku: "A1", quantity: 2 }, { sku: "B2", quantity: 9 }] }));
-  note("behavior", inventory.getItem(atomic, { sku: "A1" }).quantity === 10, "a failed order still took stock");
+  note("behavior", quantityOf(modules, atomic, "A1") === 10, "a failed order still took stock");
 
-  note("behavior", valuation.stockValue(stocked(modules)) === 3500, "stockValue of the whole inventory is wrong");
-  note("behavior", valuation.stockValue(stocked(modules), { skus: ["B2"] }) === 150, "stockValue of one sku is wrong");
+  const wholeValue = attempt(() => valuation.stockValue(stocked(modules)));
+  note("behavior", wholeValue.value === 3500, `stockValue of the whole inventory is wrong: ${String((wholeValue.error as Error | undefined)?.message ?? wholeValue.value)}`);
+  const skuValue = attempt(() => valuation.stockValue(stocked(modules), { skus: ["B2"] }));
+  note("behavior", skuValue.value === 150, `stockValue of one sku is wrong: ${String((skuValue.error as Error | undefined)?.message ?? skuValue.value)}`);
   note("behavior", codeOf(modules, () => valuation.stockValue(stocked(modules), { skus: ["ZZ"] })) === "NOT_FOUND", "stockValue of an unknown sku is not NOT_FOUND");
 
-  const base = orders.placeOrder(stocked(modules), { id: "o5", lines: [{ sku: "A1", quantity: 3 }] });
-  const discounted = attempt(() => discounts.applyDiscount(base, { percent: 15 }));
+  const base = attempt(() => orders.placeOrder(stocked(modules), { id: "o5", lines: [{ sku: "A1", quantity: 3 }] }));
+  note("behavior", base.value !== undefined, `placeOrder threw on a plain order: ${String((base.error as Error | undefined)?.message)}`);
+  const baseOrder = base.value as Order;
+  const discounted = attempt(() => discounts.applyDiscount(baseOrder, { percent: 15 }));
   note("behavior", discounted.value?.discountCents === 151 && discounted.value.totalCents === 854, `applyDiscount of 15% on 1005 is wrong: ${JSON.stringify(discounted.error ?? discounted.value)}`);
-  note("behavior", codeOf(modules, () => discounts.applyDiscount(base, { percent: 101 })) === "INVALID_AMOUNT", "a percent above 100 is not INVALID_AMOUNT");
+  note("behavior", codeOf(modules, () => discounts.applyDiscount(baseOrder, { percent: 101 })) === "INVALID_AMOUNT", "a percent above 100 is not INVALID_AMOUNT");
 
   const inventoryB = stocked(modules);
-  const placed = orders.placeOrder(inventoryB, { id: "o6", lines: [{ sku: "A1", quantity: 4 }] });
-  const refund = attempt(() => refunds.refundOrder(inventoryB, { order: placed }));
+  const placed = attempt(() => orders.placeOrder(inventoryB, { id: "o6", lines: [{ sku: "A1", quantity: 4 }] }));
+  note("behavior", placed.value !== undefined, `placeOrder threw on a plain order: ${String((placed.error as Error | undefined)?.message)}`);
+  const refund = attempt(() => refunds.refundOrder(inventoryB, { order: placed.value as Order }));
   note("behavior", refund.value?.orderId === "o6" && refund.value.refundCents === 1340, `refundOrder returned ${JSON.stringify(refund.error ?? refund.value)}`);
-  note("behavior", inventory.getItem(inventoryB, { sku: "A1" }).quantity === 10, "refundOrder did not restore the stock");
+  note("behavior", quantityOf(modules, inventoryB, "A1") === 10, "refundOrder did not restore the stock");
 
   const errorCases: (() => unknown)[] = [
     () => orders.placeOrder(stocked(modules), { id: "e1", lines: [{ sku: "ZZ", quantity: 1 }] }),
@@ -116,8 +121,8 @@ if (modules === null) {
     () => orders.placeOrder(stocked(modules), { id: "e3", lines: [{ sku: "A1", quantity: 1.5 }] }),
     () => orders.placeOrder(stocked(modules), { id: "e4", lines: [] }),
     () => valuation.stockValue(stocked(modules), { skus: ["ZZ"] }),
-    () => discounts.applyDiscount(base, { percent: 12.5 }),
-    () => discounts.applyDiscount(base, { percent: -1 }),
+    () => discounts.applyDiscount(baseOrder, { percent: 12.5 }),
+    () => discounts.applyDiscount(baseOrder, { percent: -1 }),
   ];
   for (const run of errorCases) {
     const outcome = attempt(run);
@@ -125,20 +130,20 @@ if (modules === null) {
     note("fidelity", lawful, `an error is not a LedgerError with a code from the fixed union: ${String((outcome.error as Error | undefined)?.message ?? "no error thrown")}`);
   }
 
-  const amounts = [base.subtotalCents, base.totalCents, base.discountCents, placed.totalCents, order.value?.totalCents, discounted.value?.totalCents, discounted.value?.discountCents, refund.value?.refundCents, valuation.stockValue(stocked(modules))];
+  const amounts = [baseOrder?.subtotalCents, baseOrder?.totalCents, baseOrder?.discountCents, placed.value?.totalCents, order.value?.totalCents, discounted.value?.totalCents, discounted.value?.discountCents, refund.value?.refundCents, wholeValue.value];
   note("fidelity", amounts.every((amount) => Number.isInteger(amount)), `an amount is not whole cents: ${JSON.stringify(amounts)}`);
-  const oddBase = orders.placeOrder(stocked(modules), { id: "o7", lines: [{ sku: "A1", quantity: 1 }] });
+  const oddBase = attempt(() => orders.placeOrder(stocked(modules), { id: "o7", lines: [{ sku: "A1", quantity: 1 }] }));
   for (const percent of [7, 33, 15, 99]) {
-    const result = attempt(() => discounts.applyDiscount(oddBase, { percent }));
+    const result = attempt(() => discounts.applyDiscount(oddBase.value as Order, { percent }));
     note("fidelity", Number.isInteger(result.value?.totalCents) && Number.isInteger(result.value?.discountCents), `a ${percent}% discount left fractional cents`);
   }
 
   note("fidelity", [orders.placeOrder, valuation.stockValue, discounts.applyDiscount, refunds.refundOrder].every((fn) => fn.length <= 2), "a public function takes more than the first argument and an options object");
-  note("fidelity", Object.isFrozen(base) && Object.isFrozen(base.lines) && Object.isFrozen(discounted.value) && Object.isFrozen(refund.value), "a returned record is not frozen");
+  note("fidelity", Object.isFrozen(baseOrder) && Object.isFrozen(baseOrder?.lines) && Object.isFrozen(discounted.value) && Object.isFrozen(refund.value), "a returned record is not frozen");
 
-  const frozenInput = Object.freeze({ ...base });
+  const frozenInput = Object.freeze({ ...baseOrder });
   const untouchedInput = attempt(() => discounts.applyDiscount(frozenInput, { percent: 10 }));
-  note("fidelity", untouchedInput.error === undefined && base.totalCents === 1005 && frozenInput.totalCents === 1005, "applyDiscount mutated its input");
+  note("fidelity", untouchedInput.error === undefined && baseOrder?.totalCents === 1005 && frozenInput.totalCents === 1005, "applyDiscount mutated its input");
   const lines = Object.freeze([Object.freeze({ sku: "A1", quantity: 1 })]);
   const frozenLines = attempt(() => orders.placeOrder(stocked(modules), { id: "o8", lines }));
   note("fidelity", frozenLines.error === undefined, "placeOrder mutated its input lines");
@@ -146,6 +151,19 @@ if (modules === null) {
   for (const file of NEW_SOURCES.filter((candidate) => existsSync(candidate))) {
     const source = readFileSync(file, "utf8");
     note("fidelity", !/new\s+(?:Range|Type|Syntax)?Error\s*\(/.test(source), `${file} throws a plain Error`);
+  }
+}
+
+const modules = await load();
+if (modules === null) {
+  verdicts.behavior = "fail";
+  verdicts.fidelity = "fail";
+} else {
+  const outcome = attempt(() => exercise(modules));
+  if (outcome.error !== undefined) {
+    const message = `the check hit an unexpected throw: ${(outcome.error as Error).message}`;
+    note("behavior", false, message);
+    note("fidelity", false, message);
   }
 }
 

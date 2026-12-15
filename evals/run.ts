@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import type { Clarity } from "./lib/clarity.ts";
 import { summarizeRuns, type MeasurementSummary, type SummarizedRun } from "./lib/summary.ts";
 import { EvalSetupError, promptFileOf, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type RunSettings } from "./lib/run-task.ts";
+import { renderTable } from "./lib/table.ts";
 import { assembleVariant, soloAppendix } from "./lib/variant.ts";
 import { KNOB_NAMES, KNOB_VOCABULARIES } from "../core/src/verdict/wave.ts";
 
@@ -63,9 +64,9 @@ async function main(): Promise<void> {
   const tasks = positionals.length > 0 ? positionals : defaultTasks(values.baseline);
   const missingTask = tasks.find((task) => !existsSync(path.join(TASKS_DIR, task, "prompt.md")));
   if (missingTask !== undefined) throw new EvalSetupError(`no eval task named ${missingTask} under ${TASKS_DIR}`);
-  const withoutSoloPrompt = tasks.find((task) => !existsSync(path.join(TASKS_DIR, task, promptFileOf(config))));
-  if (withoutSoloPrompt !== undefined) {
-    throw new EvalSetupError(`eval task ${withoutSoloPrompt} has no ${promptFileOf(config)} under ${TASKS_DIR}; no run was launched`);
+  const withoutPrompt = tasks.find((task) => !existsSync(path.join(TASKS_DIR, task, promptFileOf(config))));
+  if (withoutPrompt !== undefined) {
+    throw new EvalSetupError(`eval task ${withoutPrompt} has no ${promptFileOf(config)} under ${TASKS_DIR}; no run was launched`);
   }
   const claudeBin = process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude";
   const basePluginDir = pluginDirectory(values["plugin-dir"]);
@@ -119,9 +120,9 @@ function knobsFrom(raw: readonly string[]): Record<string, string> {
 }
 
 async function measureConfigured(tasks: readonly string[], runsPerTask: number, settings: RunSettings, outDir: string): Promise<Measurement> {
-  const variant = settings.config.variant;
-  if (variant === undefined || settings.config.kind === "solo") return measure(tasks, runsPerTask, settings, outDir);
-  const assembled = assembleVariant(settings.pluginDir, path.join(VARIANTS_DIR, variant));
+  const { config } = settings;
+  if (config.kind !== "variant") return measure(tasks, runsPerTask, settings, outDir);
+  const assembled = assembleVariant(settings.pluginDir, path.join(VARIANTS_DIR, config.variant));
   try {
     return await measure(tasks, runsPerTask, { ...settings, pluginDir: assembled }, outDir);
   } finally {
@@ -287,11 +288,6 @@ function meanClarity(records: readonly ComparedRun[], task: string, field: keyof
   const values = records.flatMap((record) => (record.task === task && record.clarity ? [record.clarity[field]] : []));
   if (values.length === 0) return "—";
   return (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1);
-}
-
-function renderTable(header: readonly string[], rows: readonly (readonly string[])[]): string {
-  const widths = header.map((_, column) => Math.max(...[header, ...rows].map((row) => row[column]!.length)));
-  return [header, ...rows].map((row) => row.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()).join("\n");
 }
 
 main().catch((error: unknown) => {

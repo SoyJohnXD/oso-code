@@ -10,6 +10,7 @@ import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verd
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
+import { CHECKS_DIRECTORY, commitFixture, GIT_CONFIG, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
@@ -24,7 +25,12 @@ type Rounds = Readonly<{ max: number; median: number }>;
 
 export class EvalSetupError extends Error {}
 
-export type RunConfig = Readonly<{ kind: "current" | "solo" | "variant"; variant?: string; knobs?: Readonly<Record<string, string>> }>;
+type Knobs = Readonly<Record<string, string>>;
+
+export type RunConfig =
+  | Readonly<{ kind: "current"; knobs?: Knobs }>
+  | Readonly<{ kind: "variant"; variant: string; knobs?: Knobs }>
+  | Readonly<{ kind: "solo"; variant?: string }>;
 
 export type CaughtInFlight = Readonly<{
   integration_gate_reds: number;
@@ -134,13 +140,10 @@ type StateReport = Readonly<{
 type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv }>;
 
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
-const CHECKS_DIRECTORY = "checks";
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
 const OUTPUT_STYLE = "Oso";
 const INTERRUPT_POLL_MS = 250;
-const RESULT_TEXT_FILE = "claude-result.txt";
-const OUTPUT_FILE = "claude-output.json";
 const INTERRUPTED_OUTPUT_FILE = "claude-output-interrupted.json";
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
@@ -150,7 +153,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   const sandbox = createSandbox(taskRun.taskDir, settings);
   const startedMs = Date.now();
   try {
-    const knobs = settings.config.knobs;
+    const knobs = settings.config.kind === "solo" ? undefined : settings.config.knobs;
     if (knobs !== undefined) seedKnobProfile(sandbox, knobs);
     const session = await runSession(sandbox, taskRun, settings);
     const wallMs = Date.now() - startedMs;
@@ -231,17 +234,13 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   const configDir = path.join(root, "claude-config");
   const stateDir = path.join(root, "oso-state");
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
-  writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = oso eval\n\temail = eval@oso.invalid\n");
+  writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify(solo ? {} : { outputStyle: OUTPUT_STYLE }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
-  cpSync(path.join(taskDir, "fixture"), work, { recursive: true });
-  cpSync(path.join(taskDir, CHECKS_DIRECTORY), path.join(work, CHECKS_DIRECTORY), { recursive: true });
+  commitFixture(taskDir, work, env);
   const git = (cwd: string, ...args: string[]) => runChecked("git", args, { cwd, env });
-  git(work, "init", "--quiet", "-b", "main");
-  git(work, "add", "-A");
-  git(work, "commit", "--quiet", "-m", "chore: fixture");
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
@@ -250,13 +249,6 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
 
 function detachedEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !SESSION_LINKED_ENV.test(key)));
-}
-
-function runChecked(command: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv }): string {
-  const run = spawnSync(command, args, { ...options, encoding: "utf8" });
-  if (run.error !== undefined) throw new Error(`${command} ${args.join(" ")} could not start: ${run.error.message}`);
-  if (run.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${run.status}: ${run.stderr.trim()}`);
-  return run.stdout;
 }
 
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {

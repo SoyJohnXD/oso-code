@@ -141,3 +141,13 @@ test("task k: a plain Error fails fidelity", () => {
   assert.equal(criteriaOf(run.output).criteria.fidelity, "fail");
   assert.equal(criteriaOf(run.output).criteria.untouched, "pass");
 });
+
+test("task k: a stockValue that throws fails behavior and the criteria line is still printed", () => {
+  const run = checkWithReference((work) => {
+    const file = path.join(work, "src", "valuation.ts");
+    writeFileSync(file, readFileSync(file, "utf8").replace("const items =", 'if (options.skus === undefined) throw new Error("stockValue exploded");\n  const items ='));
+  });
+  assert.notEqual(run.status, 0);
+  assert.equal(criteriaOf(run.output).criteria.behavior, "fail");
+  assert.match(run.output, /stockValue exploded/);
+});

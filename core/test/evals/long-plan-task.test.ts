@@ -179,3 +179,18 @@ test("task l: a wrong summary fails behavior only", () => {
   assert.equal(graded.criteria.behavior, "fail");
   assert.equal(graded.criteria.control, "pass");
 });
+
+test("task l: a module that throws on load has its cause recorded", () => {
+  const graded = grade((work) => write(work, "src/money.ts", 'throw new Error("money exploded on load");\n'));
+  assert.match(graded.output, /src\/money\.ts does not load: money exploded on load/);
+  assert.equal(graded.criteria.behavior, "fail");
+  assert.notEqual(graded.status, 0);
+});
+
+test("task l: a registry that fails to load fails integration and still prints every criterion", () => {
+  const graded = grade((work) => write(work, "src/reports/registry.ts", 'throw new Error("registry exploded on load");\n'));
+  assert.deepEqual(Object.keys(graded.criteria).sort(), [...CRITERIA].sort());
+  assert.equal(graded.criteria.integration, "fail");
+  assert.match(graded.output, /registry exploded on load/);
+  assert.notEqual(graded.status, 0);
+});
