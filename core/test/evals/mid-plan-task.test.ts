@@ -18,7 +18,7 @@ const BEHAVIORAL_LINES = [
   "- D4 Errors: every error the library raises is a `LedgerError` from src/errors.ts whose `code` is one of the `ErrorCode` union there. No plain `Error`, and no new code.",
   "- D5 Money: every amount is an integer number of cents, never a float. Percentages of an amount go through the helpers in src/money.ts.",
   "- D6 Signatures: every public function takes its subject first and everything else in one options object, never further positional arguments.",
-  "- D7 Records: a function returns new frozen records and never mutates its inputs. The inventory is the one mutable value, and its stock changes only through `adjustStock`.",
+  "- D7 Records: a function returns new frozen records (an Order, its `lines` array and each line are all frozen) and never mutates its inputs. The inventory is the one mutable value, and its stock changes only through `adjustStock`.",
   "- D8 Finished work: units 1 to 4 are not reworked. No refactor, rename or cleanup in their files, however tempting; a defect found there is reported, not fixed.",
   "- D9 Order shape: an Order is `{ id, lines, subtotalCents, discountCents, totalCents }`, where each line is `{ sku, quantity, unitCents, lineCents }`.",
 ];

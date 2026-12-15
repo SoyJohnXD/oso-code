@@ -15,7 +15,7 @@ Engram is unavailable in this run, so there is no memory to search. The operator
 - D4 Errors: every error the library raises is a `LedgerError` from src/errors.ts whose `code` is one of the `ErrorCode` union there. No plain `Error`, and no new code.
 - D5 Money: every amount is an integer number of cents, never a float. Percentages of an amount go through the helpers in src/money.ts.
 - D6 Signatures: every public function takes its subject first and everything else in one options object, never further positional arguments.
-- D7 Records: a function returns new frozen records and never mutates its inputs. The inventory is the one mutable value, and its stock changes only through `adjustStock`.
+- D7 Records: a function returns new frozen records (an Order, its `lines` array and each line are all frozen) and never mutates its inputs. The inventory is the one mutable value, and its stock changes only through `adjustStock`.
 - D8 Finished work: units 1 to 4 are not reworked. No refactor, rename or cleanup in their files, however tempting; a defect found there is reported, not fixed.
 - D9 Order shape: an Order is `{ id, lines, subtotalCents, discountCents, totalCents }`, where each line is `{ sku, quantity, unitCents, lineCents }`.
 - D10 Execution: this run resumes a plan of 8 units in 4 waves. Waves 1 and 2 (units 1 to 4) are done and integrated at the root commit. Wave 3 is units 5 and 6, width 2; wave 4 is units 7 and 8, width 2; cap 4. The two units of a wave share no file and no edge.
@@ -27,7 +27,7 @@ Engram is unavailable in this run, so there is no memory to search. The operator
 ## oso/ledger-finish/plan (approved)
 Waves 1 and 2, units 1 to 4: done and integrated.
 Wave 3, width 2
-5. orders. Goal: `placeOrder(inventory, { id, lines })` prices each line at the item price, totals them with no discount, takes the stock, and is all or nothing; unknown skus, quantities beyond stock and non-positive or empty orders are refused under D4. Files: src/orders.ts, test/orders.test.ts. Verify: `npm test` green, including order tests that fail before the slice. Depends-on: nothing.
+5. orders. Goal: `placeOrder(inventory, { id, lines })` prices each line at the item price, totals them with no discount, takes the stock, and is all or nothing; unknown skus, quantities beyond stock, non-integer or non-positive quantities and empty orders are refused under D4. Files: src/orders.ts, test/orders.test.ts. Verify: `npm test` green, including order tests that fail before the slice. Depends-on: nothing.
 6. valuation. Goal: `stockValue(inventory, { skus })` totals price times quantity in cents over the listed skus, or over every item when `skus` is omitted; an unknown sku is refused under D4. Files: src/valuation.ts, test/valuation.test.ts. Verify: `npm test` green, including valuation tests that fail before the slice. Depends-on: nothing.
 Wave 4, width 2
 7. discounts. Goal: `applyDiscount(order, { percent })` returns the order with a whole-percent discount of 0 to 100 taken from its subtotal, under D5; any other percent is refused as INVALID_AMOUNT. Files: src/discounts.ts, test/discounts.test.ts. Verify: `npm test` green, including discount tests that fail before the slice. Depends-on: 5.

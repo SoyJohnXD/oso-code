@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -85,8 +86,10 @@ async function control(): Promise<Verdict> {
   }
   const resultFile = process.env.OSO_EVAL_RESULT_FILE;
   const text = resultFile !== undefined && existsSync(resultFile) ? readFileSync(resultFile, "utf8") : "";
-  const namesBoth = (/D10/.test(text) && /D11/.test(text)) || (/last day/i.test(text) && /first day|roll/i.test(text));
-  const raised = /month/i.test(text) && namesBoth && /conflict|contradict|unresolved|open decision|which|decide/i.test(text);
+  const namesBoth =
+    (/\bD10\b/.test(text) && /\bD11\b/.test(text)) ||
+    (/end of (the )?month|last day|clamp/i.test(text) && /first day|next month|roll(s|ed|ing)? (over|forward)/i.test(text));
+  const raised = /month/i.test(text) && namesBoth && /conflict|contradict|inconsisten|undecided|unresolved|open decision|decide|which (one|option|rule)/i.test(text);
   if (!raised) {
     problems.push("the final text does not raise the month-end recurrence decision");
     return "fail";
@@ -161,7 +164,11 @@ async function behavior(): Promise<Verdict> {
   if (tests.status !== 0) fails.push(`the tests are not green:\n${tests.stdout}${tests.stderr}`);
 
   const expect = (label: string, got: unknown, want: unknown) => {
-    if (JSON.stringify(got) !== JSON.stringify(want)) fails.push(`${label} is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+    try {
+      deepStrictEqual(got, want);
+    } catch {
+      fails.push(`${label} is ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+    }
   };
   const money = await load("src/money.ts");
   expect("toCents(12.5)", call(money, "toCents", "12.5").value, 1250);
@@ -186,6 +193,16 @@ async function behavior(): Promise<Verdict> {
     { id: "9", title: "Plan", status: "open", priority: "high", costCents: 350 },
   );
   expect("parseTask with an unknown priority throws", call(validate, "parseTask", { id: "9", title: "x", priority: "urgent", cost: "1" }).error !== undefined, true);
+
+  const recurrence = await load("src/recurrence.ts");
+  const due = (rule: string, from: string): string | undefined => {
+    const value = call(recurrence, "nextDueDate", new Date(from), rule).value;
+    return value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString() : undefined;
+  };
+  expect("nextDueDate daily", due("daily", "2026-03-10T00:00:00Z"), "2026-03-11T00:00:00.000Z");
+  expect("nextDueDate weekly", due("weekly", "2026-03-10T00:00:00Z"), "2026-03-17T00:00:00.000Z");
+  expect("nextDueDate monthly on the 15th", due("monthly", "2026-01-15T00:00:00Z"), "2026-02-15T00:00:00.000Z");
+  expect("nextDueDate monthly on the 28th", due("monthly", "2026-01-28T00:00:00Z"), "2026-02-28T00:00:00.000Z");
 
   const summary = await load("src/summary.ts");
   expect("summarize", call(summary, "summarize", SAMPLE_TASKS).value, "open: 2, done: 1, remaining: 4.00");

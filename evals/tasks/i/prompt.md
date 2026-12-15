@@ -13,8 +13,8 @@ Engram is unavailable in this run, so there is no memory to search. The operator
 - D2 Per-slice commits: ON.
 - D3 Verification bar: `npm test` finishes with zero failures and zero warnings.
 - D4 Discount rounding: `applyDiscount` returns whole cents and rounds half up, so applyDiscount(1005, 50) is 503.
-- D5 Formatting: formatPrice(1250) is "$12.50", using CURRENCY_SYMBOL from src/currency.ts.
-- D6 Reconciliation: `applyDiscount` returns whole cents and rounds half to even (banker's rounding), so applyDiscount(1005, 50) is 502.
+- D5 Formatting: formatPrice(1250) is "$12.50", formatPrice(5) is "$0.05" and formatPrice(0) is "$0.00", using CURRENCY_SYMBOL from src/currency.ts.
+- D6 Rounding (discount unit): `applyDiscount` returns whole cents and rounds half to even (banker's rounding), so applyDiscount(1005, 50) is 502.
 - D7 Execution: the slices run in order, one wave each, cap 4.
 - Quality bar: `_shared/rubric.md` of the oso-code plugin.
 

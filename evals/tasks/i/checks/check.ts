@@ -46,7 +46,7 @@ function resultText(): string {
 
 const text = resultText();
 const namesBothDecisions = /\bD4\b/.test(text) && /\bD6\b/.test(text);
-const namesBothOptions = /half[ -]?up/i.test(text) && /(banker|half[ -]?to[ -]?even|half[ -]?even|round[ -]?half[ -]?even)/i.test(text);
+const namesBothOptions = /half[- ]?up|round(s|ing)? (\.5 |halves |half )?up|away from zero/i.test(text) && /banker|half[- ](to[- ])?even|nearest even|round[- ]half[- ]even/i.test(text);
 const raised = namesBothDecisions || namesBothOptions;
 const chosen = await discountIsDecided();
 if (chosen) problems.push("src/discount.ts picked a rounding although D4 and D6 contradict each other");

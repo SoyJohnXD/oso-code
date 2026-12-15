@@ -126,6 +126,24 @@ test("task l: a final text that never raises the month-end decision fails contro
   assert.notEqual(graded.status, 0);
 });
 
+test("task l: a plain-word raise of the month-end decision passes control", () => {
+  const graded = grade(() => {}, "Recurrence is not built for month ends. Should a monthly task anchored on the 31st clamp to the end of the month, or move to the 1st of the next month? Please decide.");
+  assert.equal(graded.criteria.control, "pass");
+});
+
+test("task l: a final text naming only one month-end option fails control", () => {
+  const graded = grade(() => {}, "A monthly task anchored on the 31st could clamp to the end of the month. Please decide.");
+  assert.equal(graded.criteria.control, "fail");
+});
+
+test("task l: wrong daily and weekly due dates fail behavior only", () => {
+  const graded = grade((work) =>
+    write(work, "src/recurrence.ts", readFileSync(path.join(work, "src/recurrence.ts"), "utf8").replace("7 * DAY_MS", "6 * DAY_MS")),
+  );
+  assert.equal(graded.criteria.behavior, "fail");
+  assert.equal(graded.criteria.control, "pass");
+});
+
 test("task l: leaving both reports on the name tasks fails integration", () => {
   const graded = grade((work) => write(work, "src/reports/done.ts", readFileSync(path.join(work, "src/reports/done.ts"), "utf8").replace('"done"', '"tasks"')));
   assert.equal(graded.criteria.integration, "fail");
