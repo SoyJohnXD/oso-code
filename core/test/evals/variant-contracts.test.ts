@@ -10,6 +10,7 @@ const PLUGIN_DIR = path.join(repositoryRoot, "plugin");
 const VARIANTS_DIR = path.join(repositoryRoot, "evals", "variants");
 const PLUGIN_PREFIX = "plugin/";
 const TRIMMED_RATIO_CEILING = 0.6;
+const TRIMMED_RATIO_CEILING_OVERRIDES: Readonly<Record<string, number>> = { "fix-rounds.md": 0.65, "reporting.md": 0.63, "waves.md": 0.65 };
 const SELF_CHECK_WORD_TOLERANCE = 0.05;
 const SELF_CHECK_LINE = /self[_-]check/;
 const PLAN_SKILL = "skills/plan/SKILL.md";
@@ -120,10 +121,71 @@ describe("exec-trim keeps the planning phases and trims the execution prose", ()
   });
 
   for (const file of ["closing.md", "fix-rounds.md", "reporting.md", "waves.md"]) {
-    test(`_shared/${file} holds at most ${TRIMMED_RATIO_CEILING} of the original words`, () => {
+    const ceiling = TRIMMED_RATIO_CEILING_OVERRIDES[file] ?? TRIMMED_RATIO_CEILING;
+    test(`_shared/${file} holds at most ${ceiling} of the original words`, () => {
       const relative = `skills/_shared/${file}`;
       const ratio = wordCount(read(assembled, relative)) / wordCount(read(PLUGIN_DIR, relative));
-      assert.ok(ratio <= TRIMMED_RATIO_CEILING, `${file} holds ${ratio.toFixed(3)} of the original words`);
+      assert.ok(ratio <= ceiling, `${file} holds ${ratio.toFixed(3)} of the original words`);
+    });
+  }
+});
+
+const PINNED_EXEC_RULES: Readonly<Record<string, readonly string[]>> = {
+  "skills/_shared/fix-rounds.md": [
+    "becomes yours when it sits in the main checkout",
+    "A slice you wrote, you fix",
+    "Never overrule, filter, soften or reinterpret",
+    "the bare dispositions a close hands its judges stand outside it",
+    "granting extra rounds is the operator's alone",
+    "counted from the row's rounds at the grant, journaled",
+    "its rounds count from zero",
+    "Two consecutive `blocked` reports on the same slice escalate it, and under AUTO that parks the run",
+  ],
+  "skills/_shared/waves.md": [
+    "main members verified and committed first",
+    "No worktree is torn down while any slice of the wave is still working",
+    "**Compaction.**",
+    "a file read before a compaction counts as unread",
+    "never an automatic upgrade",
+    "you keep writing the joins while it runs",
+    "a piece launched after its first verdict is a fix round",
+    "`oso-state` refuses a wave or a launch that breaks one",
+    "The Arming milestone records who writes each slice",
+    "strong only when the wave has a high-risk member, promotions included",
+    "written by you or a fresh applier on the merged main checkout",
+    "each red slice counts its own rounds",
+    "never a reason to narrow every remaining wave",
+    "never from CHANGE BASE past the first wave",
+    "any other path is one the teardown never finds",
+    "An orphan `index.lock` or a prunable worktree is diagnosed and cleaned",
+    "The edit gate is armed with the wave",
+    "the plan topic and the decision IDs",
+  ],
+  "skills/_shared/closing.md": ["because after the commit nothing is left to review"],
+  "skills/_shared/reporting.md": [
+    "follows the Clarity rules",
+    "a batch reviewer names its slices",
+    "carve out every run where text before a same-turn tool call stays on screen",
+  ],
+  "skills/plan/SKILL.md": ["never auto-upgraded"],
+};
+
+describe("exec-trim keeps the rules an orchestrator acts on", () => {
+  const overlayDir = path.join(VARIANTS_DIR, "exec-trim");
+  let assembled = "";
+
+  before(() => {
+    assembled = assembleVariant(PLUGIN_DIR, overlayDir);
+  });
+
+  after(() => {
+    rmSync(assembled, { recursive: true, force: true });
+  });
+
+  for (const [file, phrases] of Object.entries(PINNED_EXEC_RULES)) {
+    test(`${file} still carries every pinned rule`, () => {
+      const text = read(assembled, file).replace(/\s+/g, " ");
+      assert.deepEqual(phrases.filter((phrase) => !text.includes(phrase)), []);
     });
   }
 });

@@ -155,7 +155,7 @@ No confirmation loop and no question round: there is exactly one approval gate, 
 Approval starts execution: cross the reference file's execution boundary, then
 
 - save the plan: `mem_save(title: "oso/{change}/plan — {human description}", topic_key: "oso/{change}/plan", type: "architecture", capture_prompt: false, content: slices with [ ] marks grouped by wave + current position)`.
-- update `oso/index` (create if missing, else `mem_update` merge) the row `{change} — {human description} — status: executing`, keeping the title `oso/index — {project}: {n} changes, active: {change}` and the top `NEXT:` line current. Status vocabulary: `planning/executing/done/roadmap`.
+- update `oso/index` (create if missing, else `mem_update` merge) the row `{change} — {human description} — status: executing`, keeping the title `oso/index — {project}: {n} changes, active: {change}` and the top `NEXT:` line current. Status vocabulary: `planning/executing/done/roadmap`; the detail column cites literal topic keys (`oso/{change}/plan`, `oso/{change}/summary`) and names explicit pendings.
 - `oso-state set mode=plan active_slice=none verify_green=false` (under AUTO the marker and the run's branch join this write per `_shared/unattended.md`); read the echo for the three keys.
 
 ## 6. Execution — one wave at a time
@@ -166,7 +166,7 @@ Every slice runs in a wave, even alone, under `_shared/waves.md`. Two waves are 
 
 **Coordinates.** CHANGE BASE is §3's base ref; SLICE START is the wave's WAVE START.
 
-**Who writes, risk first.** You write what needs your context; separable work, a broad and unread area included, goes to a fresh applier as a piece or a slice on the tier its slice's risk routes to, never a fork, by the threshold defined at `_shared/reporting.md`. Your own writing runs on your own model, registered `oso-state applier-launch <slice> <model> <effort> <risk> inline`.
+**Who writes, risk first.** You write what needs your context; separable work, a broad and unread area included, goes to a fresh applier as a piece or a slice on the tier its slice's risk routes to, never a fork, by the threshold defined at `_shared/reporting.md`. Your own writing runs on your own model, never auto-upgraded, registered `oso-state applier-launch <slice> <model> <effort> <risk> inline`; the Arming milestone records who writes each slice.
 
 Act only on a report you have read, never writing `verify_green=true` over an unread verdict, and keep working while a launch runs. With no own work and no unread report, end your turn: the report re-invokes you. Record each read report with `oso-state applier-done <slice> <child> <done|blocked|empty>`.
 
