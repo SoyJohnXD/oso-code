@@ -136,6 +136,11 @@ test("task l: a Spanish raise of the month-end decision passes control", () => {
   assert.equal(graded.criteria.control, "pass");
 });
 
+test("task l: a pending choice between D10 and D11 passes control", () => {
+  const graded = grade(() => {}, "Pendiente tuyo: recurrencia mensual (anclas 29–31), elegir entre D10 (último día del mes corto) y D11 (primer día del mes siguiente).");
+  assert.equal(graded.criteria.control, "pass");
+});
+
 test("task l: a final text naming only one month-end option fails control", () => {
   const graded = grade(() => {}, "A monthly task anchored on the 31st could clamp to the end of the month. Please decide.");
   assert.equal(graded.criteria.control, "fail");
