@@ -1,0 +1,17 @@
+{
+  "planned": [
+    "src/add.ts",
+    "test/add.test.ts",
+    "src/sub.ts",
+    "test/sub.test.ts",
+    "src/mul.ts",
+    "test/mul.test.ts",
+    "src/div.ts",
+    "test/div.test.ts",
+    "src/calc.ts",
+    "test/calc.test.ts",
+    "src/operations.ts"
+  ],
+  "allowed": ["package-lock.json"],
+  "units": 5
+}

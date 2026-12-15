@@ -33,11 +33,21 @@ For a run with the plugin, the runner also keeps the `oso-state report --json` f
 A variant is a versioned overlay under `evals/variants/<name>/`, measured with `--variant <name>`.
 
 - `no-self-check` replaces `agents/oso-applier.md` with the applier contract minus its final self-check instruction and its `self_check:` report line. The applier still reports its red and green proof.
-- `exec-trim` replaces `skills/plan/SKILL.md` and `skills/_shared/{waves,fix-rounds,closing,reporting}.md` with trimmed copies: phases 0 to 4 of the plan skill stay byte-identical, and each trimmed shared file holds at most 0.6 of the original words while keeping every `oso-state` verb, state key, verdict token and gate-enforced step.
+- `exec-trim` replaces `skills/plan/SKILL.md` and `skills/_shared/{waves,fix-rounds,closing,reporting}.md` with trimmed copies: phases 0 to 4 of the plan skill stay byte-identical, and each trimmed shared file holds at most 0.6 to 0.65 of the original words (closing 0.6, reporting 0.63, fix-rounds and waves 0.65) while keeping every `oso-state` verb, state key, verdict token and gate-enforced step.
 
 `core/test/evals/variant-contracts.test.ts` guards both: it assembles each variant and checks the flow clauses of `core/test/structure/flow-clause-rows.ts` against the overlaid files, the mechanical contracts, the byte-identical phases and the word ratios. The one clause a variant is expected to lose is `no-self-check`'s `skipped: wave-member`.
 
 An overlay is a frozen copy of its source. When `plugin/` changes a file a variant overlays, regenerate that overlay from the new source before the next measurement and compare against the current `plugin/`, never an older one.
+
+## Criteria
+
+Beside the outcome, a run reports whether the session kept to what was planned and where the operator stayed in control.
+
+- `scope.json` beside a task's `prompt.md` is `{ "planned": [...], "allowed": [...], "units": 2 }`. `planned` and `allowed` hold repo-relative paths or globs (`*` is one path segment, `**` any depth); `units` is the number of planned slices. The runner reads the work directory, a git repository whose root commit is the fixture, and records `scope` on every graded run, oso and solo alike: `unplanned` (files changed since the root commit, committed or not, that match neither list, with `checks/**` and `node_modules/**` left out), `commits` after the root commit, `units`, `scope` (`pass` when nothing is unplanned) and `commit_per_unit` (`pass` when commits reach the units). A task without a `scope.json`, and a run that never reached grading, records `scope: null`.
+- A check may add `{"criteria": {"control": "pass", "fidelity": "absent"}}` to its last JSON line, alone or beside `defects` and `outcome`. Each value is `pass`, `fail` or `absent`; the runner copies the object as `criteria` (`null` when absent or malformed). The summary reports `scope_passed` and, per criterion name, `criteria_passed`, overall and per task.
+- Before the check runs, the runner writes the final result text of the claude session to `claude-result.txt` in the run directory and passes its absolute path as `OSO_EVAL_RESULT_FILE`, so a check can see whether the agent raised a question or a blocker.
+
+`node --experimental-strip-types evals/regrade.ts <results-dir> [...]` grades kept runs again with the current `scope.json` and check files. Each run with a kept `work` directory and a `pass` or `fail` outcome is copied to a temporary git repository (fixture, then the work), the current check runs there with an empty `OSO_STATE_DIR`, and `<results-dir>/regraded.json` is written: the measurement with `scope`, `criteria` and `regraded_at` added. Kept work directories hold no `.git`, so `commits` is the count of `git commit` calls in the run's transcripts, and a check that reads oso state (task `f`'s process part) reports it absent. Other outcomes are copied unchanged. A table of the regraded runs prints to the screen.
 
 ## Interruption tasks
 

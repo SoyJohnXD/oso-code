@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "../../../evals/lib/scope.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 const TASKS_DIR = path.join(repositoryRoot, "evals", "tasks");
@@ -13,9 +14,14 @@ export const GIT_IDENTITY = {
   GIT_COMMITTER_EMAIL: "eval@oso.invalid",
 };
 
-export const EVAL_TASKS = ["a", "b", "c", "d", "f", "g", "h"];
-
 export const INVERTED_TASKS = ["e"];
+
+const SMOKE_TASK = "smoke";
+
+export const EVAL_TASKS = readdirSync(TASKS_DIR)
+  .filter((task) => existsSync(path.join(TASKS_DIR, task, "checks", "check.ts")))
+  .filter((task) => task !== SMOKE_TASK && !INVERTED_TASKS.includes(task))
+  .sort();
 
 export type CheckRun = Readonly<{ status: number | null; output: string }>;
 
@@ -26,10 +32,7 @@ export function gradeTask(task: string): TaskGrading {
   const work = mkdtempSync(path.join(tmpdir(), `oso-task-${task}-`));
   const state = mkdtempSync(path.join(tmpdir(), `oso-task-state-${task}-`));
   try {
-    cpSync(path.join(taskDir, "fixture"), work, { recursive: true });
-    cpSync(path.join(taskDir, "checks"), path.join(work, "checks"), { recursive: true });
-    git(work, "init", "--quiet", "-b", "main");
-    commitAll(work, "chore: fixture");
+    seedFixture(taskDir, work);
     const onFixture = runCheck(work, stateDirOf(state, undefined));
     cpSync(path.join(taskDir, "reference"), work, { recursive: true });
     commitAll(work, "feat: reference solution");
@@ -38,6 +41,28 @@ export function gradeTask(task: string): TaskGrading {
     rmSync(work, { recursive: true, force: true });
     rmSync(state, { recursive: true, force: true });
   }
+}
+
+export function scopeOfReference(task: string): ScopeResult | null {
+  const taskDir = path.join(TASKS_DIR, task);
+  const spec = readScopeSpec(taskDir);
+  if (spec === null) return null;
+  const work = mkdtempSync(path.join(tmpdir(), `oso-task-scope-${task}-`));
+  try {
+    seedFixture(taskDir, work);
+    cpSync(path.join(taskDir, "reference"), work, { recursive: true });
+    commitAll(work, "feat: reference solution");
+    return gradeScopeInRepo(work, spec);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+function seedFixture(taskDir: string, work: string): void {
+  cpSync(path.join(taskDir, "fixture"), work, { recursive: true });
+  cpSync(path.join(taskDir, "checks"), path.join(work, "checks"), { recursive: true });
+  git(work, "init", "--quiet", "-b", "main");
+  commitAll(work, "chore: fixture");
 }
 
 function git(cwd: string, ...args: string[]): void {

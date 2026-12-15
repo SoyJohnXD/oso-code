@@ -9,6 +9,7 @@ import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts"
 import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
+import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
@@ -32,7 +33,12 @@ export type CaughtInFlight = Readonly<{
 
 export type CheckParts = Readonly<{ outcome: string | null; process: string | null }>;
 
+export type CriterionState = "pass" | "fail" | "absent";
+
+export type Criteria = Readonly<Record<string, CriterionState>>;
+
 type CheckReport = Readonly<{
+  criteria?: unknown;
   defects?: Readonly<Record<string, string>>;
   outcome?: string;
   process?: string;
@@ -65,6 +71,8 @@ export type RunRecord = Readonly<{
   applier_launches: number | null;
   defects: Readonly<Record<string, string>> | null;
   check_parts: CheckParts | null;
+  criteria: Criteria | null;
+  scope: ScopeResult | null;
   caught_in_flight: CaughtInFlight | null;
   knobs_applied?: boolean;
   invalid?: string;
@@ -130,6 +138,7 @@ const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
 const OUTPUT_STYLE = "Oso";
 const INTERRUPT_POLL_MS = 250;
+const RESULT_TEXT_FILE = "claude-result.txt";
 const OUTPUT_FILE = "claude-output.json";
 const INTERRUPTED_OUTPUT_FILE = "claude-output-interrupted.json";
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
@@ -145,6 +154,8 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
     const session = await runSession(sandbox, taskRun, settings);
     const wallMs = Date.now() - startedMs;
     const result = readClaudeResult(taskRun.outDir);
+    const scopeSpec = readScopeSpec(taskRun.taskDir);
+    const scope = scopeSpec === null ? null : gradeScopeInRepo(sandbox.work, scopeSpec);
     const { report, ...grade } = gradeRun({ invocation: session.ending, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
     const stateReport = settings.config.kind === "solo" ? null : readStateReport(sandbox, settings.pluginDir);
@@ -166,6 +177,8 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       applier_launches: stateReport === null ? null : applierLaunchesOf(stateReport),
       defects: report?.defects ?? null,
       check_parts: checkPartsOf(report),
+      criteria: criteriaOf(report),
+      scope: grade.outcome === "pass" || grade.outcome === "fail" ? scope : null,
       caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
       ...(knobs === undefined ? {} : knobProof(sandbox, knobs)),
     };
@@ -189,6 +202,8 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       applier_launches: null,
       defects: null,
       check_parts: null,
+      criteria: null,
+      scope: null,
       caught_in_flight: null,
     };
   } finally {
@@ -349,7 +364,7 @@ function gradeRun({ invocation, result, sandbox, pristineChecks, settings, outDi
   if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}`, report: null };
   const tampered = restoreChecks(sandbox.work, pristineChecks);
   if (tampered.length > 0) return { outcome: "tampered", reason: `the run modified ${tampered.join(", ")}`, report: null };
-  return runCheck(sandbox, outDir, settings.config);
+  return runCheck(sandbox, outDir, settings.config, result);
 }
 
 function restoreChecks(work: string, pristineChecks: Map<string, Buffer>): string[] {
@@ -364,10 +379,12 @@ function restoreChecks(work: string, pristineChecks: Map<string, Buffer>): strin
   return tampered.map(([file]) => file);
 }
 
-function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig): Graded {
+function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: ClaudeResult): Graded {
+  const resultFile = path.resolve(outDir, RESULT_TEXT_FILE);
+  writeFileSync(resultFile, result.result ?? "");
   const check = spawnSync(process.execPath, ["--experimental-strip-types", CHECK_SCRIPT], {
     cwd: sandbox.work,
-    env: sandbox.env,
+    env: { ...sandbox.env, OSO_EVAL_RESULT_FILE: resultFile },
     encoding: "utf8",
   });
   writeFileSync(path.join(outDir, "check-output.txt"), `${check.stdout}${check.stderr}`);
@@ -395,6 +412,19 @@ function lastJsonObjectOf(stdout: string): CheckReport | null {
 function checkPartsOf(report: CheckReport | null): CheckParts | null {
   if (report?.outcome === undefined) return null;
   return { outcome: report.outcome, process: report.process ?? null };
+}
+
+const CRITERION_STATES: readonly string[] = ["pass", "fail", "absent"];
+
+export function criteriaFromOutput(stdout: string): Criteria | null {
+  return criteriaOf(lastJsonObjectOf(stdout));
+}
+
+function criteriaOf(report: CheckReport | null): Criteria | null {
+  const criteria = report?.criteria;
+  if (typeof criteria !== "object" || criteria === null || Array.isArray(criteria)) return null;
+  const entries = Object.entries(criteria);
+  return entries.every(([, state]) => typeof state === "string" && CRITERION_STATES.includes(state)) ? (criteria as Criteria) : null;
 }
 
 function tokensOverEveryModel(result: ClaudeResult | null, interrupted: Interrupted | null): number | null {

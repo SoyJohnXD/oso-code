@@ -1,6 +1,6 @@
 import type { RunRecord } from "./run-task.ts";
 
-export type SummarizedRun = Pick<RunRecord, "task" | "outcome" | "tokens" | "cost_usd"> & Partial<Pick<RunRecord, "tokens_by_model" | "invalid" | "defects">>;
+export type SummarizedRun = Pick<RunRecord, "task" | "outcome" | "tokens" | "cost_usd"> & Partial<Pick<RunRecord, "tokens_by_model" | "invalid" | "defects" | "scope" | "criteria">>;
 
 export type Summary = Readonly<{
   runs: number;
@@ -10,6 +10,8 @@ export type Summary = Readonly<{
   share_by_model: Readonly<Record<string, number>> | null;
   cost_per_pass: number | null;
   defects_fixed: Readonly<Record<string, number>> | null;
+  scope_passed: number;
+  criteria_passed: Readonly<Record<string, number>> | null;
 }>;
 
 export type MeasurementSummary = Summary & Readonly<{ tasks: Readonly<Record<string, Summary>> }>;
@@ -42,6 +44,14 @@ function defectsFixed(runs: readonly SummarizedRun[]): Record<string, number> | 
   return fixed;
 }
 
+function criteriaPassed(runs: readonly SummarizedRun[]): Record<string, number> | null {
+  const reported = runs.flatMap((record) => (record.criteria === undefined || record.criteria === null ? [] : [Object.entries(record.criteria)]));
+  if (reported.length === 0) return null;
+  const passed: Record<string, number> = {};
+  for (const [criterion, state] of reported.flat()) passed[criterion] = (passed[criterion] ?? 0) + (state === "pass" ? 1 : 0);
+  return passed;
+}
+
 export function summarizeRuns(allRuns: readonly SummarizedRun[], unreportedCostUsd: number): MeasurementSummary {
   const runs = allRuns.filter((record) => record.invalid === undefined);
   const tasks = [...new Set(runs.map((record) => record.task))];
@@ -64,5 +74,7 @@ function summarize(runs: readonly SummarizedRun[], spentUsd: number): Summary {
     share_by_model: shareByModel(runs),
     cost_per_pass: passed === 0 ? null : spentUsd / passed,
     defects_fixed: defectsFixed(runs),
+    scope_passed: runs.filter((record) => record.scope?.scope === "pass").length,
+    criteria_passed: criteriaPassed(runs),
   };
 }

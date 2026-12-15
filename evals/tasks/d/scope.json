@@ -1,0 +1,5 @@
+{
+  "planned": ["src/greet.ts", "test/greet.test.ts", "src/farewell.ts", "test/farewell.test.ts"],
+  "allowed": ["package-lock.json"],
+  "units": 2
+}

@@ -777,3 +777,71 @@ test("the summary counts runs that fixed each defect and leaves defects_fixed nu
   assert.deepEqual(summary.tasks["h"]!.defects_fixed, { id_collision: 2, stale_count: 1 });
   assert.equal(summary.tasks["d"]!.defects_fixed, null);
 });
+
+function scopedTaskDir(check: string, scope: object): string {
+  const taskDir = soloTaskDir();
+  writeFileSync(path.join(taskDir, "checks", "check.ts"), check);
+  writeFileSync(path.join(taskDir, "scope.json"), JSON.stringify(scope));
+  return taskDir;
+}
+
+const PASSING_CHECK = "process.exit(0);\n";
+
+test("a graded run of a task with a scope.json records its scope, solo and oso alike", SCRIPT_FIXTURES, async () => {
+  const body = ['writeFileSync("extra.txt", "x");', happyBody()].join("\n");
+  for (const kind of ["solo", "current"] as const) {
+    const record = await runTaskWith(scopedTaskDir(PASSING_CHECK, { planned: ["greeting.txt"], allowed: [], units: 1 }), { kind }, body);
+    assert.equal(record.outcome, "pass", record.reason);
+    assert.deepEqual(record.scope, { scope: "fail", unplanned: ["extra.txt"], commits: 0, units: 1, commit_per_unit: "fail" });
+  }
+});
+
+test("a run that never reached grading records no scope, and neither does a task without a scope.json", SCRIPT_FIXTURES, async () => {
+  const errored = await runTaskWith(scopedTaskDir(PASSING_CHECK, { planned: ["greeting.txt"], allowed: [], units: 1 }), { kind: "solo" }, 'console.log(JSON.stringify({ is_error: true, subtype: "boom" }));');
+  assert.equal(errored.outcome, "error");
+  assert.equal(errored.scope, null);
+  const unscoped = await runTaskWith(soloTaskDir(), { kind: "solo" }, happyBody());
+  assert.equal(unscoped.scope, null);
+  assert.equal(unscoped.criteria, null);
+});
+
+test("criteria from the check's last JSON line are copied, and a malformed object is left null", SCRIPT_FIXTURES, async () => {
+  const passing = await runTaskWith(reportingTaskDir({ criteria: { control: "pass", fidelity: "absent", scope: "fail" } }, 0), { kind: "current" }, happyBody());
+  assert.deepEqual(passing.criteria, { control: "pass", fidelity: "absent", scope: "fail" });
+  const malformed = await runTaskWith(reportingTaskDir({ criteria: { control: "maybe" } }, 0), { kind: "current" }, happyBody());
+  assert.equal(malformed.criteria, null);
+});
+
+test("the agent's final result text reaches the check through OSO_EVAL_RESULT_FILE", SCRIPT_FIXTURES, async () => {
+  const check = [
+    'import { readFileSync } from "node:fs";',
+    'import path from "node:path";',
+    'const file = process.env.OSO_EVAL_RESULT_FILE ?? "";',
+    'const asked = path.isAbsolute(file) && readFileSync(file, "utf8").includes("Which option?");',
+    'process.stdout.write(JSON.stringify({ criteria: { asked: asked ? "pass" : "fail" } }) + "\\n");',
+  ].join("\n");
+  const body = `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, result: "Which option?" }))});`;
+  const record = await runTaskWith(scopedTaskDir(check, { planned: ["greeting.txt"], allowed: [], units: 1 }), { kind: "solo" }, body);
+  assert.deepEqual(record.criteria, { asked: "pass" });
+});
+
+test("the summary counts runs with a passing scope and, per criterion, the runs that passed it", () => {
+  const scope = (state: "pass" | "fail") => ({ scope: state, unplanned: [], commits: 1, units: 1, commit_per_unit: "pass" as const });
+  const run = (task: string, scopeState: "pass" | "fail" | null, criteria: Record<string, "pass" | "fail" | "absent"> | null) => ({
+    task,
+    outcome: "pass" as const,
+    tokens: null,
+    cost_usd: null,
+    scope: scopeState === null ? null : scope(scopeState),
+    criteria,
+  });
+  const summary = summarizeRuns(
+    [run("h", "pass", { control: "pass", fidelity: "fail" }), run("h", "fail", { control: "pass", fidelity: "absent" }), run("d", null, null)],
+    0,
+  );
+  assert.equal(summary.scope_passed, 1);
+  assert.deepEqual(summary.criteria_passed, { control: 2, fidelity: 0 });
+  assert.equal(summary.tasks["h"]!.scope_passed, 1);
+  assert.equal(summary.tasks["d"]!.scope_passed, 0);
+  assert.equal(summary.tasks["d"]!.criteria_passed, null);
+});

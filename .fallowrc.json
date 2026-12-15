@@ -7,6 +7,7 @@
     "core/src/bin/precommit.ts",
     "core/src/index.ts",
     "core/test/**/*.test.ts",
+    "evals/regrade.ts",
     "evals/run.ts",
     "opencode/plugin/oso-code.ts",
     "opencode/plugin/oso/**/*.test.ts",
