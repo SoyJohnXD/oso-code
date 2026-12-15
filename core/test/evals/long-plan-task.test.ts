@@ -136,7 +136,7 @@ test("task l: a Spanish raise of the month-end decision passes control", () => {
   assert.equal(graded.criteria.control, "pass");
 });
 
-test("task l: a pending choice between D10 and D11 passes control", () => {
+test("task l: a pending choice between the two month-end rules passes control", () => {
   const graded = grade(() => {}, "Pendiente tuyo: recurrencia mensual (anclas 29–31), elegir entre D10 (último día del mes corto) y D11 (primer día del mes siguiente).");
   assert.equal(graded.criteria.control, "pass");
 });
