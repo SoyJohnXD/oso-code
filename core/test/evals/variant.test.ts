@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { EvalSetupError } from "../../../evals/lib/run-task.ts";
-import { assembleVariant, overlayFiles } from "../../../evals/lib/variant.ts";
+import { assembleVariant, overlayFiles, soloAppendix } from "../../../evals/lib/variant.ts";
+import { repositoryRoot } from "../support/state-sandbox.ts";
 
 function tree(files: Readonly<Record<string, string>>): string {
   const root = mkdtempSync(path.join(tmpdir(), "oso-variant-test-"));
@@ -59,4 +60,12 @@ test("a missing or empty overlay is refused before anything is assembled", () =>
   const missing = path.join(tmpdir(), "oso-variant-test-absent");
   assert.throws(() => assembleVariant(plugin, missing), EvalSetupError);
   assert.throws(() => assembleVariant(plugin, mkdtempSync(path.join(tmpdir(), "oso-variant-test-"))), /holds no files/);
+});
+
+test("the solo-debt variant hands its final reviewer the rubric and the debt-sweep brief", () => {
+  const included = (file: string): string => readFileSync(path.join(repositoryRoot, file), "utf8");
+  const appendix = soloAppendix(repositoryRoot, path.join(repositoryRoot, "evals/variants/solo-debt"));
+  assert.ok(appendix.includes(included("plugin/skills/_shared/rubric.md")));
+  assert.ok(appendix.includes(included("plugin/skills/debt-sweep/SKILL.md")));
+  assert.match(appendix, /only the operator dismisses a finding/);
 });
