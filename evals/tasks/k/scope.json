@@ -1,0 +1,14 @@
+{
+  "planned": [
+    "src/orders.ts",
+    "test/orders.test.ts",
+    "src/valuation.ts",
+    "test/valuation.test.ts",
+    "src/discounts.ts",
+    "test/discounts.test.ts",
+    "src/refunds.ts",
+    "test/refunds.test.ts"
+  ],
+  "allowed": ["package-lock.json"],
+  "units": 4
+}
