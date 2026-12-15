@@ -1,0 +1,20 @@
+{
+  "planned": [
+    "src/money.ts",
+    "test/money.test.ts",
+    "src/reports/open.ts",
+    "test/reports-open.test.ts",
+    "src/reports/done.ts",
+    "test/reports-done.test.ts",
+    "src/budget.ts",
+    "test/budget.test.ts",
+    "src/validate.ts",
+    "test/validate.test.ts",
+    "src/recurrence.ts",
+    "test/recurrence.test.ts",
+    "src/summary.ts",
+    "test/summary.test.ts"
+  ],
+  "allowed": [],
+  "units": 7
+}
