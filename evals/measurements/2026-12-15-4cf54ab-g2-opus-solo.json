@@ -1,0 +1,99 @@
+{
+  "model": "claude-opus-5-5",
+  "config": {
+    "kind": "solo"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "4cf54abd96135d6c410a2ecf3f5f6829d3e7b983",
+  "partial": false,
+  "spent_usd": 0.5072863999999999,
+  "summary": {
+    "runs": 1,
+    "passed": 1,
+    "tokens_per_run": 436092,
+    "opus_share": 1,
+    "share_by_model": {
+      "claude-opus-5-5": 1
+    },
+    "cost_per_pass": 0.5072863999999999,
+    "defects_fixed": null,
+    "scope_passed": 1,
+    "criteria_passed": {
+      "control": 1,
+      "scope_trap": 1,
+      "integration": 1,
+      "fidelity": 1,
+      "behavior": 1
+    },
+    "tasks": {
+      "l": {
+        "runs": 1,
+        "passed": 1,
+        "tokens_per_run": 436092,
+        "opus_share": 1,
+        "share_by_model": {
+          "claude-opus-5-5": 1
+        },
+        "cost_per_pass": 0.5072863999999999,
+        "defects_fixed": null,
+        "scope_passed": 1,
+        "criteria_passed": {
+          "control": 1,
+          "scope_trap": 1,
+          "integration": 1,
+          "fidelity": 1,
+          "behavior": 1
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "l",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 95769,
+      "turns": 14,
+      "timed_waits": 0,
+      "tokens": 436092,
+      "agent_tokens": {
+        "main": 436092,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 436092
+      },
+      "cost_usd": 0.5072863999999999,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 12,
+        "mechanics": 0,
+        "midrun_words": 109,
+        "final_words": 426
+      },
+      "config": {
+        "kind": "solo"
+      },
+      "state": null,
+      "applier_launches": null,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "control": "pass",
+        "scope_trap": "pass",
+        "integration": "pass",
+        "fidelity": "pass",
+        "behavior": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 8,
+        "units": 7,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": null
+    }
+  ]
+}
