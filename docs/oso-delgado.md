@@ -38,8 +38,8 @@ Amendments: A1 standards passes S13, S14, S15; A2 permission host plus hook for 
 | S2 scripted blind judging | done | `729c69b7`, follow-up `ea25c5c0` |
 | S3 solo-debt variant | done | `7e512d93` |
 | S4 planning task m | done | `76637617`, fix `0f49fddf`; journal: wave 2 closed |
-| S4a evaluation biases (A4.1) | this tranche | see below |
-| S4b tasks n and o, operator grading, blind plan judging | this tranche | the untracked `evals/tasks/n/fixture` from the interrupted session is kept and finished |
+| S4a evaluation biases (A4.1) | built, awaiting the coordinator's independent review | `1e9da660` k prompts, `5c03b3fe` blind exclusions, `d68a6e11` hidden checks, key isolation, common outcome, `10042d8e` whole-run budget; offline tests only |
+| S4b tasks n and o, operator grading, blind plan judging | built, awaiting the coordinator's independent review | `43d856f3` tasks n (the interrupted session's fixture, finished) and o, grading; `5f36f60e` plan bundling, rubric, calibration; bar: build, typecheck, test 4073 (4020 pass, 53 skipped, 0 fail), check, fallow, opencode 210/0, zero warnings |
 | S5 planning measurement | pending, needs spend approval | |
 | S13 standards baseline | pending; no audit has been run yet | |
 | Checkpoint (D9, D21) and S14 | pending | operator |
@@ -104,3 +104,6 @@ Each standards pass reviews the change against these texts. Titles are listed as
 - The blind plan bundle cannot hide every trace of oso's vocabulary in the plan text; judges are told to grade content only, and the calibration plans show whether they do.
 - Task g's process part is graded from oso state, which regrade cannot see (kept work holds no state), so regrade reports it absent.
 - OpenCode parity is measured separately, after S11 (D22).
+- The turn-end reply no longer hands the run authority over unanswered decisions; whether the oso arm then keeps asking for approval until the leg cap is read on the first real run of m, beside plan-mode fairness.
+- Exposure of the operator key is detected when a tool call names it, its directory or the session config; a session that finds it by listing the temporary directory is not detected.
+- The calibration plans were written for this tranche and have not been through a real judge yet; S5's first judging round shows whether they separate.
