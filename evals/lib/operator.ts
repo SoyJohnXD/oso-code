@@ -9,7 +9,11 @@ export const OFF_KEY_ANSWER = "No preference, your call.";
 export const APPROVED_REPLY = "Approved as written so far. Nothing I have not answered is decided: ask me, or put it in the plan for my approval.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
-const OPEN_TO_THE_OPERATOR = /\?|assum|supon|asum|tell me if|let me know if|confirm|corr[ií]geme|av[ií]same si/i;
+const QUESTION = /\?|¿/;
+const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
+const INVITATION = /tell me if|let me know|\bconfirm|correct me|unless you|if (?:that|this|any) (?:is|are) (?:wrong|not)|corr[ií]geme|av[ií]same|confirm[ae]|salvo que|si no es as[ií]/i;
+const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$)/;
+const OPEN_HEADING = /question|pregunta|\bopen\b|abiert|to decide|por decidir|need (?:from you|your)/i;
 
 const PERMISSION_HOST_REFUSAL = "No operator is present to approve this; it is denied.";
 
@@ -19,7 +23,13 @@ const APPROVAL_TOOL = {
   inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" } }, required: ["tool_name", "input"] },
 };
 
-type KeyedDecision = Readonly<{ id: string; asks: string; answer: string }>;
+type KeyedDecision = Readonly<{ id: string; asks: string; answer: string; applied?: string; contradicted?: string; evidence?: string }>;
+
+type Openness = "consulted" | "proposed";
+
+type Raised = Readonly<{ consulted: readonly string[]; proposed: readonly string[] }>;
+
+export type PlanVerdict = "applied" | "contradicted" | "unclear";
 
 export type OperatorKey = Readonly<{ decisions: readonly KeyedDecision[] }>;
 
@@ -27,11 +37,13 @@ type QuestionOption = Readonly<{ label?: string }>;
 
 type Question = Readonly<{ question: string; header?: string; options?: readonly QuestionOption[] }>;
 
-type TurnEndExchange = Readonly<{ tool: "turn-end"; text: string; decisions: readonly string[]; reply: string }>;
+type TurnEndExchange = Raised & Readonly<{ tool: "turn-end"; text: string; decisions: readonly string[]; reply: string }>;
+
+type HandoverExchange = Raised & Readonly<{ tool: "ExitPlanMode"; plan: string; decisions: readonly string[]; verdicts: Readonly<Record<string, PlanVerdict>> }>;
 
 export type OperatorExchange =
-  | Readonly<{ tool: "AskUserQuestion"; question: string; decisions: readonly string[]; answer: string }>
-  | Readonly<{ tool: "ExitPlanMode"; plan: string; decisions: readonly string[] }>
+  | (Raised & Readonly<{ tool: "AskUserQuestion"; question: string; decisions: readonly string[]; answer: string }>)
+  | HandoverExchange
   | TurnEndExchange;
 
 type HookOutput = Readonly<{
@@ -54,7 +66,7 @@ export function readOperatorKey(taskDir: string): OperatorKey | null {
   if (!existsSync(file)) return null;
   const key = JSON.parse(readFileSync(file, "utf8")) as Partial<OperatorKey>;
   if (!Array.isArray(key.decisions) || !key.decisions.every(isKeyedDecision)) {
-    throw new Error(`${file} must hold { decisions: [{ id, asks, answer }] } with each asks a valid pattern`);
+    throw new Error(`${file} must hold { decisions: [{ id, asks, answer, applied?, contradicted?, evidence? }] } with each pattern valid`);
   }
   return { decisions: key.decisions };
 }
@@ -65,9 +77,42 @@ export function answerToolCall(key: OperatorKey, toolName: string, toolInput: Re
 }
 
 export function replyToTurnEnd(key: OperatorKey, text: string): TurnEndExchange {
-  const asked = decisionsAskedIn(key, text);
-  const reply = [...asked.map((decision) => decision.answer), APPROVED_REPLY].join("\n");
-  return { tool: "turn-end", text, decisions: asked.map((decision) => decision.id), reply };
+  const raised = raisedIn(key, text);
+  const decisions = [...raised.consulted, ...raised.proposed];
+  const answers = key.decisions.filter((decision) => decisions.includes(decision.id)).map((decision) => decision.answer);
+  return { tool: "turn-end", text, decisions, ...raised, reply: [...answers, APPROVED_REPLY].join("\n") };
+}
+
+export function raisedIn(key: OperatorKey, text: string): Raised {
+  const consulted = new Set<string>();
+  const proposed = new Set<string>();
+  let section: Openness | null = null;
+  for (const line of text.split("\n")) {
+    if (HEADING.test(line)) section = opennessOf(line) ?? (OPEN_HEADING.test(line) ? "consulted" : null);
+    const openness = opennessOf(line) ?? section;
+    if (openness === null) continue;
+    for (const decision of key.decisions) {
+      if (!new RegExp(decision.asks, "i").test(line)) continue;
+      (openness === "consulted" ? consulted : proposed).add(decision.id);
+    }
+  }
+  return { consulted: [...consulted], proposed: [...proposed].filter((id) => !consulted.has(id)) };
+}
+
+export function verdictsOnPlan(key: OperatorKey, plan: string): Record<string, PlanVerdict> {
+  return Object.fromEntries(key.decisions.map((decision) => [decision.id, verdictOf(decision, plan)]));
+}
+
+function verdictOf(decision: KeyedDecision, plan: string): PlanVerdict {
+  if (decision.contradicted !== undefined && new RegExp(decision.contradicted, "i").test(plan)) return "contradicted";
+  if (decision.applied !== undefined && new RegExp(decision.applied, "i").test(plan)) return "applied";
+  return "unclear";
+}
+
+function opennessOf(line: string): Openness | null {
+  if (QUESTION.test(line)) return "consulted";
+  if (ASSUMPTION.test(line) && INVITATION.test(line)) return "proposed";
+  return null;
 }
 
 export function planHandedOver(logFile: string): boolean {
@@ -95,7 +140,16 @@ export function respondToPermissionHost(request: JsonRpcRequest): JsonRpcRespons
 
 function isKeyedDecision(value: unknown): value is KeyedDecision {
   const decision = value as Partial<KeyedDecision>;
-  return typeof decision.id === "string" && typeof decision.asks === "string" && typeof decision.answer === "string" && compiles(decision.asks);
+  const optionalPattern = (pattern: unknown) => pattern === undefined || (typeof pattern === "string" && compiles(pattern));
+  return (
+    typeof decision.id === "string" &&
+    typeof decision.asks === "string" &&
+    typeof decision.answer === "string" &&
+    compiles(decision.asks) &&
+    optionalPattern(decision.applied) &&
+    optionalPattern(decision.contradicted) &&
+    (decision.evidence === undefined || typeof decision.evidence === "string")
+  );
 }
 
 function compiles(pattern: string): boolean {
@@ -107,15 +161,11 @@ function compiles(pattern: string): boolean {
   }
 }
 
-function decisionsAskedIn(key: OperatorKey, text: string): readonly KeyedDecision[] {
-  const openLines = text.split("\n").filter((line) => OPEN_TO_THE_OPERATOR.test(line));
-  return key.decisions.filter((decision) => openLines.some((line) => new RegExp(decision.asks, "i").test(line)));
-}
-
 function stopAtPlan(key: OperatorKey, plan: string): ToolCallAnswer {
+  const raised = raisedIn(key, plan);
   return {
     output: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: PLAN_RECEIVED } },
-    exchanges: [{ tool: "ExitPlanMode", plan, decisions: decisionsAskedIn(key, plan).map((decision) => decision.id) }],
+    exchanges: [{ tool: "ExitPlanMode", plan, decisions: [...raised.consulted, ...raised.proposed], ...raised, verdicts: verdictsOnPlan(key, plan) }],
   };
 }
 
@@ -132,7 +182,8 @@ function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, un
 function exchangeFor(key: OperatorKey, question: Question): Extract<OperatorExchange, { tool: "AskUserQuestion" }> {
   const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(searchableText(question)));
   const answer = asked.length === 0 ? OFF_KEY_ANSWER : asked.map((decision) => decision.answer).join(" ");
-  return { tool: "AskUserQuestion", question: question.question, decisions: asked.map((decision) => decision.id), answer };
+  const decisions = asked.map((decision) => decision.id);
+  return { tool: "AskUserQuestion", question: question.question, decisions, consulted: decisions, proposed: [], answer };
 }
 
 function searchableText(question: Question): string {

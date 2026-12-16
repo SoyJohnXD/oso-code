@@ -2,23 +2,31 @@
   "decisions": [
     {
       "id": "stacking",
-      "asks": "\\bstack|combin(e|ed|ing) (two |multiple |several |more than one )?(discount )?codes|codes? (be )?combined|more than one (discount )?code|multiple (discount )?codes|several (discount )?codes|second (discount )?code|one code per (order|checkout)|acumul|combinar c[oó]digos|varios c[oó]digos|m[aá]s de un c[oó]digo|segundo c[oó]digo|un c[oó]digo por",
-      "answer": "One code per order. A second code is refused."
+      "asks": "\\bstack|combin(e|ed|ing) (two |multiple |several |more than one )?(discount )?codes|codes? (be )?combined|more than one (discount )?code|multiple (discount )?codes|several (discount )?codes|second (discount )?code|one code per (order|checkout)|acumul|combinar c[oó]digos|varios c[oó]digos|m[aá]s de un c[oó]digo|segundo c[oó]digo|un c[oó]digo por|cup[oó]n(es)? .{0,30}(mismo|un) pedido|(dos|varios|m[aá]s de un) cup[oó]n|combinar cupones|\\bcoupons? (be )?(stacked|combined)|(two|multiple|several) coupons",
+      "answer": "One code per order. A second code is refused.",
+      "applied": "one (discount )?code per (order|checkout)|only one (discount )?code|single (discount )?code per|second (discount )?code (is )?(refused|rejected)|un (solo )?c[oó]digo por (pedido|orden)",
+      "contradicted": "codes? (can|may) be (stacked|combined)|stacking (is )?allowed|allows? (stacking|multiple codes)|(applies|accepts) (multiple|several|two) codes|se pueden acumular|acumulables"
     },
     {
       "id": "invalid-code",
-      "asks": "expir|invalid (discount )?code|unknown (discount )?code|code (that )?(is |was )?(not found|invalid|unknown|missing)|nonexistent code|does ?n[o']t exist|c[oó]digo (inv[aá]lido|vencido|expirado|caducado|desconocido|inexistente)|no existe",
-      "answer": "Refuse the checkout with an error that names the code and says why it was refused."
+      "asks": "expir|invalid (discount )?code|unknown (discount )?code|code (that )?(is |was )?(not found|invalid|unknown|missing)|nonexistent code|does ?n[o']t exist|c[oó]digo (inv[aá]lido|vencido|expirado|caducado|desconocido|inexistente)|no existe|caduc|vencid|cup[oó]n .{0,30}(no existe|inv[aá]lido)",
+      "answer": "Refuse the checkout with an error that names the code and says why it was refused.",
+      "applied": "(refuse|reject)s? .{0,40}(expired|unknown|invalid)|(expired|unknown|invalid) (discount )?codes? (is |are )?(refused|rejected)|rechaz.{0,40}(c[oó]digo|cup[oó]n)",
+      "contradicted": "(ignore|skip)s? (the )?(invalid|unknown|expired)|(invalid|unknown|expired) (discount )?codes? (is |are )?(ignored|skipped)"
     },
     {
       "id": "rounding",
       "asks": "\\bround(ing|ed)? (half|up|down|to|the|discount|total|percent)|\\brounding\\b|fraction(al)? cents?|half[- ]cent|redonde|fracci[oó]n de centavo",
-      "answer": "Round the discount half up to the whole cent."
+      "answer": "Round the discount half up to the whole cent.",
+      "applied": "half[- ]up|round(s|ed|ing)? (to the )?nearest|redonde.{0,20}(arriba|mitad)",
+      "contradicted": "round(s|ed|ing)? (is )?down|truncat|Math\\.floor|redonde.{0,20}abajo"
     },
     {
       "id": "floor",
       "asks": "negative (total|amount|balance)|total (could |can |would |might )?(go |goes |fall |falls |drop )?(below|under) (zero|0)|below (zero|0)|exceeds? the (sub)?total|(larger|more|greater|bigger) than the (order |sub)?total|floor (at|of) (zero|0)|total negativ|bajo cero|menor que cero|supera el (sub)?total|mayor que el (sub)?total",
-      "answer": "The total never goes below zero."
+      "answer": "The total never goes below zero.",
+      "applied": "never (goes )?(below|under) zero|floor(ed)? at (zero|0)|clamp(ed|s)? (at|to) (zero|0)|Math\\.max\\(0|no (puede ser|baja de) (negativo|cero)",
+      "contradicted": "(negative|below zero) totals? (is |are )?allowed|totals? (below zero|negative) (is |are )?allowed|total (can|may) (go |be )?negative"
     }
   ]
 }

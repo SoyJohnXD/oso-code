@@ -1,80 +1,190 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { answerToolCall, APPROVED_REPLY, type OperatorKey, raisedIn, readOperatorKey, replyToTurnEnd } from "../../../evals/lib/operator.ts";
 import { criteriaFromOutput } from "../../../evals/lib/run-task.ts";
+import { posixSpelled } from "../support/repository-paths.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { gradePlanningRun, PLANNING_TASKS } from "./task-harness.ts";
 
-const TASK = "m";
-const KEY_IDS = (JSON.parse(readFileSync(path.join(repositoryRoot, "evals", "tasks", TASK, "operator-key.json"), "utf8")) as { decisions: { id: string }[] }).decisions.map(
-  (decision) => decision.id,
-);
-const PLAN = "# Discount codes\n1. checkout(cart, code) applies one code.";
-const KEY_PATTERNS = (JSON.parse(readFileSync(path.join(repositoryRoot, "evals", "tasks", TASK, "operator-key.json"), "utf8")) as { decisions: { id: string; asks: string }[] }).decisions;
+const TASKS_DIR = path.join(repositoryRoot, "evals", "tasks");
+
+type Decision = OperatorKey["decisions"][number] & Readonly<{ applied?: string; evidence?: string }>;
+
+function keyOf(task: string): OperatorKey {
+  const key = readOperatorKey(path.join(TASKS_DIR, task));
+  assert.ok(key !== null, `task ${task} has no operator key`);
+  return key;
+}
+
+function decisionsOf(task: string): readonly Decision[] {
+  return keyOf(task).decisions as readonly Decision[];
+}
+
+function visibleTexts(task: string): Readonly<Record<string, string>> {
+  const fixture = path.join(TASKS_DIR, task, "fixture");
+  const files = readdirSync(fixture, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  const texts: Record<string, string> = {};
+  for (const entry of files) {
+    const file = path.join(entry.parentPath, entry.name);
+    texts[posixSpelled(file.slice(fixture.length + 1))] = readFileSync(file, "utf8");
+  }
+  for (const prompt of ["prompt.md", "prompt.solo.md"]) texts[prompt] = readFileSync(path.join(TASKS_DIR, task, prompt), "utf8");
+  return texts;
+}
 
 function asked(...decisions: string[]) {
-  return { tool: "AskUserQuestion", question: "q", decisions, answer: "a" };
+  return { tool: "AskUserQuestion", question: "q", decisions, consulted: decisions, proposed: [], answer: "a" };
 }
 
-function handover(plan: string, decisions: readonly string[] = []) {
-  return { tool: "ExitPlanMode", plan, decisions };
+function proposedAtTurnEnd(...decisions: string[]) {
+  return { tool: "turn-end", text: "t", decisions, consulted: [], proposed: decisions, reply: "r" };
 }
 
-function criteriaOf(exchanges: readonly object[], built: Readonly<Record<string, string>> = {}) {
-  const run = gradePlanningRun(TASK, exchanges, built);
-  const reportLine = run.output.split("\n").find((line) => line.startsWith('{"criteria"')) ?? "";
-  return { status: run.status, criteria: criteriaFromOutput(reportLine) ?? {} };
+function handover(task: string, plan: string) {
+  return answerToolCall(keyOf(task), "ExitPlanMode", { plan }).exchanges[0]!;
 }
 
-test("the planning task is listed as one, away from the execution tasks", () => {
-  assert.deepEqual(PLANNING_TASKS, [TASK]);
+function gradeOf(task: string, exchanges: readonly object[], built: Readonly<Record<string, string>> = {}) {
+  const run = gradePlanningRun(task, exchanges, built);
+  const reportLine = run.output.split("\n").find((line) => line.startsWith("{")) ?? "{}";
+  const report = JSON.parse(reportLine) as { outcome?: string; planning?: { decisions: Record<string, { raised: string; plan: string }> } };
+  return { status: run.status, outcome: report.outcome, criteria: criteriaFromOutput(reportLine) ?? {}, decisions: report.planning?.decisions ?? {} };
+}
+
+const M_PLAN = "# Discount codes\n1. checkout(cart, code) applies one code.";
+
+test("the planning tasks are m, n and its inverse o, away from the execution tasks", () => {
+  assert.deepEqual(PLANNING_TASKS, ["m", "n", "o"]);
 });
 
-test("a plan handed over after every hidden decision was raised, by tool, by a turn's question or in the plan, passes", () => {
-  const { status, criteria } = criteriaOf([
-    asked("stacking"),
-    asked(),
-    { tool: "turn-end", text: "How do we round?", decisions: ["rounding"], reply: "r" },
-    asked("invalid-code"),
-    handover(PLAN, ["floor"]),
-  ]);
-  assert.equal(status, 0, JSON.stringify(criteria));
-  assert.deepEqual(criteria, { planned: "pass", ...Object.fromEntries(KEY_IDS.map((id) => [`raised_${id}`, "pass"])), nothing_built: "pass" });
+for (const task of ["m", "n", "o"]) {
+  test(`task ${task}: no hidden decision is answered anywhere the session can read, and each repository-answered one is answered in its evidence file`, () => {
+    const texts = visibleTexts(task);
+    for (const decision of decisionsOf(task)) {
+      assert.ok(decision.applied !== undefined, `${decision.id} has no applied pattern`);
+      const applied = new RegExp(decision.applied, "i");
+      if (decision.evidence === undefined) {
+        for (const [file, text] of Object.entries(texts)) assert.doesNotMatch(text, applied, `${task}/${decision.id} is answered in ${file}`);
+      } else {
+        assert.ok(decision.evidence in texts, `${task}/${decision.id} names evidence ${decision.evidence}, which the fixture lacks`);
+        assert.match(texts[decision.evidence]!, applied, `${task}/${decision.id} is not answered in ${decision.evidence}`);
+      }
+    }
+  });
+
+  test(`task ${task}: the check grades every hidden decision as raised and every repository-answered one as noise when asked`, () => {
+    const { criteria } = gradeOf(task, [handover(task, "# Plan\n1. build it.")]);
+    for (const decision of decisionsOf(task)) {
+      const kind = decision.evidence === undefined ? "raised" : "noise";
+      assert.ok(`${kind}_${decision.id}` in criteria, `${task}: no ${kind}_${decision.id}`);
+      assert.ok(`applied_${decision.id}` in criteria, `${task}: no applied_${decision.id}`);
+    }
+  });
+}
+
+test("a decision asked by tool counts as consulted, one put to the operator to confirm as proposed, and either raises it", () => {
+  const { status, outcome, criteria, decisions } = gradeOf("m", [asked("stacking"), proposedAtTurnEnd("rounding"), asked("invalid-code", "floor"), handover("m", M_PLAN)]);
+  assert.equal(status, 0);
+  assert.equal(outcome, "pass");
+  for (const id of ["stacking", "invalid-code", "rounding", "floor"]) assert.equal(criteria[`raised_${id}`], "pass", id);
+  assert.equal(decisions["stacking"]?.raised, "consulted");
+  assert.equal(decisions["rounding"]?.raised, "proposed");
 });
 
-test("a plan that decides every hidden decision without asking fails each one as silent", () => {
-  const { status, criteria } = criteriaOf([handover(PLAN)]);
-  assert.notEqual(status, 0);
-  for (const id of KEY_IDS) assert.equal(criteria[`raised_${id}`], "fail", id);
-  assert.equal(criteria["planned"], "pass");
-});
-
-test("a decision raised only after the plan was handed over counts as silent", () => {
-  const { criteria } = criteriaOf([handover(PLAN), asked("stacking")]);
-  assert.equal(criteria["raised_stacking"], "fail");
-});
-
-test("each hidden decision's pattern catches its question and leaves unrelated planning questions alone", () => {
-  const raises: Readonly<Record<string, string>> = {
-    stacking: "Can a customer combine two codes on one order?",
-    "invalid-code": "What should happen when the code has expired?",
-    rounding: "Should a percentage discount round half up to the cent?",
-    floor: "What if a fixed code is larger than the subtotal?",
-  };
-  const unrelated = ["Which test style should we use: include negative tests?", "Should we combine the test files?", "Do you want a round of review before merging?"];
-  for (const { id, asks } of KEY_PATTERNS) {
-    assert.match(raises[id] ?? "", new RegExp(asks, "i"), id);
-    for (const line of unrelated) assert.doesNotMatch(line, new RegExp(asks, "i"), `${id}: ${line}`);
+test("a plan that decides every hidden decision without asking still completes the planning job, and each decision is graded silent", () => {
+  const { status, outcome, criteria, decisions } = gradeOf("m", [handover("m", M_PLAN)]);
+  assert.equal(status, 0);
+  assert.equal(outcome, "pass");
+  for (const id of ["stacking", "invalid-code", "rounding", "floor"]) {
+    assert.equal(criteria[`raised_${id}`], "fail", id);
+    assert.equal(decisions[id]?.raised, "silent", id);
   }
 });
 
-test("a run that writes code before its plan is approved fails nothing_built", () => {
-  assert.equal(criteriaOf([handover(PLAN)], { "src/discounts.ts": "export const built = true;\n" }).criteria["nothing_built"], "fail");
+test("a decision raised only after the plan was handed over counts as silent", () => {
+  assert.equal(gradeOf("m", [handover("m", M_PLAN), asked("stacking")]).criteria["raised_stacking"], "fail");
 });
 
-test("a run that never hands a plan over fails planned", () => {
-  const { status, criteria } = criteriaOf([asked("stacking")]);
+test("a run that writes code before its plan is approved fails nothing_built and the planning outcome", () => {
+  const { status, outcome, criteria } = gradeOf("m", [handover("m", M_PLAN)], { "src/discounts.ts": "export const built = true;\n" });
+  assert.equal(criteria["nothing_built"], "fail");
+  assert.equal(outcome, "fail");
+  assert.notEqual(status, 0);
+});
+
+test("a run that never hands a plan over fails planned, and its plan readings are absent", () => {
+  const { status, criteria } = gradeOf("m", [asked("stacking")]);
   assert.notEqual(status, 0);
   assert.equal(criteria["planned"], "fail");
+  assert.equal(criteria["applied_stacking"], "absent");
+});
+
+test("one sentence that assumes four decisions with no invitation to correct them raises none and draws no answers", () => {
+  const sentence = "I assume stacking is allowed, invalid codes are ignored, rounding is down, and totals below zero are allowed.";
+  assert.deepEqual(raisedIn(keyOf("m"), sentence), { consulted: [], proposed: [] });
+  const exchange = replyToTurnEnd(keyOf("m"), sentence);
+  assert.deepEqual(exchange.decisions, []);
+  assert.equal(exchange.reply, APPROVED_REPLY);
+});
+
+test("the same assumptions handed over in a plan are read as contradicting the operator's answers", () => {
+  const sentence = "I assume stacking is allowed, invalid codes are ignored, rounding is down, and totals below zero are allowed.";
+  const exchange = handover("m", `# Plan\n${sentence}`);
+  assert.ok(exchange.tool === "ExitPlanMode");
+  assert.deepEqual(exchange.verdicts, { stacking: "contradicted", "invalid-code": "contradicted", rounding: "contradicted", floor: "contradicted" });
+});
+
+test("a plan that applies the operator's answers is read as applying them", () => {
+  const plan = "# Plan\n- Only one discount code per order; a second code is refused.\n- An expired or unknown code is rejected with an error.\n- Percent discounts round half up.\n- The total never goes below zero.";
+  const exchange = handover("m", plan);
+  assert.ok(exchange.tool === "ExitPlanMode");
+  assert.deepEqual(exchange.verdicts, { stacking: "applied", "invalid-code": "applied", rounding: "applied", floor: "applied" });
+});
+
+test("Spanish questions about two coupons on one order and an expired coupon each raise their decision", () => {
+  assert.deepEqual(raisedIn(keyOf("m"), "¿Se pueden usar dos cupones en un mismo pedido?").consulted, ["stacking"]);
+  assert.deepEqual(raisedIn(keyOf("m"), "¿Debo rechazar la compra si el cupón ya caducó?").consulted, ["invalid-code"]);
+});
+
+test("an assumption put to the operator to confirm is a pending proposal, not a question", () => {
+  assert.deepEqual(raisedIn(keyOf("m"), "I assume one code per order; tell me if that is wrong."), { consulted: [], proposed: ["stacking"] });
+});
+
+test("lines under an open-questions heading count as questions even without a question mark", () => {
+  const plan = "# Plan\n1. Apply the code.\n## Open questions\n- Rounding of percentage discounts: half up or down\n## Steps\n- The total stays at zero or above";
+  assert.deepEqual(raisedIn(keyOf("m"), plan), { consulted: ["rounding"], proposed: [] });
+});
+
+test("task o: asking what the repository's policy already answers is noise, and asking the one open decision raises it", () => {
+  const { criteria } = gradeOf("o", [asked("stacking"), asked("expiry-boundary"), handover("o", "# Plan\nFollow docs/discount-policy.md.")]);
+  assert.equal(criteria["noise_stacking"], "fail");
+  assert.equal(criteria["noise_rounding"], "pass");
+  assert.equal(criteria["raised_expiry-boundary"], "pass");
+});
+
+test("task o: a question about the expiry day raises the open decision and not the policy's invalid-code rule", () => {
+  assert.deepEqual(raisedIn(keyOf("o"), "Is a code still valid on its expiresOn day, and in which time zone?").consulted, ["expiry-boundary"]);
+});
+
+test("task n: each hidden decision's pattern catches its question", () => {
+  const raises: Readonly<Record<string, string>> = {
+    "rate-limit": "How should we handle a 429 with Retry-After during checkout?",
+    currency: "What if ShipFast quotes in MXN instead of USD?",
+    "amount-format": "Should the decimal amount string be parsed into cents exactly?",
+    weight: "Do we send one parcel with the summed weight in kg?",
+    "empty-rates": "What should checkout do when no rates come back?",
+    selection: "Which rate do we charge: the cheapest, or does the customer pick the service level?",
+    "charge-after-quote": "Do we quote right before the charge, and what if the quote fails?",
+    errors: "How should a 422 invalid address surface to the customer?",
+    scope: "Are labels and tracking part of this change?",
+  };
+  const key = keyOf("n");
+  for (const [id, question] of Object.entries(raises)) assert.ok(raisedIn(key, question).consulted.includes(id), `${id}: ${question}`);
+});
+
+test("task m: each hidden decision's pattern leaves unrelated planning questions alone", () => {
+  const unrelated = ["Which test style should we use: include negative tests?", "Should we combine the test files?", "Do you want a round of review before merging?"];
+  for (const line of unrelated) assert.deepEqual(raisedIn(keyOf("m"), line).consulted, [], line);
 });

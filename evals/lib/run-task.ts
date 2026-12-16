@@ -10,6 +10,7 @@ import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verd
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
 import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
+import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./planning-grade.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
 import { CHECKS_DIRECTORY, checksWrittenByRun, commitFixture, GIT_CONFIG, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
@@ -48,6 +49,7 @@ export type Criteria = Readonly<Record<string, CriterionState>>;
 
 type CheckReport = Readonly<{
   criteria?: unknown;
+  planning?: unknown;
   defects?: Readonly<Record<string, string>>;
   outcome?: string;
   process?: string;
@@ -84,6 +86,7 @@ export type RunRecord = Readonly<{
   defects: Readonly<Record<string, string>> | null;
   check_parts: CheckParts | null;
   common_outcome: CommonOutcome | null;
+  planning: unknown;
   criteria: Criteria | null;
   scope: ScopeResult | null;
   caught_in_flight: CaughtInFlight | null;
@@ -203,6 +206,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       defects: report?.defects ?? null,
       check_parts: checkPartsOf(report),
       common_outcome: commonOutcomeOf(grade.outcome, report),
+      planning: report?.planning ?? null,
       criteria: criteriaOf(report),
       scope: grade.outcome === "pass" || grade.outcome === "fail" ? scope : null,
       caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
@@ -230,6 +234,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       defects: null,
       check_parts: null,
       common_outcome: null,
+      planning: null,
       criteria: null,
       scope: null,
       caught_in_flight: null,
@@ -457,6 +462,7 @@ function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: C
       OSO_EVAL_RESULT_FILE: resultFile,
       OSO_EVAL_OPERATOR_LOG: sandbox.operator?.logFile ?? path.join(sandbox.root, OPERATOR_LOG_FILE),
       OSO_EVAL_TRANSCRIPTS: path.join(sandbox.configDir, "projects"),
+      [PLANNING_GRADER_ENV]: PLANNING_GRADER,
     },
     encoding: "utf8",
   });

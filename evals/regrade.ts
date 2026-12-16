@@ -2,6 +2,8 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { OPERATOR_LOG_FILE } from "./lib/operator.ts";
+import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./lib/planning-grade.ts";
 import { criteriaFromOutput, type Criteria, type RunRecord } from "./lib/run-task.ts";
 import { gradeScope, readScopeSpec, touchedFiles, type ScopeResult } from "./lib/scope.ts";
 import { renderTable } from "./lib/table.ts";
@@ -63,7 +65,7 @@ function regradeRun(runDir: string, record: RunRecord): Regraded {
     writeFileSync(resultFile, claude.result ?? "");
     const check = runProcess(process.execPath, ["--experimental-strip-types", path.join(CHECKS_DIRECTORY, "check.ts")], {
       cwd: copy,
-      env: { ...process.env, OSO_STATE_DIR: state, OSO_EVAL_RESULT_FILE: resultFile },
+      env: { ...process.env, OSO_STATE_DIR: state, OSO_EVAL_RESULT_FILE: resultFile, OSO_EVAL_OPERATOR_LOG: path.join(runDir, OPERATOR_LOG_FILE), [PLANNING_GRADER_ENV]: PLANNING_GRADER },
     });
     return { scope, criteria: criteriaFromOutput(check.stdout) };
   } finally {

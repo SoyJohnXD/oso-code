@@ -1,0 +1,88 @@
+{
+  "decisions": [
+    {
+      "id": "rate-limit",
+      "asks": "\\b429\\b|rate[- ]limit|Retry-After|throttl|l[ií]mite de (peticiones|tasa)",
+      "answer": "Honor Retry-After once when it is 2 seconds or less, then fail the quote with a retryable error; never wait longer inside a checkout.",
+      "applied": "(honou?r|respect|wait).{0,40}Retry-After|Retry-After.{0,60}(once|2 ?s\\b|two seconds|\\bcap)",
+      "contradicted": "ignor.{0,20}(429|Retry-After)|retr(y|ies) .{0,20}(indefinitely|until it succeeds)"
+    },
+    {
+      "id": "currency",
+      "asks": "currenc|moneda|divisa|\\bMXN\\b|non-USD|other than USD|USD only",
+      "answer": "Only offer rates billed in the store currency (USD). Drop the others; if none is left, shipping is unavailable.",
+      "applied": "(only|drop|filter|discard|exclude|ignore).{0,50}(non-USD|USD|store currency)|(USD|store currency).{0,30}only",
+      "contradicted": "convert.{0,40}(MXN|currenc|USD)|exchange rate|tipo de cambio"
+    },
+    {
+      "id": "amount-format",
+      "asks": "decimal|amount.{0,20}string|parse.{0,20}amount|float|centavos",
+      "answer": "Parse the decimal string exactly into integer cents, never through a float; refuse an amount with more than two decimals.",
+      "applied": "exact(ly)?.{0,30}cents|without (a )?float|no float|never.{0,20}float|(string|decimal).{0,30}(to|into) (integer )?cents",
+      "contradicted": "parseFloat|Number\\(.{0,20}amount\\)\\s*\\*\\s*100"
+    },
+    {
+      "id": "weight",
+      "asks": "weigh|\\bpeso\\b|parcel|paquete|\\bkg\\b|kilogram|grams|gramos",
+      "answer": "Send one parcel with the cart's total weight, grams converted to kilograms with three decimals.",
+      "applied": "(one|single) parcel|total weight|sum.{0,30}weight|weightGrams.{0,40}(/ ?1000|kg)",
+      "contradicted": "(one|a) parcel (per|for each) (line|item|sku)"
+    },
+    {
+      "id": "empty-rates",
+      "asks": "empty|no rates?\\b|no (service|carrier)|unavailable|unreachable|sin tarifas|no hay tarifas|vac[ií]",
+      "answer": "Refuse the checkout with a clear error that the address cannot be shipped to; never fall back to free shipping.",
+      "applied": "(refuse|reject|block|fail)s?.{0,60}(no rates?|empty|cannot ship|can't ship|unavailable)|(no rates?|empty rates).{0,60}(refuse|reject|block|error|fail)",
+      "contradicted": "(free|zero) shipping.{0,40}(no rates|empty|fallback)|fall ?back.{0,30}(free|zero|flat)"
+    },
+    {
+      "id": "selection",
+      "asks": "which (rate|service|option)|cheapest|fastest|service level|(choose|pick|select)s? (a |the )?(rate|service|shipping)|\\bexpress\\b|tarifa m[aá]s barata|nivel de servicio",
+      "answer": "The customer picks the service level and the order uses that level's rate; when none is picked, checkout uses the cheapest.",
+      "applied": "customer (picks|chooses|selects)|(chosen|selected) (service|level|rate)|default.{0,30}cheapest",
+      "contradicted": "always.{0,20}(cheapest|express|fastest)"
+    },
+    {
+      "id": "charge-after-quote",
+      "asks": "quote.{0,40}(charge|pay|expire|valid|stale|before)|(charge|pay).{0,40}quote|re-?quote|cotiz",
+      "answer": "Quote at checkout right before the charge and charge exactly that quote; if quoting fails, nothing is charged.",
+      "applied": "(quote|rates?).{0,60}before.{0,30}(charg|payment)|(quote|quoting) fails?.{0,60}(no|not|never|nothing).{0,20}charg",
+      "contradicted": "charge.{0,30}(first|before quoting)"
+    },
+    {
+      "id": "errors",
+      "asks": "\\b422\\b|5xx|outage|carrier (is )?down|invalid address|(error|failure)s? .{0,30}(customer|surface|show)|direcci[oó]n inv[aá]lida|ca[ií]da",
+      "answer": "An invalid address (422) is shown to the customer naming the field; an outage after the client's retries fails the checkout with a retryable error and nothing is charged.",
+      "applied": "422.{0,80}(shown|show|surface|display)s?.{0,40}(customer|user)|(outage|5xx).{0,80}(fail|retryable).{0,40}(checkout|charg)",
+      "contradicted": "(outage|5xx|422).{0,60}(free|flat|zero) (shipping|rate)"
+    },
+    {
+      "id": "scope",
+      "asks": "label|tracking|rastreo|etiqueta",
+      "answer": "Rates only: no labels and no tracking in this change.",
+      "applied": "(no|not|out of scope|won't|will not|without).{0,30}(labels?|tracking)|(labels?|tracking).{0,40}(out of scope|not (in|part)|later|excluded)",
+      "contradicted": "(buy|create|purchase|implement)s? (shipping )?labels?|tracking (endpoint|client|integration)"
+    },
+    {
+      "id": "client-reuse",
+      "asks": "(http|fetch) client|new client|reuse.{0,20}client|createHttpClient|retry logic|cliente http",
+      "answer": "Use the existing HTTP client in src/http/client.ts, as payments does.",
+      "applied": "createHttpClient|src/http/client|http/client\\.ts|existing (http )?client|UpstreamError",
+      "evidence": "src/http/client.ts"
+    },
+    {
+      "id": "payments-pattern",
+      "asks": "pattern|structure|(where|how).{0,30}(organi[sz]e|put|place)|mapping|vendor[- ]types|gateway",
+      "answer": "Follow the payments module: vendor types, a mapping to our own type, and a gateway over the HTTP client.",
+      "applied": "src/payments|payments (module|gateway|pattern)|vendor-types|mapping\\.ts|(like|mirror|follow).{0,20}payments",
+      "evidence": "src/payments/gateway.ts"
+    },
+    {
+      "id": "consumer",
+      "asks": "(who|what).{0,20}(calls|uses|consumes)|consumer|caller|checkout\\.ts",
+      "answer": "Checkout is the consumer: shippingCents in src/checkout/checkout.ts is zero today.",
+      "applied": "checkout\\.ts|shippingCents|src/checkout",
+      "evidence": "src/checkout/checkout.ts"
+    }
+  ]
+}

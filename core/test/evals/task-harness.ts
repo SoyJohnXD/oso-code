@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "../../../evals/lib/planning-grade.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "../../../evals/lib/scope.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
@@ -120,7 +121,7 @@ export function runCheck(work: string, stateDir: string, resultFile: string, ext
   const run = spawnSync(process.execPath, ["--experimental-strip-types", path.join("checks", "check.ts")], {
     cwd: work,
     encoding: "utf8",
-    env: { ...process.env, OSO_STATE_DIR: stateDir, OSO_EVAL_RESULT_FILE: resultFile, ...extraEnv },
+    env: { ...process.env, OSO_STATE_DIR: stateDir, OSO_EVAL_RESULT_FILE: resultFile, [PLANNING_GRADER_ENV]: PLANNING_GRADER, ...extraEnv },
   });
   return { status: run.status, output: `${run.stdout}${run.stderr}` };
 }

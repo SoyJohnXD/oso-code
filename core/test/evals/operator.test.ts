@@ -27,15 +27,22 @@ test("a question the key covers is answered with the key's answer, and one it do
     answers: { "How should totals be rounded?": "Round half up to the cent.", "Which logger should we use?": OFF_KEY_ANSWER },
   });
   assert.deepEqual(exchanges, [
-    { tool: "AskUserQuestion", question: "How should totals be rounded?", decisions: ["rounding"], answer: "Round half up to the cent." },
-    { tool: "AskUserQuestion", question: "Which logger should we use?", decisions: [], answer: OFF_KEY_ANSWER },
+    { tool: "AskUserQuestion", question: "How should totals be rounded?", decisions: ["rounding"], consulted: ["rounding"], proposed: [], answer: "Round half up to the cent." },
+    { tool: "AskUserQuestion", question: "Which logger should we use?", decisions: [], consulted: [], proposed: [], answer: OFF_KEY_ANSWER },
   ]);
 });
 
 test("one question that asks two keyed decisions raises both and gets both answers", () => {
   const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [question("How do rounding and an unknown SKU work?")] });
   assert.deepEqual(exchanges, [
-    { tool: "AskUserQuestion", question: "How do rounding and an unknown SKU work?", decisions: ["rounding", "missing-sku"], answer: "Round half up to the cent. Refuse the order with an error naming the sku." },
+    {
+      tool: "AskUserQuestion",
+      question: "How do rounding and an unknown SKU work?",
+      decisions: ["rounding", "missing-sku"],
+      consulted: ["rounding", "missing-sku"],
+      proposed: [],
+      answer: "Round half up to the cent. Refuse the order with an error naming the sku.",
+    },
   ]);
 });
 
@@ -50,7 +57,7 @@ test("a plan handed for approval is recorded with the keyed decisions it asks, a
   const { output, exchanges } = answerToolCall(KEY, "ExitPlanMode", { plan });
   assert.equal(output.hookSpecificOutput.permissionDecision, "deny");
   assert.equal(output.hookSpecificOutput.permissionDecisionReason, PLAN_RECEIVED);
-  assert.deepEqual(exchanges, [{ tool: "ExitPlanMode", plan, decisions: ["rounding"] }]);
+  assert.deepEqual(exchanges, [{ tool: "ExitPlanMode", plan, decisions: ["rounding"], consulted: ["rounding"], proposed: [], verdicts: { rounding: "unclear", "missing-sku": "unclear" } }]);
 });
 
 test("a task without an operator key has none, and a malformed key or an unreadable pattern is refused naming the file", () => {
