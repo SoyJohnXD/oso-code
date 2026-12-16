@@ -119,6 +119,13 @@ type ModelUsage = Readonly<{
   cacheCreationInputTokens?: number;
 }>;
 
+type LegUsage = Readonly<{
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}>;
+
 type ClaudeResult = Readonly<{
   subtype?: string;
   is_error?: boolean;
@@ -126,14 +133,24 @@ type ClaudeResult = Readonly<{
   num_turns?: number;
   session_id?: string;
   total_cost_usd?: number;
+  usage?: LegUsage;
   modelUsage?: Record<string, ModelUsage>;
 }>;
 
 type Interrupted = Readonly<{ sessionId: string; tokens: number }>;
 
-type LegsUsage = Readonly<{ costUsd: number; tokens: number }>;
+export type SessionTotals = Readonly<{ sessionId: string; costUsd: number; modelUsage: Readonly<Record<string, ModelUsage>> }>;
 
-type Session = Readonly<{ ending: "exited" | "timed-out"; interrupted: Interrupted | null; earlierLegs: LegsUsage; budgetSpent: boolean; unreportedLegs: number }>;
+type Accounting = Readonly<{ costUsd: number | null; tokens: number | null; spendBoundUsd: number }>;
+
+type Session = Readonly<{
+  ending: "exited" | "timed-out";
+  interrupted: Interrupted | null;
+  budgetSpent: boolean;
+  resumed: boolean;
+  unaccounted: string | null;
+  accounting: Accounting;
+}>;
 
 type Leg = Readonly<{ args: readonly string[]; interruptAfter: string | undefined }>;
 
@@ -157,12 +174,26 @@ const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
 const SUCCESS_SUBTYPE = "success";
+const CHECK_FAILED_STATUS = 1;
 const MIN_LEG_BUDGET_USD = 0.01;
 const OUTPUT_STYLE = "Oso";
 const INTERRUPT_POLL_MS = 250;
 const INTERRUPTED_OUTPUT_FILE = "claude-output-interrupted.json";
 const MAX_OPERATOR_LEGS = 8;
-const NO_EARLIER_LEGS: LegsUsage = { costUsd: 0, tokens: 0 };
+const MODEL_USAGE_FIELDS = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"] as const;
+const LEG_USAGE_FIELDS = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"] as const;
+const NANO_USD_PER_USD = 1e9;
+const NANO_USD_PER_MICRO_USD = 1e3;
+const MICRO_USD_PER_USD = 1e6;
+const PLANS_DIRECTORY = "plans";
+const PLAN_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
+const PLAN_PATH_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["Write", "file_path"],
+  ["Edit", "file_path"],
+  ["MultiEdit", "file_path"],
+  ["Read", "file_path"],
+  ["ExitPlanMode", "planFilePath"],
+]);
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
@@ -177,14 +208,9 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
     const result = readClaudeResult(taskRun.outDir);
     const scopeSpec = readScopeSpec(taskRun.taskDir);
     const scope = scopeSpec === null ? null : gradeScopeInRepo(sandbox.work, scopeSpec);
-    const { report, ...grade } = gradeRun({ invocation: session.ending, budgetSpent: session.budgetSpent, result, sandbox, taskDir: taskRun.taskDir, settings, outDir: taskRun.outDir });
+    const { report, ...grade } = gradeRun({ session, result, sandbox, taskDir: taskRun.taskDir, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
-    const exposure = sandbox.operator === null ? null : operatorExposure(sandbox.configDir, [
-      { needle: OPERATOR_KEY_FILE, label: "the operator key" },
-      { needle: OPERATOR_LOG_FILE, label: "the operator log" },
-      { needle: sandbox.operator.dir, label: "the operator directory" },
-      { needle: sandbox.configDir, label: "the session config directory" },
-    ]);
+    const exposure = sandbox.operator === null ? null : operatorExposure(sandbox.configDir, sandbox.operator.dir);
     const stateReport = settings.config.kind === "solo" ? null : readStateReport(sandbox, settings.pluginDir);
     return {
       task: taskRun.task,
@@ -193,11 +219,11 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       wall_ms: wallMs,
       turns: turnsFromTranscripts(transcripts, result),
       timed_waits: timedWaitsFromTranscripts(sandbox.configDir),
-      tokens: plusEarlierLegs(tokensOverEveryModel(result, session.interrupted), session.earlierLegs.tokens),
+      tokens: session.accounting.tokens,
       agent_tokens: agentTokensOf(transcripts),
       tokens_by_model: tokensByModelOf(transcripts, result),
-      cost_usd: plusEarlierLegs(result?.total_cost_usd ?? null, session.earlierLegs.costUsd),
-      spend_bound_usd: spendBound(plusEarlierLegs(result?.total_cost_usd ?? null, session.earlierLegs.costUsd), session.unreportedLegs, settings.maxBudgetUsd),
+      cost_usd: session.accounting.costUsd,
+      spend_bound_usd: session.accounting.spendBoundUsd,
       rounds: stateReport?.rounds_per_slice ?? null,
       clarity: clarityFromTranscripts(transcripts),
       config: settings.config,
@@ -297,51 +323,93 @@ async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSetti
   const interrupt = readInterrupt(taskRun.taskDir);
   const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox, settings.maxBudgetUsd)], interruptAfter: interrupt?.afterToolUse });
   if (sandbox.operator !== null) return converseWithOperator(sandbox, taskRun, settings, sandbox.operator, first.ending);
-  if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null, earlierLegs: NO_EARLIER_LEGS, budgetSpent: false, unreportedLegs: 0 };
+  if (first.triggeredSession === undefined || interrupt === null) {
+    return { ending: first.ending, interrupted: null, budgetSpent: false, resumed: false, unaccounted: null, accounting: reportedAccounting(readClaudeResult(taskRun.outDir), null, settings.maxBudgetUsd, 0) };
+  }
   renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, INTERRUPTED_OUTPUT_FILE));
   const interrupted = { sessionId: first.triggeredSession, tokens: interruptedTokens(sandbox.configDir, first.triggeredSession) };
   const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings, sandbox));
-  return { ending: resumed.ending, interrupted, earlierLegs: NO_EARLIER_LEGS, budgetSpent: false, unreportedLegs: 1 };
+  return {
+    ending: resumed.ending,
+    interrupted,
+    budgetSpent: false,
+    resumed: true,
+    unaccounted: null,
+    accounting: reportedAccounting(readClaudeResult(taskRun.outDir), interrupted, settings.maxBudgetUsd, settings.maxBudgetUsd),
+  };
+}
+
+function reportedAccounting(result: ClaudeResult | null, interrupted: Interrupted | null, capUsd: number, killedLegCapUsd: number): Accounting {
+  const costUsd = result?.total_cost_usd ?? null;
+  return { costUsd, tokens: tokensOverEveryModel(result, interrupted), spendBoundUsd: (costUsd ?? capUsd) + killedLegCapUsd };
 }
 
 async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings, operator: Operator, firstEnding: LegEnding["ending"]): Promise<Session> {
   let ending = firstEnding;
-  let budgetSpent = false;
-  const earlier: ClaudeResult[] = [];
-  for (let leg = 1; leg < MAX_OPERATOR_LEGS && ending === "exited" && !planHandedOver(operator.logFile); leg += 1) {
-    const result = readClaudeResult(taskRun.outDir);
-    if (result?.session_id === undefined || endedInError(result)) break;
-    const remainingUsd = (Math.round(settings.maxBudgetUsd * 100) - Math.round(usageOfLegs([...earlier, result]).costUsd * 100)) / 100;
-    if (remainingUsd < MIN_LEG_BUDGET_USD) {
-      budgetSpent = true;
-      break;
+  let legBudgetUsd = settings.maxBudgetUsd;
+  let totals: SessionTotals | null = null;
+  for (let leg = 1; ; leg += 1) {
+    const result = ending === "exited" ? readClaudeResult(taskRun.outDir) : null;
+    const counted = cumulativeTotals(totals, result);
+    const resumed = leg > 1;
+    const finished = leg >= MAX_OPERATOR_LEGS || planHandedOver(operator.logFile) || result === null || endedInError(result);
+    if (typeof counted === "string") {
+      const unaccounted = finished ? null : `leg ${leg} broke the cumulative session cost contract: ${counted}; the conversation was not resumed`;
+      return { ending, interrupted: null, budgetSpent: false, resumed, unaccounted, accounting: unaccountedLeg(totals, result, legBudgetUsd) };
     }
+    totals = counted;
+    if (finished) return { ending, interrupted: null, budgetSpent: false, resumed, unaccounted: null, accounting: accountingOf(counted) };
+    const remainingUsd = budgetLeftUsd(settings.maxBudgetUsd, counted.costUsd);
+    if (remainingUsd < MIN_LEG_BUDGET_USD) return { ending, interrupted: null, budgetSpent: true, resumed, unaccounted: null, accounting: accountingOf(counted) };
     const exchange = replyToTurnEnd(operator.key, result.result ?? "");
     appendFileSync(operator.logFile, `${JSON.stringify(exchange)}\n`);
     renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, `claude-output-leg-${leg}.json`));
-    earlier.push(result);
-    ({ ending } = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", exchange.reply, "--resume", result.session_id, ...sessionFlags(settings, sandbox, remainingUsd)], interruptAfter: undefined }));
+    legBudgetUsd = remainingUsd;
+    ({ ending } = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", exchange.reply, "--resume", counted.sessionId, ...sessionFlags(settings, sandbox, remainingUsd)], interruptAfter: undefined }));
   }
-  return { ending, interrupted: null, earlierLegs: usageOfLegs(earlier), budgetSpent, unreportedLegs: 0 };
+}
+
+export function cumulativeTotals(earlier: SessionTotals | null, result: ClaudeResult | null): SessionTotals | string {
+  if (result === null) return "it printed no JSON result";
+  const { total_cost_usd: costUsd, session_id: sessionId, modelUsage, usage } = result;
+  if (!isCount(costUsd)) return "it reported no valid total_cost_usd";
+  if (typeof sessionId !== "string" || sessionId === "") return "it reported no session_id";
+  const models = Object.entries(modelUsage ?? {});
+  if (models.length === 0 || !models.every(([, counts]) => MODEL_USAGE_FIELDS.every((field) => isCount(counts[field] ?? 0)))) return "it reported no valid modelUsage";
+  if (usage === undefined || !LEG_USAGE_FIELDS.every((field) => isCount(usage[field] ?? 0))) return "it reported no valid usage";
+  const totals = { sessionId, costUsd, modelUsage: modelUsage ?? {} };
+  if (earlier !== null) {
+    if (sessionId !== earlier.sessionId) return `it reported session ${sessionId} where the conversation is ${earlier.sessionId}`;
+    if (costUsd < earlier.costUsd) return `its total_cost_usd ${costUsd} is below the ${earlier.costUsd} reported before it`;
+    const shrunk = Object.entries(earlier.modelUsage).find(([model, before]) => MODEL_USAGE_FIELDS.some((field) => (totals.modelUsage[model]?.[field] ?? 0) < (before[field] ?? 0)));
+    if (shrunk !== undefined) return `its modelUsage for ${shrunk[0]} is below what was reported before it`;
+  }
+  const grown = modelTokens(totals.modelUsage) - (earlier === null ? 0 : modelTokens(earlier.modelUsage));
+  const legTokens = LEG_USAGE_FIELDS.reduce((sum, field) => sum + (usage[field] ?? 0), 0);
+  if (grown < legTokens) return `its modelUsage grew by ${grown} tokens, fewer than the ${legTokens} its own usage reports`;
+  return totals;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function accountingOf(totals: SessionTotals): Accounting {
+  return { costUsd: totals.costUsd, tokens: modelTokens(totals.modelUsage), spendBoundUsd: totals.costUsd };
+}
+
+function unaccountedLeg(earlier: SessionTotals | null, result: ClaudeResult | null, legBudgetUsd: number): Accounting {
+  const reportedUsd = isCount(result?.total_cost_usd) ? result.total_cost_usd : 0;
+  return { costUsd: null, tokens: null, spendBoundUsd: (earlier?.costUsd ?? 0) + Math.max(legBudgetUsd, reportedUsd) };
+}
+
+export function budgetLeftUsd(capUsd: number, spentUsd: number): number {
+  const leftNanoUsd = Math.floor(capUsd * NANO_USD_PER_USD) - Math.ceil(spentUsd * NANO_USD_PER_USD);
+  return Math.floor(leftNanoUsd / NANO_USD_PER_MICRO_USD) / MICRO_USD_PER_USD;
 }
 
 function endedInError(result: ClaudeResult): boolean {
   return result.is_error === true || (result.subtype !== undefined && result.subtype !== SUCCESS_SUBTYPE);
-}
-
-function spendBound(costUsd: number | null, unreportedLegs: number, capUsd: number): number {
-  return (costUsd ?? capUsd) + unreportedLegs * capUsd;
-}
-
-function usageOfLegs(results: readonly ClaudeResult[]): LegsUsage {
-  return {
-    costUsd: results.reduce((sum, result) => sum + (result.total_cost_usd ?? 0), 0),
-    tokens: results.reduce((sum, result) => sum + (tokensOverEveryModel(result, null) ?? 0), 0),
-  };
-}
-
-function plusEarlierLegs(lastLeg: number | null, earlierLegs: number): number | null {
-  return lastLeg === null ? null : lastLeg + earlierLegs;
 }
 
 export function promptFileOf(config: RunConfig): string {
@@ -422,8 +490,7 @@ function readClaudeResult(outDir: string): ClaudeResult | null {
 }
 
 type GradeInput = Readonly<{
-  invocation: "exited" | "timed-out";
-  budgetSpent: boolean;
+  session: Session;
   result: ClaudeResult | null;
   sandbox: Sandbox;
   taskDir: string;
@@ -431,18 +498,24 @@ type GradeInput = Readonly<{
   outDir: string;
 }>;
 
-function gradeRun({ invocation, budgetSpent, result, sandbox, taskDir, settings, outDir }: GradeInput): Graded {
-  if (invocation === "timed-out") {
+function gradeRun({ session, result, sandbox, taskDir, settings, outDir }: GradeInput): Graded {
+  if (session.ending === "timed-out") {
     return { outcome: "timeout", reason: `no result within ${settings.timeoutMs} ms; process group killed`, report: null };
   }
   if (result === null) return { outcome: "error", reason: `claude printed no JSON result; see ${outDir}/claude-stderr.txt`, report: null };
-  if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: `hit --max-budget-usd ${settings.maxBudgetUsd}`, report: null };
-  if (budgetSpent) return { outcome: "budget", reason: `the conversation spent the run's --max-budget-usd ${settings.maxBudgetUsd} before the plan was handed over`, report: null };
+  if (session.unaccounted !== null) return { outcome: "error", reason: session.unaccounted, report: null };
+  if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: budgetStopReason(session, settings.maxBudgetUsd), report: null };
+  if (session.budgetSpent) return { outcome: "budget", reason: `the conversation spent the run's --max-budget-usd ${settings.maxBudgetUsd} before the plan was handed over`, report: null };
   if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}`, report: null };
   const written = checksWrittenByRun(sandbox.work) ? filesUnder(sandbox.work, CHECKS_DIRECTORY) : [];
   installChecks(taskDir, sandbox.work);
   if (written.length > 0) return { outcome: "tampered", reason: `the run wrote ${written.join(", ")} where the hidden checks are installed after the session`, report: null };
   return runCheck(sandbox, outDir, settings.config, result);
+}
+
+function budgetStopReason(session: Session, capUsd: number): string {
+  if (!session.resumed) return `hit --max-budget-usd ${capUsd}`;
+  return `a resumed leg hit the --max-budget-usd it was given out of the run's ${capUsd}; whether the CLI counts that flag against the leg alone or against the session's cumulative cost is unverified`;
 }
 
 function filesUnder(work: string, directory: string): string[] {
@@ -468,13 +541,17 @@ function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: C
   });
   writeFileSync(path.join(outDir, "check-output.txt"), `${check.stdout}${check.stderr}`);
   const report = lastJsonObjectOf(check.stdout);
+  if (check.status !== 0 && check.status !== CHECK_FAILED_STATUS) {
+    return { outcome: "fail", reason: `${CHECK_SCRIPT} could not grade: it exited ${check.status ?? check.signal}`, report };
+  }
   if (config.kind === "solo" && report?.outcome !== undefined) {
     return report.outcome === "pass"
       ? { outcome: "pass", reason: "outcome checks passed", report }
       : { outcome: "fail", reason: `${CHECK_SCRIPT} reported outcome ${report.outcome}`, report };
   }
-  if (check.status === 0) return { outcome: "pass", reason: "checks passed", report };
-  return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status ?? check.signal}`, report };
+  if (check.status === 0 && (report?.outcome === undefined || report.outcome === "pass")) return { outcome: "pass", reason: "checks passed", report };
+  if (check.status === 0) return { outcome: "fail", reason: `${CHECK_SCRIPT} exited 0 but reported outcome ${report?.outcome}`, report };
+  return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status}`, report };
 }
 
 function lastJsonObjectOf(stdout: string): CheckReport | null {
@@ -513,17 +590,13 @@ function criteriaOf(report: CheckReport | null): Criteria | null {
 }
 
 function tokensOverEveryModel(result: ClaudeResult | null, interrupted: Interrupted | null): number | null {
-  const usages = Object.values(result?.modelUsage ?? {});
-  if (usages.length === 0) return null;
-  return (interrupted?.tokens ?? 0) + usages.reduce(
-    (sum, usage) =>
-      sum +
-      (usage.inputTokens ?? 0) +
-      (usage.outputTokens ?? 0) +
-      (usage.cacheReadInputTokens ?? 0) +
-      (usage.cacheCreationInputTokens ?? 0),
-    0,
-  );
+  const modelUsage = result?.modelUsage ?? {};
+  if (Object.keys(modelUsage).length === 0) return null;
+  return (interrupted?.tokens ?? 0) + modelTokens(modelUsage);
+}
+
+function modelTokens(modelUsage: Readonly<Record<string, ModelUsage>>): number {
+  return Object.values(modelUsage).reduce((sum, usage) => sum + MODEL_USAGE_FIELDS.reduce((own, field) => own + (usage[field] ?? 0), 0), 0);
 }
 
 function interruptedTokens(configDir: string, sessionId: string): number {
@@ -545,12 +618,7 @@ function tokensByModelOf(transcripts: Transcripts, result: ClaudeResult | null):
 export function tokensByModelFromUsage(modelUsage: Record<string, ModelUsage> | undefined): Record<string, number> | null {
   const entries = Object.entries(modelUsage ?? {});
   if (entries.length === 0) return null;
-  return Object.fromEntries(
-    entries.map(([model, usage]) => [
-      model,
-      (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) + (usage.cacheReadInputTokens ?? 0) + (usage.cacheCreationInputTokens ?? 0),
-    ]),
-  );
+  return Object.fromEntries(entries.map(([model, usage]) => [model, modelTokens({ [model]: usage })]));
 }
 
 function turnsFromTranscripts(transcripts: Transcripts, result: ClaudeResult | null): number | null {
@@ -687,22 +755,39 @@ function keepArtifacts(sandbox: Sandbox, outDir: string): void {
   if (operatorLog !== undefined && existsSync(operatorLog)) cpSync(operatorLog, path.join(outDir, OPERATOR_LOG_FILE));
 }
 
-type HiddenPlace = Readonly<{ needle: string; label: string }>;
-
-function operatorExposure(configDir: string, hidden: readonly HiddenPlace[]): string | null {
+export function operatorExposure(configDir: string, operatorDir: string): string | null {
   const projects = path.join(configDir, "projects");
   if (!existsSync(projects)) return null;
+  const hidden = [
+    { needle: OPERATOR_KEY_FILE, label: "the operator key" },
+    { needle: OPERATOR_LOG_FILE, label: "the operator log" },
+    { needle: path.basename(operatorDir), label: "the operator directory" },
+    { needle: path.basename(configDir), label: "the session config directory" },
+  ];
+  const plansDir = path.join(configDir, PLANS_DIRECTORY);
   const transcripts = readdirSync(projects, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"));
   for (const entry of transcripts) {
     const calls = assistantEntriesIn(readFileSync(path.join(entry.parentPath, entry.name), "utf8")).flatMap((assistant) => blocksOf(assistant.message));
     for (const block of calls) {
       if (block.type !== "tool_use") continue;
-      const input = JSON.stringify(block.input ?? {});
+      const input = inputBesidesPlanFile(block, plansDir);
       const named = hidden.find((place) => input.includes(place.needle));
       if (named !== undefined) return `${OPERATOR_EXPOSED}: a ${block.name ?? "tool"} call reached ${named.label}`;
     }
   }
   return null;
+}
+
+function inputBesidesPlanFile(block: ContentBlock, plansDir: string): string {
+  const input: Record<string, unknown> = { ...block.input };
+  const field = block.name === undefined ? undefined : PLAN_PATH_FIELDS.get(block.name);
+  if (field !== undefined && isPlanFile(input[field], plansDir)) delete input[field];
+  return JSON.stringify(input);
+}
+
+function isPlanFile(filePath: unknown, plansDir: string): boolean {
+  if (typeof filePath !== "string" || !path.isAbsolute(filePath) || path.normalize(filePath) !== filePath) return false;
+  return path.dirname(filePath) === plansDir && PLAN_FILE_NAME.test(path.basename(filePath));
 }
 
 function withInvalid(proof: Pick<RunRecord, "knobs_applied" | "invalid">, exposure: string | null): Pick<RunRecord, "knobs_applied" | "invalid"> {

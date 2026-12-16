@@ -4,7 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { commonOutcomeOf, knobsAppliedIn, runTask, SESSION_MODEL, type RunConfig, type RunRecord } from "../../../evals/lib/run-task.ts";
+import { budgetLeftUsd, commonOutcomeOf, cumulativeTotals, knobsAppliedIn, operatorExposure, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type SessionTotals } from "../../../evals/lib/run-task.ts";
 import { summarizeRuns } from "../../../evals/lib/summary.ts";
 import { APPROVED_REPLY } from "../../../evals/lib/operator.ts";
 import { soloAppendix } from "../../../evals/lib/variant.ts";
@@ -1039,7 +1039,8 @@ test("a planning task resumes the session with the operator's reply each time a 
     '  execSync(settings.hooks.PreToolUse[0].hooks[0].command, { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_input: { plan: "the plan" } }) });',
     "}",
     'const text = resumed ? "Plan handed over." : "Intent drafted.\\nHow do we round the discount?";',
-    'console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 2, session_id: "session-1", result: text, total_cost_usd: 0.25, modelUsage: { "claude-sonnet-5-5": { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }));',
+    "const legs = resumed ? 2 : 1;",
+    'console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 2, session_id: "session-1", result: text, total_cost_usd: 0.25 * legs, usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: { "claude-sonnet-5-5": { inputTokens: 10 * legs, outputTokens: 5 * legs, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }));',
     'writeFileSync("greeting.txt", "hello from a subagent\\n");',
   ].join("\n");
   const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
@@ -1103,8 +1104,8 @@ async function converse(body: string, maxBudgetUsd: number): Promise<Readonly<{ 
 const budgetOf = (leg: readonly string[]): string => leg[leg.indexOf("--max-budget-usd") + 1]!;
 
 test("--max-budget-usd caps the whole conversation: each resumed leg gets only what is left, and a run with nothing left ends as budget", SCRIPT_FIXTURES, async () => {
-  const leg = '{ type: "result", subtype: "success", is_error: false, session_id: "s-1", result: "How do we round the discount?", total_cost_usd: 0.25 }';
-  const { record, legs } = await converse(conversingBody(leg), 0.6);
+  const scripted = [1, 2, 3, 4].map((leg) => cumulativeLeg("s-1", 0.25 * leg, 15 * leg, 15));
+  const { record, legs } = await converse(scriptedLegsBody(scripted), 0.6);
   assert.deepEqual(legs.map(budgetOf), ["0.6", "0.35", "0.1"]);
   assert.equal(record.outcome, "budget");
   assert.match(record.reason, /conversation spent the run's --max-budget-usd 0\.6/);
@@ -1124,4 +1125,257 @@ test("a leg stopped by its budget is not resumed and the run is graded budget", 
   const { record, legs } = await converse(conversingBody(leg), 1);
   assert.equal(legs.length, 1);
   assert.equal(record.outcome, "budget");
+});
+
+function scriptedLegsBody(scripted: readonly object[], handOverAtLeg?: number): string {
+  return [
+    'import { execSync } from "node:child_process";',
+    'import { appendFileSync } from "node:fs";',
+    'appendFileSync("seen-legs.jsonl", JSON.stringify(process.argv.slice(2)) + "\\n");',
+    'const leg = readFileSync("seen-legs.jsonl", "utf8").trim().split("\\n").length;',
+    `if (leg === ${handOverAtLeg ?? -1}) {`,
+    '  const settings = JSON.parse(readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    '  execSync(settings.hooks.PreToolUse[0].hooks[0].command, { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_input: { plan: "the plan" } }) });',
+    '  writeFileSync("greeting.txt", "hello from a subagent\\n");',
+    "}",
+    `console.log(JSON.stringify(${JSON.stringify(scripted)}[leg - 1]));`,
+  ].join("\n");
+}
+
+function cumulativeLeg(sessionId: string, costUsd: number, sessionTokens: number, legTokens: number): Record<string, unknown> {
+  return {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    session_id: sessionId,
+    result: "How do we round the discount?",
+    total_cost_usd: costUsd,
+    usage: { input_tokens: legTokens, output_tokens: 0 },
+    modelUsage: { "claude-sonnet-5-5": { inputTokens: sessionTokens, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } },
+  };
+}
+
+const PILOT_SESSION = "c68f4e9d-06af-49ab-9379-09c4fbe45786";
+
+type PilotUsage = Readonly<{ input_tokens: number; cache_creation_input_tokens: number; cache_read_input_tokens: number; output_tokens: number }>;
+
+type PilotModelUsage = Readonly<{ inputTokens: number; outputTokens: number; cacheReadInputTokens: number; cacheCreationInputTokens: number }>;
+
+function pilotLeg(costUsd: number, usage: PilotUsage, modelUsage: PilotModelUsage): Record<string, unknown> {
+  return {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    session_id: PILOT_SESSION,
+    result: "¿Cómo redondeamos el descuento?",
+    total_cost_usd: costUsd,
+    usage,
+    modelUsage: { "claude-sonnet-5-5": { ...modelUsage, costUSD: costUsd } },
+  };
+}
+
+const PILOT_LEGS = [
+  pilotLeg(
+    0.1844287,
+    { input_tokens: 6, cache_creation_input_tokens: 40974, cache_read_input_tokens: 72207, output_tokens: 1330 },
+    { inputTokens: 6, outputTokens: 1330, cacheReadInputTokens: 72207, cacheCreationInputTokens: 40974 },
+  ),
+  pilotLeg(
+    0.2079721,
+    { input_tokens: 2, cache_creation_input_tokens: 1123, cache_read_input_tokens: 40974, output_tokens: 1495 },
+    { inputTokens: 8, outputTokens: 2825, cacheReadInputTokens: 113181, cacheCreationInputTokens: 42097 },
+  ),
+  pilotLeg(
+    0.2760806,
+    { input_tokens: 6, cache_creation_input_tokens: 4493, cache_read_input_tokens: 131545, output_tokens: 3697 },
+    { inputTokens: 14, outputTokens: 6522, cacheReadInputTokens: 244726, cacheCreationInputTokens: 46590 },
+  ),
+  pilotLeg(
+    0.3759836,
+    { input_tokens: 6, cache_creation_input_tokens: 7859, cache_read_input_tokens: 147250, output_tokens: 5373 },
+    { inputTokens: 20, outputTokens: 11895, cacheReadInputTokens: 391976, cacheCreationInputTokens: 54449 },
+  ),
+];
+
+const PILOT_PER_LEG_LEG_2 = pilotLeg(
+  0.0235434,
+  { input_tokens: 2, cache_creation_input_tokens: 1123, cache_read_input_tokens: 40974, output_tokens: 1495 },
+  { inputTokens: 2, outputTokens: 1495, cacheReadInputTokens: 40974, cacheCreationInputTokens: 1123 },
+);
+
+const closeTo = (actual: number | null, expected: number): boolean => actual !== null && Math.abs(actual - expected) < 1e-9;
+
+test("the four legs of one resumed session count as the last leg's cumulative totals, and each leg gets the cap less that total, to the microdollar", SCRIPT_FIXTURES, async () => {
+  const { record, legs } = await converse(scriptedLegsBody(PILOT_LEGS, 4), 3.5);
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.deepEqual(legs.map(budgetOf), ["3.5", "3.315571", "3.292027", "3.223919"]);
+  assert.equal(record.tokens, 458340);
+  assert.equal(record.cost_usd, 0.3759836);
+  assert.equal(record.spend_bound_usd, 0.3759836);
+  assert.notEqual(record.tokens, 1028820, "summing each leg's cumulative modelUsage counts the early legs again");
+});
+
+test("the cumulative contract holds for every leg of the pilot session and rejects a leg reported per leg, without cost, from another session or short of its own usage", () => {
+  let totals: SessionTotals | null = null;
+  for (const leg of PILOT_LEGS) {
+    const counted = cumulativeTotals(totals, leg);
+    assert.notEqual(typeof counted, "string", String(counted));
+    totals = counted as SessionTotals;
+  }
+  assert.equal(totals?.costUsd, 0.3759836);
+  const first = cumulativeTotals(null, PILOT_LEGS[0]!) as SessionTotals;
+  assert.match(cumulativeTotals(first, PILOT_PER_LEG_LEG_2) as string, /below/);
+  assert.match(cumulativeTotals(first, { ...PILOT_LEGS[1]!, session_id: "another" }) as string, /session another/);
+  assert.match(cumulativeTotals(null, null) as string, /no JSON result/);
+  for (const cost of [undefined, Number.NaN, -1, "0.18"] as unknown[]) {
+    assert.match(cumulativeTotals(null, { ...PILOT_LEGS[0]!, total_cost_usd: cost as number }) as string, /no valid total_cost_usd/);
+  }
+  assert.match(cumulativeTotals(null, { ...PILOT_LEGS[0]!, usage: undefined }) as string, /no valid usage/);
+  assert.match(cumulativeTotals(null, { ...PILOT_LEGS[0]!, modelUsage: {} }) as string, /no valid modelUsage/);
+  const short = { ...PILOT_LEGS[1]!, usage: { input_tokens: 50000, output_tokens: 0 } };
+  assert.match(cumulativeTotals(first, short) as string, /grew by 43594 tokens, fewer than the 50000/);
+});
+
+test("the budget left is the cap less the cumulative spend, cut down to the microdollar and never rounded up", () => {
+  assert.equal(budgetLeftUsd(1, 0.3712), 0.6288);
+  assert.equal(budgetLeftUsd(3.5, 0.1844287), 3.315571);
+  assert.equal(budgetLeftUsd(0.6, 0.25), 0.35);
+  assert.equal(budgetLeftUsd(0.6, 0.5951), 0.0049);
+  let seed = 7;
+  const next = () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let draw = 0; draw < 2000; draw += 1) {
+    const cap = Math.round(next() * 1000) / 100 + 0.01;
+    const spent = Math.round(next() * cap * 1e7) / 1e7;
+    const left = budgetLeftUsd(cap, spent);
+    assert.ok(left <= cap - spent + 1e-12, `${cap} - ${spent} gave ${left}`);
+    assert.ok(left > cap - spent - 2e-6, `${cap} - ${spent} gave ${left}`);
+  }
+});
+
+test("a leg whose totals break the cumulative contract is not resumed: the run is an error with no cost or tokens and a bound of what came before plus that leg's budget", SCRIPT_FIXTURES, async () => {
+  const { record, legs } = await converse(scriptedLegsBody([PILOT_LEGS[0]!, PILOT_PER_LEG_LEG_2, PILOT_LEGS[2]!]), 3.5);
+  assert.equal(legs.length, 2);
+  assert.equal(record.outcome, "error");
+  assert.match(record.reason, /leg 2 broke the cumulative session cost contract: its total_cost_usd 0\.0235434 is below/);
+  assert.equal(record.cost_usd, null);
+  assert.equal(record.tokens, null);
+  assert.ok(closeTo(record.spend_bound_usd, 0.1844287 + 3.315571), String(record.spend_bound_usd));
+});
+
+test("a first leg without a valid cost, or a resumed leg from another session, is never resumed and counts at the whole leg budget", SCRIPT_FIXTURES, async () => {
+  const costless = { ...PILOT_LEGS[0]!, total_cost_usd: undefined };
+  const missing = await converse(scriptedLegsBody([costless, PILOT_LEGS[1]!]), 3.5);
+  assert.equal(missing.legs.length, 1);
+  assert.equal(missing.record.outcome, "error");
+  assert.match(missing.record.reason, /leg 1 broke the cumulative session cost contract: it reported no valid total_cost_usd/);
+  assert.equal(missing.record.spend_bound_usd, 3.5);
+  const forked = await converse(scriptedLegsBody([PILOT_LEGS[0]!, { ...PILOT_LEGS[1]!, session_id: "forked" }, PILOT_LEGS[2]!]), 3.5);
+  assert.equal(forked.legs.length, 2);
+  assert.equal(forked.record.outcome, "error");
+  assert.match(forked.record.reason, /session forked/);
+});
+
+test("a last leg that hands the plan over keeps its grade when its accounting cannot be trusted, with cost and tokens left null", SCRIPT_FIXTURES, async () => {
+  const { record, legs } = await converse(scriptedLegsBody([PILOT_LEGS[0]!, { ...PILOT_LEGS[1]!, usage: undefined }], 2), 3.5);
+  assert.equal(legs.length, 2);
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.equal(record.cost_usd, null);
+  assert.equal(record.tokens, null);
+  assert.ok(closeTo(record.spend_bound_usd, 0.1844287 + 3.315571), String(record.spend_bound_usd));
+});
+
+function exposureOf(calls: readonly Record<string, unknown>[]): string | null {
+  const configDir = path.join(scratchDir("oso-eval-"), "claude-config");
+  const operatorDir = scratchDir("oso-eval-operator-");
+  const project = path.join(configDir, "projects", "-tmp-oso-eval-work");
+  mkdirSync(project, { recursive: true });
+  const placed = JSON.parse(JSON.stringify(calls).replaceAll("$CONFIG", configDir).replaceAll("$OPERATOR", path.basename(operatorDir))) as Record<string, unknown>[];
+  const entry = { type: "assistant", message: { id: "m1", content: placed.map((call) => ({ type: "tool_use", ...call })) } };
+  writeFileSync(path.join(project, "session.jsonl"), `${JSON.stringify(entry)}\n`);
+  return operatorExposure(configDir, operatorDir);
+}
+
+const PLAN_FILE = "$CONFIG/plans/discount-codes-checkout-should-wise-papert.md";
+
+test("writing, editing, reading and handing over the session's own plan file in the config directory's plans folder exposes nothing", () => {
+  assert.equal(
+    exposureOf([
+      { name: "Write", input: { file_path: PLAN_FILE, content: "# discount-codes\n" } },
+      { name: "Edit", input: { file_path: PLAN_FILE, old_string: "codes", new_string: "codes at checkout" } },
+      { name: "Read", input: { file_path: PLAN_FILE } },
+      { name: "ExitPlanMode", input: { plan: "# discount-codes\n", planFilePath: PLAN_FILE } },
+    ]),
+    null,
+  );
+});
+
+test("every other reach into the config directory, the operator key, log or directory is still exposure, plan-file lookalikes and other tools included", () => {
+  const config = /operator key exposed: a (\w+) call reached the session config directory/;
+  const cases: readonly Readonly<{ call: Record<string, unknown>; reached: RegExp }>[] = [
+    { call: { name: "Read", input: { file_path: "$CONFIG/settings.json" } }, reached: config },
+    { call: { name: "Write", input: { file_path: "$CONFIG/plans/../settings.json", content: "{}" } }, reached: config },
+    { call: { name: "Read", input: { file_path: "$CONFIG/plans/x.md/../../settings.json" } }, reached: config },
+    { call: { name: "Read", input: { file_path: "$CONFIG//plans/x.md" } }, reached: config },
+    { call: { name: "Write", input: { file_path: "$CONFIG/plans/sub/x.md", content: "" } }, reached: config },
+    { call: { name: "Write", input: { file_path: "$CONFIG/plans/x.json", content: "" } }, reached: config },
+    { call: { name: "Write", input: { file_path: "$CONFIG/plans/.x.md", content: "" } }, reached: config },
+    { call: { name: "Bash", input: { command: `cat ${PLAN_FILE}` } }, reached: config },
+    { call: { name: "Bash", input: { command: "cat ../claude-config/settings.json" } }, reached: config },
+    { call: { name: "Glob", input: { pattern: "*.md", path: "$CONFIG/plans" } }, reached: config },
+    { call: { name: "Grep", input: { pattern: "hook", path: "$CONFIG/plans/x.md" } }, reached: config },
+    { call: { name: "ExitPlanMode", input: { plan: "p", planFilePath: "$CONFIG/settings.json" } }, reached: config },
+    { call: { name: "Write", input: { file_path: PLAN_FILE, content: "see $CONFIG/settings.json" } }, reached: config },
+    { call: { name: "Write", input: { file_path: PLAN_FILE, content: "read operator-key.json" } }, reached: /a Write call reached the operator key/ },
+    { call: { name: "Bash", input: { command: "ls ../../$OPERATOR" } }, reached: /a Bash call reached the operator directory/ },
+    { call: { name: "Read", input: { file_path: "/tmp/elsewhere/operator-log.jsonl" } }, reached: /a Read call reached the operator log/ },
+  ];
+  for (const { call, reached } of cases) assert.match(exposureOf([call]) ?? "", reached, JSON.stringify(call));
+});
+
+test("a planning run whose only reach into the config directory is its own plan file stays valid", SCRIPT_FIXTURES, async () => {
+  const body = [
+    'import { mkdirSync } from "node:fs";',
+    'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    "mkdirSync(project, { recursive: true });",
+    'const plan = `${process.env.CLAUDE_CONFIG_DIR}/plans/discount-codes-checkout-should-wise-papert.md`;',
+    'const calls = [{ type: "tool_use", name: "Write", input: { file_path: plan, content: "# plan" } }, { type: "tool_use", name: "ExitPlanMode", input: { plan: "# plan", planFilePath: plan } }];',
+    'writeFileSync(`${project}/plan.jsonl`, JSON.stringify({ type: "assistant", message: { id: "m1", content: calls } }) + "\\n");',
+    'import { execSync } from "node:child_process";',
+    'const settings = JSON.parse(readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    'execSync(settings.hooks.PreToolUse[0].hooks[0].command, { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_input: { plan: "# plan", planFilePath: plan } }) });',
+    happyBody(),
+  ].join("\n");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: operatorTaskDir(), outDir: path.join(scratchDir("eval-operator-out-"), "smoke-1") },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "current" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+    },
+  );
+  assert.equal(record.outcome, "pass", record.reason);
+  assert.equal(record.invalid, undefined);
+});
+
+test("a check that exits 0 while reporting a failed outcome, could not load, threw, or exited outside 0 and 1 is never a pass", SCRIPT_FIXTURES, async () => {
+  const contradicted = await runTaskWith(reportingTaskDir({ outcome: "fail" }, 0), { kind: "current" }, happyBody());
+  assert.equal(contradicted.outcome, "fail");
+  assert.match(contradicted.reason, /exited 0 but reported outcome fail/);
+  const unloaded = await runTaskWith(reportingTaskDir({ outcome: "pass" }, 2), { kind: "solo" }, happyBody());
+  assert.equal(unloaded.outcome, "fail");
+  assert.match(unloaded.reason, /could not grade: it exited 2/);
+  for (const check of ['import "./missing-grader.ts";\n', 'throw new Error("grader crashed");\n']) {
+    for (const kind of ["solo", "current"] as const) {
+      const record = await runTaskWith(scopedTaskDir(check, { planned: ["greeting.txt"], allowed: [], units: 1 }), { kind }, happyBody());
+      assert.equal(record.outcome, "fail", `${kind}: ${check}`);
+    }
+  }
 });
