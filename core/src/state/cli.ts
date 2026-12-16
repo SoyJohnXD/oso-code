@@ -29,6 +29,7 @@ import {
 } from "../verdict/launch.ts";
 import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
 import { greenReceiptOf, type GreenReceipt, openWindowSliceOf, type PreWriteState } from "../verdict/receipt.ts";
+import { committedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { recheckSlice, verifyRecheckSlice } from "../verdict/recheck.ts";
 import {
   appendJsonLine,
@@ -101,6 +102,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> promote <slice> <reason>
        oso-state --session <id> recheck [slice] [--verify <command> ...]
+       oso-state --session <id> verify
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
@@ -111,6 +113,13 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued|piece] [child] [--files <file> ...]
        oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
+
+verify runs the armed slice's approved Verify commands (the backticked commands
+before failing-check: in the approved plan) under thin execution
+(mode=plan execution=thin), each with its own exit status, and records a green
+receipt bound to the plan digest and the exact files; any later change makes
+the commit refuse until verify runs again. A Verify-exception slice is
+receipted without commands and stays visible.
 
 env-report appends an env-report milestone to the run journal and logs an
 env-report event with the text, for an environment problem the run cannot fix
@@ -328,6 +337,8 @@ function dispatch(argv: readonly string[]): number {
       return runGate(sessionId, remaining);
     case "promote":
       return runPromote(sessionId, remaining);
+    case "verify":
+      return runVerify(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
     case "integrate":
@@ -442,6 +453,25 @@ function runPromote(sessionId: string, remaining: readonly string[]): number {
   if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH, slice, session: sessionId, change, reason })) {
     throw new RefusedError("promote", "the promotion could not be written");
   }
+  return 0;
+}
+
+function runVerify(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 0) throw new UsageError();
+  const stateFile = store.stateFileFor(process.cwd());
+  if (store.readValue(stateFile, "mode") !== "plan" || store.readValue(stateFile, "execution") !== "thin") {
+    throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
+  }
+  store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+  const slice = activeSliceIn(stateFile);
+  if (slice === null) throw new RefusedError("verify", "no slice is armed");
+  const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
+  if (outcome.kind === "refused") throw new RefusedError("verify", outcome.reason);
+  const report = outcome.kind === "failed" ? outcome.runs : outcome.receipt.commands;
+  process.stdout.write(report.map(({ command, exit }) => `oso-state: verify ${slice}: ${command} exited ${exit}\n`).join(""));
+  if (outcome.kind === "failed") return 1;
+  const exception = outcome.receipt.exception;
+  process.stdout.write(exception === null ? `oso-state: verify ${slice}: green receipt recorded for tree ${outcome.receipt.tree}\n` : `oso-state: verify ${slice}: Verify-exception receipted (${exception}) for tree ${outcome.receipt.tree}\n`);
   return 0;
 }
 
@@ -941,6 +971,8 @@ function runCloseSlice(sessionId: string, remaining: readonly string[]): number 
       throw new RefusedError(`close-slice ${sliceId}`, `active_slice is ${activeSlice}, not ${sliceId}`);
     }
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const thin = store.readValue(stateFile, "mode") === "plan" && store.readValue(stateFile, "execution") === "thin";
+    if (thin) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = transitions.closeSlice();
     const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, { slice: sliceId, openWindow: undefined }, new Map(Object.entries(patch)));
     store.writeStatePairs(
@@ -949,9 +981,14 @@ function runCloseSlice(sessionId: string, remaining: readonly string[]): number 
       sessionId,
     );
     store.logEvent({ event: "close-slice", session: sessionId, command: sliceId });
-    logUnreceiptedGreen(sessionId, receipt);
+    if (!thin) logUnreceiptedGreen(sessionId, receipt);
     return 0;
   });
+}
+
+function refuseClosingAnUncommittedThinSlice(stateFile: string, sessionId: string, sliceId: string): void {
+  const refusal = thinCommitRefusal(process.cwd(), { stateFile, session: sessionId, slice: sliceId, tree: committedTreeOf(process.cwd()) });
+  if (refusal !== undefined) throw new RefusedError(`close-slice ${sliceId}`, `a thin slice closes once its receipted files are committed: ${refusal}`);
 }
 
 function runDenyPattern(sessionId: string, remaining: readonly string[]): number {

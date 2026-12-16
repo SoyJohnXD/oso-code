@@ -1,6 +1,6 @@
 // core/src/state/cli.ts
 import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -2307,7 +2307,7 @@ function changedPathsIn(directory, pathspecs) {
   const argv = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", ...pathspecs];
   const run = gitIn(directory, argv);
   if (!run.succeeded) return { failure: `git ${argv.join(" ")} failed in ${directory}: ${run.message}` };
-  return statusEntriesOf(run.stdout).map(({ path: path14, index, worktree }) => ({ path: path14, untracked: index === "?" && worktree === "?" }));
+  return statusEntriesOf(run.stdout).map(({ path: path15, index, worktree }) => ({ path: path15, untracked: index === "?" && worktree === "?" }));
 }
 function statusEntriesOf(porcelainZ) {
   return porcelainZ.split("\0").filter((entry) => entry !== "").map((entry) => ({ path: entry.slice(3), index: entry[0] ?? " ", worktree: entry[1] ?? " " }));
@@ -2421,7 +2421,7 @@ function uncommittedMainMemberRefusalOf(main2, { start, mainMembers, generated }
     if (sources.length === 0) return blocked("it records no planned source file");
     const pending = changedPathsIn(main2, sources);
     if ("failure" in pending) return { refusal: pending.failure };
-    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path14 }) => path14).join(", ")}`);
+    if (pending.length > 0) return blocked(`its planned files hold uncommitted changes: ${pending.map(({ path: path15 }) => path15).join(", ")}`);
     const landed = gitIn(main2, ["log", "-1", "--format=%H", `${start}..HEAD`, "--", ...sources]);
     if (!landed.succeeded) return gitFailureRefusal(`log ${start}..HEAD`, main2, landed.message);
     if (landed.stdout.trim() === "") return blocked(`no commit since the wave start ${start} touches its planned files`);
@@ -2432,7 +2432,7 @@ function staleGeneratedIn(main2, regeneration) {
   const changed = changedPathsIn(main2, []);
   if ("failure" in changed) return { refusal: changed.failure };
   const generated = regeneration?.generated ?? [];
-  if (changed.every(({ path: path14 }) => isGeneratedOutput(path14, generated))) return changed;
+  if (changed.every(({ path: path15 }) => isGeneratedOutput(path15, generated))) return changed;
   return { refusal: "the main checkout has uncommitted changes" };
 }
 function memberPlacementOf(main2, start, { slice, branch }, worktrees) {
@@ -2501,7 +2501,7 @@ function integrateWave(request) {
   }
   const nextWaveStart = failingOnGitRead("next_wave_start", merged, () => headOf(plan.main));
   if (typeof nextWaveStart !== "string") return nextWaveStart;
-  const discarded = plan.staleGenerated.map(({ path: path14 }) => path14);
+  const discarded = plan.staleGenerated.map(({ path: path15 }) => path15);
   return { kind: "done", merged, alreadyIn: plan.alreadyIn, discarded, nextWaveStart, teardown: teardownOf(plan) };
 }
 function integrationReportOf(report2) {
@@ -2522,7 +2522,7 @@ function reportBodyOf(report2) {
   return [
     ...merged,
     ...report2.alreadyIn.map(({ slice, branch }) => `already_in: ${slice} ${branch}`),
-    ...report2.discarded.map((path14) => `discarded: ${path14}`),
+    ...report2.discarded.map((path15) => `discarded: ${path15}`),
     `next_wave_start: ${report2.nextWaveStart}`,
     ...report2.teardown.map(teardownLineOf)
   ];
@@ -2536,8 +2536,8 @@ function teardownLineOf(teardown) {
   return teardown.kind === "left_standing" ? `${line} ${teardown.why}` : line;
 }
 function staleGeneratedDiscardOf(main2, stale) {
-  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path14 }) => path14);
-  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path14 }) => path14);
+  const tracked = stale.filter(({ untracked: untracked2 }) => !untracked2).map(({ path: path15 }) => path15);
+  const untracked = stale.filter(({ untracked: untracked2 }) => untracked2).map(({ path: path15 }) => path15);
   const steps = [
     ...tracked.length > 0 ? [["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...tracked]] : [],
     ...untracked.length > 0 ? [["--literal-pathspecs", "clean", "-fq", "--", ...untracked]] : []
@@ -2595,7 +2595,7 @@ function generatedConclusionOf(main2, unmerged, generated) {
   return { succeeded: true, stdout: "", message: "" };
 }
 function conflictOf(plan, at, merged, files) {
-  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path14) => files.includes(path14));
+  const touchesAConflict = ({ branch }) => pathsOf(gitStdoutIn(plan.main, ["diff", "--name-only", "-z", `${plan.start}...${branch}`])).some((path15) => files.includes(path15));
   const slices = plan.members.filter(touchesAConflict).map(({ slice }) => slice);
   return { kind: "conflict", at, merged, files, slices };
 }
@@ -2604,8 +2604,8 @@ function regenerationFailureOf(main2, wave, { generated, regenerate, check }, me
   const regenerateFailure = commandFailureOf(regenerate, main2, "stderr");
   if (regenerateFailure !== void 0) return failed("regenerate", [regenerateFailure]);
   const declared = changedPathsReadIn(main2, generated);
-  const outside = changedPathsReadIn(main2, []).filter((path14) => !declared.includes(path14));
-  if (outside.length > 0) return failed("regenerate", outside.map((path14) => `${path14} changed outside the declared generated files`));
+  const outside = changedPathsReadIn(main2, []).filter((path15) => !declared.includes(path15));
+  if (outside.length > 0) return failed("regenerate", outside.map((path15) => `${path15} changed outside the declared generated files`));
   if (declared.length > 0) {
     const committed = commitRegenerated(main2, declared, wave);
     if (!committed.succeeded) return gitFailureOf("regenerate", merged, committed);
@@ -2619,7 +2619,7 @@ function commitRegenerated(main2, paths, wave) {
   return gitIn(main2, ["commit", "-q", "-m", `chore(build): regenerate generated outputs after ${wave}`]);
 }
 function teardownOf({ main: main2, members, standing }) {
-  const removals = standing.map(({ slice, path: path14 }) => teardownOutcomeOf(slice, path14, gitIn(main2, ["worktree", "remove", path14])));
+  const removals = standing.map(({ slice, path: path15 }) => teardownOutcomeOf(slice, path15, gitIn(main2, ["worktree", "remove", path15])));
   const deletions = members.map(({ slice, branch }) => teardownOutcomeOf(slice, branch, gitIn(main2, ["branch", "-d", branch])));
   return [...removals, ...deletions];
 }
@@ -2633,10 +2633,10 @@ function unmergedPathsIn(main2, pathspecs) {
 function changedPathsReadIn(main2, pathspecs) {
   const changed = changedPathsIn(main2, pathspecs);
   if ("failure" in changed) throw new GitReadFailure(changed.failure);
-  return changed.map(({ path: path14 }) => path14);
+  return changed.map(({ path: path15 }) => path15);
 }
 function pathsOf(nulSeparated) {
-  return nulSeparated.split("\0").filter((path14) => path14 !== "");
+  return nulSeparated.split("\0").filter((path15) => path15 !== "");
 }
 function headOf(main2) {
   return gitStdoutIn(main2, ["rev-parse", "HEAD"]).trim();
@@ -2736,6 +2736,492 @@ function refusalReason(slice, record) {
   return `the newest verifier record of slice ${slice} is ${verdict}: ${JSON.stringify(record)}`;
 }
 
+// core/src/verdict/green-receipt.ts
+import { spawnSync as spawnSync4 } from "node:child_process";
+import { copyFileSync, existsSync as existsSync2, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path9 from "node:path";
+
+// core/src/state/plan.ts
+import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import path8 from "node:path";
+
+// core/src/state/transitions.ts
+function closeSlice() {
+  return { active_slice: "none", verify_green: "true", auto_wait: "none" };
+}
+function armPlan() {
+  return { mode: "plan", active_slice: "none", verify_green: "false" };
+}
+
+// core/src/state/plan.ts
+var PlanFailure = class extends Error {
+};
+var PlanApprovalError = class extends Error {
+};
+var PLAN_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+function isValidPlanDigest(value) {
+  return PLAN_DIGEST_PATTERN.test(value);
+}
+function planPaths(stateFile, digest) {
+  const root = path8.join(stateRootDirectory(), "plans");
+  const dir = path8.join(root, repositoryIdFor(stateFile));
+  return {
+    root,
+    dir,
+    presentedFile: path8.join(dir, `presented-${digest}.md`),
+    approvedFile: path8.join(dir, `approved-${digest}.md`),
+    currentFile: path8.join(dir, "current.md")
+  };
+}
+function ensurePlanDirectory(paths) {
+  requireNonSymlinkDirectory(stateRootDirectory(), "state root");
+  requireNonSymlinkDirectory(paths.root, "plan root");
+  requireNonSymlinkDirectory(paths.dir, "repository plan directory", "repository plan path");
+  chmodSync(paths.root, 448);
+  chmodSync(paths.dir, 448);
+}
+function requireNonSymlinkDirectory(target, symlinkLabel, directoryLabel = symlinkLabel) {
+  if (isSymlink(target)) throw new PlanFailure(`${symlinkLabel} is a symlink: ${target}`);
+  mkdirSync3(target, { recursive: true, mode: 448 });
+  if (!isDirectory(target)) throw new PlanFailure(`${directoryLabel} is not a directory: ${target}`);
+}
+function runCapturePlan(cwd, sessionId, digest, document) {
+  if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
+  const stateFile = stateFileFor(cwd);
+  const paths = planPaths(stateFile, digest);
+  ensurePlanDirectory(paths);
+  if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
+  refuseASliceNamingNoCheck("capture-plan", document);
+  return withLock(stateFile, sessionId, () => {
+    refuseGateWritesByAForeignSession(stateFile, sessionId);
+    writePresentedSnapshot(paths, document);
+    if (existsSync(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
+      throw new PlanFailure("current plan is not a private regular file");
+    }
+    writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
+    const arming = armPlan();
+    writeStatePairs(
+      stateFile,
+      [
+        `mode=${arming.mode}`,
+        `active_slice=${arming.active_slice}`,
+        `verify_green=${arming.verify_green}`,
+        "plan_approval=pending",
+        `plan_approval_digest=${digest}`,
+        `plan_approval_session=${sessionId}`,
+        `plan_snapshot_file=${paths.presentedFile}`,
+        `plan_current_file=${paths.currentFile}`,
+        "plan_revision=0"
+      ],
+      sessionId,
+      PRESENTED_PLAN_KEYS
+    );
+    logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
+    return 0;
+  });
+}
+var PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "plan_presented_turn"];
+function heldPlanOf(cwd) {
+  const stateFile = stateFileFor(cwd);
+  const approval = readValue(stateFile, "plan_approval");
+  if (approval === void 0 || approval === "cancelled") return { kind: "none" };
+  if (approval !== "pending" && approval !== "approved") {
+    throw new PlanFailure(`the held plan has an unknown approval state: ${approval}`);
+  }
+  const digest = readValue(stateFile, "plan_approval_digest") ?? "";
+  if (!isValidPlanDigest(digest)) throw new PlanFailure("the plan has no valid digest");
+  const paths = planPaths(stateFile, digest);
+  const snapshotFile = approval === "approved" ? paths.approvedFile : paths.presentedFile;
+  if (readValue(stateFile, "plan_snapshot_file") !== snapshotFile) {
+    throw new PlanFailure("plan state does not name its expected immutable snapshot");
+  }
+  if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
+    throw new PlanFailure("plan state does not name its operational plan");
+  }
+  return {
+    kind: "held",
+    approval,
+    digest,
+    document: privatePlanText(snapshotFile, "the immutable snapshot"),
+    current: privatePlanText(paths.currentFile, "current plan")
+  };
+}
+function runApprovePlan(cwd, sessionId, digest) {
+  if (!isValidPlanDigest(digest)) {
+    throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
+  }
+  const stateFile = stateFileFor(cwd);
+  mkdirSync3(stateRootDirectory(), { recursive: true });
+  return withLock(stateFile, sessionId, () => {
+    if (!isReadableRegularFile(stateFile)) {
+      throw new PlanApprovalError(`no readable pending plan approval for session ${sessionId}`);
+    }
+    if (readValue(stateFile, "plan_approval_session") !== sessionId) {
+      throw new PlanApprovalError("pending plan approval belongs to another session");
+    }
+    if (readValue(stateFile, "mode") !== "plan") {
+      throw new PlanApprovalError("pending approval is not attached to plan mode state");
+    }
+    if (readValue(stateFile, "plan_approval") !== "pending") {
+      throw new PlanApprovalError("plan approval is not pending");
+    }
+    if (readValue(stateFile, "plan_approval_digest") !== digest) {
+      throw new PlanApprovalError("pending plan digest changed before approval");
+    }
+    const paths = planPaths(stateFile, digest);
+    ensurePlanDirectory(paths);
+    if (readValue(stateFile, "plan_snapshot_file") !== paths.presentedFile) {
+      throw new PlanFailure("pending state does not name the expected presented snapshot");
+    }
+    if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
+      throw new PlanFailure("pending state does not name the expected current plan");
+    }
+    if (!isPrivateRegularFile(paths.currentFile)) {
+      throw new PlanFailure("current plan is missing or unsafe");
+    }
+    if (isPrivateRegularFile(paths.presentedFile)) {
+      if (!byteIdentical(paths.currentFile, paths.presentedFile)) {
+        throw new PlanFailure("the pending plan changed since it was presented; capture it again before approving");
+      }
+      promotePresentedSnapshot(paths, "the pending document");
+    } else if (!isPrivateRegularFile(paths.approvedFile)) {
+      throw new PlanFailure("presented plan snapshot is missing");
+    }
+    writeStatePairs(stateFile, ["plan_approval=approved", `plan_snapshot_file=${paths.approvedFile}`], sessionId);
+    logEvent({ event: "plan-approval-approved", session: sessionId });
+    return 0;
+  });
+}
+function runCancelPlan(cwd, sessionId, digest) {
+  if (!isValidPlanDigest(digest)) {
+    throw new PlanApprovalError("cancel-plan requires one lowercase SHA-256 digest");
+  }
+  const stateFile = stateFileFor(cwd);
+  mkdirSync3(stateRootDirectory(), { recursive: true });
+  return withLock(stateFile, sessionId, () => {
+    if (!isReadableRegularFile(stateFile)) {
+      throw new PlanApprovalError(`no readable pending plan approval for session ${sessionId}`);
+    }
+    if (readValue(stateFile, "plan_approval_session") !== sessionId) {
+      throw new PlanApprovalError("pending plan approval belongs to another session");
+    }
+    if (readValue(stateFile, "plan_approval") !== "pending") {
+      throw new PlanApprovalError("plan approval is not pending");
+    }
+    if (readValue(stateFile, "plan_approval_digest") !== digest) {
+      throw new PlanApprovalError("pending plan digest changed before cancellation");
+    }
+    const paths = planPaths(stateFile, digest);
+    if (readValue(stateFile, "plan_snapshot_file") === paths.presentedFile) {
+      rmSync2(paths.presentedFile, { force: true });
+    }
+    if (readValue(stateFile, "plan_current_file") === paths.currentFile) {
+      rmSync2(paths.currentFile, { force: true });
+    }
+    clearStateFile(stateFile);
+    logEvent({ event: "plan-approval-cancelled", session: sessionId });
+    return 0;
+  });
+}
+function runAmendPlan(cwd, sessionId, sliceId, document) {
+  if (!isNameToken(sliceId)) throw new PlanFailure("amend-plan requires a safe slice id");
+  const stateFile = stateFileFor(cwd);
+  mkdirSync3(stateRootDirectory(), { recursive: true });
+  if (document.length === 0) throw new PlanFailure("amend-plan requires a non-empty document on stdin");
+  return withLock(stateFile, sessionId, () => {
+    if (!isReadableRegularFile(stateFile)) {
+      throw new PlanFailure(`no readable plan for session ${sessionId}`);
+    }
+    if (readValue(stateFile, "plan_approval_session") !== sessionId) {
+      throw new PlanFailure("the plan belongs to another session");
+    }
+    if (readValue(stateFile, "mode") !== "plan") {
+      throw new PlanFailure("amendments require active plan execution state");
+    }
+    const amendmentApproval = readValue(stateFile, "plan_approval");
+    const shape = amendmentShapeFor(amendmentApproval);
+    const approvalDigest = readValue(stateFile, "plan_approval_digest") ?? "";
+    if (!isValidPlanDigest(approvalDigest)) throw new PlanFailure("the plan has no valid digest");
+    const paths = planPaths(stateFile, approvalDigest);
+    ensurePlanDirectory(paths);
+    const amendmentSnapshotFile = amendmentApproval === "approved" ? paths.approvedFile : paths.presentedFile;
+    if (readValue(stateFile, "plan_snapshot_file") !== amendmentSnapshotFile) {
+      throw new PlanFailure("plan state does not name its expected immutable snapshot");
+    }
+    if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
+      throw new PlanFailure("plan state does not name its operational plan");
+    }
+    if (!isPrivateRegularFile(amendmentSnapshotFile)) {
+      throw new PlanFailure("the immutable snapshot is missing or unsafe");
+    }
+    if (!isPrivateRegularFile(paths.currentFile)) {
+      throw new PlanFailure("current plan is missing or unsafe");
+    }
+    const revisionText = readValue(stateFile, "plan_revision") ?? "";
+    if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
+    const nextRevision = Number(revisionText) + 1;
+    refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const amended = `${readFileSync3(paths.currentFile, "utf8")}
+
+## ${shape.heading} \u2014 ${sliceId}
+
+- Added-at: ${isoTimestamp()}
+- Requested-by: operator
+- Classification: ${shape.classification}
+
+${document}
+`;
+    writeFileAtomically(paths.dir, paths.currentFile, amended, ".amended.");
+    writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false"], sessionId);
+    logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
+    return 0;
+  });
+}
+function byteIdentical(leftFile, rightFile) {
+  return readFileSync3(leftFile).equals(readFileSync3(rightFile));
+}
+function writePresentedSnapshot(paths, document) {
+  if (!existsSync(paths.presentedFile)) {
+    writeFileAtomically(paths.dir, paths.presentedFile, document, ".snapshot.");
+    return;
+  }
+  if (!isPrivateRegularFile(paths.presentedFile)) {
+    throw new PlanFailure("presented snapshot is not a private regular file");
+  }
+  if (readFileSync3(paths.presentedFile, "utf8") !== document) {
+    throw new PlanFailure("presented snapshot content disagrees with its approval digest");
+  }
+}
+function promotePresentedSnapshot(paths, promotedLabel) {
+  if (!existsSync(paths.approvedFile)) {
+    renameSync2(paths.presentedFile, paths.approvedFile);
+    return;
+  }
+  if (!isPrivateRegularFile(paths.approvedFile)) {
+    throw new PlanFailure("approved snapshot is not a private regular file");
+  }
+  if (!byteIdentical(paths.presentedFile, paths.approvedFile)) {
+    throw new PlanFailure(`approved snapshot content disagrees with ${promotedLabel}`);
+  }
+  rmSync2(paths.presentedFile, { force: true });
+}
+function privatePlanText(file, label) {
+  if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);
+  return readFileSync3(file, "utf8");
+}
+var EXECUTION_AMENDMENT_HEADING = "Execution amendment";
+var PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
+function amendmentShapeFor(approval) {
+  if (approval === "approved") return { heading: EXECUTION_AMENDMENT_HEADING, classification: "in-scope" };
+  if (approval === "pending") return { heading: PLAN_MODE_FEEDBACK_HEADING, classification: "feedback" };
+  throw new PlanFailure("amendments require a pending or approved plan");
+}
+var VERIFY_CHECK_TOKENS = ["failing-check:", "Verify-exception:"];
+var THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES = "Depends-on";
+var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
+var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
+var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
+var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
+function refuseASliceNamingNoCheck(verb, document) {
+  const uncheckedSlice = firstSliceNamingNoCheck(document);
+  if (uncheckedSlice === void 0) return;
+  throw new PlanFailure(
+    `${verb} requires slice ${uncheckedSlice} to name ${VERIFY_CHECK_TOKENS.join(" or ")} on its Verify line`
+  );
+}
+function firstSliceNamingNoCheck(document) {
+  return sliceBlocksIn(document).find(({ text }) => !namesAVerifyCheck(text))?.label;
+}
+function sliceBlocksIn(document) {
+  const opened = [];
+  let current;
+  let currentHeadingLevel;
+  for (const line of document.split("\n")) {
+    const label = sliceLabelOpening(line);
+    if (label !== void 0) {
+      const headingLevel2 = headingLevelOf(line);
+      current = {
+        label,
+        boundaryLevel: headingLevel2 ?? currentHeadingLevel ?? 6,
+        lines: [line]
+      };
+      opened.push(current);
+      if (headingLevel2 !== void 0) currentHeadingLevel = headingLevel2;
+      continue;
+    }
+    const headingLevel = headingLevelOf(line);
+    if (current !== void 0 && headingLevel !== void 0 && headingLevel <= current.boundaryLevel) current = void 0;
+    current?.lines.push(line);
+    if (headingLevel !== void 0) currentHeadingLevel = headingLevel;
+  }
+  return opened.map(({ label, lines }) => ({ label, text: lines.join("\n") })).filter(({ text }) => text.includes(THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES));
+}
+function headingLevelOf(line) {
+  const heading = MARKDOWN_HEADING.exec(line);
+  return heading === null ? void 0 : heading[1]?.length;
+}
+function sliceLabelOpening(line) {
+  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
+  return SLICE_LABEL.exec(undecorated)?.[1];
+}
+function approvedSliceText(document, slice) {
+  return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
+}
+function namesTheSameSlice(label, slice) {
+  if (label === slice) return true;
+  const number = /\d+$/.exec(label)?.[0];
+  return number !== void 0 && (slice === number || slice === `S${number}`);
+}
+function namesAVerifyCheck(blockText) {
+  const lowered = blockText.toLowerCase();
+  return VERIFY_CHECK_TOKENS.some((token) => lowered.includes(token.toLowerCase()));
+}
+
+// core/src/verdict/green-receipt.ts
+var GREEN_RECEIPT = "green-receipt";
+var LAUNCH_FAILED_EXIT = 127;
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+var BACKTICKED = /`([^`]*)`/gu;
+var FAILING_CHECK = /failing-check:/iu;
+var VERIFY_EXCEPTION = "Verify-exception:";
+function receiptsFileFor(stateFile) {
+  return path9.join(runsDirectoryOf(stateFile), "receipts.jsonl");
+}
+function approvedVerifyOf(sliceText) {
+  const field = verifyFieldOf(sliceText);
+  if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
+  if (field.startsWith(VERIFY_EXCEPTION)) {
+    const reason = field.slice(VERIFY_EXCEPTION.length).trim();
+    return reason === "" ? { kind: "missing", reason: "its Verify-exception states no reason" } : { kind: "exception", reason };
+  }
+  const named = field.split(FAILING_CHECK)[0] ?? "";
+  if (named.includes(VERIFY_EXCEPTION)) return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
+  const commands = [...named.matchAll(BACKTICKED)].map((match) => match[1].trim());
+  if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
+  if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
+  return { kind: "commands", commands };
+}
+function verifyFieldOf(sliceText) {
+  const lines = [];
+  let inside = false;
+  for (const line of sliceText.split("\n")) {
+    const field = SLICE_FIELD.exec(line)?.[1];
+    if (field !== void 0) inside = field === "Verify";
+    if (inside) lines.push(line.trim());
+  }
+  if (lines.length === 0) return void 0;
+  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
+}
+function approvedSliceOf(cwd, slice) {
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
+  if (sha256Hex(held.document) !== held.digest) return { refusal: "the approved plan snapshot no longer hashes to its approved digest" };
+  const sliceText = approvedSliceText(held.document, slice);
+  if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
+  return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+}
+function workingTreeOf(cwd) {
+  const indexPath = gitOutput2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+  if (indexPath === void 0) return void 0;
+  const scratch = mkdtempSync(path9.join(tmpdir(), "oso-receipt-"));
+  try {
+    const scratchIndex = path9.join(scratch, "index");
+    if (existsSync2(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
+    const env = { ...process.env, GIT_INDEX_FILE: scratchIndex };
+    if (gitOutput2(cwd, ["add", "-A"], env) === void 0) return void 0;
+    return gitOutput2(cwd, ["write-tree"], env);
+  } finally {
+    rmSync3(scratch, { recursive: true, force: true });
+  }
+}
+function copyIndexKeepingItsTime(indexPath, scratchIndex) {
+  copyFileSync(indexPath, scratchIndex);
+  const { atime, mtime } = statSync2(indexPath);
+  utimesSync(scratchIndex, atime, mtime);
+}
+function committedTreeOf(cwd) {
+  return gitOutput2(cwd, ["rev-parse", "HEAD^{tree}"]);
+}
+function gitOutput2(cwd, argv, env = process.env) {
+  const run = spawnSync4("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
+  return run.status === 0 ? run.stdout.trim() : void 0;
+}
+function exitOf(command, cwd) {
+  const bash = process.env["CLAUDE_CODE_GIT_BASH_PATH"] || "bash";
+  const run = spawnSync4(bash, ["-o", "pipefail", "-c", command], { cwd, stdio: ["ignore", 2, 2] });
+  if (run.error !== void 0) {
+    process.stderr.write(`oso-state: verify could not launch ${bash}: ${run.error.message}
+`);
+    return LAUNCH_FAILED_EXIT;
+  }
+  return run.status ?? LAUNCH_FAILED_EXIT;
+}
+function verifySlice({ cwd, stateFile, session, slice }) {
+  const approved = approvedSliceOf(cwd, slice);
+  if ("refusal" in approved) return { kind: "refused", reason: approved.refusal };
+  const { digest, verify } = approved;
+  if (verify.kind === "missing") return { kind: "refused", reason: `slice ${slice} cannot be receipted: ${verify.reason}` };
+  const top = gitOutput2(cwd, ["rev-parse", "--show-toplevel"]);
+  const before = top === void 0 ? void 0 : workingTreeOf(top);
+  if (top === void 0 || before === void 0) return { kind: "refused", reason: "git could not read the working tree" };
+  const runs = verify.kind === "commands" ? verify.commands.map((command) => ({ command, exit: exitOf(command, top) })) : [];
+  const after = workingTreeOf(top);
+  const passed = runs.every(({ exit }) => exit === 0) && after === before;
+  const receipt = {
+    kind: GREEN_RECEIPT,
+    slice,
+    session,
+    plan_digest: digest,
+    commands: runs,
+    exception: verify.kind === "exception" ? verify.reason : null,
+    tree: after ?? before,
+    passed,
+    time: isoTimestamp()
+  };
+  if (!appendJsonLine(receiptsFileFor(stateFile), session, () => receipt)) {
+    return { kind: "refused", reason: "the green receipt could not be written" };
+  }
+  if (runs.some(({ exit }) => exit !== 0)) return { kind: "failed", runs };
+  if (!passed) return { kind: "refused", reason: "the Verify commands changed the working tree; run verify again on the settled files" };
+  return { kind: "receipted", receipt };
+}
+function newestReceiptOf(stateFile, session, slice) {
+  const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
+  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.session === session && receipt.slice === slice).at(-1);
+}
+function parsedReceipt(line) {
+  if (line.trim() === "") return void 0;
+  try {
+    const value = JSON.parse(line);
+    return value.kind === GREEN_RECEIPT && typeof value.slice === "string" && typeof value.session === "string" ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function receiptMismatch(receipt, approved) {
+  if (receipt.passed !== true || typeof receipt.tree !== "string" || !Array.isArray(receipt.commands)) return "its newest verify did not pass";
+  if ("refusal" in approved) return approved.refusal;
+  if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
+  const { verify } = approved;
+  const expected = verify.kind === "commands" ? verify.commands : [];
+  const ran = receipt.commands.map(({ command }) => command);
+  if (ran.length !== expected.length || ran.some((command, index) => command !== expected[index])) return "it ran other commands than the approved Verify";
+  if (receipt.commands.some(({ exit }) => exit !== 0)) return "one of its commands did not exit 0";
+  if ((verify.kind === "exception" ? verify.reason : null) !== receipt.exception) return "its Verify-exception differs from the approved one";
+  return void 0;
+}
+function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
+  if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
+  const receipt = newestReceiptOf(stateFile, session, slice);
+  if (receipt === void 0) return `slice ${slice} has no green receipt; run oso-state verify`;
+  const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
+  if (mismatch !== void 0) return `slice ${slice}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
+  if (tree === void 0) return "git could not read the files this commit would record";
+  if (tree !== receipt.tree) return `files changed after slice ${slice}'s green receipt; run oso-state verify again on the final files`;
+  return void 0;
+}
+
 // core/src/verdict/recheck.ts
 function recheckSlice(request) {
   const { verdictsFile, session, change, slice } = request;
@@ -2805,12 +3291,12 @@ function holdsTheSliceBranch({ branch }, slice) {
 }
 
 // core/src/verdict/usage.ts
-import path8 from "node:path";
+import path10 from "node:path";
 var USAGE_ROLES = ["orchestrator", "applier", "verifier", "explorer", "other"];
 var NO_TOKENS = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 var TOKEN_FIELDS = Object.keys(NO_TOKENS);
 function usageFileFor(stateFile) {
-  return path8.join(runsDirectoryOf(stateFile), "usage.jsonl");
+  return path10.join(runsDirectoryOf(stateFile), "usage.jsonl");
 }
 function sumOf(left, right) {
   return Object.fromEntries(TOKEN_FIELDS.map((field) => [field, left[field] + right[field]]));
@@ -2845,7 +3331,7 @@ function usageTotalsOf(records) {
 }
 
 // core/src/verdict/strong-launch.ts
-import path9 from "node:path";
+import path11 from "node:path";
 var STRONG_MODEL_TOKEN = /(?:^|[^a-z])(opus|fable)(?:[^a-z]|$)/i;
 var FORK_AGENT = "fork";
 function strongModelClassOf(model) {
@@ -2856,7 +3342,7 @@ function strongClassOfReason(model) {
   return model === FORK_AGENT ? FORK_AGENT : strongModelClassOf(model);
 }
 function strongLaunchesFileFor(stateFile) {
-  return path9.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
+  return path11.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
 }
 function recordStrongLaunchReason(file, reason) {
   return appendJsonLine(file, reason.session, () => ({ kind: "reason", ...reason, time: isoTimestamp() }));
@@ -3228,13 +3714,14 @@ function unreceiptedGreensText({ unreceipted_greens: greens }) {
 }
 
 // core/src/state/known-keys.ts
-var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "green_slice"];
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "green_slice", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait"];
 var ENUM_VALUES = {
   mode: ["plan", "quick", "debug"],
   verify_green: ["true", "false"],
-  auto: ["running", "parked", "done"]
+  auto: ["running", "parked", "done"],
+  execution: ["thin"]
 };
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
@@ -3256,312 +3743,13 @@ function pairRejection(pair) {
   return void 0;
 }
 
-// core/src/state/plan.ts
-import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
-import path10 from "node:path";
-
-// core/src/state/transitions.ts
-function closeSlice() {
-  return { active_slice: "none", verify_green: "true", auto_wait: "none" };
-}
-function armPlan() {
-  return { mode: "plan", active_slice: "none", verify_green: "false" };
-}
-
-// core/src/state/plan.ts
-var PlanFailure = class extends Error {
-};
-var PlanApprovalError = class extends Error {
-};
-var PLAN_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
-function isValidPlanDigest(value) {
-  return PLAN_DIGEST_PATTERN.test(value);
-}
-function planPaths(stateFile, digest) {
-  const root = path10.join(stateRootDirectory(), "plans");
-  const dir = path10.join(root, repositoryIdFor(stateFile));
-  return {
-    root,
-    dir,
-    presentedFile: path10.join(dir, `presented-${digest}.md`),
-    approvedFile: path10.join(dir, `approved-${digest}.md`),
-    currentFile: path10.join(dir, "current.md")
-  };
-}
-function ensurePlanDirectory(paths) {
-  requireNonSymlinkDirectory(stateRootDirectory(), "state root");
-  requireNonSymlinkDirectory(paths.root, "plan root");
-  requireNonSymlinkDirectory(paths.dir, "repository plan directory", "repository plan path");
-  chmodSync(paths.root, 448);
-  chmodSync(paths.dir, 448);
-}
-function requireNonSymlinkDirectory(target, symlinkLabel, directoryLabel = symlinkLabel) {
-  if (isSymlink(target)) throw new PlanFailure(`${symlinkLabel} is a symlink: ${target}`);
-  mkdirSync3(target, { recursive: true, mode: 448 });
-  if (!isDirectory(target)) throw new PlanFailure(`${directoryLabel} is not a directory: ${target}`);
-}
-function runCapturePlan(cwd, sessionId, digest, document) {
-  if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
-  const stateFile = stateFileFor(cwd);
-  const paths = planPaths(stateFile, digest);
-  ensurePlanDirectory(paths);
-  if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
-  refuseASliceNamingNoCheck("capture-plan", document);
-  return withLock(stateFile, sessionId, () => {
-    refuseGateWritesByAForeignSession(stateFile, sessionId);
-    writePresentedSnapshot(paths, document);
-    if (existsSync(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
-      throw new PlanFailure("current plan is not a private regular file");
-    }
-    writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
-    const arming = armPlan();
-    writeStatePairs(
-      stateFile,
-      [
-        `mode=${arming.mode}`,
-        `active_slice=${arming.active_slice}`,
-        `verify_green=${arming.verify_green}`,
-        "plan_approval=pending",
-        `plan_approval_digest=${digest}`,
-        `plan_approval_session=${sessionId}`,
-        `plan_snapshot_file=${paths.presentedFile}`,
-        `plan_current_file=${paths.currentFile}`,
-        "plan_revision=0"
-      ],
-      sessionId,
-      PRESENTED_PLAN_KEYS
-    );
-    logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
-    return 0;
-  });
-}
-var PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "plan_presented_turn"];
-function runApprovePlan(cwd, sessionId, digest) {
-  if (!isValidPlanDigest(digest)) {
-    throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
-  }
-  const stateFile = stateFileFor(cwd);
-  mkdirSync3(stateRootDirectory(), { recursive: true });
-  return withLock(stateFile, sessionId, () => {
-    if (!isReadableRegularFile(stateFile)) {
-      throw new PlanApprovalError(`no readable pending plan approval for session ${sessionId}`);
-    }
-    if (readValue(stateFile, "plan_approval_session") !== sessionId) {
-      throw new PlanApprovalError("pending plan approval belongs to another session");
-    }
-    if (readValue(stateFile, "mode") !== "plan") {
-      throw new PlanApprovalError("pending approval is not attached to plan mode state");
-    }
-    if (readValue(stateFile, "plan_approval") !== "pending") {
-      throw new PlanApprovalError("plan approval is not pending");
-    }
-    if (readValue(stateFile, "plan_approval_digest") !== digest) {
-      throw new PlanApprovalError("pending plan digest changed before approval");
-    }
-    const paths = planPaths(stateFile, digest);
-    ensurePlanDirectory(paths);
-    if (readValue(stateFile, "plan_snapshot_file") !== paths.presentedFile) {
-      throw new PlanFailure("pending state does not name the expected presented snapshot");
-    }
-    if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
-      throw new PlanFailure("pending state does not name the expected current plan");
-    }
-    if (!isPrivateRegularFile(paths.currentFile)) {
-      throw new PlanFailure("current plan is missing or unsafe");
-    }
-    if (isPrivateRegularFile(paths.presentedFile)) {
-      if (!byteIdentical(paths.currentFile, paths.presentedFile)) {
-        throw new PlanFailure("the pending plan changed since it was presented; capture it again before approving");
-      }
-      promotePresentedSnapshot(paths, "the pending document");
-    } else if (!isPrivateRegularFile(paths.approvedFile)) {
-      throw new PlanFailure("presented plan snapshot is missing");
-    }
-    writeStatePairs(stateFile, ["plan_approval=approved", `plan_snapshot_file=${paths.approvedFile}`], sessionId);
-    logEvent({ event: "plan-approval-approved", session: sessionId });
-    return 0;
-  });
-}
-function runCancelPlan(cwd, sessionId, digest) {
-  if (!isValidPlanDigest(digest)) {
-    throw new PlanApprovalError("cancel-plan requires one lowercase SHA-256 digest");
-  }
-  const stateFile = stateFileFor(cwd);
-  mkdirSync3(stateRootDirectory(), { recursive: true });
-  return withLock(stateFile, sessionId, () => {
-    if (!isReadableRegularFile(stateFile)) {
-      throw new PlanApprovalError(`no readable pending plan approval for session ${sessionId}`);
-    }
-    if (readValue(stateFile, "plan_approval_session") !== sessionId) {
-      throw new PlanApprovalError("pending plan approval belongs to another session");
-    }
-    if (readValue(stateFile, "plan_approval") !== "pending") {
-      throw new PlanApprovalError("plan approval is not pending");
-    }
-    if (readValue(stateFile, "plan_approval_digest") !== digest) {
-      throw new PlanApprovalError("pending plan digest changed before cancellation");
-    }
-    const paths = planPaths(stateFile, digest);
-    if (readValue(stateFile, "plan_snapshot_file") === paths.presentedFile) {
-      rmSync2(paths.presentedFile, { force: true });
-    }
-    if (readValue(stateFile, "plan_current_file") === paths.currentFile) {
-      rmSync2(paths.currentFile, { force: true });
-    }
-    clearStateFile(stateFile);
-    logEvent({ event: "plan-approval-cancelled", session: sessionId });
-    return 0;
-  });
-}
-function runAmendPlan(cwd, sessionId, sliceId, document) {
-  if (!isNameToken(sliceId)) throw new PlanFailure("amend-plan requires a safe slice id");
-  const stateFile = stateFileFor(cwd);
-  mkdirSync3(stateRootDirectory(), { recursive: true });
-  if (document.length === 0) throw new PlanFailure("amend-plan requires a non-empty document on stdin");
-  return withLock(stateFile, sessionId, () => {
-    if (!isReadableRegularFile(stateFile)) {
-      throw new PlanFailure(`no readable plan for session ${sessionId}`);
-    }
-    if (readValue(stateFile, "plan_approval_session") !== sessionId) {
-      throw new PlanFailure("the plan belongs to another session");
-    }
-    if (readValue(stateFile, "mode") !== "plan") {
-      throw new PlanFailure("amendments require active plan execution state");
-    }
-    const amendmentApproval = readValue(stateFile, "plan_approval");
-    const shape = amendmentShapeFor(amendmentApproval);
-    const approvalDigest = readValue(stateFile, "plan_approval_digest") ?? "";
-    if (!isValidPlanDigest(approvalDigest)) throw new PlanFailure("the plan has no valid digest");
-    const paths = planPaths(stateFile, approvalDigest);
-    ensurePlanDirectory(paths);
-    const amendmentSnapshotFile = amendmentApproval === "approved" ? paths.approvedFile : paths.presentedFile;
-    if (readValue(stateFile, "plan_snapshot_file") !== amendmentSnapshotFile) {
-      throw new PlanFailure("plan state does not name its expected immutable snapshot");
-    }
-    if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
-      throw new PlanFailure("plan state does not name its operational plan");
-    }
-    if (!isPrivateRegularFile(amendmentSnapshotFile)) {
-      throw new PlanFailure("the immutable snapshot is missing or unsafe");
-    }
-    if (!isPrivateRegularFile(paths.currentFile)) {
-      throw new PlanFailure("current plan is missing or unsafe");
-    }
-    const revisionText = readValue(stateFile, "plan_revision") ?? "";
-    if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
-    const nextRevision = Number(revisionText) + 1;
-    refuseGateWritesByAForeignSession(stateFile, sessionId);
-    const amended = `${readFileSync3(paths.currentFile, "utf8")}
-
-## ${shape.heading} \u2014 ${sliceId}
-
-- Added-at: ${isoTimestamp()}
-- Requested-by: operator
-- Classification: ${shape.classification}
-
-${document}
-`;
-    writeFileAtomically(paths.dir, paths.currentFile, amended, ".amended.");
-    writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false"], sessionId);
-    logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
-    return 0;
-  });
-}
-function byteIdentical(leftFile, rightFile) {
-  return readFileSync3(leftFile).equals(readFileSync3(rightFile));
-}
-function writePresentedSnapshot(paths, document) {
-  if (!existsSync(paths.presentedFile)) {
-    writeFileAtomically(paths.dir, paths.presentedFile, document, ".snapshot.");
-    return;
-  }
-  if (!isPrivateRegularFile(paths.presentedFile)) {
-    throw new PlanFailure("presented snapshot is not a private regular file");
-  }
-  if (readFileSync3(paths.presentedFile, "utf8") !== document) {
-    throw new PlanFailure("presented snapshot content disagrees with its approval digest");
-  }
-}
-function promotePresentedSnapshot(paths, promotedLabel) {
-  if (!existsSync(paths.approvedFile)) {
-    renameSync2(paths.presentedFile, paths.approvedFile);
-    return;
-  }
-  if (!isPrivateRegularFile(paths.approvedFile)) {
-    throw new PlanFailure("approved snapshot is not a private regular file");
-  }
-  if (!byteIdentical(paths.presentedFile, paths.approvedFile)) {
-    throw new PlanFailure(`approved snapshot content disagrees with ${promotedLabel}`);
-  }
-  rmSync2(paths.presentedFile, { force: true });
-}
-var EXECUTION_AMENDMENT_HEADING = "Execution amendment";
-var PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
-function amendmentShapeFor(approval) {
-  if (approval === "approved") return { heading: EXECUTION_AMENDMENT_HEADING, classification: "in-scope" };
-  if (approval === "pending") return { heading: PLAN_MODE_FEEDBACK_HEADING, classification: "feedback" };
-  throw new PlanFailure("amendments require a pending or approved plan");
-}
-var VERIFY_CHECK_TOKENS = ["failing-check:", "Verify-exception:"];
-var THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES = "Depends-on";
-var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
-var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
-var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
-var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
-function refuseASliceNamingNoCheck(verb, document) {
-  const uncheckedSlice = firstSliceNamingNoCheck(document);
-  if (uncheckedSlice === void 0) return;
-  throw new PlanFailure(
-    `${verb} requires slice ${uncheckedSlice} to name ${VERIFY_CHECK_TOKENS.join(" or ")} on its Verify line`
-  );
-}
-function firstSliceNamingNoCheck(document) {
-  return sliceBlocksIn(document).find(({ text }) => !namesAVerifyCheck(text))?.label;
-}
-function sliceBlocksIn(document) {
-  const opened = [];
-  let current;
-  let currentHeadingLevel;
-  for (const line of document.split("\n")) {
-    const label = sliceLabelOpening(line);
-    if (label !== void 0) {
-      const headingLevel2 = headingLevelOf(line);
-      current = {
-        label,
-        boundaryLevel: headingLevel2 ?? currentHeadingLevel ?? 6,
-        lines: [line]
-      };
-      opened.push(current);
-      if (headingLevel2 !== void 0) currentHeadingLevel = headingLevel2;
-      continue;
-    }
-    const headingLevel = headingLevelOf(line);
-    if (current !== void 0 && headingLevel !== void 0 && headingLevel <= current.boundaryLevel) current = void 0;
-    current?.lines.push(line);
-    if (headingLevel !== void 0) currentHeadingLevel = headingLevel;
-  }
-  return opened.map(({ label, lines }) => ({ label, text: lines.join("\n") })).filter(({ text }) => text.includes(THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES));
-}
-function headingLevelOf(line) {
-  const heading = MARKDOWN_HEADING.exec(line);
-  return heading === null ? void 0 : heading[1]?.length;
-}
-function sliceLabelOpening(line) {
-  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated)?.[1];
-}
-function namesAVerifyCheck(blockText) {
-  const lowered = blockText.toLowerCase();
-  return VERIFY_CHECK_TOKENS.some((token) => lowered.includes(token.toLowerCase()));
-}
-
 // core/src/state/watch.ts
-import { rmSync as rmSync4, statSync as statSync2 } from "node:fs";
-import path12 from "node:path";
+import { rmSync as rmSync5, statSync as statSync3 } from "node:fs";
+import path13 from "node:path";
 
 // core/src/state/in-flight-registry.ts
-import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync3, writeSync } from "node:fs";
-import path11 from "node:path";
+import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync4, writeSync } from "node:fs";
+import path12 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -3572,7 +3760,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path11.join(registry, agentId);
+  const entryFile = path12.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -3596,7 +3784,7 @@ function markReported(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path11.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync(path12.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
@@ -3609,7 +3797,7 @@ function appendMark(registry, agentId, mark) {
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync3(path11.join(registry, agentId), { recursive: true, force: true });
+  rmSync4(path12.join(registry, agentId), { recursive: true, force: true });
 }
 
 // core/src/state/watch.ts
@@ -3634,7 +3822,7 @@ function watchInFlight(stateFile, sessionId) {
       sleepSync(limits.pollMs);
     }
   } finally {
-    rmSync4(pidFile, { force: true });
+    rmSync5(pidFile, { force: true });
   }
 }
 function watchdogRecordOf(pid) {
@@ -3643,7 +3831,7 @@ function watchdogRecordOf(pid) {
 }
 function heartbeat(pidFile) {
   const record = watchdogRecordOf(process.pid);
-  withOwnerOnlyUmask(() => writeFileAtomically(path12.dirname(pidFile), pidFile, record, ".watch-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(path13.dirname(pidFile), pidFile, record, ".watch-"));
 }
 function pollOnce(registry, limits) {
   const { agents, unreadable } = readRegistry(registry);
@@ -3660,7 +3848,7 @@ function pollOnce(registry, limits) {
 }
 function watched(agent) {
   const startedMs = Date.parse(agent.startedAt);
-  const transcript = agent.transcriptPath === "" ? void 0 : statSync2(agent.transcriptPath, { throwIfNoEntry: false });
+  const transcript = agent.transcriptPath === "" ? void 0 : statSync3(agent.transcriptPath, { throwIfNoEntry: false });
   return { agent, startedMs, lastWriteMs: transcript?.mtimeMs ?? startedMs };
 }
 function reportOf(watchedAgent, nowMs, limits) {
@@ -3729,6 +3917,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>
        oso-state --session <id> promote <slice> <reason>
        oso-state --session <id> recheck [slice] [--verify <command> ...]
+       oso-state --session <id> verify
        oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
@@ -3739,6 +3928,13 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued|piece] [child] [--files <file> ...]
        oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
        oso-state report [--json]
+
+verify runs the armed slice's approved Verify commands (the backticked commands
+before failing-check: in the approved plan) under thin execution
+(mode=plan execution=thin), each with its own exit status, and records a green
+receipt bound to the plan digest and the exact files; any later change makes
+the commit refuse until verify runs again. A Verify-exception slice is
+receipted without commands and stays visible.
 
 env-report appends an env-report milestone to the run journal and logs an
 env-report event with the text, for an environment problem the run cannot fix
@@ -3957,6 +4153,8 @@ function dispatch(argv) {
       return runGate(sessionId, remaining);
     case "promote":
       return runPromote(sessionId, remaining);
+    case "verify":
+      return runVerify(sessionId, remaining);
     case "recheck":
       return runRecheck(sessionId, remaining);
     case "integrate":
@@ -4056,6 +4254,27 @@ function runPromote(sessionId, remaining) {
   if (!appendMarker(verdictsFileFor(stateFile), { kind: RISK_HIGH, slice, session: sessionId, change, reason })) {
     throw new RefusedError("promote", "the promotion could not be written");
   }
+  return 0;
+}
+function runVerify(sessionId, remaining) {
+  if (remaining.length > 0) throw new UsageError();
+  const stateFile = stateFileFor(process.cwd());
+  if (readValue(stateFile, "mode") !== "plan" || readValue(stateFile, "execution") !== "thin") {
+    throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
+  }
+  refuseGateWritesByAForeignSession(stateFile, sessionId);
+  const slice = activeSliceIn(stateFile);
+  if (slice === null) throw new RefusedError("verify", "no slice is armed");
+  const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
+  if (outcome.kind === "refused") throw new RefusedError("verify", outcome.reason);
+  const report2 = outcome.kind === "failed" ? outcome.runs : outcome.receipt.commands;
+  process.stdout.write(report2.map(({ command, exit }) => `oso-state: verify ${slice}: ${command} exited ${exit}
+`).join(""));
+  if (outcome.kind === "failed") return 1;
+  const exception = outcome.receipt.exception;
+  process.stdout.write(exception === null ? `oso-state: verify ${slice}: green receipt recorded for tree ${outcome.receipt.tree}
+` : `oso-state: verify ${slice}: Verify-exception receipted (${exception}) for tree ${outcome.receipt.tree}
+`);
   return 0;
 }
 function runRecheck(sessionId, remaining) {
@@ -4191,7 +4410,7 @@ function restartWave(sessionId, wavesFile, stored, requested, workspaces) {
 function runWaveFiles(sessionId, wave, remaining) {
   const [slice, ...listed] = remaining;
   if (slice === void 0 || listed.length === 0 || listed.includes("")) throw new UsageError();
-  const files = listed.map((file) => path13.posix.normalize(file));
+  const files = listed.map((file) => path14.posix.normalize(file));
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -4262,7 +4481,7 @@ function memberPlacementOf2(placement) {
   if (place === void 0) return void 0;
   if (fileList === void 0) return { place, files: [] };
   const files = fileList.split(",");
-  return files.includes("") ? void 0 : { place, files: files.map((file) => path13.posix.normalize(file)) };
+  return files.includes("") ? void 0 : { place, files: files.map((file) => path14.posix.normalize(file)) };
 }
 function runLaunchToken(sessionId, remaining) {
   const [wave, token, ...slices] = remaining;
@@ -4510,6 +4729,8 @@ function runCloseSlice(sessionId, remaining) {
       throw new RefusedError(`close-slice ${sliceId}`, `active_slice is ${activeSlice}, not ${sliceId}`);
     }
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const thin = readValue(stateFile, "mode") === "plan" && readValue(stateFile, "execution") === "thin";
+    if (thin) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = closeSlice();
     const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, { slice: sliceId, openWindow: void 0 }, new Map(Object.entries(patch)));
     writeStatePairs(
@@ -4518,9 +4739,13 @@ function runCloseSlice(sessionId, remaining) {
       sessionId
     );
     logEvent({ event: "close-slice", session: sessionId, command: sliceId });
-    logUnreceiptedGreen(sessionId, receipt);
+    if (!thin) logUnreceiptedGreen(sessionId, receipt);
     return 0;
   });
+}
+function refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId) {
+  const refusal = thinCommitRefusal(process.cwd(), { stateFile, session: sessionId, slice: sliceId, tree: committedTreeOf(process.cwd()) });
+  if (refusal !== void 0) throw new RefusedError(`close-slice ${sliceId}`, `a thin slice closes once its receipted files are committed: ${refusal}`);
 }
 function runDenyPattern(sessionId, remaining) {
   if (remaining.length !== 2 || remaining[0] !== "add") throw new UsageError();
@@ -4542,7 +4767,7 @@ function runDenyPattern(sessionId, remaining) {
     }
     const content = [...existing, pattern].map((line) => `${line}
 `).join("");
-    writeFileAtomically(path13.dirname(patternsFile), patternsFile, content, ".patterns.");
+    writeFileAtomically(path14.dirname(patternsFile), patternsFile, content, ".patterns.");
     logEvent({ event: "deny-pattern-add", session: sessionId, command: pattern });
     process.stdout.write(`oso-state: wrote ${patternsFile}
 `);

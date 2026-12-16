@@ -1,5 +1,5 @@
 // core/src/bin/gate.ts
-import { readFileSync as readFileSync4 } from "node:fs";
+import { readFileSync as readFileSync5 } from "node:fs";
 
 // core/src/hosts/hook-run.ts
 var GATE_ERROR_EXIT = 2;
@@ -674,6 +674,11 @@ function isExecutableRegularFile(target) {
   } catch {
     return false;
   }
+}
+function isPrivateRegularFile(target) {
+  if (process.platform === "win32") return isReadableRegularFile(target);
+  if (!isReadableRegularFile(target)) return false;
+  return (statSync(target).mode & 511) === 384;
 }
 function secondsSinceModified(target) {
   const stats = statOrUndefined(target);
@@ -3911,13 +3916,215 @@ function lineVerdict(commandLine, judge) {
   return judge({ tokens, stdin }, verdict);
 }
 
-// core/src/gates/wave-commit.ts
+// core/src/verdict/green-receipt.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync5, statSync as statSync2, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path12 from "node:path";
 
+// core/src/state/plan.ts
+import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
+import path11 from "node:path";
+var PlanFailure = class extends Error {
+};
+var PLAN_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+function isValidPlanDigest(value) {
+  return PLAN_DIGEST_PATTERN.test(value);
+}
+function planPaths(stateFile, digest) {
+  const root = path11.join(stateRootDirectory(), "plans");
+  const dir = path11.join(root, repositoryIdFor(stateFile));
+  return {
+    root,
+    dir,
+    presentedFile: path11.join(dir, `presented-${digest}.md`),
+    approvedFile: path11.join(dir, `approved-${digest}.md`),
+    currentFile: path11.join(dir, "current.md")
+  };
+}
+function heldPlanOf(cwd) {
+  const stateFile = stateFileFor(cwd);
+  const approval = readValue(stateFile, "plan_approval");
+  if (approval === void 0 || approval === "cancelled") return { kind: "none" };
+  if (approval !== "pending" && approval !== "approved") {
+    throw new PlanFailure(`the held plan has an unknown approval state: ${approval}`);
+  }
+  const digest = readValue(stateFile, "plan_approval_digest") ?? "";
+  if (!isValidPlanDigest(digest)) throw new PlanFailure("the plan has no valid digest");
+  const paths = planPaths(stateFile, digest);
+  const snapshotFile = approval === "approved" ? paths.approvedFile : paths.presentedFile;
+  if (readValue(stateFile, "plan_snapshot_file") !== snapshotFile) {
+    throw new PlanFailure("plan state does not name its expected immutable snapshot");
+  }
+  if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
+    throw new PlanFailure("plan state does not name its operational plan");
+  }
+  return {
+    kind: "held",
+    approval,
+    digest,
+    document: privatePlanText(snapshotFile, "the immutable snapshot"),
+    current: privatePlanText(paths.currentFile, "current plan")
+  };
+}
+function privatePlanText(file, label) {
+  if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);
+  return readFileSync3(file, "utf8");
+}
+var THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES = "Depends-on";
+var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
+var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
+var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
+var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
+function sliceBlocksIn(document) {
+  const opened = [];
+  let current;
+  let currentHeadingLevel;
+  for (const line of document.split("\n")) {
+    const label = sliceLabelOpening(line);
+    if (label !== void 0) {
+      const headingLevel2 = headingLevelOf(line);
+      current = {
+        label,
+        boundaryLevel: headingLevel2 ?? currentHeadingLevel ?? 6,
+        lines: [line]
+      };
+      opened.push(current);
+      if (headingLevel2 !== void 0) currentHeadingLevel = headingLevel2;
+      continue;
+    }
+    const headingLevel = headingLevelOf(line);
+    if (current !== void 0 && headingLevel !== void 0 && headingLevel <= current.boundaryLevel) current = void 0;
+    current?.lines.push(line);
+    if (headingLevel !== void 0) currentHeadingLevel = headingLevel;
+  }
+  return opened.map(({ label, lines }) => ({ label, text: lines.join("\n") })).filter(({ text }) => text.includes(THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES));
+}
+function headingLevelOf(line) {
+  const heading = MARKDOWN_HEADING.exec(line);
+  return heading === null ? void 0 : heading[1]?.length;
+}
+function sliceLabelOpening(line) {
+  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
+  return SLICE_LABEL.exec(undecorated)?.[1];
+}
+function approvedSliceText(document, slice) {
+  return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
+}
+function namesTheSameSlice(label, slice) {
+  if (label === slice) return true;
+  const number = /\d+$/.exec(label)?.[0];
+  return number !== void 0 && (slice === number || slice === `S${number}`);
+}
+
+// core/src/verdict/green-receipt.ts
+var GREEN_RECEIPT = "green-receipt";
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+var BACKTICKED = /`([^`]*)`/gu;
+var FAILING_CHECK = /failing-check:/iu;
+var VERIFY_EXCEPTION = "Verify-exception:";
+function receiptsFileFor(stateFile) {
+  return path12.join(runsDirectoryOf(stateFile), "receipts.jsonl");
+}
+function approvedVerifyOf(sliceText) {
+  const field = verifyFieldOf(sliceText);
+  if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
+  if (field.startsWith(VERIFY_EXCEPTION)) {
+    const reason = field.slice(VERIFY_EXCEPTION.length).trim();
+    return reason === "" ? { kind: "missing", reason: "its Verify-exception states no reason" } : { kind: "exception", reason };
+  }
+  const named2 = field.split(FAILING_CHECK)[0] ?? "";
+  if (named2.includes(VERIFY_EXCEPTION)) return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
+  const commands = [...named2.matchAll(BACKTICKED)].map((match) => match[1].trim());
+  if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
+  if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
+  return { kind: "commands", commands };
+}
+function verifyFieldOf(sliceText) {
+  const lines = [];
+  let inside = false;
+  for (const line of sliceText.split("\n")) {
+    const field = SLICE_FIELD.exec(line)?.[1];
+    if (field !== void 0) inside = field === "Verify";
+    if (inside) lines.push(line.trim());
+  }
+  if (lines.length === 0) return void 0;
+  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
+}
+function approvedSliceOf(cwd, slice) {
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
+  if (sha256Hex(held.document) !== held.digest) return { refusal: "the approved plan snapshot no longer hashes to its approved digest" };
+  const sliceText = approvedSliceText(held.document, slice);
+  if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
+  return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+}
+function workingTreeOf(cwd) {
+  const indexPath = gitOutput(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+  if (indexPath === void 0) return void 0;
+  const scratch = mkdtempSync(path12.join(tmpdir(), "oso-receipt-"));
+  try {
+    const scratchIndex = path12.join(scratch, "index");
+    if (existsSync4(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
+    const env = { ...process.env, GIT_INDEX_FILE: scratchIndex };
+    if (gitOutput(cwd, ["add", "-A"], env) === void 0) return void 0;
+    return gitOutput(cwd, ["write-tree"], env);
+  } finally {
+    rmSync5(scratch, { recursive: true, force: true });
+  }
+}
+function copyIndexKeepingItsTime(indexPath, scratchIndex) {
+  copyFileSync(indexPath, scratchIndex);
+  const { atime, mtime } = statSync2(indexPath);
+  utimesSync(scratchIndex, atime, mtime);
+}
+function gitOutput(cwd, argv, env = process.env) {
+  const run2 = spawnSync2("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
+  return run2.status === 0 ? run2.stdout.trim() : void 0;
+}
+function newestReceiptOf(stateFile, session, slice) {
+  const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
+  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.session === session && receipt.slice === slice).at(-1);
+}
+function parsedReceipt(line) {
+  if (line.trim() === "") return void 0;
+  try {
+    const value = JSON.parse(line);
+    return value.kind === GREEN_RECEIPT && typeof value.slice === "string" && typeof value.session === "string" ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function receiptMismatch(receipt, approved) {
+  if (receipt.passed !== true || typeof receipt.tree !== "string" || !Array.isArray(receipt.commands)) return "its newest verify did not pass";
+  if ("refusal" in approved) return approved.refusal;
+  if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
+  const { verify } = approved;
+  const expected = verify.kind === "commands" ? verify.commands : [];
+  const ran = receipt.commands.map(({ command }) => command);
+  if (ran.length !== expected.length || ran.some((command, index) => command !== expected[index])) return "it ran other commands than the approved Verify";
+  if (receipt.commands.some(({ exit }) => exit !== 0)) return "one of its commands did not exit 0";
+  if ((verify.kind === "exception" ? verify.reason : null) !== receipt.exception) return "its Verify-exception differs from the approved one";
+  return void 0;
+}
+function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
+  if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
+  const receipt = newestReceiptOf(stateFile, session, slice);
+  if (receipt === void 0) return `slice ${slice} has no green receipt; run oso-state verify`;
+  const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
+  if (mismatch !== void 0) return `slice ${slice}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
+  if (tree === void 0) return "git could not read the files this commit would record";
+  if (tree !== receipt.tree) return `files changed after slice ${slice}'s green receipt; run oso-state verify again on the final files`;
+  return void 0;
+}
+
+// core/src/gates/wave-commit.ts
+import path14 from "node:path";
+
 // core/src/verdict/git.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
+import { spawnSync as spawnSync3 } from "node:child_process";
 function gitIn(directory, argv) {
-  const run2 = spawnSync2("git", ["-C", directory, ...argv], { encoding: "utf8" });
+  const run2 = spawnSync3("git", ["-C", directory, ...argv], { encoding: "utf8" });
   if (run2.error !== void 0) return { succeeded: false, stdout: "", message: run2.error.message };
   return { succeeded: run2.status === 0, stdout: run2.stdout, message: `${run2.stdout}
 ${run2.stderr}`.trim() };
@@ -3981,7 +4188,7 @@ function refusalReason(slice, record) {
 }
 
 // core/src/verdict/worktrees.ts
-import path11 from "node:path";
+import path13 from "node:path";
 function worktreeListingIn(cwd, repositoryOptions = []) {
   const listing = gitIn(cwd, [...repositoryOptions, "worktree", "list", "--porcelain"]);
   if (!listing.succeeded) return { failure: `git worktree list failed in ${cwd}: ${listing.message}` };
@@ -3990,8 +4197,8 @@ function worktreeListingIn(cwd, repositoryOptions = []) {
 var LOCAL_BRANCH_PREFIX = "refs/heads/";
 function runCheckoutOf(worktrees, run2) {
   if (run2?.checkout !== void 0 && run2.checkout !== null) {
-    const recorded = path11.resolve(run2.checkout);
-    return worktrees.find((worktree) => path11.resolve(worktree.path) === recorded);
+    const recorded = path13.resolve(run2.checkout);
+    return worktrees.find((worktree) => path13.resolve(worktree.path) === recorded);
   }
   const onBranch = run2 === void 0 || run2.branch === null ? void 0 : worktrees.find((worktree) => worktree.branch === `${LOCAL_BRANCH_PREFIX}${run2.branch}`);
   return onBranch ?? worktrees[0];
@@ -4132,7 +4339,7 @@ function gitPathsIn(place, argv) {
   return { paths: run2.stdout.split("\0").filter((file) => file !== "") };
 }
 function isSameTree(first, second) {
-  return path12.resolve(first) === path12.resolve(second);
+  return path14.resolve(first) === path14.resolve(second);
 }
 
 // core/src/gates/commit.ts
@@ -4163,6 +4370,13 @@ function untilGreenMessage(stateContent, integrationRefusal) {
   return integrationRefusal === void 0 ? message : `${message}
 oso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`;
 }
+function isThinExecution(stateContent) {
+  return stateValue(stateContent, "mode") === "plan" && stateValue(stateContent, "execution") === "thin";
+}
+function thinPlaceOf(stateFile, stateContent, session, tree) {
+  const slice = stateValue(stateContent, "active_slice");
+  return { stateFile, session, slice: slice === "" || slice === "none" ? void 0 : slice, tree };
+}
 function verifyIsGreen(stateContent) {
   return stateValue(stateContent, "verify_green") === "true";
 }
@@ -4173,11 +4387,21 @@ function judgeCommit({ envelope }) {
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   const repositoryOptions = [];
+  let bypassesTheHook = false;
   const verdict = lineVerdict(envelope.commandLine, (command, soFar) => {
-    if (isGatedGitCall(command)) repositoryOptions.push(repositoryOptionsOf(command));
+    if (isGatedGitCall(command)) {
+      repositoryOptions.push(repositoryOptionsOf(command));
+      bypassesTheHook ||= command.tokens.some(isHookBypass);
+    }
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
+  if (isThinExecution(content)) {
+    const refusal = thinLineRefusal(repositoryOptions, bypassesTheHook) ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
+    if (refusal === void 0) return ALLOWED;
+    if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);
+    return denied({ gate: "commit", message: `oso-code: ${refusal}.`, event: "commit-denied", session, detail: envelope.commandLine });
+  }
   const judged = { stateFile, stateContent: content, session, commandLine: envelope.commandLine };
   const places = repositoryOptions.map((options) => ({ cwd: envelope.cwd, repositoryOptions: options }));
   if (verifyIsGreen(content)) return windowBindingOutcome(judged, places);
@@ -4194,6 +4418,17 @@ function judgeCommit({ envelope }) {
     session,
     detail: envelope.commandLine
   });
+}
+var HOOK_BYPASS = /^(?:--no-verify|-n|.*core\.hooksPath.*)$/iu;
+function isHookBypass(token) {
+  return HOOK_BYPASS.test(token);
+}
+function thinLineRefusal(repositoryOptions, bypassesTheHook) {
+  if (repositoryOptions.some((options) => options.length > 0)) {
+    return "a thin-execution commit runs in the slice's own checkout, without -C, --git-dir or --work-tree";
+  }
+  if (bypassesTheHook) return "a thin-execution commit keeps the git pre-commit hook: drop --no-verify, -n and any core.hooksPath override";
+  return void 0;
 }
 function commitWithoutState(envelope, settled, absentStateFile) {
   if (absentStateFile === void 0) return settled;
@@ -4242,7 +4477,7 @@ function gitCallOnlyReports(command, verb) {
 
 // core/src/gates/edits.ts
 import { realpathSync as realpathSync2 } from "node:fs";
-import path13 from "node:path";
+import path15 from "node:path";
 var EDITS_GATE = {
   gate: "edits",
   errorSubject: "the slice gate",
@@ -4269,7 +4504,7 @@ function judgeEdits({ envelope }) {
 function waveCheckoutRefusal(stateFile, stateContent, envelope) {
   const armed = armedWaveIn(stateFile, stateContent);
   if (armed === void 0) return void 0;
-  const edited = canonicalLocation(path13.resolve(envelope.cwd, envelope.filePath));
+  const edited = canonicalLocation(path15.resolve(envelope.cwd, envelope.filePath));
   const listing = worktreeListingIn(envelope.cwd);
   if ("failure" in listing) return `oso-code: ${armed.name} is armed, but the repository's trees could not be listed (${listing.failure}), so the edit is refused.`;
   const main = runCheckoutOf(listing.worktrees, armed.record);
@@ -4286,17 +4521,17 @@ function canonicalLocation(location) {
   try {
     return realpathSync2.native(location);
   } catch (error) {
-    const parent = path13.dirname(location);
+    const parent = path15.dirname(location);
     if (!isMissingPath(error) || parent === location) throw error;
-    return path13.join(canonicalLocation(parent), path13.basename(location));
+    return path15.join(canonicalLocation(parent), path15.basename(location));
   }
 }
 function isMissingPath(error) {
   return isErrnoException(error) && (error.code === "ENOENT" || error.code === "ENOTDIR");
 }
 function isWithin(directory, location) {
-  const relative = path13.relative(path13.resolve(directory), path13.resolve(location));
-  return !path13.isAbsolute(relative) && relative.split(path13.sep)[0] !== "..";
+  const relative = path15.relative(path15.resolve(directory), path15.resolve(location));
+  return !path15.isAbsolute(relative) && relative.split(path15.sep)[0] !== "..";
 }
 function planAwaitsItsSlice(stateContent, session) {
   if (foreignOwner(stateContent, session) !== void 0) return false;
@@ -4894,7 +5129,7 @@ function closingLines(unattendedRun) {
 }
 
 // core/src/gates/stale.ts
-import path14 from "node:path";
+import path16 from "node:path";
 var ROADMAP_DISARMED_SENTINEL = "none";
 var ROADMAP_PLACEHOLDER = "{roadmap}";
 var STALE_GATE = {
@@ -4926,7 +5161,7 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const skillPrefix = skillPrefixFor(caller.host);
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear`;
-  const leftByAnother = `oso-code: this repository's own runtime state (${path14.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
+  const leftByAnother = `oso-code: this repository's own runtime state (${path16.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
   const roadmapValue = stateValue(content, "roadmap");
   const roadmapInFlight = roadmapValue === ROADMAP_DISARMED_SENTINEL ? "" : roadmapValue;
   if (roadmapInFlight === "") {
@@ -4942,7 +5177,7 @@ function skillPrefixFor(host) {
 }
 function stateBinPath(caller) {
   if (caller.stateBin !== "") return caller.stateBin;
-  return path14.join(pluginRootDirectory(), "bin", "oso-state");
+  return path16.join(pluginRootDirectory(), "bin", "oso-state");
 }
 function quoted(value) {
   return `"${value}"`;
@@ -4950,7 +5185,7 @@ function quoted(value) {
 
 // core/src/gates/statebin.ts
 import { appendFileSync as appendFileSync4 } from "node:fs";
-import path15 from "node:path";
+import path17 from "node:path";
 var STATEBIN_GATE = {
   gate: "statebin",
   errorSubject: "the state-bin gate",
@@ -4959,7 +5194,7 @@ var STATEBIN_GATE = {
 function judgeStatebin(_request) {
   const envFile = process.env["CLAUDE_ENV_FILE"];
   if (envFile === void 0 || envFile === "") return NO_VERDICT;
-  const stateBin = path15.join(pluginRootDirectory(), "bin", "oso-state");
+  const stateBin = path17.join(pluginRootDirectory(), "bin", "oso-state");
   appendFileSync4(envFile, `export OSO_STATE_BIN=${stateBin}
 `);
   return NO_VERDICT;
@@ -4967,8 +5202,8 @@ function judgeStatebin(_request) {
 
 // core/src/gates/teardown.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3, readdirSync as readdirSync2, renameSync as renameSync2, rmSync as rmSync4, rmdirSync, statSync as statSync2 } from "node:fs";
-import path16 from "node:path";
+import { existsSync as existsSync5, readdirSync as readdirSync2, renameSync as renameSync3, rmSync as rmSync6, rmdirSync, statSync as statSync3 } from "node:fs";
+import path18 from "node:path";
 var ABANDONED_STATE_DAYS = 7;
 var EVENTS_LOG_RETENTION_DAYS = 30;
 var SECONDS_PER_DAY = 86400;
@@ -5005,12 +5240,12 @@ function holdsLiveAuto(stateFile) {
 function keepLiveRun(sessionId, stateFile) {
   const read = readStateFile(stateFile);
   if (read.kind === "ok") syncLiveAutoMarker(stateFile, read.content);
-  rmSync4(`${stateFile}.lock`, { recursive: true, force: true });
+  rmSync6(`${stateFile}.lock`, { recursive: true, force: true });
   logEvent({ event: "teardown-kept-live-auto", session: sessionId, command: stateFile });
 }
 function removeWorktreesOf(sessionId, stateFile) {
   if (sessionId === "") return;
-  const sessionWorktrees = path16.join(stateRootDirectory(), "worktrees", sessionId);
+  const sessionWorktrees = path18.join(stateRootDirectory(), "worktrees", sessionId);
   if (!isDirectory(sessionWorktrees)) return;
   if (stateFile === void 0) return;
   const repoPath = stateValueOf(stateFile, "repo_path");
@@ -5031,13 +5266,13 @@ function removeWorktreesOf(sessionId, stateFile) {
 function dropInFlightRegistriesOf(sessionId) {
   if (sessionId === "") return;
   for (const repository of entriesOfDirectory(runsRootDirectory())) {
-    rmSync4(sessionRunDirectoryOf(repository, sessionId), { recursive: true, force: true });
+    rmSync6(sessionRunDirectoryOf(repository, sessionId), { recursive: true, force: true });
   }
 }
 function dropStateFile(stateFile) {
   if (stateFile === void 0) return;
-  rmSync4(stateFile, { force: true });
-  rmSync4(`${stateFile}.lock`, { recursive: true, force: true });
+  rmSync6(stateFile, { force: true });
+  rmSync6(`${stateFile}.lock`, { recursive: true, force: true });
 }
 function clearOrphanedPendingOf(realSessionId) {
   if (realSessionId === "") return;
@@ -5061,19 +5296,19 @@ function clearRoadmapInFlightOf(sessionId) {
   }
 }
 function rotateAgedEventsLog() {
-  const eventsLog = path16.join(stateRootDirectory(), "events.jsonl");
+  const eventsLog = path18.join(stateRootDirectory(), "events.jsonl");
   if (!olderThanDays(eventsLog, EVENTS_LOG_RETENTION_DAYS)) return;
-  renameSync2(eventsLog, `${eventsLog}.1`);
+  renameSync3(eventsLog, `${eventsLog}.1`);
 }
 function pruneAbandonedState(sessionId, ownState) {
   if (sessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
     if (stateFile === ownState) continue;
-    if (existsSync3(`${stateFile}.lock`)) continue;
+    if (existsSync5(`${stateFile}.lock`)) continue;
     if (!olderThanDays(stateFile, ABANDONED_STATE_DAYS)) continue;
     const abandonedId = sanitizeSession(stateValueOf(stateFile, "session"));
     removeWorktreesOf(abandonedId, stateFile);
-    rmSync4(stateFile, { force: true });
+    rmSync6(stateFile, { force: true });
     clearLiveAutoMarker(stateFile);
   }
 }
@@ -5086,10 +5321,10 @@ function stateValueOf(stateFile, key) {
   return read.kind === "ok" ? stateValue(read.content, key) : "";
 }
 function stateFilesSorted() {
-  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path16.join(stateRootDirectory(), name)).filter((target) => isFile(target));
+  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path18.join(stateRootDirectory(), name)).filter((target) => isFile(target));
 }
 function subdirectoriesSorted(directory) {
-  return directoryEntries(directory).sort().map((name) => path16.join(directory, name)).filter((target) => isDirectory(target));
+  return directoryEntries(directory).sort().map((name) => path18.join(directory, name)).filter((target) => isDirectory(target));
 }
 function directoryEntries(directory) {
   try {
@@ -5099,7 +5334,7 @@ function directoryEntries(directory) {
   }
 }
 function isFile(target) {
-  const stats = statSync2(target, { throwIfNoEntry: false });
+  const stats = statSync3(target, { throwIfNoEntry: false });
   return stats !== void 0 && stats.isFile();
 }
 function gitWorktreeRemove(repoPath, worktreePath) {
@@ -5120,10 +5355,10 @@ function gitWorktreePrune(repoPath) {
 }
 
 // core/src/gates/unknown.ts
-import path19 from "node:path";
+import path21 from "node:path";
 
 // core/src/install/opencode.ts
-import path17 from "node:path";
+import path19 from "node:path";
 
 // core/src/install/backup.ts
 var DISK_BLOCK_SIZE_BYTES = 512;
@@ -5132,37 +5367,37 @@ var DISK_BLOCKS_PER_KIB = BYTES_PER_KIB / DISK_BLOCK_SIZE_BYTES;
 
 // core/src/install/opencode.ts
 function opencodePathsFor(homeDirectory2, environment) {
-  const configHome = path17.join(environment["XDG_CONFIG_HOME"] ?? path17.join(homeDirectory2, ".config"), "opencode");
-  const stateRoot = path17.join(homeDirectory2, ".local", "state", "oso-code");
+  const configHome = path19.join(environment["XDG_CONFIG_HOME"] ?? path19.join(homeDirectory2, ".config"), "opencode");
+  const stateRoot = path19.join(homeDirectory2, ".local", "state", "oso-code");
   return {
     homeDirectory: homeDirectory2,
     configHome,
-    configFile: path17.join(configHome, "opencode.json"),
-    globalFile: path17.join(configHome, "AGENTS.md"),
+    configFile: path19.join(configHome, "opencode.json"),
+    globalFile: path19.join(configHome, "AGENTS.md"),
     stateRoot,
     backupsRoot: stateRoot
   };
 }
 
 // core/src/install/opencode-install-layout.ts
-import path18 from "node:path";
+import path20 from "node:path";
 function openCodeInstallTargets(paths) {
   return {
-    skills: path18.join(paths.configHome, "skill"),
-    agents: path18.join(paths.configHome, "agent"),
-    commands: path18.join(paths.configHome, "command"),
-    plugin: path18.join(paths.configHome, "plugin"),
-    hooks: path18.join(paths.configHome, "hooks"),
-    gitHooks: path18.join(paths.configHome, "git-hooks"),
-    stateBin: path18.join(paths.configHome, "bin"),
-    dist: path18.join(paths.configHome, "dist"),
-    engramPlugin: path18.join(paths.configHome, "plugins", "engram.ts"),
-    impeccableMount: path18.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
-    impeccableOptOut: path18.join(paths.stateRoot, "impeccable-opt-out"),
-    ownerRegistry: path18.join(paths.stateRoot, "opencode-install-registry"),
-    restoreExercisedMarker: path18.join(paths.stateRoot, ".install-restore-verified-opencode"),
-    planArtifactRoot: path18.join(paths.stateRoot, "plans"),
-    installRecord: path18.join(paths.configHome, "oso-code-install.json")
+    skills: path20.join(paths.configHome, "skill"),
+    agents: path20.join(paths.configHome, "agent"),
+    commands: path20.join(paths.configHome, "command"),
+    plugin: path20.join(paths.configHome, "plugin"),
+    hooks: path20.join(paths.configHome, "hooks"),
+    gitHooks: path20.join(paths.configHome, "git-hooks"),
+    stateBin: path20.join(paths.configHome, "bin"),
+    dist: path20.join(paths.configHome, "dist"),
+    engramPlugin: path20.join(paths.configHome, "plugins", "engram.ts"),
+    impeccableMount: path20.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
+    impeccableOptOut: path20.join(paths.stateRoot, "impeccable-opt-out"),
+    ownerRegistry: path20.join(paths.stateRoot, "opencode-install-registry"),
+    restoreExercisedMarker: path20.join(paths.stateRoot, ".install-restore-verified-opencode"),
+    planArtifactRoot: path20.join(paths.stateRoot, "plans"),
+    installRecord: path20.join(paths.configHome, "oso-code-install.json")
   };
 }
 function isOpenCodeInstallRecord(parsed) {
@@ -5221,7 +5456,7 @@ function deniedUntilASliceIsArmed(toolName, session) {
   });
 }
 function harnessTreeTargetOf(envelope) {
-  const targets = writeTargetsOf(envelope).map((target) => path19.resolve(envelope.cwd, target));
+  const targets = writeTargetsOf(envelope).map((target) => path21.resolve(envelope.cwd, target));
   if (targets.length === 0) return void 0;
   const harnessTree = installedHarnessTree();
   return targets.find((target) => harnessTree.some((directory) => liesWithin(directory, target)));
@@ -5238,8 +5473,8 @@ function installedHarnessTree() {
   return [targets.skills, targets.agents, targets.commands, targets.plugin, targets.hooks, paths.stateRoot];
 }
 function liesWithin(directory, target) {
-  const relative = path19.relative(directory, target);
-  const escapes = relative === ".." || relative.startsWith(`..${path19.sep}`) || path19.isAbsolute(relative);
+  const relative = path21.relative(directory, target);
+  const escapes = relative === ".." || relative.startsWith(`..${path21.sep}`) || path21.isAbsolute(relative);
   return !escapes;
 }
 function readAllowlist(argv) {
@@ -5265,16 +5500,16 @@ function allowlistCarries(allowlist, toolName) {
 
 // core/src/gates/version.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import path23 from "node:path";
+import path25 from "node:path";
 
 // core/src/install/opencode-host.ts
-import { spawnSync as spawnSync3 } from "node:child_process";
-import { mkdtempSync, rmSync as rmSync5 } from "node:fs";
-import { tmpdir } from "node:os";
-import path21 from "node:path";
+import { spawnSync as spawnSync4 } from "node:child_process";
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync7 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import path23 from "node:path";
 
 // core/src/install/verify-claude.ts
-import path20 from "node:path";
+import path22 from "node:path";
 function compareVersionsAscending(a, b) {
   const segmentsOf = (value) => value.split(/(\d+)/).filter((segment) => segment !== "");
   const left = segmentsOf(a);
@@ -5293,9 +5528,9 @@ function collapsedNewlines(text) {
   return text.replace(/\n+$/, "").replace(/\n/g, " ");
 }
 function firstExecutableOnPath(environment, binaryName) {
-  const entries = (environment["PATH"] ?? "").split(path20.delimiter).filter((entry) => entry !== "");
+  const entries = (environment["PATH"] ?? "").split(path22.delimiter).filter((entry) => entry !== "");
   for (const entry of entries) {
-    const candidate = path20.join(entry, binaryName);
+    const candidate = path22.join(entry, binaryName);
     if (isExecutableRegularFile(candidate)) return candidate;
   }
   return void 0;
@@ -5354,16 +5589,16 @@ function versionFieldOf(probeOutput) {
   return versionLineReadingOf(strippedPerLine, OPENCODE_VERSION_LINE);
 }
 function probedVersion(environment, binaryPath) {
-  const probeHome = mkdtempSync(path21.join(environment["TMPDIR"] ?? tmpdir(), PROBE_HOME_PREFIX));
+  const probeHome = mkdtempSync2(path23.join(environment["TMPDIR"] ?? tmpdir2(), PROBE_HOME_PREFIX));
   try {
-    const run2 = spawnSync3(binaryPath, ["--version"], {
+    const run2 = spawnSync4(binaryPath, ["--version"], {
       env: probeEnvironment(environment, probeHome),
       encoding: "utf8",
       timeout: PROBE_TIMEOUT_MILLISECONDS
     });
     return versionFieldOf(`${run2.stdout ?? ""}${run2.stderr ?? ""}`);
   } finally {
-    rmSync5(probeHome, { recursive: true, force: true });
+    rmSync7(probeHome, { recursive: true, force: true });
   }
 }
 function probeEnvironment(environment, probeHome) {
@@ -5372,20 +5607,20 @@ function probeEnvironment(environment, probeHome) {
     HOME: probeHome,
     USERPROFILE: probeHome,
     TMPDIR: probeHome,
-    XDG_CONFIG_HOME: path21.join(probeHome, ".config"),
-    XDG_STATE_HOME: path21.join(probeHome, ".local", "state"),
-    XDG_CACHE_HOME: path21.join(probeHome, ".cache"),
-    XDG_DATA_HOME: path21.join(probeHome, ".local", "share")
+    XDG_CONFIG_HOME: path23.join(probeHome, ".config"),
+    XDG_STATE_HOME: path23.join(probeHome, ".local", "state"),
+    XDG_CACHE_HOME: path23.join(probeHome, ".cache"),
+    XDG_DATA_HOME: path23.join(probeHome, ".local", "share")
   };
 }
 
 // core/src/install/opencode-trust.ts
-import path22 from "node:path";
+import path24 from "node:path";
 
 // core/src/install/trust.ts
-import { readFileSync as readFileSync3 } from "node:fs";
+import { readFileSync as readFileSync4 } from "node:fs";
 var SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
-var RAW_INSTALLED_BYTES = (_relative, target) => readFileSync3(target);
+var RAW_INSTALLED_BYTES = (_relative, target) => readFileSync4(target);
 function trustRowDivergences(rows, resolveTarget, bytesOf = RAW_INSTALLED_BYTES) {
   return rows.flatMap((row) => divergenceOf(row, resolveTarget, bytesOf));
 }
@@ -5406,11 +5641,11 @@ var INSTALLED_TREE_MAP = [
   { published: "plugin/bin/", installed: "bin/" }
 ];
 function openCodeTrustTargetUnder(rootKind, root, published) {
-  if (rootKind === "source") return path22.join(root, ...published.split("/"));
+  if (rootKind === "source") return path24.join(root, ...published.split("/"));
   const mapped = INSTALLED_TREE_MAP.find((row) => row.published === published || row.published.endsWith("/") && published.startsWith(row.published));
   if (mapped === void 0) return void 0;
   const relative = mapped.published.endsWith("/") ? `${mapped.installed}${published.slice(mapped.published.length)}` : mapped.installed;
-  return path22.join(root, ...relative.split("/"));
+  return path24.join(root, ...relative.split("/"));
 }
 
 // core/src/install/pins.ts
@@ -5506,10 +5741,10 @@ function judgeVersion({ envelope }) {
   return { verdict: { kind: "context", additionalContext: context }, events: [] };
 }
 function pluginManifestFile() {
-  return path23.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
+  return path25.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
 }
 function publishedReleaseCacheFile() {
-  return path23.join(stateRootDirectory(), "published-release");
+  return path25.join(stateRootDirectory(), "published-release");
 }
 function repositorySlugOf(repositoryUrl) {
   if (!repositoryUrl.startsWith(GITHUB_URL_PREFIX) || repositoryUrl.length === GITHUB_URL_PREFIX.length) {
@@ -5520,7 +5755,7 @@ function repositorySlugOf(repositoryUrl) {
 }
 function marketplaceServesRepository(repositorySlug) {
   const claudeDir = claudeConfigDirFrom(homeDirectoryFrom(process.platform, process.env), process.env);
-  const marketplacesFile = path23.join(claudeDir, "plugins", "known_marketplaces.json");
+  const marketplacesFile = path25.join(claudeDir, "plugins", "known_marketplaces.json");
   const registrations = readFileOrEmpty(marketplacesFile).replace(/\s/g, "");
   return registrations.includes(`"repo":"${repositorySlug}"`);
 }
@@ -5539,7 +5774,7 @@ function cachedPublishedRelease(cacheFile) {
 function refreshPublishedReleaseCache(cacheFile, repositorySlug) {
   try {
     writeFileAtomically(
-      path23.dirname(cacheFile),
+      path25.dirname(cacheFile),
       cacheFile,
       fetchedHighestReleaseVersion(repositorySlug),
       ".published-release."
@@ -5713,7 +5948,7 @@ function spawnedEnvelope(payload, environment) {
 // core/src/bin/gate.ts
 function attemptGate(argv) {
   try {
-    return runGate(argv, spawnedEnvelope(readFileSync4(0, "utf8"), process.env));
+    return runGate(argv, spawnedEnvelope(readFileSync5(0, "utf8"), process.env));
   } catch (cause) {
     return gateErrorRun(THE_GATE_ENTRY_POINT, cause);
   }

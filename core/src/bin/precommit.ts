@@ -1,8 +1,9 @@
-import { untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
+import { isThinExecution, thinPlaceOf, untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
 import { armedFlowOwnedBy, readArmedState, sanitizeSession, unusableStateMessage } from "../gates/preflight.ts";
 import { integrationCommitVerdict, windowCommitRefusal } from "../gates/wave-commit.ts";
 import { gateErrorText } from "../hosts/hook-run.ts";
 import { logEvent, stateFileFor, type LoggedEvent } from "../state/store.ts";
+import { stagedTreeOf, thinCommitRefusal } from "../verdict/green-receipt.ts";
 
 type PreCommitRun = Readonly<{ exit: number; stderr: string; events: readonly LoggedEvent[] }>;
 
@@ -21,6 +22,10 @@ function preCommitRun(cwd: string, marker: string): PreCommitRun {
     return aborted(unusableStateMessage(stateFile, session), "state-unreadable", session);
   }
   if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
+  if (isThinExecution(state.content)) {
+    const refusal = thinCommitRefusal(cwd, thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd)));
+    return refusal === undefined ? COMMIT_PROCEEDS : aborted(`oso-code: ${refusal}.`, "commit-denied", session);
+  }
   if (verifyIsGreen(state.content)) {
     const refusal = windowCommitRefusal(stateFile, state.content, cwd);
     return refusal === undefined ? COMMIT_PROCEEDS : aborted(refusal, "commit-denied", session);

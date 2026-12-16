@@ -471,6 +471,16 @@ export function sliceLabelOpening(line: string): string | undefined {
   return SLICE_LABEL.exec(undecorated)?.[1];
 }
 
+export function approvedSliceText(document: string, slice: string): string | undefined {
+  return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
+}
+
+function namesTheSameSlice(label: string, slice: string): boolean {
+  if (label === slice) return true;
+  const number = /\d+$/.exec(label)?.[0];
+  return number !== undefined && (slice === number || slice === `S${number}`);
+}
+
 function namesAVerifyCheck(blockText: string): boolean {
   const lowered = blockText.toLowerCase();
   return VERIFY_CHECK_TOKENS.some((token) => lowered.includes(token.toLowerCase()));

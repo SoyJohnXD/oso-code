@@ -13,6 +13,7 @@ import {
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
+import { type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
 import { type CommitPlace, integrationCommitVerdict, windowMembershipRefusal } from "./wave-commit.ts";
 
 type CommitJudgement = "gated" | "residue";
@@ -43,6 +44,15 @@ export function untilGreenMessage(stateContent: string, integrationRefusal?: str
   return integrationRefusal === undefined ? message : `${message}\noso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`;
 }
 
+export function isThinExecution(stateContent: string): boolean {
+  return stateValue(stateContent, "mode") === "plan" && stateValue(stateContent, "execution") === "thin";
+}
+
+export function thinPlaceOf(stateFile: string, stateContent: string, session: string, tree: string | undefined): ThinCommitPlace {
+  const slice = stateValue(stateContent, "active_slice");
+  return { stateFile, session, slice: slice === "" || slice === "none" ? undefined : slice, tree };
+}
+
 export function verifyIsGreen(stateContent: string): boolean {
   return stateValue(stateContent, "verify_green") === "true";
 }
@@ -56,11 +66,21 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
 
   const repositoryOptions: Array<readonly string[]> = [];
+  let bypassesTheHook = false;
   const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, (command, soFar) => {
-    if (isGatedGitCall(command)) repositoryOptions.push(repositoryOptionsOf(command));
+    if (isGatedGitCall(command)) {
+      repositoryOptions.push(repositoryOptionsOf(command));
+      bypassesTheHook ||= command.tokens.some(isHookBypass);
+    }
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
+  if (isThinExecution(content)) {
+    const refusal = thinLineRefusal(repositoryOptions, bypassesTheHook) ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
+    if (refusal === undefined) return ALLOWED;
+    if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);
+    return denied({ gate: "commit", message: `oso-code: ${refusal}.`, event: "commit-denied", session, detail: envelope.commandLine });
+  }
   const judged = { stateFile, stateContent: content, session, commandLine: envelope.commandLine };
   const places = repositoryOptions.map((options) => ({ cwd: envelope.cwd, repositoryOptions: options }));
   if (verifyIsGreen(content)) return windowBindingOutcome(judged, places);
@@ -77,6 +97,20 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
     session,
     detail: envelope.commandLine,
   });
+}
+
+const HOOK_BYPASS = /^(?:--no-verify|-n|.*core\.hooksPath.*)$/iu;
+
+function isHookBypass(token: string): boolean {
+  return HOOK_BYPASS.test(token);
+}
+
+function thinLineRefusal(repositoryOptions: readonly (readonly string[])[], bypassesTheHook: boolean): string | undefined {
+  if (repositoryOptions.some((options) => options.length > 0)) {
+    return "a thin-execution commit runs in the slice's own checkout, without -C, --git-dir or --work-tree";
+  }
+  if (bypassesTheHook) return "a thin-execution commit keeps the git pre-commit hook: drop --no-verify, -n and any core.hooksPath override";
+  return undefined;
 }
 
 function commitWithoutState(envelope: GateRequest["envelope"], settled: GateOutcome, absentStateFile: string | undefined): GateOutcome {

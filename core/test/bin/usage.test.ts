@@ -63,6 +63,7 @@ const MARK_LINE =
   "       oso-state --session <id> gate <wave> <pass|fail> <failing-check|none>\n" +
   "       oso-state --session <id> promote <slice> <reason>\n" +
   "       oso-state --session <id> recheck [slice] [--verify <command> ...]\n" +
+  "       oso-state --session <id> verify\n" +
   "       oso-state --session <id> integrate <change> <wave> [--generated <pathspec> ... --regenerate <cmd> --check <cmd>]\n" +
   "       oso-state --session <id> env-report [--park] <text>\n" +
   "       oso-state --session <id> strong-launch <model> <reason>\n";
@@ -120,6 +121,12 @@ const MARK_PARAGRAPH =
   "confined to them keep this side, pending ones are discarded, the regenerate\n" +
   "command rebuilds them once every branch is in and the check must then pass.\n";
 const ENV_REPORT_PARAGRAPH =
+  "\nverify runs the armed slice's approved Verify commands (the backticked commands\n" +
+  "before failing-check: in the approved plan) under thin execution\n" +
+  "(mode=plan execution=thin), each with its own exit status, and records a green\n" +
+  "receipt bound to the plan digest and the exact files; any later change makes\n" +
+  "the commit refuse until verify runs again. A Verify-exception slice is\n" +
+  "receipted without commands and stays visible.\n" +
   "\nenv-report appends an env-report milestone to the run journal and logs an\n" +
   "env-report event with the text, for an environment problem the run cannot fix\n" +
   "(a missing hook script, a failed teardown, a lost state file); --park also\n" +
