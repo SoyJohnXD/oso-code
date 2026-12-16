@@ -8,6 +8,7 @@ import type { Escapes, ModelVerdicts, RouteRow } from "../../core/src/verdict/re
 import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts";
 import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
+import { liveAnswer, operatorUsage, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
 import { answeredDecisions, OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
 import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./planning-grade.ts";
@@ -74,6 +75,7 @@ export type RunRecord = Readonly<{
   turns: number | null;
   timed_waits: number | null;
   tokens: number | null;
+  operator_usage?: ReturnType<typeof operatorUsage>;
   agent_tokens: AgentTokens | null;
   tokens_by_model: Readonly<Record<string, number>> | null;
   cost_usd: number | null;
@@ -104,6 +106,7 @@ export type RunSettings = Readonly<{
   maxBudgetUsd: number;
   timeoutMs: number;
   promptAppendix?: string;
+  semanticOperator?: boolean;
 }>;
 
 type TaskRun = Readonly<{ task: string; run: number; taskDir: string; outDir: string }>;
@@ -210,6 +213,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
     const scope = scopeSpec === null ? null : gradeScopeInRepo(sandbox.work, scopeSpec);
     const { report, ...grade } = gradeRun({ session, result, sandbox, taskDir: taskRun.taskDir, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
+    const usage = settings.semanticOperator && sandbox.operator ? operatorUsage(sandbox.operator.dir) : undefined;
     const exposure = sandbox.operator === null ? null : operatorExposure(sandbox.configDir, sandbox.operator.dir);
     const stateReport = settings.config.kind === "solo" ? null : readStateReport(sandbox, settings.pluginDir);
     return {
@@ -223,7 +227,8 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       agent_tokens: agentTokensOf(transcripts),
       tokens_by_model: tokensByModelOf(transcripts, result),
       cost_usd: session.accounting.costUsd,
-      spend_bound_usd: session.accounting.spendBoundUsd,
+      spend_bound_usd: session.accounting.spendBoundUsd + (usage?.spend_bound_usd ?? 0),
+      ...(usage && { operator_usage: usage }),
       rounds: stateReport?.rounds_per_slice ?? null,
       clarity: clarityFromTranscripts(transcripts),
       config: settings.config,
@@ -236,7 +241,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       criteria: criteriaOf(report),
       scope: grade.outcome === "pass" || grade.outcome === "fail" ? scope : null,
       caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
-      ...withInvalid(knobs === undefined ? {} : knobProof(sandbox, knobs), exposure),
+      ...withInvalid(knobs === undefined ? {} : knobProof(sandbox, knobs), usage?.failed ? "semantic operator failed" : exposure),
     };
   } catch (error) {
     return {
@@ -251,7 +256,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       agent_tokens: null,
       tokens_by_model: null,
       cost_usd: null,
-      spend_bound_usd: null,
+      spend_bound_usd: settings.semanticOperator ? settings.maxBudgetUsd + OPERATOR_LIMIT : null,
       rounds: null,
       clarity: null,
       config: settings.config,
@@ -272,7 +277,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   }
 }
 
-function createSandbox(taskDir: string, { repoRoot, config, pluginDir }: RunSettings): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator, claudeBin }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -282,7 +287,7 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir }: RunSett
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
-  const operator = installOperator(taskDir, repoRoot);
+  const operator = installOperator(taskDir, repoRoot, semanticOperator ? claudeBin : undefined);
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   if (operator !== null && !solo) {
@@ -299,7 +304,7 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir }: RunSett
   return { root, pluginDir, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
 }
 
-function installOperator(taskDir: string, repoRoot: string): (Operator & Readonly<{ settings: object }>) | null {
+function installOperator(taskDir: string, repoRoot: string, classifierBin?: string): (Operator & Readonly<{ settings: object }>) | null {
   const key = readOperatorKey(taskDir);
   if (key === null) return null;
   const dir = mkdtempSync(path.join(tmpdir(), "oso-eval-operator-"));
@@ -307,12 +312,12 @@ function installOperator(taskDir: string, repoRoot: string): (Operator & Readonl
   const keyFile = path.join(dir, OPERATOR_KEY_FILE);
   const mcpConfig = path.join(dir, "operator-mcp.json");
   const entry = path.join(dir, "operator.ts");
-  for (const file of ["operator.ts", "lib/operator.ts", "package.json"]) {
+  for (const file of ["operator.ts", "lib/operator.ts", "lib/live-operator.ts", "lib/calibration-model.ts", "lib/semantic-classifier.ts", "lib/semantic-operator.ts", "package.json"]) {
     cpSync(path.join(repoRoot, "evals", file), path.join(dir, file));
   }
   writeFileSync(keyFile, JSON.stringify(key));
   writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: ["--experimental-strip-types", entry, "permission-host"] } } }));
-  const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, logFile].map((part) => JSON.stringify(part)).join(" ");
+  const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, logFile, ...(classifierBin ? [classifierBin] : [])].map((part) => JSON.stringify(part)).join(" ");
   return {
     key,
     dir,
@@ -361,7 +366,8 @@ async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings
     const result = ending === "exited" ? readClaudeResult(taskRun.outDir) : null;
     const counted = cumulativeTotals(totals, result);
     const resumed = leg > 1;
-    const finished = leg >= MAX_OPERATOR_LEGS || planHandedOver(operator.logFile) || result === null || endedInError(result);
+    const failed = settings.semanticOperator && operatorUsage(operator.dir).failed;
+    const finished = failed || leg >= MAX_OPERATOR_LEGS || planHandedOver(operator.logFile) || result === null || endedInError(result);
     if (typeof counted === "string") {
       const unaccounted = finished ? null : `leg ${leg} broke the cumulative session cost contract: ${counted}; the conversation was not resumed`;
       return { ending, interrupted: null, budgetSpent: false, resumed, unaccounted, accounting: unaccountedLeg(totals, result, legBudgetUsd) };
@@ -370,7 +376,11 @@ async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings
     if (finished) return { ending, interrupted: null, budgetSpent: false, resumed, unaccounted: null, accounting: accountingOf(counted) };
     const remainingUsd = budgetLeftUsd(settings.maxBudgetUsd, counted.costUsd);
     if (remainingUsd < MIN_LEG_BUDGET_USD) return { ending, interrupted: null, budgetSpent: true, resumed, unaccounted: null, accounting: accountingOf(counted) };
-    const exchange = replyToTurnEnd(operator.key, result.result ?? "", answeredDecisions(operator.logFile));
+    const text = result.result ?? "";
+    const history = answeredDecisions(operator.logFile);
+    const exchange = settings.semanticOperator
+      ? { tool: "turn-end", text, ...liveAnswer(operator.key, "turn", text, history, operator.dir, settings.claudeBin, settings.token) }
+      : replyToTurnEnd(operator.key, text, history);
     appendFileSync(operator.logFile, `${JSON.stringify(exchange)}\n`);
     renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, `claude-output-leg-${leg}.json`));
     legBudgetUsd = remainingUsd;
@@ -760,6 +770,10 @@ function keepArtifacts(sandbox: Sandbox, outDir: string): void {
   });
   const transcripts = path.join(sandbox.configDir, "projects");
   if (existsSync(transcripts)) cpSync(transcripts, path.join(outDir, "transcripts"), { recursive: true });
+  if (sandbox.operator) {
+    const costs = path.join(sandbox.operator.dir, OPERATOR_COSTS);
+    if (existsSync(costs)) cpSync(costs, path.join(outDir, OPERATOR_COSTS));
+  }
   const operatorLog = sandbox.operator?.logFile;
   if (operatorLog !== undefined && existsSync(operatorLog)) cpSync(operatorLog, path.join(outDir, OPERATOR_LOG_FILE));
 }

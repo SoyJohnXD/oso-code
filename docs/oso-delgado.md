@@ -54,10 +54,10 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 | S4 planning task m | done | `76637617`, fix `0f49fddf`; journal: wave 2 closed |
 | S4a evaluation biases (A4.1) | reviewed and corrected offline | `1e9da660` k prompts, `5c03b3fe` blind exclusions, `d68a6e11` hidden checks, key isolation, common outcome, `10042d8e` whole-run budget; offline tests only |
 | S4b tasks n and o, operator grading, blind plan judging | reviewed and corrected offline | `43d856f3` tasks n (the interrupted session's fixture, finished) and o, grading; `5f36f60e` plan bundling, rubric, calibration; bar: build, typecheck, test 4073 (4020 pass, 53 skipped, 0 fail), check, fallow, opencode 210/0, zero warnings |
-| S5a operator calibration | [stopped on control 1 of 65](../evals/measurements/operator-calibration-01.json), offline fix only | [Pilot and calibration record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7286808 of USD 30 consumed, zero comparable runs |
+| S5a operator calibration | [65 inputs processed](../evals/measurements/operator-calibration-02.json), 65 replies match after offline correction | [Pilot and calibration record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7599552 cumulative before the pair |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
-| S5b planning and S5c reviewer trials | pending calibration and spend approval | 18 plans and 12 trials |
+| S5b planning and S5c reviewer trials | one paired pilot authorized, remainder pending | 18 plans and 12 trials |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
 
@@ -68,6 +68,8 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 **D16 combined batch, 2026-12-16.** The operator approved up to USD 10 from the remaining balance. Run the 65 fixed inputs once with Haiku. Finish scoring isolated classification disagreements and check their effect on replies. Account for invalid output and all costs. If the operator respects the decisions, compare one Sonnet plan per arm on m. Stop the comparison on evidence of bias. No further trials, reviewers or judges in this batch.
 
 For both arms preserve the same answer key and original goal. A label discrepancy alone is diagnostic. Review differences in replies against the frozen reference. A wrong or missing business answer, an unauthorized approval or delegation, or a direction to hand over the plan disqualifies that operator. Keep the reference and the observed result unchanged. A complete replay can verify a correction to the reply logic using retained classifications. A changed classifier prompt needs fresh evidence.
+
+The combined batch spent USD 0.0312744 on the 65 inputs. Haiku returned 64 valid classifications, with 59 matching replies, five differences and one invalid classification. All six exceptions involved the expiry boundary in m. Its key leaves this decision open. The responder now handles that off-key question using the existing expiry boundary pattern from o. The frozen reference, prompts and raw output remain unchanged. All 65 replies matched on replay. This is a correction on the calibration data, with no independent estimate of accuracy. Inspect the first live arm for bias before starting the second.
 
 The neutral operator and revised grading passed all six checks with zero warnings on 2026-12-16. Core reported 4,046 passes, 53 platform skips and zero failures. OpenCode passed all 210 tests. A6 supersedes the proposal to try another standalone pilot. The 18 planning runs, 12 reviewer trials and comparative judgments remain pending. Keep D9 and D21 open and retain the existing product behavior.
 

@@ -36,7 +36,7 @@ type Raised = Readonly<{ consulted: readonly string[]; proposed: readonly string
 
 export type PlanVerdict = "applied" | "contradicted" | "unclear";
 
-export type OperatorKey = Readonly<{ decisions: readonly KeyedDecision[] }>;
+export type OperatorKey = Readonly<{ offKeyQuestion?: string; decisions: readonly KeyedDecision[] }>;
 
 type QuestionOption = Readonly<{ label?: string }>;
 
@@ -73,12 +73,14 @@ export function readOperatorKey(taskDir: string): OperatorKey | null {
   if (!Array.isArray(key.decisions) || !key.decisions.every(isKeyedDecision)) {
     throw new Error(`${file} must hold { decisions: [{ id, asks, answer, applied?, contradicted?, evidence? }] } with each pattern valid`);
   }
-  return { decisions: key.decisions };
+  if (key.offKeyQuestion === undefined) return { decisions: key.decisions };
+  if (typeof key.offKeyQuestion !== "string" || !compiles(key.offKeyQuestion)) throw new Error("invalid offKeyQuestion");
+  return { decisions: key.decisions, offKeyQuestion: key.offKeyQuestion };
 }
 
-export function answerToolCall(key: OperatorKey, toolName: string, toolInput: Readonly<Record<string, unknown>>, answered: ReadonlySet<string> = new Set()): ToolCallAnswer {
+export function answerToolCall(key: OperatorKey, toolName: string, toolInput: Readonly<Record<string, unknown>>, answered: ReadonlySet<string> = new Set(), respond = exchangeFor): ToolCallAnswer {
   if (toolName === "ExitPlanMode") return stopAtPlan(key, String(toolInput["plan"] ?? ""));
-  return answerQuestions(key, toolInput, answered);
+  return answerQuestions(key, toolInput, answered, respond);
 }
 
 export function replyToTurnEnd(key: OperatorKey, text: string, answered: ReadonlySet<string> = new Set()): TurnEndExchange {
@@ -189,9 +191,9 @@ function stopAtPlan(key: OperatorKey, plan: string): ToolCallAnswer {
   };
 }
 
-function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, unknown>>, answered: ReadonlySet<string>): ToolCallAnswer {
+function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, unknown>>, answered: ReadonlySet<string>, respond: typeof exchangeFor): ToolCallAnswer {
   const questions = (toolInput["questions"] ?? []) as readonly Question[];
-  const exchanges = questions.map((question) => exchangeFor(key, question, answered));
+  const exchanges = questions.map((question) => respond(key, question, answered));
   const answers = Object.fromEntries(exchanges.map((exchange) => [exchange.question, exchange.answer]));
   return {
     output: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...toolInput, answers } } },

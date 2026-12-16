@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { OPERATOR_LIMIT } from "./lib/live-operator.ts";
 import { readToken } from "./lib/eval-token.ts";
 import type { Clarity } from "./lib/clarity.ts";
 import { readInterrupt } from "./lib/interrupt.ts";
@@ -55,6 +56,7 @@ async function main(): Promise<void> {
       compare: { type: "string" },
       "plugin-dir": { type: "string" },
       solo: { type: "boolean", default: false },
+      "semantic-operator": { type: "boolean", default: false },
       variant: { type: "string" },
       knob: { type: "string", multiple: true },
     },
@@ -70,10 +72,15 @@ async function main(): Promise<void> {
   if (withoutPrompt !== undefined) {
     throw new EvalSetupError(`eval task ${withoutPrompt} has no ${promptFileOf(config)} under ${TASKS_DIR}; no run was launched`);
   }
+  const semanticOperator = values["semantic-operator"];
+  if (semanticOperator && (tasks.length !== 1 || tasks[0] !== "m" || values.runs !== "1" || values.baseline)) {
+    throw new EvalSetupError("--semantic-operator is limited to one planning pilot on m with --runs 1");
+  }
   const claudeBin = process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude";
   const basePluginDir = pluginDirectory(values["plugin-dir"]);
   const settings: RunSettings = {
     repoRoot: CHECKOUT_ROOT,
+    semanticOperator,
     pluginDir: basePluginDir,
     config,
     claudeBin,
@@ -187,7 +194,7 @@ async function measure(tasks: readonly string[], runsPerTask: number, settings: 
   let partial = false;
   measuring: for (const task of tasks) {
     for (let run = 1; run <= runsPerTask; run += 1) {
-      const runCapUsd = settings.maxBudgetUsd * (readInterrupt(path.join(TASKS_DIR, task)) === null ? 1 : 2);
+      const runCapUsd = settings.maxBudgetUsd * (readInterrupt(path.join(TASKS_DIR, task)) === null ? 1 : 2) + (settings.semanticOperator ? OPERATOR_LIMIT : 0);
       if (spentUsd + runCapUsd > SPEND_CEILING_USD) {
         partial = true;
         process.stderr.write(`spend ceiling ${SPEND_CEILING_USD} USD would be exceeded; measurement aborted as partial\n`);

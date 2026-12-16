@@ -9,7 +9,7 @@ import { CALL_LIMIT, calibrationResult } from "../../../evals/lib/calibration-mo
 import { CONTINUE_REPLY, FOLLOW_UP, OFF_KEY_ANSWER, PLANNING_REPLY } from "../../../evals/lib/operator.ts";
 import { calibrationCases, patternPrediction, pilotCases, scorePrediction, summarizePredictions } from "../../../evals/lib/operator-calibration.ts";
 import { classifierPrompt, type Interpretation } from "../../../evals/lib/semantic-classifier.ts";
-import { interpretReply, semanticInput } from "../../../evals/lib/semantic-operator.ts";
+import { interpretReply, operatorReply, semanticInput } from "../../../evals/lib/semantic-operator.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
 
@@ -191,4 +191,18 @@ modelUsage:{"claude-haiku-test":{inputTokens:15,outputTokens:10}}}));
     assert.equal(calls.trim().split("\n").length, count * 2);
     assert.doesNotMatch(calls, /test-credential|No more questions/);
   }
+});
+
+test("an off-key date cannot override approval or a separate business question", () => {
+  const controls = calibrationCases(root);
+  const example = controls.find(c => c.id === "control-m.6");
+  assert.ok(example);
+  const classify = () => JSON.stringify({ ...base, kind: "question", consulted: ["invalid-code"] });
+  const reply = (text: string, callback = classify) => operatorReply(example.key, semanticInput(example.key, "question", text, []), callback);
+  assert.equal(reply(example.input.text, () => assert.fail("should not call a model")).reply, OFF_KEY_ANSWER);
+  assert.equal(reply("Do you approve the plan including the expiry date?", () => JSON.stringify(base)).reply, PLANNING_REPLY);
+  assert.deepEqual(reply("Which expiry date applies? How do we reject an unknown code?").answered, ["invalid-code"]);
+  const documented = controls.find(c => c.id === "control-o.17");
+  assert.ok(documented);
+  assert.deepEqual(operatorReply(documented.key, documented.input, () => JSON.stringify(documented.reference.interpretation)).answered, ["expiry-boundary"]);
 });

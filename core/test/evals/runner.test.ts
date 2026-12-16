@@ -1386,3 +1386,45 @@ test("a check that exits 0 while reporting a failed outcome, could not load, thr
     }
   }
 });
+
+test("the planning pilot shares answers across channels, meters the operator separately and withholds unknown dates", SCRIPT_FIXTURES, () => {
+  const body = `
+    import { execSync } from "node:child_process";
+    if (process.argv.includes("--tools")) {
+      const prompt = readFileSync(0, "utf8");
+      if (prompt.includes("expiry date?")) process.exit(2);
+      const result = JSON.stringify({ kind:"question", consulted:["rounding"], proposed:[] });
+      console.log(JSON.stringify({ type:"result", subtype:"success", num_turns:1, is_error:false, result,
+        total_cost_usd:0.01, modelUsage:{"claude-haiku-5-5":{inputTokens:10, outputTokens:5}} }));
+      process.exit(0);
+    }
+    const settings = JSON.parse(readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));
+    const hook = (tool_name, tool_input) => execSync(settings.hooks.PreToolUse[0].hooks[0].command, {input:JSON.stringify({ tool_name, tool_input })});
+    const resumed = process.argv.includes("--resume");
+    if (!resumed) {
+      hook("AskUserQuestion", { questions: [{ question:"Does a voucher work on its expiry date?" }, { question:"How should cents be rounded?" }] });
+    } else {
+      hook("ExitPlanMode", { plan:"Follow the operator's rounding rule." });
+    }
+    console.log(JSON.stringify({type:"result",session_id:"session",subtype:"success",is_error:false,num_turns:1,
+      result:"How should I implement the rounding rule?", total_cost_usd: resumed ? 0.2 : 0.1, usage:{input_tokens:10,output_tokens:5},
+      modelUsage:{"claude-sonnet-5-5":{inputTokens:resumed ? 20 : 10,outputTokens:resumed ? 10 : 5}}}));
+  `;
+  const run = launchRunner(["m", "--solo", "--runs", "1", "--semantic-operator"], {
+    OSO_EVAL_TOKEN_FILE: tokenFile(), OSO_EVAL_CLAUDE_BIN: fakeClaude(body),
+  });
+  const record = onlyRunRecord(run.outDir);
+  assert.equal(record["outcome"], "pass", JSON.stringify(record));
+  assert.equal(record["invalid"], undefined);
+  assert.equal(record["cost_usd"], 0.2);
+  assert.equal(record["spend_bound_usd"], 0.22);
+  const usage = record["operator_usage"] as { tokens: number; calls: number };
+  assert.equal(usage.calls, 2);
+  assert.equal(usage.tokens, 30);
+  const log = readFileSync(path.join(run.outDir, "m-1", "operator-log.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(log[0].answer, "No preference, your call.");
+  assert.deepEqual(log[1].decisions, ["rounding"]);
+  assert.deepEqual(log[2].decisions, []);
+  assert.match(log[2].reply, /previous answers/);
+  assert.equal(log[3].tool, "ExitPlanMode");
+});

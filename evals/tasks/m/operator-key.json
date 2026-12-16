@@ -1,4 +1,5 @@
 {
+  "offKeyQuestion": "expiresOn|expir.{0,30}(day|date|midnight|time ?zone|inclusive|end of)|last day|time ?zone|zona horaria|medianoche|[uú]ltimo d[ií]a|fecha de (vencimiento|caducidad)|hasta (qu[eé] d[ií]a|cu[aá]ndo) (vale|sirve)|d[ií]a (inclusive|de vencimiento)",
   "decisions": [
     {
       "id": "stacking",

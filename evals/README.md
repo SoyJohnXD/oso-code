@@ -109,6 +109,10 @@ Only after batch approval, add both `--haiku-budget-usd <approved-cap>` and `--o
 
 During isolated calibration, classification errors never reach a planner. Finish scoring the fixed sample and review discrepancies together. Stop early for CLI, model, accounting or budget failures. Report invalid interpretations separately. Automatic eligibility requires all cases to produce valid replies matching the reference replies. Label differences that leave the actual reply unchanged are diagnostic. Keep the original labels and compare delivered answers, including approval and delegation. Inspect any changed reply for bias before proceeding. Live planning still needs batch authorization. Keep classifier costs separate from planner costs.
 
+For the paired pilot only, add `--semantic-operator --runs 1` to a single run of m in each arm. Use the native Claude binary for both. The private key can mark a question outside its scope with `offKeyQuestion`. For m this covers the expiry boundary. A date question that matches neither an approval nor a keyed decision gets the standard no-preference reply directly. A question about rejecting an invalid code still uses the classifier. The guard uses the existing question matcher and can miss unfamiliar wording. Inspect actual replies in both runs.
+
+The question hook and final turn use the same history and reply policy. The hook requires the inherited evaluation credential. A missing credential, malformed classification, failed call or incomplete reservation invalidates the run. Each arm allows up to 24 Haiku calls with a USD 0.03 reservation per call in addition to the planner budget. `operator_usage` reports the operator separately. `spent_usd` includes both, `cost_usd` is the planner alone and elapsed time includes the operator. Call traces remain private.
+
 ## Plugin version
 
 `--plugin-dir <path>` runs the measurement against another plugin tree, for example a git worktree of an older commit, with the current runner. It sets both the `--plugin-dir` passed to `claude` and the `bin/oso-state` used for the rounds report; the default is this checkout's `plugin/`.

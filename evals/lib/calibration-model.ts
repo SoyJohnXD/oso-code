@@ -28,11 +28,11 @@ export function calibrationResult(stdout: string, status: number | null) {
   };
 }
 
-export function classifyMessage(prompt: string, token: string) {
+export function classifyMessage(prompt: string, token: string, bin = process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude") {
   const dir = mkdtempSync(path.join(tmpdir(), "operator-calibration-"));
   try {
     const started = performance.now();
-    const result = spawnSync(process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude", [
+    const result = spawnSync(bin, [
       "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
       "--setting-sources", "", "--output-format", "json", "--max-budget-usd", String(CALL_LIMIT),
       "--system-prompt", "You are an isolated classifier. Return only the requested JSON object.",
