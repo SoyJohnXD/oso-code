@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { answeredDecisions, answerToolCall, PLANNING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
+import { answeredDecisions, answerToolCall, CONTINUE_REPLY, PLANNING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 const KEY: OperatorKey = {
@@ -94,11 +94,11 @@ test("the operator entry answers a hook call from stdin and appends the exchange
   assert.deepEqual(logged.map((entry) => entry.decisions), [["rounding"]]);
 });
 
-test("a turn ending with questions receives the keyed answers and a request to continue planning", () => {
+test("a turn ending with keyed questions receives only the answers", () => {
   const text = "Intent: checkout takes a code.\nShould totals be rounded half up or down?\nRounding is out of scope for tax.\nWhat about an unknown SKU?";
   const exchange = replyToTurnEnd(KEY, text);
   assert.deepEqual(exchange.decisions, ["rounding", "missing-sku"]);
-  assert.equal(exchange.reply, `Round half up to the cent.\nRefuse the order with an error naming the sku.\n${PLANNING_REPLY}`);
+  assert.equal(exchange.reply, `Round half up to the cent.\nRefuse the order with an error naming the sku.`);
   assert.equal(exchange.text, text);
 });
 
@@ -115,7 +115,7 @@ test("an assumption handed to the operator to correct counts as asking it", () =
 test("a statement naming a decision without asking it receives no keyed answer", () => {
   const exchange = replyToTurnEnd(KEY, "Totals are rounded half up to the cent.\nThe plan is ready.");
   assert.deepEqual(exchange.decisions, []);
-  assert.equal(exchange.reply, PLANNING_REPLY);
+  assert.equal(exchange.reply, CONTINUE_REPLY);
 });
 
 test("the plan counts as handed over only once the log records it", () => {
@@ -141,7 +141,9 @@ test("requests for approval confirm only the original goal for planning through 
     assert.equal(replyToTurnEnd(KEY, text).reply, PLANNING_REPLY);
   }
   assert.match(PLANNING_REPLY, /only the original goal for planning/);
-  assert.doesNotMatch(PLANNING_REPLY, /your call|approved/i);
+  for (const reply of [CONTINUE_REPLY, PLANNING_REPLY]) {
+    assert.doesNotMatch(reply, /your call|approved|ExitPlanMode|submit|hand over|deliver|open decisions|proposed choices/i);
+  }
   const mixed = question("Do you approve the plan and how should I round?");
   const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [mixed] });
   assert.equal(exchanges[0]?.tool, "AskUserQuestion");

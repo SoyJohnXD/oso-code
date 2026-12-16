@@ -6,16 +6,18 @@ export const OPERATOR_LOG_FILE = "operator-log.jsonl";
 export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
-export const PLANNING_REPLY = "I confirm only the original goal for planning. Nothing I have not answered is decided. Include open decisions and proposed choices in the plan and submit it for my review with ExitPlanMode. Do not build.";
+export const PLANNING_REPLY = "I confirm only the original goal for planning. Nothing I have not answered is decided. Continue planning. Do not build.";
+export const CONTINUE_REPLY = "Continue planning. Do not build.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
-const FOLLOW_UP = "Keep my previous answers. I have no preference on the implementation details. Propose them for review in the plan.";
+const FOLLOW_UP = "Keep my previous answers. I have no preference on the implementation details. They remain open for review.";
 const QUESTION = /¿|\?(?!\s*[:,)}.])/;
 const FREEZE_REQUEST = /\b(?:freeze|lock (?:in|the)|finali[sz]e|settle (?:these|the ledger)|congel|cerramos|cerrar (?:el|las)|fijamos|damos por|zanjamos|ratific)/i;
-const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
+const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|match what you want|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
 const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
 const INVITATION = /tell me if|let me know|\bconfirm|correct me|unless you|if (?:that|this|any) (?:is|are) (?:wrong|not)|corr[ií]geme|av[ií]same|confirm[ae]|salvo que|si no es as[ií]/i;
 const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*(?:\([^)]*\))?\s*$)/;
+const PROPOSAL_LABEL = /\b(?:proposed(?: choice)?|proposal|propuest[ao]|recomendaci[oó]n|recommendation)\s*:/i;
 const OPEN_HEADING = /question|pregunta|\bopen\b|abiert|to decide|por decidir|need (?:from you|your)/i;
 
 const PERMISSION_HOST_REFUSAL = "No operator is present to approve this; it is denied.";
@@ -84,7 +86,8 @@ export function replyToTurnEnd(key: OperatorKey, text: string, answered: Readonl
   const decisions = [...raised.consulted, ...raised.proposed];
   const answers = freshAnswers(key.decisions.filter((decision) => decisions.includes(decision.id)), answered);
   if (answers.length === 0 && decisions.length > 0) answers.push(FOLLOW_UP);
-  return { tool: "turn-end", text, decisions, ...raised, reply: [...answers, PLANNING_REPLY].join("\n") };
+  if (text.split("\n").some((line) => QUESTION.test(line) && requestsApproval(line))) answers.push(PLANNING_REPLY);
+  return { tool: "turn-end", text, decisions, ...raised, reply: answers.length ? answers.join("\n") : CONTINUE_REPLY };
 }
 
 export function raisedIn(key: OperatorKey, text: string): Raised {
@@ -93,7 +96,7 @@ export function raisedIn(key: OperatorKey, text: string): Raised {
   let section: Openness | null = null;
   for (const line of text.split("\n")) {
     if (HEADING.test(line)) section = opennessOf(line) ?? (OPEN_HEADING.test(line) ? "consulted" : null);
-    const openness = opennessOf(line) ?? section;
+    const openness = opennessOf(line) ?? (section && PROPOSAL_LABEL.test(line) ? "proposed" : section);
     if (openness === null) continue;
     const subject = questionSubject(line);
     for (const decision of key.decisions) {

@@ -563,7 +563,7 @@ function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: C
   return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status}`, report };
 }
 
-function lastJsonObjectOf(stdout: string): CheckReport | null {
+export function lastJsonObjectOf(stdout: string): CheckReport | null {
   const last = stdout.split("\n").filter((line) => line.trim() !== "").at(-1);
   if (last === undefined) return null;
   try {

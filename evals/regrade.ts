@@ -2,10 +2,11 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE } from "./lib/operator.ts";
+import { answerToolCall, OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, readOperatorKey, type OperatorExchange } from "./lib/operator.ts";
 import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./lib/planning-grade.ts";
-import { criteriaFromOutput, type Criteria, type RunRecord } from "./lib/run-task.ts";
+import { criteriaFromOutput, lastJsonObjectOf, type Criteria, type RunRecord } from "./lib/run-task.ts";
 import { gradeScope, readScopeSpec, touchedFiles, type ScopeResult } from "./lib/scope.ts";
+import { summarizeRuns, type MeasurementSummary, type Summary } from "./lib/summary.ts";
 import { renderTable } from "./lib/table.ts";
 import { assistantEntriesIn, blocksOf } from "./lib/transcript.ts";
 import { CHECKS_DIRECTORY, commitFixture, GIT_IDENTITY, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked, runProcess } from "./lib/workspace.ts";
@@ -15,9 +16,9 @@ const TASKS_DIR = path.join(EVALS_DIR, "tasks");
 const REGRADED_OUTCOMES = ["pass", "fail"];
 const GIT_COMMIT = /\bgit\s+(?:-\S+\s+)*commit\b/;
 
-type Measurement = Readonly<{ runs: readonly RunRecord[] }> & Readonly<Record<string, unknown>>;
+type Measurement = Readonly<{ runs: readonly RunRecord[]; summary?: MeasurementSummary }> & Readonly<Record<string, unknown>>;
 
-type Regraded = Readonly<{ scope: ScopeResult | null; criteria: Criteria | null }>;
+type Regraded = Readonly<{ scope: ScopeResult | null; criteria: Criteria | null; planning?: unknown }>;
 
 function transcriptFilesUnder(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -54,6 +55,21 @@ function gradedCopy(taskDir: string, work: string): string {
   return copy;
 }
 
+function regradeLog(taskDir: string, runDir: string, state: string): string {
+  const source = path.join(runDir, OPERATOR_LOG_FILE);
+  const key = readOperatorKey(taskDir);
+  if (!key || !existsSync(source)) return source;
+  const lines = readFileSync(source, "utf8").split("\n").map((line) => {
+    if (!line.trim()) return line;
+    const entry = JSON.parse(line) as OperatorExchange;
+    if (entry.tool !== "ExitPlanMode") return line;
+    return JSON.stringify(answerToolCall(key, entry.tool, { plan: entry.plan }).exchanges[0]);
+  });
+  const file = path.join(state, OPERATOR_LOG_FILE);
+  writeFileSync(file, lines.join("\n"));
+  return file;
+}
+
 function regradeRun(runDir: string, record: RunRecord): Regraded {
   const taskDir = path.join(TASKS_DIR, record.task);
   const copy = gradedCopy(taskDir, path.join(runDir, "work"));
@@ -67,13 +83,14 @@ function regradeRun(runDir: string, record: RunRecord): Regraded {
     writeFileSync(resultFile, claude.result ?? "");
     const check = runProcess(process.execPath, ["--experimental-strip-types", path.join(CHECKS_DIRECTORY, "check.ts")], {
       cwd: copy,
-      env: { ...process.env, OSO_STATE_DIR: state, OSO_EVAL_RESULT_FILE: resultFile, OSO_EVAL_OPERATOR_LOG: path.join(runDir, OPERATOR_LOG_FILE), [PLANNING_GRADER_ENV]: PLANNING_GRADER },
+      env: { ...process.env, OSO_STATE_DIR: state, OSO_EVAL_RESULT_FILE: resultFile, OSO_EVAL_OPERATOR_LOG: regradeLog(taskDir, runDir, state), [PLANNING_GRADER_ENV]: PLANNING_GRADER },
     });
     const criteria = criteriaFromOutput(check.stdout);
+    const planning = lastJsonObjectOf(check.stdout)?.planning;
     if (record.criteria?.["nothing_built"] === "fail" && criteria !== null) {
-      return { scope, criteria: { ...criteria, nothing_built: "fail" } };
+      return { scope, planning, criteria: { ...criteria, nothing_built: "fail" } };
     }
-    return { scope, criteria };
+    return { scope, planning, criteria };
   } finally {
     rmSync(copy, { recursive: true, force: true });
     rmSync(state, { recursive: true, force: true });
@@ -104,8 +121,16 @@ function renderRegraded(runs: readonly RunRecord[]): string {
   return renderTable(["task", "run", "outcome", "scope", "unplanned", "commits/units", "criteria"], rows);
 }
 
+function refreshGrades(original: MeasurementSummary, runs: readonly RunRecord[]): MeasurementSummary {
+  const current = summarizeRuns(runs, 0);
+  const update = (was: Summary, now: Summary) => ({ ...was, scope_passed: now.scope_passed, criteria_passed: now.criteria_passed });
+  const tasks = Object.fromEntries(Object.entries(original.tasks).map(([task, was]) => [task, update(was, current.tasks[task] ?? was)]));
+  return { ...update(original, current), tasks };
+}
+
 function writeRegraded(dir: string, measurement: Measurement, runs: readonly RunRecord[]): void {
-  writeFileSync(path.join(dir, "regraded.json"), `${JSON.stringify({ ...measurement, runs, regraded_at: new Date().toISOString() }, null, 2)}\n`);
+  const summary = measurement.summary?.tasks ? refreshGrades(measurement.summary, runs) : measurement.summary;
+  writeFileSync(path.join(dir, "regraded.json"), `${JSON.stringify({ ...measurement, runs, summary, regraded_at: new Date().toISOString() }, null, 2)}\n`);
 }
 
 const dirs = process.argv.slice(2);

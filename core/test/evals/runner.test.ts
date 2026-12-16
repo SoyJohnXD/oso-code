@@ -6,7 +6,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { budgetLeftUsd, commonOutcomeOf, cumulativeTotals, knobsAppliedIn, operatorExposure, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type SessionTotals } from "../../../evals/lib/run-task.ts";
 import { summarizeRuns } from "../../../evals/lib/summary.ts";
-import { PLANNING_REPLY } from "../../../evals/lib/operator.ts";
 import { soloAppendix } from "../../../evals/lib/variant.ts";
 import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
@@ -1076,7 +1075,7 @@ test("a planning task resumes the session with the operator's reply each time a 
   }
   const resumedLeg = legs[1]!;
   assert.equal(resumedLeg[resumedLeg.indexOf("--resume") + 1], "session-1");
-  assert.equal(resumedLeg[resumedLeg.indexOf("-p") + 1], `Round half up.\n${PLANNING_REPLY}`);
+  assert.equal(resumedLeg[resumedLeg.indexOf("-p") + 1], "Round half up.");
   const log = readFileSync(path.join(outDir, "operator-log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { tool: string; decisions?: string[] });
   assert.deepEqual(log.map((entry) => entry.tool), ["turn-end", "ExitPlanMode"]);
   assert.deepEqual(log[0]?.decisions, ["rounding"]);

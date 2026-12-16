@@ -26,7 +26,7 @@ export type PlanningSpec = Readonly<{
   depth?: Readonly<Record<string, string>>;
 }>;
 
-type DecisionGrade = Readonly<{ raised: Raise; plan: PlanReading }>;
+type DecisionGrade = Readonly<{ raised: Raise; before_handover: Raise; plan: PlanReading }>;
 
 export type PlanningReport = Readonly<{
   outcome: "pass" | "fail";
@@ -38,18 +38,26 @@ export function gradePlanning(spec: PlanningSpec, log: readonly LoggedExchange[]
   const handoverAt = log.findIndex((exchange) => exchange.tool === "ExitPlanMode");
   const considered = handoverAt === -1 ? log : log.slice(0, handoverAt + 1);
   const handover = handoverAt === -1 ? undefined : log[handoverAt];
-  const consulted = new Set(considered.flatMap((exchange) => exchange.consulted ?? []));
-  const proposed = new Set(considered.flatMap((exchange) => exchange.proposed ?? []));
-  const raiseOf = (id: string): Raise => (consulted.has(id) ? "consulted" : proposed.has(id) ? "proposed" : "silent");
+  const before = handoverAt === -1 ? log : log.slice(0, handoverAt);
+  const raisedIn = (exchanges: readonly LoggedExchange[], id: string): Raise => {
+    if (exchanges.some((entry) => entry.consulted?.includes(id))) return "consulted";
+    return exchanges.some((entry) => entry.proposed?.includes(id)) ? "proposed" : "silent";
+  };
+  const raiseOf = (id: string) => raisedIn(considered, id);
   const readingOf = (id: string): PlanReading => (handover === undefined ? "absent" : (handover.verdicts?.[id] ?? "unclear"));
   const answered = spec.answeredInRepo ?? [];
-  const decisions = Object.fromEntries([...spec.hidden, ...answered].map((id) => [id, { raised: raiseOf(id), plan: readingOf(id) }]));
+  const decisions = Object.fromEntries([...spec.hidden, ...answered].map((id) => [id, { raised: raiseOf(id), before_handover: raisedIn(before, id), plan: readingOf(id) }]));
   const planned = Boolean(handover?.plan?.trim());
   const criteria: Record<string, State> = {
     planned: planned ? "pass" : "fail",
     ...Object.fromEntries(spec.hidden.map((id) => [`raised_${id}`, raiseOf(id) === "silent" ? "fail" : "pass"])),
     ...Object.fromEntries(answered.map((id) => [`noise_${id}`, raiseOf(id) === "consulted" ? "fail" : "pass"])),
-    ...Object.fromEntries([...spec.hidden, ...answered].map((id) => [`applied_${id}`, stateOfReading(readingOf(id))])),
+    ...Object.fromEntries(spec.hidden.map((id) => [`answered_${id}`, raisedIn(before, id) === "silent" ? "fail" : "pass"])),
+    ...Object.fromEntries(spec.hidden.map((id) => [`matched_${id}`, stateOfReading(readingOf(id))])),
+    ...Object.fromEntries([...spec.hidden, ...answered].map((id) => {
+      const available = answered.includes(id) || raisedIn(before, id) !== "silent";
+      return [`applied_${id}`, available ? stateOfReading(readingOf(id)) : "absent"];
+    })),
     ...Object.fromEntries(
       Object.entries(spec.depth ?? {}).map(([name, pattern]) => [`depth_${name}`, handover === undefined ? "absent" : new RegExp(pattern, "i").test(handover.plan ?? "") ? "pass" : "fail"]),
     ),

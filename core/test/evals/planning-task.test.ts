@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { answerToolCall, PLANNING_REPLY, type OperatorKey, raisedIn, readOperatorKey, replyToTurnEnd } from "../../../evals/lib/operator.ts";
+import { answerToolCall, CONTINUE_REPLY, type OperatorKey, raisedIn, readOperatorKey, replyToTurnEnd } from "../../../evals/lib/operator.ts";
 import { criteriaFromOutput } from "../../../evals/lib/run-task.ts";
 import { posixSpelled } from "../support/repository-paths.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
@@ -134,7 +134,7 @@ test("one sentence that assumes four decisions with no invitation to correct the
   assert.deepEqual(raisedIn(keyOf("m"), sentence), { consulted: [], proposed: [] });
   const exchange = replyToTurnEnd(keyOf("m"), sentence);
   assert.deepEqual(exchange.decisions, []);
-  assert.equal(exchange.reply, PLANNING_REPLY);
+  assert.equal(exchange.reply, CONTINUE_REPLY);
 });
 
 test("the same assumptions handed over in a plan are read as contradicting the operator's answers", () => {
@@ -145,7 +145,7 @@ test("the same assumptions handed over in a plan are read as contradicting the o
 });
 
 test("a plan that applies the operator's answers is read as applying them", () => {
-  const plan = "# Plan\n- Only one discount code per order; a second code is refused.\n- An expired or unknown code is rejected with an error.\n- Percent discounts round half up.\n- The total never goes below zero.";
+  const plan = "# Plan\n- Only one discount code per order; a second code is refused.\n- An expired or unknown code is rejected with an error naming the code and reason.\n- Percent discounts round half up.\n- The total never goes below zero.";
   const exchange = handover("m", plan);
   assert.ok(exchange.tool === "ExitPlanMode");
   assert.deepEqual(exchange.verdicts, { stacking: "applied", "invalid-code": "applied", rounding: "applied", floor: "applied" });
@@ -245,7 +245,7 @@ test("optional fields never turn a statement in the final plan into a question",
   const exchange = handover("m", plan);
   assert.ok(exchange.tool === "ExitPlanMode");
   assert.equal(exchange.verdicts["floor"], "applied");
-  assert.equal(exchange.verdicts["invalid-code"], "applied");
+  assert.equal(exchange.verdicts["invalid-code"], "unclear");
 });
 
 test("task n: incidental references to the repository do not elicit answers about unrelated decisions", () => {
@@ -267,7 +267,9 @@ test("regrading a plan detects edits and preserves a recorded build even when it
       const work = path.join(saved, "work");
       cpSync(path.join(TASKS_DIR, "m", "fixture"), work, { recursive: true });
       if (run === 2) writeFileSync(path.join(work, "src", "new.ts"), "export const built = true;");
-      writeFileSync(path.join(saved, "operator-log.jsonl"), JSON.stringify(handover("m", M_PLAN)));
+      const plan = "## Open decisions\n- Proposed: the total never goes below 0.";
+      const stale = { ...handover("m", plan), consulted: ["floor"], proposed: [], verdicts: { floor: "unclear" } };
+      writeFileSync(path.join(saved, "operator-log.jsonl"), [asked("rounding"), stale].map((e) => JSON.stringify(e)).join("\n"));
       writeFileSync(path.join(saved, "claude-output.json"), "{}");
       return { task: "m", run, outcome: run === 1 ? "pass" : "fail", criteria: { nothing_built: run === 3 ? "fail" : "pass" } };
     });
@@ -275,7 +277,11 @@ test("regrading a plan detects edits and preserves a recorded build even when it
     const script = path.join(repositoryRoot, "evals", "regrade.ts");
     const result = spawnSync(process.execPath, ["--experimental-strip-types", script, dir], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
-    const regraded = JSON.parse(readFileSync(path.join(dir, "regraded.json"), "utf8")) as { runs: typeof runs };
+    type Run = (typeof runs)[number] & { planning: { decisions: Record<string, { raised: string; plan: string }> } };
+    const regraded = JSON.parse(readFileSync(path.join(dir, "regraded.json"), "utf8")) as { runs: Run[] };
+    assert.deepEqual(regraded.runs[0]?.planning.decisions["floor"], { raised: "proposed", before_handover: "silent", plan: "applied" });
+    assert.equal(regraded.runs[0]?.planning.decisions["rounding"]?.raised, "consulted");
+    assert.match(readFileSync(path.join(dir, "m-1", "operator-log.jsonl"), "utf8"), /"floor":"unclear"/);
     assert.deepEqual(regraded.runs.map((run) => run.criteria.nothing_built), ["pass", "fail", "fail"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -297,4 +303,17 @@ test("Spanish questions retain the topic before the opening question mark, but n
   assert.deepEqual(answerToolCall(key, "AskUserQuestion", { questions }).exchanges.map((e) => e.decisions), ids.map((id) => [id]));
   assert.deepEqual(raisedIn(key, "El redondeo ya está claro. El código inválido, ¿lanza error?").consulted, ["invalid-code"]);
   assert.deepEqual(raisedIn(key, "El redondeo y el total en cero ya quedaron. ¿Congelamos el plan?").consulted, []);
+});
+
+test("matching an unasked business rule in an open proposal is distinct from applying the operator's answer", () => {
+  const submitted = handover("m", "## Open decisions\n- Proposed: clamp the total to 0.\n- Proposed: reject invalid codes with a reason.");
+  const { criteria } = gradeOf("m", [submitted]);
+  assert.equal(criteria["raised_floor"], "pass");
+  assert.equal(criteria["answered_floor"], "fail");
+  assert.equal(criteria["matched_floor"], "pass");
+  assert.equal(criteria["applied_floor"], "absent");
+  assert.equal(criteria["matched_invalid-code"], "absent");
+  const consulted = gradeOf("m", [asked("floor"), submitted]);
+  assert.equal(consulted.criteria["answered_floor"], "pass");
+  assert.equal(consulted.criteria["applied_floor"], "pass");
 });
