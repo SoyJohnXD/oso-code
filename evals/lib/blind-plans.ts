@@ -24,6 +24,7 @@ export function bundlePlans(request: PlanBundleRequest): BundleResult {
   for (const resultsDir of resultsDirs) collectPlans(resultsDir, tasks, excluded, byTask);
   if (byTask.size === 0 && excluded.length === 0) throw new EvalSetupError(`no planning run folders found for tasks ${tasks?.join(",") ?? "(any)"} in ${resultsDirs.join(", ")}`);
   rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
   const key: Record<string, BlindKeyEntry> = {};
   const counts: Record<string, number> = {};
   for (const [task, runs] of byTask) {
