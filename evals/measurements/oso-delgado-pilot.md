@@ -1,6 +1,8 @@
 # Oso delgado planning pilot and standards baseline
 
-## S5 stopped after one diagnostic run
+**Status on 2026-12-16.** Six diagnostic attempts excluded. USD 1.7282472 spent under the USD 30 total. No authorized retries remain. See [all six records](oso-delgado-pilots.json) for source hashes, cost, time and exclusion reasons. No result supports a product decision yet.
+
+## First diagnostic run
 
 The operator authorized USD 30 for the whole batch, including a pilot, with a stop on bias. The pilot used task m, the oso arm, Sonnet 5.5 and Claude Code 2.1.341 on `a821e0af`. It took 93.34 seconds. Exclude this session permanently from grading and comparisons. Retain its cost in the batch total. After the stop the operator authorized one new pilot once all checks pass, followed by the remaining S5 runs only if the pilot is clean. The total cap and stop condition still apply.
 
@@ -48,6 +50,23 @@ Exclude the attempt. The first four pilots together cost USD 1.225765. The next 
 On `b11ebab9` the planner asked how a caller could submit a second code so checkout could reject it. The simulated operator kept repeating the one-code rule. The planner reported the mismatch and reached the eight-leg conversation ceiling without submitting the draft. No code was built. The attempt took 94.077 seconds, 644,281 tokens and USD 0.2938886. Cumulative spending reached USD 1.5196536.
 
 Both channels now consult the per-run record before sending answers. A technical follow-up retains the earlier rule and requests a proposal for the implementation details. A new keyed question still gets an answer. The operator asks the planner to submit open decisions in the plan for review, leaving approval with the operator. Offline replay recovered all four decisions from the open list and prevented repeated answers. This replay cannot show what the planner would have done with the corrected replies. The next pilot is the last authorized retry.
+
+## Additional pilot 3 of 3 and stop
+
+At `c526c3c6`, the simulated operator confirmed the original goal and explicitly asked for delivery using `ExitPlanMode`. The planner then submitted a plan with 14 decisions open, no business answers from the operator, no question-tool calls and no code changes. The handover was the only permission denial. No subagent ran. The session used two legs, 49.749 seconds, 268,023 tokens and USD 0.2085936.
+
+The coordinator added the delivery instruction in `eb499ecb` while addressing the previous loop. A5 authorized confirming the original goal only. The added direction could have shortened the very decision rounds being measured. Independent review reached the same conclusion. Exclude the run, even though it completed the mechanical handover. No comparison with native planning is possible.
+
+Offline recalculation on the retained log finds four proposals at handover, zero decisions raised before handover and zero operator answers. The proposal matches the key on stacking, rounding and the zero floor. Rejection names the reason but fails to specify that the error must identify the code. No operator-answer fidelity score is available. The original results and transcript remain unchanged in the local archive.
+
+The correction removes the delivery instruction. Questions with keyed answers get those answers. Approval requests confirm the original goal for planning only. Replaying a saved conversation checks the replies and classifications. It cannot establish how a model would react to a new reply.
+
+### Conditions for any future run
+
+1. Obtain a new D16 authorization before any paid pilot. Freeze both prompts, operator replies and the scoring version before launching.
+2. Check both channels on the same archived questions. Keep planner questions, open proposals, key matches and application of actual answers separate.
+3. Review permission denials and early stops before interpreting quality. Keep every attempt in the budget. A successful handover alone says nothing about planning quality.
+4. A fresh operator decision is required at D9 and D21 before changing the product.
 
 ## S13 independent standards review
 
