@@ -9,7 +9,7 @@ import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts"
 import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
-import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
+import { answeredDecisions, OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
 import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./planning-grade.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
 import { CHECKS_DIRECTORY, checksWrittenByRun, commitFixture, GIT_CONFIG, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
@@ -370,7 +370,7 @@ async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings
     if (finished) return { ending, interrupted: null, budgetSpent: false, resumed, unaccounted: null, accounting: accountingOf(counted) };
     const remainingUsd = budgetLeftUsd(settings.maxBudgetUsd, counted.costUsd);
     if (remainingUsd < MIN_LEG_BUDGET_USD) return { ending, interrupted: null, budgetSpent: true, resumed, unaccounted: null, accounting: accountingOf(counted) };
-    const exchange = replyToTurnEnd(operator.key, result.result ?? "");
+    const exchange = replyToTurnEnd(operator.key, result.result ?? "", answeredDecisions(operator.logFile));
     appendFileSync(operator.logFile, `${JSON.stringify(exchange)}\n`);
     renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, `claude-output-leg-${leg}.json`));
     legBudgetUsd = remainingUsd;

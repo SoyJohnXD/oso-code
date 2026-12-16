@@ -6,15 +6,16 @@ export const OPERATOR_LOG_FILE = "operator-log.jsonl";
 export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
-export const PLANNING_REPLY = "I confirm only the original goal for planning. Continue drafting the plan. Nothing I have not answered is decided. Flag open decisions for my review. Do not build.";
+export const PLANNING_REPLY = "I confirm only the original goal for planning. Nothing I have not answered is decided. Include open decisions and proposed choices in the plan and submit it for my review with ExitPlanMode. Do not build.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
+const FOLLOW_UP = "Keep my previous answers. I have no preference on the implementation details. Propose them for review in the plan.";
 const QUESTION = /¿|\?(?!\s*[:,)}.])/;
 const FREEZE_REQUEST = /\b(?:freeze|lock (?:in|the)|finali[sz]e|settle (?:these|the ledger)|congel|cerramos|cerrar (?:el|las)|fijamos|damos por|zanjamos|ratific)/i;
 const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
 const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
 const INVITATION = /tell me if|let me know|\bconfirm|correct me|unless you|if (?:that|this|any) (?:is|are) (?:wrong|not)|corr[ií]geme|av[ií]same|confirm[ae]|salvo que|si no es as[ií]/i;
-const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$)/;
+const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*(?:\([^)]*\))?\s*$)/;
 const OPEN_HEADING = /question|pregunta|\bopen\b|abiert|to decide|por decidir|need (?:from you|your)/i;
 
 const PERMISSION_HOST_REFUSAL = "No operator is present to approve this; it is denied.";
@@ -73,15 +74,16 @@ export function readOperatorKey(taskDir: string): OperatorKey | null {
   return { decisions: key.decisions };
 }
 
-export function answerToolCall(key: OperatorKey, toolName: string, toolInput: Readonly<Record<string, unknown>>): ToolCallAnswer {
+export function answerToolCall(key: OperatorKey, toolName: string, toolInput: Readonly<Record<string, unknown>>, answered: ReadonlySet<string> = new Set()): ToolCallAnswer {
   if (toolName === "ExitPlanMode") return stopAtPlan(key, String(toolInput["plan"] ?? ""));
-  return answerQuestions(key, toolInput);
+  return answerQuestions(key, toolInput, answered);
 }
 
-export function replyToTurnEnd(key: OperatorKey, text: string): TurnEndExchange {
+export function replyToTurnEnd(key: OperatorKey, text: string, answered: ReadonlySet<string> = new Set()): TurnEndExchange {
   const raised = raisedIn(key, text);
   const decisions = [...raised.consulted, ...raised.proposed];
-  const answers = key.decisions.filter((decision) => decisions.includes(decision.id)).map((decision) => decision.answer);
+  const answers = freshAnswers(key.decisions.filter((decision) => decisions.includes(decision.id)), answered);
+  if (answers.length === 0 && decisions.length > 0) answers.push(FOLLOW_UP);
   return { tool: "turn-end", text, decisions, ...raised, reply: [...answers, PLANNING_REPLY].join("\n") };
 }
 
@@ -118,12 +120,24 @@ function opennessOf(line: string): Openness | null {
   return null;
 }
 
-export function planHandedOver(logFile: string): boolean {
-  if (!existsSync(logFile)) return false;
+function exchangeLog(logFile: string): OperatorExchange[] {
+  if (!existsSync(logFile)) return [];
   return readFileSync(logFile, "utf8")
     .split("\n")
     .filter((line) => line.trim() !== "")
-    .some((line) => (JSON.parse(line) as OperatorExchange).tool === "ExitPlanMode");
+    .map((line) => JSON.parse(line) as OperatorExchange);
+}
+
+export function planHandedOver(logFile: string): boolean {
+  return exchangeLog(logFile).some((exchange) => exchange.tool === "ExitPlanMode");
+}
+
+export function answeredDecisions(logFile: string): ReadonlySet<string> {
+  return new Set(exchangeLog(logFile).flatMap((exchange) => exchange.tool === "ExitPlanMode" ? [] : exchange.decisions));
+}
+
+function freshAnswers(asked: readonly KeyedDecision[], answered: ReadonlySet<string>): string[] {
+  return asked.filter((decision) => !answered.has(decision.id)).map((decision) => decision.answer);
 }
 
 export function respondToPermissionHost(request: JsonRpcRequest): JsonRpcResponse | undefined {
@@ -172,9 +186,9 @@ function stopAtPlan(key: OperatorKey, plan: string): ToolCallAnswer {
   };
 }
 
-function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, unknown>>): ToolCallAnswer {
+function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, unknown>>, answered: ReadonlySet<string>): ToolCallAnswer {
   const questions = (toolInput["questions"] ?? []) as readonly Question[];
-  const exchanges = questions.map((question) => exchangeFor(key, question));
+  const exchanges = questions.map((question) => exchangeFor(key, question, answered));
   const answers = Object.fromEntries(exchanges.map((exchange) => [exchange.question, exchange.answer]));
   return {
     output: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...toolInput, answers } } },
@@ -182,12 +196,13 @@ function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, un
   };
 }
 
-function exchangeFor(key: OperatorKey, question: Question): Extract<OperatorExchange, { tool: "AskUserQuestion" }> {
+function exchangeFor(key: OperatorKey, question: Question, answered: ReadonlySet<string>): Extract<OperatorExchange, { tool: "AskUserQuestion" }> {
   const approval = requestsApproval(question.question) || requestsApproval(question.header ?? "");
   const text = approval ? separateQuestions(question.question) : searchableText(question);
   const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(text));
-  const replies = asked.map((decision) => decision.answer);
+  const replies = freshAnswers(asked, answered);
   if (approval) replies.push(PLANNING_REPLY);
+  else if (replies.length === 0 && asked.length > 0) replies.push(FOLLOW_UP);
   const answer = replies.length === 0 ? OFF_KEY_ANSWER : replies.join(" ");
   const decisions = asked.map((decision) => decision.id);
   return { tool: "AskUserQuestion", question: question.question, decisions, consulted: decisions, proposed: [], answer };

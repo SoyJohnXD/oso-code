@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { answerToolCall, type OperatorKey, respondToPermissionHost } from "./lib/operator.ts";
+import { answeredDecisions, answerToolCall, type OperatorKey, respondToPermissionHost } from "./lib/operator.ts";
 
 type HookCall = Readonly<{ tool_name: string; tool_input: Readonly<Record<string, unknown>> }>;
 
@@ -18,7 +18,7 @@ else {
 function answerHook(keyFile: string, logFile: string): void {
   const key = JSON.parse(readFileSync(keyFile, "utf8")) as OperatorKey;
   const call = JSON.parse(readFileSync(0, "utf8")) as HookCall;
-  const { output, exchanges } = answerToolCall(key, call.tool_name, call.tool_input);
+  const { output, exchanges } = answerToolCall(key, call.tool_name, call.tool_input, answeredDecisions(logFile));
   for (const exchange of exchanges) appendFileSync(logFile, `${JSON.stringify(exchange)}\n`);
   process.stdout.write(JSON.stringify(output));
 }

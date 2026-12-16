@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { answerToolCall, PLANNING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
+import { answeredDecisions, answerToolCall, PLANNING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 const KEY: OperatorKey = {
@@ -164,4 +164,24 @@ test("an approval request cannot raise decisions copied into its recap, heading 
   }
   const separate = "Do we freeze the ledger? What happens with an unknown SKU?";
   assert.deepEqual(replyToTurnEnd(KEY, separate).decisions, ["missing-sku"]);
+});
+
+test("both channels keep answers across turns without repeating them for follow-up implementation questions", () => {
+  const log = path.join(mkdtempSync(path.join(tmpdir(), "operator-history-")), "operator-log.jsonl");
+  const first = replyToTurnEnd(KEY, "**Decisiones abiertas** (propuestas)\n1. **Redondeo:** al centavo.", answeredDecisions(log));
+  assert.deepEqual(first.decisions, ["rounding"]);
+  writeFileSync(log, JSON.stringify(first) + "\n");
+  const followUp = question("Which helper should implement rounding?");
+  const next = question("We decided rounding. What happens for a missing SKU?");
+  const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [followUp, next] }, answeredDecisions(log));
+  assert.equal(exchanges[0]?.tool, "AskUserQuestion");
+  assert.match(exchanges[0].answer, /no preference on the implementation/);
+  assert.equal(exchanges[1]?.tool, "AskUserQuestion");
+  assert.equal(exchanges[1].answer, KEY.decisions[1]!.answer);
+  writeFileSync(log, JSON.stringify(exchanges[1]) + "\n", { flag: "a" });
+  const repeated = replyToTurnEnd(KEY, "The plan still needs approval.\nHow do we represent an unknown SKU?", answeredDecisions(log));
+  assert.match(repeated.reply, /no preference on the implementation/);
+  assert.doesNotMatch(repeated.reply, /Refuse the order/);
+  const handover = answerToolCall(KEY, "ExitPlanMode", { plan: "How should rounding work?" }, answeredDecisions(log));
+  assert.deepEqual(handover.exchanges[0]?.decisions, ["rounding"]);
 });
