@@ -73,8 +73,8 @@ async function main(): Promise<void> {
     throw new EvalSetupError(`eval task ${withoutPrompt} has no ${promptFileOf(config)} under ${TASKS_DIR}; no run was launched`);
   }
   const semanticOperator = values["semantic-operator"];
-  if (semanticOperator && (tasks.length !== 1 || tasks[0] !== "m" || values.runs !== "1" || values.baseline)) {
-    throw new EvalSetupError("--semantic-operator is limited to one planning pilot on m with --runs 1");
+  if (semanticOperator && (tasks.length !== 1 || !["m", "n", "o"].includes(tasks[0]!) || values.runs !== "1" || values.baseline)) {
+    throw new EvalSetupError("--semantic-operator is limited to one planning task (m, n or o) with --runs 1");
   }
   const claudeBin = process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude";
   const basePluginDir = pluginDirectory(values["plugin-dir"]);

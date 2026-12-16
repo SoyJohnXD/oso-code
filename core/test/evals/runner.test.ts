@@ -1387,14 +1387,14 @@ test("a check that exits 0 while reporting a failed outcome, could not load, thr
   }
 });
 
-test("the planning pilot shares answers and meters the operator when hook credentials are stripped", SCRIPT_FIXTURES, () => {
-  const body = `
+function planningSession(topic: string, questions: readonly string[]): string {
+  return fakeClaude(`
     import { execSync } from "node:child_process";
     if (process.argv.includes("--tools")) {
       if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) process.exit(3);
       const prompt = readFileSync(0, "utf8");
-      if (prompt.includes("expiry date?")) process.exit(2);
-      const result = JSON.stringify({ kind:"question", consulted:["rounding"], proposed:[] });
+      if (${topic === "rounding"} && prompt.includes("expiry date?")) process.exit(2);
+      const result = JSON.stringify({ kind:"question", consulted:[${JSON.stringify(topic)}], proposed:[] });
       console.log(JSON.stringify({ type:"result", subtype:"success", num_turns:1, is_error:false, result,
         total_cost_usd:0.01, modelUsage:{"claude-haiku-5-5":{inputTokens:10, outputTokens:5}} }));
       process.exit(0);
@@ -1404,16 +1404,19 @@ test("the planning pilot shares answers and meters the operator when hook creden
     const hook = (tool_name, tool_input) => execSync(settings.hooks.PreToolUse[0].hooks[0].command, {input:JSON.stringify({ tool_name, tool_input })});
     const resumed = process.argv.includes("--resume");
     if (!resumed) {
-      hook("AskUserQuestion", { questions: [{ question:"Does a voucher work on its expiry date?" }, { question:"How should cents be rounded?" }] });
+      hook("AskUserQuestion", { questions: ${JSON.stringify(questions.map(question => ({ question })))} });
     } else {
-      hook("ExitPlanMode", { plan:"Follow the operator's rounding rule." });
+      hook("ExitPlanMode", { plan:"Follow the operator's rule." });
     }
     console.log(JSON.stringify({type:"result",session_id:"session",subtype:"success",is_error:false,num_turns:1,
-      result:"How should I implement the rounding rule?", total_cost_usd: resumed ? 0.2 : 0.1, usage:{input_tokens:10,output_tokens:5},
+      result:"How should I implement the rule?", total_cost_usd: resumed ? 0.2 : 0.1, usage:{input_tokens:10,output_tokens:5},
       modelUsage:{"claude-sonnet-5-5":{inputTokens:resumed ? 20 : 10,outputTokens:resumed ? 10 : 5}}}));
-  `;
+  `);
+}
+
+test("the planning pilot shares answers and meters the operator when hook credentials are stripped", SCRIPT_FIXTURES, () => {
   const run = launchRunner(["m", "--solo", "--runs", "1", "--semantic-operator"], {
-    OSO_EVAL_TOKEN_FILE: tokenFile(), OSO_EVAL_CLAUDE_BIN: fakeClaude(body),
+    OSO_EVAL_TOKEN_FILE: tokenFile(), OSO_EVAL_CLAUDE_BIN: planningSession("rounding", ["Does a voucher work on its expiry date?", "How should cents be rounded?"]),
   });
   const record = onlyRunRecord(run.outDir);
   assert.equal(record["outcome"], "pass", JSON.stringify(record));
@@ -1430,4 +1433,28 @@ test("the planning pilot shares answers and meters the operator when hook creden
   assert.match(log[2].reply, /previous answers/);
   assert.equal(log[3].tool, "ExitPlanMode");
   for (const file of filesUnder(run.outDir)) assert.ok(!readFileSync(file, "utf8").includes(FAKE_TOKEN));
+});
+
+test("the semantic operator uses each planning task's own answer key", SCRIPT_FIXTURES, () => {
+  for (const [task, question, topic, expected, flags] of [
+    ["n", "What happens after a 429?", "rate-limit", /Retry-After/, []],
+    ["o", "Does a voucher work on its expiry date?", "expiry-boundary", /America\/New_York/, ["--solo"]],
+  ] as const) {
+    const run = launchRunner([task, ...flags, "--runs", "1", "--semantic-operator"], {
+      OSO_EVAL_TOKEN_FILE: tokenFile(), OSO_EVAL_CLAUDE_BIN: planningSession(topic, [question]),
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const record = onlyRunRecord(run.outDir);
+    assert.equal(record["outcome"], "pass", JSON.stringify(record));
+    const first = readFileSync(path.join(run.outDir, task + "-1", "operator-log.jsonl"), "utf8").split("\n")[0]!;
+    assert.match(JSON.parse(first).answer, expected);
+  }
+});
+
+test("the semantic operator rejects implementation tasks, multiple tasks and repeated runs before reading credentials", () => {
+  for (const args of [["k", "--runs", "1"], ["n", "o", "--runs", "1"], ["o", "--runs", "2"]]) {
+    const run = launchRunner([...args, "--semantic-operator"], { OSO_EVAL_TOKEN_FILE: "missing-token" });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /--semantic-operator is limited to one planning/);
+  }
 });
