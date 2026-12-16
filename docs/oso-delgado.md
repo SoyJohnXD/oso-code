@@ -57,7 +57,7 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 | S5a operator calibration | [65 inputs processed](../evals/measurements/operator-calibration-02.json), 65 replies match after offline correction | [Pilot and calibration record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7599552 cumulative before the pair |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
-| S5b planning | [first completed pair](../evals/measurements/operator-pair-02.json) on m, Sonnet | 2 of 18 plans collected, blind judging pending |
+| S5b planning | [first completed pair](../evals/measurements/operator-pair-02.json) on m, Sonnet | 2 of 18 plans collected, [first blind review complete](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) |
 | S5c reviewer trials | pending | 12 trials |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
@@ -76,9 +76,17 @@ The combined batch spent USD 0.0312744 on the 65 inputs. Haiku returned 64 valid
 
 **D16 paired retry.** On 2026-12-16 the operator authorized only one native and one oso plan with Sonnet, the calibrated operator and a shared USD 8 maximum. Stop on bias. No new calibration, judges or retries.
 
-**Pair complete, 2026-12-16.** [Both plans](../evals/measurements/oso-delgado-pilot.md#paired-planning-retry) reached handover without building. The USD 8 batch is closed at USD 0.4394315. Cumulative S5 spend is USD 2.3330345, leaving USD 27.6669655 unspent. The blind bundle contains two runs, two anchors and a duplicate. No judge has scored it. The paired observation is descriptive, with question-option visibility and automatic grading limitations. Do not infer a quality winner.
+**Pair complete, 2026-12-16.** [Both plans](../evals/measurements/oso-delgado-pilot.md#paired-planning-retry) reached handover without building. The USD 8 batch is closed at USD 0.4394315. Cumulative S5 spend is USD 2.3330345, leaving USD 27.6669655 unspent. The blind bundle contains two runs, two anchors and a duplicate. At batch close the bundle was unscored. The paired observation is descriptive, with question-option visibility and automatic grading limitations. Do not infer a quality winner.
 
-Pending under D16 are the remaining 16 plans, the 12 reviewer trials and judging. Keep D9 and D21 open. For D9 consider a short path for small changes that loads references on demand, groups consequential business questions and leaves routine engineering choices to the planner. Retain explicit scope, real approval, evidence, verification, the code bar and recovery. Test this hypothesis on a small change and a more complex integration before changing defaults.
+2026-12-16 D16. The operator authorized up to USD 27.66 from the remaining USD 27.6669655 for the 16 remaining plans and 12 reviewer trials, using evaluation credentials after local checks pass. Stop for bias or the cap. No automatic retries or expansion. D17 uses fresh session judges for blind reviews. Keep D9 and D21 open. For D9 consider a short path for small changes that loads references on demand, groups consequential business questions and leaves routine engineering choices to the planner. Retain explicit scope, real approval, evidence, verification, the code bar and recovery. Test this hypothesis on a small change and a more complex integration before changing defaults.
+
+## Current focus and deferred work
+
+The operator asked to refine planning and implementation first. Keep the current entry points intact. The [first blind review](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) informs the following proposals. D9 and D21 remain open.
+
+- Planning. Preserve intent, repository evidence and explicit approval. Group decisions that change user-visible behavior. Infer routine implementation choices from the repository. Check for unresolved choices and make each important boundary test distinguish the intended rule from a plausible mistake. Test on m, n and o before changing defaults.
+- Implementation. Keep the approved scope, dependencies, verification commands and expected behavior available to the implementer. For k and l isolate the value of the final review brief and reviewer model. Record what the reviewer actually caught, what was fixed and any regressions, alongside hidden checks, code quality, cost and time. Keep independent work available for parallel execution when justified by S10b evidence.
+- Later, outside this run. Revisit a single adaptive entry point, lightweight inline work, debugging guidance on demand and a proportional review against the rubric and technical debt. Evaluate compatibility for `/quick` and `/debug` before any retirement. Keep `/plan` available explicitly. This is a backlog note, with no new frozen decisions or product changes.
 
 ## Order and dependencies
 
@@ -139,4 +147,4 @@ Each standards pass reviews the change against these texts. Titles are listed as
 - OpenCode parity is measured separately, after S11 (D22).
 - The [offline replay](../evals/measurements/operator-replay.json) found 35 exact matches on 45 archived messages and 12 on 20 authored controls using the existing pattern rules. These are provisional coordinator labels. Verify that approval replies leave the next planning action to the model and that follow-up questions lead to useful answers.
 - Exposure of the operator key is detected when a tool call names it, its directory or the session config outside the permitted native plan paths; a session that finds it by listing the temporary directory is not detected.
-- The calibration plans were written for this tranche and have not been through a real judge yet; S5's first judging round shows whether they separate.
+- Both session judges ordered the m controls correctly. Both found the stronger control lacks an input for rejecting a second code. The n and o controls remain unjudged.

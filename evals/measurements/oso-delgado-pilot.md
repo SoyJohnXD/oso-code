@@ -128,3 +128,26 @@ This is a coordinator reading of the actual plans and conversations. The blind b
 Oso took 3.52 times as long and cost 4.25 times as much in this single pair. The difference in recorded classifier time accounts for 18.167 of 73.576 extra seconds. Even excluding classifier time, the observed durations were 80.734 and 25.325 seconds. The first oso session leg alone cost USD 0.1884756. It included reading skill references and the repository before asking for intent confirmation. This does not isolate the marginal cost of any one instruction.
 
 For small changes, try reading only the needed references, asking one group of unresolved business questions and letting the planner choose module layout, slice count and the obvious test command. Keep the explicit approval boundary and the verification standard. Measure again before changing defaults. A single pair cannot establish a quality ranking, implementation savings or the right level of parallelism.
+
+### Independent review of the saved planning pair
+
+Two fresh session judges scored the same shuffled bundle under D17 using the [plan rubric](../judge/plan-quality.md). Each saw the fixture, request, plans and recorded conversations. The key, identities and costs were withheld. These reviews used no evaluation credentials. The original [pair record](operator-pair-02.json) remains unchanged.
+
+| Judge | Overall oso / native | Depth oso / native | Questions oso / native | High / low controls | Largest duplicate difference |
+|---|---|---|---|---|---|
+| [Claude Opus 5.5](plan-pair-02-claude.json) | 4 / 3 | 5 / 4 | 3 / 3 | 3 / 1 | 0 |
+| [GPT](plan-pair-02-gpt.json) | 4 / 4 | 5 / 4 | 3 / 3 | 3 / 1 | 0 |
+
+The judges agreed on repository depth and question quality. They disagreed on native intent (2 versus 4), enough to change the overall comparison. Both ranked the controls correctly and repeated every score on the duplicate. Both identified a real gap in the stronger control. Its single-code input cannot exercise the promised second-code rejection. Control ordering checks discrimination only. One pair gives no estimate of run-to-run variation.
+
+The conversation export omitted the tool's answer options. Both judges questioned the source of the native zero floor. The original transcript shows it in a proposed option, with no explicit confirmation. Keep the raw ratings and treat that finding as limited by the export. Both plans still lack a concrete second-code contract. No code was executed to validate either plan.
+
+For D9, preserve repository evidence and replace process questions with decisions that change observable behavior. A model can choose a module boundary, slice count or an existing test command when those choices are reversible and consistent with the approved scope. A withdrawn proposal stays open. Delegation of technical choices cannot freeze the ledger. Before handover, check that each important edge has a possible input and an expected result.
+
+For an implementation comparison on this example, first record the same business decisions for both executors, including how a second code can be supplied and refused. Record that clarification as planning rework. Use a discriminating rounding case (15% of 30 cents gives 4.5, rounded to 5), both sides of expiry, a discount above the subtotal and the existing exact receipt assertion. Keep the original plans for blind scoring. The implementation result, time, cost and review fixes belong to a separate measurement.
+
+### Implementation evidence for the green receipt
+
+The four retained Sonnet `g3/sonnet-solo-thin` runs on k and l each used a Sonnet 5.5 reviewer. The k-1 transcript shows no edit after review. In k-2, l-1 and l-2 the implementer edited code, ran `npm test` through a grep filter and invoked a commit. The first two placed the commit after a semicolon. The third invoked it separately. The logs showed zero failures in all three. These traces show a gap in how success was enforced, not a failed test being committed. The review used the original [ablation](ablation-report.md) artifacts and spent no evaluation budget.
+
+For S6, exercise that exact failure mode. A test command that prints a success line and exits nonzero must block the commit even when an output filter succeeds. Run the approved verification command and capture its exit status before filtering output. A review fix invalidates an earlier green receipt. Run verification on the changed files before committing the fix. This applies even when the only reviewer finding was about readability.
