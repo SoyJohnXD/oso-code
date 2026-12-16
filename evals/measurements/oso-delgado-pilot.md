@@ -37,6 +37,12 @@ The extra turn affects both cost and latency. Exclude the attempt. The five legs
 
 Offline replay of the three traces covered 19 tool questions and eight turn-end messages. The new replies change the two expiry boundary answers, one intent approval and one ledger freeze. Check the next pilot against the actual conversation before expanding.
 
+## Additional pilot 1 of 3
+
+On 2026-12-16, task m at `e0198d7e` used two legs, 64.686 seconds, 410,599 tokens and USD 0.3082474. The plan correctly limited intent approval to the original goal. The simulated operator missed all four Spanish questions in the first turn. Three questions placed their subject immediately before the opening question mark. The fourth used “un solo código por compra”. Follow-up questions recovered three decisions, leaving the one-code rule classified as silent in error.
+
+Exclude the attempt. The first four pilots together cost USD 1.225765. The next replay kept the immediately preceding topic and recognized the one-code question. Replaying all four conversations also caught a previous sentence about an invalid code next to an expiry question. The updated test separates those cases.
+
 ## S13 independent standards review
 
 The review covered `308b3702` using the harness and prompt audit guides in `anthropics/skills` at `c82f95bc9d46711013adb11f692bcd915f559ce0`. The [baseline](oso-delgado-s13.json) records the inputs, word counts, review layers, model choices and limits for S14 and S15. The coordinator checked the five file hashes against Git. S13 consumed no evaluation runs. Its proposed patches remain unapplied.
