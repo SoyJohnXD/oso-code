@@ -69,3 +69,16 @@ test("the solo-debt variant hands its final reviewer the rubric and the debt-swe
   assert.ok(appendix.includes(included("plugin/skills/debt-sweep/SKILL.md")));
   assert.match(appendix, /only the operator dismisses a finding/);
 });
+
+test("review variants strip the skill model pin and change only the brief or the requested reviewer model", () => {
+  const appendix = (variant: string) => soloAppendix(repositoryRoot, path.join(repositoryRoot, "evals", "variants", variant));
+  const plain = appendix("s5-plain-sonnet");
+  const debt = appendix("s5-debt-sonnet");
+  const opus = appendix("s5-debt-opus");
+  assert.match(plain, /model parameter to `sonnet`/);
+  assert.match(debt, /# Debt sweep/);
+  assert.doesNotMatch(plain, /# Debt sweep/);
+  assert.doesNotMatch(debt, /^model:|\{\{include/m);
+  assert.equal(plain.split("### Reviewer brief")[0], debt.split("### Reviewer brief")[0]);
+  assert.equal(debt.replace("model parameter to `sonnet`", "model parameter to `opus`"), opus);
+});
