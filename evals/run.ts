@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { readToken } from "./lib/eval-token.ts";
 import type { Clarity } from "./lib/clarity.ts";
 import { readInterrupt } from "./lib/interrupt.ts";
 import { OPERATOR_KEY_FILE } from "./lib/operator.ts";
@@ -167,20 +167,6 @@ function defaultTasks(baseline: boolean): string[] {
 
 function writeMeasurement(file: string, measurement: Measurement): void {
   writeFileSync(file, `${JSON.stringify(measurement, null, 2)}\n`);
-}
-
-function readToken(): string {
-  const tokenFile = process.env["OSO_EVAL_TOKEN_FILE"] ?? path.join(homedir(), ".config", "oso-code", "eval-token");
-  if (process.platform !== "win32" && existsSync(tokenFile) && (statSync(tokenFile).mode & 0o077) !== 0) {
-    throw new EvalSetupError(`eval token file ${tokenFile} is readable by group or others: run \`chmod 600 ${tokenFile}\`; no run was launched or counted`);
-  }
-  const token = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : "";
-  if (token === "") {
-    throw new EvalSetupError(
-      `eval token file ${tokenFile} is missing or empty: create it (mode 600) from \`claude setup-token\` or point OSO_EVAL_TOKEN_FILE at one; no run was launched or counted`,
-    );
-  }
-  return token;
 }
 
 function modelToken(raw: string): string {

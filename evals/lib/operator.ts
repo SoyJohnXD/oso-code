@@ -10,7 +10,7 @@ export const PLANNING_REPLY = "I confirm only the original goal for planning. No
 export const CONTINUE_REPLY = "Continue planning. Do not build.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
-const FOLLOW_UP = "Keep my previous answers. I have no preference on the implementation details. They remain open for review.";
+export const FOLLOW_UP = "Keep my previous answers. I have no preference on the implementation details. They remain open for review.";
 const QUESTION = /¿|\?(?!\s*[:,)}.])/;
 const FREEZE_REQUEST = /\b(?:freeze|lock (?:in|the)|finali[sz]e|settle (?:these|the ledger)|congel|cerramos|cerrar (?:el|las)|fijamos|damos por|zanjamos|ratific)/i;
 const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|match what you want|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;

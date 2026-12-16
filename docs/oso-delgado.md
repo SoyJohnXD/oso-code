@@ -34,6 +34,16 @@ Amendments: A1 standards passes S13, S14, S15; A2 permission host plus hook for 
 
 When the planner requests approval, confirm only the original goal for planning. Apply the same limit through the question tool and turn-end replies. Other questions outside the key retain the D2 answer. The second pilot exposed the need for this exception. The third pilot surfaced a request to freeze the ledger that repeated earlier answers in its preamble. Ignore that recap when answering a request for approval. The first three pilots were excluded. The operator authorized up to three additional pilots, with correction between attempts and a USD 30 total across every attempt. Expand S5 only after a clean pilot.
 
+### A6 (approved by the operator, 2026-12-16)
+
+Measure five dimensions separately. Keep D11 as the acceptance rule. Target parity with native functionality, preserved planning depth and code quality, zero invented critical decisions, warnings and needless comments, near-native small-task latency and faster large tasks. The later cost target is 1.5× native. Report tradeoffs per dimension without a composite score.
+
+1. S5a calibrates a blind, independent semantic classifier on the six excluded conversations and bilingual controls. Only code can provide keyed answers, remember prior answers and enforce A5. The classifier sees the current message, neutral topic definitions and previously answered IDs. It has no tools, answer key, planner or arm label. It cannot grant approval or trigger delivery. S5b compares planning only after calibration and a clean paired pilot. S5c separates reviewer model from review brief. D16 applies to every paid batch.
+2. S11 crosses native and oso planning with native and oso execution. Grade original plans first. Give each executor the same approved business decisions, equivalent verification and the same starting snapshot. Record any corrections needed to reconcile each plan. Attribute planning and execution costs separately.
+3. Assess shipped behavior with hidden tests and edge cases. Judge readability, maintainability, architecture, reuse, scope, comments and discipline blind, with Claude and GPT independently. Track disagreements, duplicate scores, repeated successes, human interventions, recovery, latency and cost per successful result. Report common outcomes separately from workflow compliance.
+4. S10b and S11 compare native, historical waves, thin execution with final review and adaptive execution. Cover tiny fixes, simple features, independent modules, shared refactors, risky migrations, frontend states and viewports, large projects and interruption. Measure concurrent work, idle time, duplicated context and rework against elapsed time and quality.
+5. Track friction per run. Record denied tools, unnecessary questions, forced agents, redundant checks, procedural time, instruction tokens and errors caused by process. Distinguish necessary controls from avoidable overhead. Mark unobservable fields unknown. Preserve real verification, user authority, recovery and the code bar. Require evidence for default changes.
+
 ## State, reconciled with git and the run journal
 
 | Step | State | Evidence |
@@ -44,22 +54,23 @@ When the planner requests approval, confirm only the original goal for planning.
 | S4 planning task m | done | `76637617`, fix `0f49fddf`; journal: wave 2 closed |
 | S4a evaluation biases (A4.1) | reviewed and corrected offline | `1e9da660` k prompts, `5c03b3fe` blind exclusions, `d68a6e11` hidden checks, key isolation, common outcome, `10042d8e` whole-run budget; offline tests only |
 | S4b tasks n and o, operator grading, blind plan judging | reviewed and corrected offline | `43d856f3` tasks n (the interrupted session's fixture, finished) and o, grading; `5f36f60e` plan bundling, rubric, calibration; bar: build, typecheck, test 4073 (4020 pass, 53 skipped, 0 fail), check, fallow, opencode 210/0, zero warnings |
-| S5 planning measurement | stopped under D16, retries exhausted | [Pilot record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7282472 of USD 30 consumed, zero comparable runs |
+| S5a operator calibration | [offline replay complete](../evals/measurements/operator-replay.json), semantic model pending | [Pilot record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7282472 of USD 30 consumed, zero comparable runs |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
+| S5b planning and S5c reviewer trials | pending calibration and spend approval | 18 plans and 12 trials |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
 
 **Stop recorded on 2026-12-16.** All six attempts on m were excluded. See the [accounting](../evals/measurements/oso-delgado-pilots.json). The last operator reply explicitly requested handover before decision rounds. Removing that direction and regrading the saved plan cannot recover an unobserved conversation. No further spend is authorized. The remaining USD 28.2717528 is an accounting balance.
 
-The neutral operator and revised grading passed all six checks with zero warnings on 2026-12-16. Core reported 4,046 passes, 53 platform skips and zero failures. OpenCode passed all 210 tests. The next decision is whether to authorize a new check of the neutral operator. The 18 planning runs, 12 reviewer trials and comparative judgments remain pending. Keep D9 and D21 open and retain the existing product behavior.
+The neutral operator and revised grading passed all six checks with zero warnings on 2026-12-16. Core reported 4,046 passes, 53 platform skips and zero failures. OpenCode passed all 210 tests. A6 supersedes the proposal to try another standalone pilot. The 18 planning runs, 12 reviewer trials and comparative judgments remain pending. Keep D9 and D21 open and retain the existing product behavior.
 
 ## Order and dependencies
 
 1. S4a: evaluation biases. No dependency.
 2. S4b: tasks n and o, operator classification, plan bundling and rubric. Depends on S4a (hidden checks, conversation caps).
 3. Bar on all six commands; independent review by the coordinator.
-4. S5 after validation and spend approval. S13 was completed separately against the base.
+4. S5a, S5b and S5c in order under D16. S13 was completed separately against the base.
 5. Checkpoint with the operator (D9, D21), S14 on the proposed planning changes.
 6. S6 green receipt, S7 native explorer with a parity test, S8 OpenCode Plan agent spike (parallel).
 7. S9 scope warning (after S6).
@@ -93,8 +104,9 @@ The neutral operator and revised grading passed all six checks with zero warning
 
 ## S5 design after the excluded pilots
 
-- Arms on m, n, o: oso `/plan` and plain Claude in native plan mode with the question tool; Sonnet ×2 and Opus ×1 per arm (D14, A3).
-- Keep Sonnet as implementer for all 12 review trials on k and l. Run each task twice with each reviewer configuration. Compare a plain Sonnet reviewer with a Sonnet reviewer using the debt-sweep brief to isolate the brief. Then compare Sonnet and Opus reviewers with that same brief to isolate the model. Use `--solo` with variants `s5-plain-sonnet`, `s5-debt-sonnet` and `s5-debt-opus`. Confirm the reviewer model in each subagent transcript. Exclude missing or mismatched reviews from the reviewer comparison and report the failure separately.
+- S5a uses the [operator calibration protocol](../evals/README.md#operator-calibration). A replay measures classification on fixed evidence. Only a new conversation can test whether planning proceeds without steering.
+- S5b arms on m, n, o: oso `/plan` and plain Claude in native plan mode with the question tool; Sonnet ×2 and Opus ×1 per arm (D14, A3).
+- S5c keeps Sonnet as implementer for all 12 review trials on k and l. Run each task twice with each reviewer configuration. Compare a plain Sonnet reviewer with a Sonnet reviewer using the debt-sweep brief to isolate the brief. Then compare Sonnet and Opus reviewers with that same brief to isolate the model. Use `--solo` with variants `s5-plain-sonnet`, `s5-debt-sonnet` and `s5-debt-opus`. Confirm the reviewer model in each subagent transcript. Exclude missing or mismatched reviews from the reviewer comparison and report the failure separately.
 - Comparisons use the common outcome; the full flow outcome is reported beside it.
 
 ## Standards reference (A1, extended by A4)
@@ -110,6 +122,6 @@ Each standards pass reviews the change against these texts. Titles are listed as
 - The blind plan bundle cannot hide every trace of oso's vocabulary in the plan text; judges are told to grade content only, and the calibration plans show whether they do.
 - Task g's process part is graded from oso state, which regrade cannot see (kept work holds no state), so regrade reports it absent.
 - OpenCode parity is measured separately, after S11 (D22).
-- The neutral operator has only been checked offline. Verify that approval replies leave the next planning action to the model and that follow-up questions lead to useful answers.
+- The neutral operator has only been checked offline. The replay found 35 exact matches on 45 archived messages and 12 on 20 authored controls using the existing pattern rules. These are provisional coordinator labels. Verify that approval replies leave the next planning action to the model and that follow-up questions lead to useful answers.
 - Exposure of the operator key is detected when a tool call names it, its directory or the session config outside the permitted native plan paths; a session that finds it by listing the temporary directory is not detected.
 - The calibration plans were written for this tranche and have not been through a real judge yet; S5's first judging round shows whether they separate.

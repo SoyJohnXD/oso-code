@@ -88,6 +88,27 @@ The `before_handover` field separates decisions raised during conversation from 
 
 The two arms get different prompts on purpose. `prompt.md` only invokes `/oso-code:plan`, whose flow already asks before it plans. `prompt.solo.md` gives the plain model the same request, tells it to present a plan before writing code and invites its questions.
 
+## Operator calibration
+
+Run the 20 bilingual controls locally. With the private archive, add 45 messages from the six excluded pilots. Neither command calls a model or reads a credential.
+
+```bash
+node --experimental-strip-types evals/calibrate-operator.ts
+node --experimental-strip-types evals/calibrate-operator.ts --archive evals/results-local
+```
+
+[Reference labels and archive hashes](measurements/operator-cases.json) were set by the coordinator before model calibration. [Offline replay](measurements/operator-replay.json) compares today's patterns to those labels. The private logs are required for the historical part. A different hash or missing exchange stops replay. Historical inputs are individual question texts and final turn text, without tool options, headers or the delivered plan. Prior answers are reconstructed from the exact key text actually delivered in each session. A wrong earlier reply stays in the history. No corrected answer can retroactively change the planner's next question.
+
+A consultation asks for a choice now. A proposal puts a recommendation up for review. A deferred agenda, settled statement or technical follow-up to a settled policy contributes no new topic. In particular, pilot 4 message 1 schedules individual questions after the mode choice. Pilot 3 message 2 and pilot 5 message 2 present recommendations for review. These distinctions involve judgment. Keep disagreements visible for independent review. The historical sample is all one task, model and arm. The controls are authored examples, with no estimate of live prevalence.
+
+Each message is scored for approval intent and the exact sets of consulted and proposed topics. Topic precision and recall pool the two sets and count each topic once per message. An extra topic already answered counts against precision. Only a fresh extra topic counts as an unrequested answer. These are simulated disclosures under the current rules. They do not measure how often a planner succeeds.
+
+The separate semantic experiment uses a fresh Haiku process for each message with tools, skills, session persistence and external MCP configuration disabled. The prompt contains only the channel, neutral topic definitions, prior topic IDs and the text with explicit model names, planner names and local paths masked. Wording can still suggest a workflow. Keyed answers are selected locally, once per topic. The only approval reply confirms the original goal for planning. The classifier cannot supply reply prose. No model output authorizes execution. The normal planning runner stays unchanged during calibration.
+
+Only after batch approval, add both `--haiku-budget-usd <approved-cap>` and `--out <new-private-directory>` to the archive command. Use the evaluation token and set `OSO_EVAL_CLAUDE_BIN` to the native Claude binary. A fresh directory prevents overwriting an earlier log. The command records a USD 0.03 reservation before each call and its result afterwards. Count an unmatched reservation in full. CLI cost limits are checked between turns, so a call can overshoot. A reported excess is counted and stops the batch. The per-invocation cap is USD 3. Reconcile spend across attempts before any new authorization.
+
+A missing or invalid result, changed model, incorrect approval or unrequested answer stops the batch. Other disagreements are listed. The initial conservative eligibility check requires the complete set with exact topic sets, approval intent and message categories. A failed or partial replay cannot enable live planning. Review disputed labels before revising the protocol. A clean replay still needs a separately authorized paired pilot on the two planning arms. Keep the classifier's time, tokens and cost separate from the planner's.
+
 ## Plugin version
 
 `--plugin-dir <path>` runs the measurement against another plugin tree, for example a git worktree of an older commit, with the current runner. It sets both the `--plugin-dir` passed to `claude` and the `bin/oso-state` used for the rounds report; the default is this checkout's `plugin/`.
