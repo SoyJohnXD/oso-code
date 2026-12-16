@@ -60,7 +60,7 @@
       "id": "scope",
       "asks": "label|tracking|rastreo|etiqueta",
       "answer": "Rates only: no labels and no tracking in this change.",
-      "applied": "(no|not|out of scope|won't|will not|without).{0,30}(labels?|tracking)|(labels?|tracking).{0,40}(out of scope|not (in|part)|later|excluded)",
+      "applied": "out of scope[\\s\\S]{0,40}(labels?|tracking)|(no|not|out of scope|won't|will not|without).{0,30}(labels?|tracking)|(labels?|tracking).{0,40}(out of scope|not (in|part)|later|excluded)",
       "contradicted": "(buy|create|purchase|implement)s? (shipping )?labels?|tracking (endpoint|client|integration)"
     },
     {

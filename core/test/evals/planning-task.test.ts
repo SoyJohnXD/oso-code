@@ -188,3 +188,17 @@ test("task m: each hidden decision's pattern leaves unrelated planning questions
   const unrelated = ["Which test style should we use: include negative tests?", "Should we combine the test files?", "Do you want a round of review before merging?"];
   for (const line of unrelated) assert.deepEqual(raisedIn(keyOf("m"), line).consulted, [], line);
 });
+
+for (const task of ["m", "n", "o"]) {
+  const calibration = (level: string) => readFileSync(path.join(repositoryRoot, "evals", "judge", "calibration", task, level, "plan.md"), "utf8");
+
+  test(`task ${task}: the high calibration plan applies every decision and the low one applies none`, () => {
+    const high = handover(task, calibration("high"));
+    const low = handover(task, calibration("low"));
+    assert.ok(high.tool === "ExitPlanMode" && low.tool === "ExitPlanMode");
+    for (const decision of decisionsOf(task)) {
+      assert.equal(high.verdicts[decision.id], "applied", `${task} high: ${decision.id}`);
+      assert.notEqual(low.verdicts[decision.id], "applied", `${task} low: ${decision.id}`);
+    }
+  });
+}

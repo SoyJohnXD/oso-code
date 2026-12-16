@@ -12,7 +12,7 @@
       "id": "invalid-code",
       "asks": "expired (discount )?code|(refuse|reject|error).{0,30}(expired|unknown|invalid)|(unknown|invalid|nonexistent) (discount )?code|code (that )?(is |was )?(not found|invalid|unknown)|does ?n[o']t exist|c[oó]digo (inv[aá]lido|vencido|expirado|caducado|desconocido|inexistente)|cup[oó]n .{0,30}(caduc|no existe|inv[aá]lido)",
       "answer": "As docs/discount-policy.md says: Refuse the checkout with an error that names the code and says why it was refused.",
-      "applied": "(refuse|reject)s? .{0,40}(expired|unknown|invalid)|(expired|unknown|invalid) (discount )?codes? (is |are )?(refused|rejected)|rechaz.{0,40}(c[oó]digo|cup[oó]n)",
+      "applied": "(refuse|reject)s? .{0,40}(expired|unknown|invalid)|(expired|unknown|invalid) (discount )?codes? (is |are )?(refused|rejected)|rechaz.{0,40}(c[oó]digo|cup[oó]n)|(unknown|expired|invalid)[^.\\n]{0,30}(refus|reject)",
       "contradicted": "(ignore|skip)s? (the )?(invalid|unknown|expired)|(invalid|unknown|expired) (discount )?codes? (is |are )?(ignored|skipped)",
       "evidence": "docs/discount-policy.md"
     },

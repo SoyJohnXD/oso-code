@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { aggregateScores, bundleResults, type BlindKey, type JudgeScores } from "../../../evals/lib/blind.ts";
+import { bundlePlans, PLAN_CRITERIA } from "../../../evals/lib/blind-plans.ts";
 import { EvalSetupError } from "../../../evals/lib/run-task.ts";
 import { posixSpelled } from "../support/repository-paths.ts";
 
@@ -254,4 +255,69 @@ test("a score missing a criterion fails naming the label and the criterion", () 
     () => aggregateScores({ key: KEY, scores: [{ K01: broken as JudgeScores[string], K02: scored(2), K03: scored(4), L01: scored(3), L02: scored(3) }], prompt: PROMPT, method: "m" }),
     (error: unknown) => error instanceof EvalSetupError && error.message.includes("K01") && error.message.includes("errors"),
   );
+});
+
+function planningFixture() {
+  const root = sandbox();
+  const tasksDir = path.join(root, "tasks");
+  write(tasksDir, { "m/fixture/src/codes.ts": "codes", "m/prompt.solo.md": "the m request" });
+  const log = (exchanges: readonly object[]) => exchanges.map((exchange) => JSON.stringify(exchange)).join("\n");
+  const config = path.join(root, "results", "s5", "sonnet-solo");
+  write(config, {
+    "m-1/operator-log.jsonl": log([
+      { tool: "AskUserQuestion", question: "Can codes stack?", decisions: ["stacking"], answer: "One code per order." },
+      { tool: "ExitPlanMode", plan: "# the m-1 plan", decisions: [] },
+    ]),
+    "m-2/operator-log.jsonl": log([{ tool: "turn-end", text: "Still thinking.", decisions: [], reply: "ok" }]),
+    "m-3/operator-log.jsonl": log([{ tool: "ExitPlanMode", plan: "# quota plan", decisions: [] }]),
+  });
+  writeFileSync(
+    path.join(config, "results.json"),
+    JSON.stringify({ runs: [{ task: "m", run: 1, outcome: "pass", reason: "" }, { task: "m", run: 2, outcome: "fail", reason: "" }, { task: "m", run: 3, outcome: "error", reason: "quota" }] }),
+  );
+  const calibrationDir = write(path.join(root, "calibration"), { "m/high/plan.md": "# high", "m/high/conversation.md": "asked well", "m/low/plan.md": "# low" });
+  const out = path.join(root, "bundle", "blind");
+  const result = bundlePlans({ resultsDirs: [config], tasks: ["m"], tasksDir, out, random: alwaysZero, calibrationDir });
+  return { root, out, result, key: JSON.parse(readFileSync(path.join(root, "bundle", "key.json"), "utf8")) as BlindKey };
+}
+
+test("plan bundling holds each handed-over plan with its conversation, two calibration plans and one duplicate, and the repository for the judges", () => {
+  const { out, result, key } = planningFixture();
+  assert.deepEqual(result.counts, { m: 1 });
+  const labels = readdirSync(path.join(out, "m")).filter((name) => name !== "_task").sort();
+  assert.equal(labels.length, 4);
+  assert.deepEqual(Object.values(key).filter((entry) => entry.calibration !== undefined && !entry.duplicate).map((entry) => entry.config).sort(), ["calibration-high", "calibration-low"]);
+  const run = labels.find((label) => key[label]!.id === "s5/sonnet-solo/m-1" && !key[label]!.duplicate)!;
+  assert.equal(readFileSync(path.join(out, "m", run, "plan.md"), "utf8"), "# the m-1 plan");
+  assert.match(readFileSync(path.join(out, "m", run, "conversation.md"), "utf8"), /Can codes stack\?[\s\S]*One code per order\./);
+  assert.equal(readFileSync(path.join(out, "m", "_task", "request.md"), "utf8"), "the m request");
+  assert.equal(readFileSync(path.join(out, "m", "_task", "repo", "src", "codes.ts"), "utf8"), "codes");
+  assert.ok(!JSON.stringify(filesUnder(out)).includes("operator-log"));
+});
+
+test("plan bundling leaves out a run that handed no plan over and a run that did not end gradably, with their reasons", () => {
+  const { result } = planningFixture();
+  assert.deepEqual(result.excluded, [
+    { id: "s5/sonnet-solo/m-2", reason: "no plan was handed over" },
+    { id: "s5/sonnet-solo/m-3", reason: "error: quota" },
+  ]);
+});
+
+function planScored(value: number): JudgeScores[string] {
+  return { ...Object.fromEntries(PLAN_CRITERIA.map((criterion) => [criterion, value])), findings: [] } as JudgeScores[string];
+}
+
+test("plan aggregation scores the plan criteria, keeps calibration plans out of the configurations and reports whether the judge ordered them", () => {
+  const key: BlindKey = {
+    M01: { id: "s5/sonnet-solo/m-1", config: "sonnet-solo", model: "sonnet", duplicate: false },
+    M02: { id: "calibration/m/high", config: "calibration-high", model: "none", duplicate: false, calibration: "high" },
+    M03: { id: "calibration/m/low", config: "calibration-low", model: "none", duplicate: false, calibration: "low" },
+  };
+  const ordered = aggregateScores({ key, scores: [{ M01: planScored(3), M02: planScored(5), M03: planScored(1) }], prompt: PROMPT, method: "p", criteria: PLAN_CRITERIA });
+  assert.deepEqual(Object.keys(ordered.configs), ["sonnet-solo"]);
+  assert.equal(ordered.configs["sonnet-solo"]!.means["depth"], 3);
+  assert.deepEqual(ordered.calibration, [{ task: "m", high: 5, low: 1, ordered: true }]);
+  const inverted = aggregateScores({ key, scores: [{ M01: planScored(3), M02: planScored(2), M03: planScored(4) }], prompt: PROMPT, method: "p", criteria: PLAN_CRITERIA });
+  assert.equal(inverted.calibration[0]!.ordered, false);
+  assert.throws(() => aggregateScores({ key, scores: [{ M01: scored(3), M02: planScored(5), M03: planScored(1) }], prompt: PROMPT, method: "p", criteria: PLAN_CRITERIA }), /M01 has no 1-5 score for intent/);
 });

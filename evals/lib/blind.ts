@@ -9,21 +9,21 @@ const RUN_FOLDER = /^([a-z]+)-\d+$/;
 const MIN_SCORE = 1;
 const MAX_SCORE = 5;
 
-type Criterion = (typeof CRITERIA)[number];
-
-export type BlindKeyEntry = Readonly<{ id: string; config: string; model: "opus" | "sonnet"; duplicate: boolean; of?: string }>;
+export type BlindKeyEntry = Readonly<{ id: string; config: string; model: "opus" | "sonnet" | "none"; duplicate: boolean; of?: string; calibration?: "high" | "low" }>;
 
 export type BlindKey = Readonly<Record<string, BlindKeyEntry>>;
 
-type Score = Readonly<Record<Criterion, number>> & Readonly<{ hard_blockers: readonly string[]; findings: readonly string[] }>;
+type Score = Readonly<Record<string, unknown>>;
 
 export type JudgeScores = Readonly<Record<string, Score>>;
 
-type Means = Readonly<Record<Criterion, number>>;
+type Means = Readonly<Record<string, number>>;
 
 type ConfigSummary = Readonly<{ runs: number; means: Means }>;
 
 type DuplicateAgreement = Readonly<{ task: string; label: string; of: string; identical: boolean; maxDifference: number }>;
+
+type CalibrationCheck = Readonly<{ task: string; high: number; low: number; ordered: boolean }>;
 
 type JudgePrompt = Readonly<{ path: string; sha256: string }>;
 
@@ -33,11 +33,12 @@ type Measurement = Readonly<{
   tasks: Readonly<Record<string, { runs: Record<string, BlindKeyEntry & Score>; configs: Record<string, ConfigSummary> }>>;
   configs: Readonly<Record<string, ConfigSummary>>;
   duplicates: readonly DuplicateAgreement[];
+  calibration: readonly CalibrationCheck[];
 }>;
 
 type CandidateRun = Readonly<{ entry: BlindKeyEntry; work: string; files: readonly string[] }>;
 
-type BundleRequest = Readonly<{
+export type BundleRequest = Readonly<{
   resultsDirs: readonly string[];
   tasks?: readonly string[];
   tasksDir: string;
@@ -47,7 +48,7 @@ type BundleRequest = Readonly<{
 
 export type Exclusion = Readonly<{ id: string; reason: string }>;
 
-type BundleResult = Readonly<{ skipped: readonly string[]; excluded: readonly Exclusion[]; counts: Readonly<Record<string, number>> }>;
+export type BundleResult = Readonly<{ skipped: readonly string[]; excluded: readonly Exclusion[]; counts: Readonly<Record<string, number>> }>;
 
 type GradedRecord = Pick<RunRecord, "task" | "run" | "outcome" | "reason"> & Partial<Pick<RunRecord, "invalid">>;
 
@@ -59,7 +60,7 @@ function modelOf(config: string): "opus" | "sonnet" {
   return config.startsWith("opus") ? "opus" : "sonnet";
 }
 
-function filesUnder(dir: string): string[] {
+export function filesUnder(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -82,7 +83,7 @@ function shuffled<T>(items: readonly T[], random: (max: number) => number): T[] 
   return result;
 }
 
-function labelRuns<T extends { duplicate: boolean }>(
+export function labelRuns<T extends { duplicate: boolean }>(
   task: string,
   runs: readonly Omit<T, "duplicate">[],
   random: (max: number) => number,
@@ -171,10 +172,12 @@ function writeTaskFiles(dir: string, taskDir: string): void {
   writeFileSync(path.join(dir, "fixture-files.txt"), `${filesUnder(path.join(taskDir, "fixture")).join("\n")}\n`);
 }
 
-export function aggregateScores(input: Readonly<{ key: BlindKey; scores: readonly JudgeScores[]; prompt: JudgePrompt; method: string }>): Measurement {
-  const { key, scores, prompt, method } = input;
+type AggregateInput = Readonly<{ key: BlindKey; scores: readonly JudgeScores[]; prompt: JudgePrompt; method: string; criteria?: readonly string[] }>;
+
+export function aggregateScores(input: AggregateInput): Measurement {
+  const { key, scores, prompt, method, criteria = CRITERIA } = input;
   const merged = mergeScores(scores);
-  verifyLabels(key, merged);
+  verifyLabels(key, merged, criteria);
   const labels = Object.keys(key).sort();
   const tasks: Record<string, { runs: Record<string, BlindKeyEntry & Score>; configs: Record<string, ConfigSummary> }> = {};
   for (const label of labels) {
@@ -182,9 +185,29 @@ export function aggregateScores(input: Readonly<{ key: BlindKey; scores: readonl
     tasks[task] ??= { runs: {}, configs: {} };
     tasks[task].runs[label] = { ...key[label]!, ...merged[label]! };
   }
-  const counted = labels.filter((label) => !key[label]!.duplicate);
-  for (const [task, group] of Object.entries(tasks)) group.configs = summarizeByConfig(counted.filter((label) => taskOf(label) === task), key, merged);
-  return { method, judge_prompt: prompt, tasks, configs: summarizeByConfig(counted, key, merged), duplicates: duplicateAgreements(key, merged) };
+  const counted = labels.filter((label) => !key[label]!.duplicate && key[label]!.calibration === undefined);
+  for (const [task, group] of Object.entries(tasks)) group.configs = summarizeByConfig(counted.filter((label) => taskOf(label) === task), key, merged, criteria);
+  return {
+    method,
+    judge_prompt: prompt,
+    tasks,
+    configs: summarizeByConfig(counted, key, merged, criteria),
+    duplicates: duplicateAgreements(key, merged, criteria),
+    calibration: calibrationChecks(key, merged),
+  };
+}
+
+function calibrationChecks(key: BlindKey, scores: Readonly<Record<string, Score>>): CalibrationCheck[] {
+  const overallOf = (task: string, level: "high" | "low") => {
+    const label = Object.keys(key).find((candidate) => taskOf(candidate) === task && key[candidate]!.calibration === level && !key[candidate]!.duplicate);
+    return label === undefined ? undefined : (scores[label]!["overall"] as number);
+  };
+  const tasks = [...new Set(Object.keys(key).filter((label) => key[label]!.calibration !== undefined).map(taskOf))].sort();
+  return tasks.flatMap((task) => {
+    const high = overallOf(task, "high");
+    const low = overallOf(task, "low");
+    return high === undefined || low === undefined ? [] : [{ task, high, low, ordered: high > low }];
+  });
 }
 
 function taskOf(label: string): string {
@@ -202,16 +225,16 @@ function mergeScores(files: readonly JudgeScores[]): Record<string, Score> {
   return merged;
 }
 
-function verifyLabels(key: BlindKey, scores: Readonly<Record<string, Score>>): void {
+function verifyLabels(key: BlindKey, scores: Readonly<Record<string, Score>>, criteria: readonly string[]): void {
   const unscored = Object.keys(key).find((label) => !(label in scores));
   if (unscored !== undefined) throw new EvalSetupError(`label ${unscored} is in the key but has no score`);
   const unknown = Object.keys(scores).find((label) => !(label in key));
   if (unknown !== undefined) throw new EvalSetupError(`label ${unknown} is scored but is not in the key`);
-  for (const [label, score] of Object.entries(scores)) verifyCriteria(label, score);
+  for (const [label, score] of Object.entries(scores)) verifyCriteria(label, score, criteria);
 }
 
-function verifyCriteria(label: string, score: Score): void {
-  for (const criterion of CRITERIA) {
+function verifyCriteria(label: string, score: Score, criteria: readonly string[]): void {
+  for (const criterion of criteria) {
     const value: unknown = score[criterion];
     if (typeof value !== "number" || !(value >= MIN_SCORE && value <= MAX_SCORE)) {
       throw new EvalSetupError(`label ${label} has no ${MIN_SCORE}-${MAX_SCORE} score for ${criterion}`);
@@ -219,25 +242,25 @@ function verifyCriteria(label: string, score: Score): void {
   }
 }
 
-function summarizeByConfig(labels: readonly string[], key: BlindKey, scores: Readonly<Record<string, Score>>): Record<string, ConfigSummary> {
+function summarizeByConfig(labels: readonly string[], key: BlindKey, scores: Readonly<Record<string, Score>>, criteria: readonly string[]): Record<string, ConfigSummary> {
   const byConfig: Record<string, string[]> = {};
   for (const label of labels) (byConfig[key[label]!.config] ??= []).push(label);
-  return Object.fromEntries(Object.entries(byConfig).map(([config, members]) => [config, { runs: members.length, means: meanOf(members.map((label) => scores[label]!)) }]));
+  return Object.fromEntries(Object.entries(byConfig).map(([config, members]) => [config, { runs: members.length, means: meanOf(members.map((label) => scores[label]!), criteria) }]));
 }
 
-function meanOf(members: readonly Score[]): Means {
+function meanOf(members: readonly Score[], criteria: readonly string[]): Means {
   return Object.fromEntries(
-    CRITERIA.map((criterion) => [criterion, Math.round((members.reduce((sum, score) => sum + score[criterion], 0) / members.length) * 100) / 100]),
-  ) as Means;
+    criteria.map((criterion) => [criterion, Math.round((members.reduce((sum, score) => sum + (score[criterion] as number), 0) / members.length) * 100) / 100]),
+  );
 }
 
-function duplicateAgreements(key: BlindKey, scores: Readonly<Record<string, Score>>): DuplicateAgreement[] {
+function duplicateAgreements(key: BlindKey, scores: Readonly<Record<string, Score>>, criteria: readonly string[]): DuplicateAgreement[] {
   return Object.entries(key)
     .filter(([, entry]) => entry.duplicate)
     .map(([label, entry]) => {
       const original = Object.keys(key).find((candidate) => !key[candidate]!.duplicate && key[candidate]!.id === entry.of);
       if (original === undefined) throw new EvalSetupError(`duplicate ${label} names ${entry.of ?? "no run"}, which is not in the key`);
-      const maxDifference = Math.max(...CRITERIA.map((criterion) => Math.abs(scores[label]![criterion] - scores[original]![criterion])));
+      const maxDifference = Math.max(...criteria.map((criterion) => Math.abs((scores[label]![criterion] as number) - (scores[original]![criterion] as number))));
       return { task: taskOf(label), label, of: original, identical: maxDifference === 0, maxDifference };
     })
     .sort((left, right) => left.label.localeCompare(right.label));

@@ -140,6 +140,24 @@ node --experimental-strip-types evals/blind.ts aggregate --key /tmp/round/key.js
 
 The measurement records the judge prompt path and sha256, each run's scores joined to its key entry, the mean of every criterion per configuration and per task (duplicates left out), and whether each duplicate matched its original. A key label with no score, or a score for a label the key lacks, stops the aggregate and names the label. A configuration's model is `opus` when its folder name starts with `opus`, otherwise `sonnet`.
 
+## Blind plan-quality judging
+
+Judge the plans of the planning tasks without knowing which arm wrote them:
+
+```bash
+node --experimental-strip-types evals/blind.ts bundle-plans --out /tmp/plans/blind --tasks m,n,o evals/results-local/s5/sonnet-oso evals/results-local/s5/sonnet-solo
+```
+
+Per task, each submission folder holds `plan.md` (the plan handed over through `ExitPlanMode`) and `conversation.md` (each question with the operator's answer, and each turn's text with the operator's reply, up to the handover). `_task/` holds `request.md` (the request as the plain model got it), the fixture as `repo/` and `repo-files.txt`, because depth, evidence and useful questions can only be judged against the repository. Each task also gets the two calibration plans of `evals/judge/calibration/<task>/{high,low}/`, written to a known level, and one duplicate, all shuffled and relabelled. A run with no plan handed over, and a run that is not a gradable pass or fail or is invalid, is left out and written to `excluded.json` with its reason.
+
+Hand each task folder to a fresh judge with `evals/judge/plan-quality.md` (`{{TASK_DIR}}`, `{{OUT}}`): intent, depth, questions (useful against filler, and decisions left silent), evidence, contracts, scope, assumptions, verification and overall, each 1 to 5. Then aggregate with `--kind plan`:
+
+```bash
+node --experimental-strip-types evals/blind.ts aggregate --kind plan --key /tmp/plans/key.json --out evals/measurements/<date>-plan-quality-blind.json /tmp/plans/m.json /tmp/plans/n.json /tmp/plans/o.json
+```
+
+Calibration plans stay out of every configuration's means. The measurement's `calibration` lists, per task, the overall the judge gave the high and the low plan and whether it put the high one above; a task where it did not is printed as not calibrated, and that task's scores are not read until the judging is repeated. The same calibration plans are also run through the operator's pattern readings in the tests: the high plan applies every decision of its key and the low plan none.
+
 ## Retired wording in fixtures
 
 The task prompts under `evals/tasks/` may still carry the retired SEQUENTIAL and PARALLEL ledger wording as fixture text. The runner passes each `prompt.md` verbatim to `claude -p`, so that wording reaches the session. `/plan` no longer derives an execution mode from it: every slice runs in an adaptive wave. Read a run's transcript before attributing a difference to that wording.
