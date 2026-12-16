@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { EvalSetupError } from "./run-task.ts";
+import { EvalSetupError, type RunRecord } from "./run-task.ts";
 
 const CRITERIA = ["naming", "readability", "separation", "abstraction_discipline", "errors", "tests", "comments", "overall"] as const;
 
@@ -45,7 +45,15 @@ type BundleRequest = Readonly<{
   random: (max: number) => number;
 }>;
 
-type BundleResult = Readonly<{ skipped: readonly string[]; counts: Readonly<Record<string, number>> }>;
+export type Exclusion = Readonly<{ id: string; reason: string }>;
+
+type BundleResult = Readonly<{ skipped: readonly string[]; excluded: readonly Exclusion[]; counts: Readonly<Record<string, number>> }>;
+
+type GradedRecord = Pick<RunRecord, "task" | "run" | "outcome" | "reason"> & Partial<Pick<RunRecord, "invalid">>;
+
+const GRADABLE_OUTCOMES: readonly string[] = ["pass", "fail"];
+
+const RESULTS_FILE = "results.json";
 
 function modelOf(config: string): "opus" | "sonnet" {
   return config.startsWith("opus") ? "opus" : "sonnet";
@@ -87,9 +95,10 @@ function labelRuns<T extends { duplicate: boolean }>(
 export function bundleResults(request: BundleRequest): BundleResult {
   const { resultsDirs, tasks, tasksDir, out, random } = request;
   const skipped: string[] = [];
+  const excluded: Exclusion[] = [];
   const byTask = new Map<string, CandidateRun[]>();
-  for (const resultsDir of resultsDirs) collectRuns(resultsDir, tasks, tasksDir, skipped, byTask);
-  if (byTask.size === 0 && skipped.length === 0) throw new EvalSetupError(`no run folders found for tasks ${tasks?.join(",") ?? "(any)"} in ${resultsDirs.join(", ")}`);
+  for (const resultsDir of resultsDirs) collectRuns(resultsDir, tasks, tasksDir, { skipped, excluded }, byTask);
+  if (byTask.size === 0 && skipped.length === 0 && excluded.length === 0) throw new EvalSetupError(`no run folders found for tasks ${tasks?.join(",") ?? "(any)"} in ${resultsDirs.join(", ")}`);
   rmSync(out, { recursive: true, force: true });
   const key: Record<string, BlindKeyEntry> = {};
   const counts: Record<string, number> = {};
@@ -102,17 +111,27 @@ export function bundleResults(request: BundleRequest): BundleResult {
     counts[task] = runs.length;
   }
   writeFileSync(path.join(path.dirname(out), "key.json"), `${JSON.stringify(key, null, 2)}\n`);
-  return { skipped, counts };
+  writeFileSync(path.join(path.dirname(out), "excluded.json"), `${JSON.stringify(excluded, null, 2)}\n`);
+  return { skipped, excluded, counts };
 }
 
-function collectRuns(resultsDir: string, tasks: readonly string[] | undefined, tasksDir: string, skipped: string[], byTask: Map<string, CandidateRun[]>): void {
+type Leftovers = Readonly<{ skipped: string[]; excluded: Exclusion[] }>;
+
+function collectRuns(resultsDir: string, tasks: readonly string[] | undefined, tasksDir: string, leftovers: Leftovers, byTask: Map<string, CandidateRun[]>): void {
   const config = path.basename(resultsDir);
   const group = path.basename(path.dirname(resultsDir));
+  const records = gradedRecordsIn(resultsDir);
+  const { skipped } = leftovers;
   for (const run of readdirSync(resultsDir).sort()) {
     const task = RUN_FOLDER.exec(run)?.[1];
     const work = path.join(resultsDir, run, "work");
     if (task === undefined || (tasks !== undefined && !tasks.includes(task)) || !existsSync(work)) continue;
     const id = `${group}/${config}/${run}`;
+    const exclusion = exclusionOf(records.get(run));
+    if (exclusion !== null) {
+      leftovers.excluded.push({ id, reason: exclusion });
+      continue;
+    }
     const files = changedFiles(work, path.join(tasksDir, task, "fixture"));
     if (!files.some((file) => file.startsWith("src/"))) {
       skipped.push(id);
@@ -121,6 +140,20 @@ function collectRuns(resultsDir: string, tasks: readonly string[] | undefined, t
     const entry: BlindKeyEntry = { id, config, model: modelOf(config), duplicate: false };
     byTask.set(task, [...(byTask.get(task) ?? []), { entry, work, files }]);
   }
+}
+
+export function gradedRecordsIn(resultsDir: string): Map<string, GradedRecord> {
+  const file = path.join(resultsDir, RESULTS_FILE);
+  if (!existsSync(file)) return new Map();
+  const { runs } = JSON.parse(readFileSync(file, "utf8")) as { runs?: readonly GradedRecord[] };
+  return new Map((runs ?? []).map((record) => [`${record.task}-${record.run}`, record]));
+}
+
+export function exclusionOf(record: GradedRecord | undefined): string | null {
+  if (record === undefined) return `no record in ${RESULTS_FILE}`;
+  if (record.invalid !== undefined) return `invalid: ${record.invalid}`;
+  if (!GRADABLE_OUTCOMES.includes(record.outcome)) return `${record.outcome}: ${record.reason}`;
+  return null;
 }
 
 function writeSubmission(dir: string, run: CandidateRun): void {

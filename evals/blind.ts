@@ -29,7 +29,7 @@ function bundle(args: readonly string[]): void {
   if (values.out === undefined || positionals.length === 0) throw new EvalSetupError(USAGE);
   const tasks = values.tasks?.split(",").filter((task) => task !== "");
   const out = path.resolve(values.out);
-  const { skipped, counts } = bundleResults({
+  const { skipped, excluded, counts } = bundleResults({
     resultsDirs: positionals.map((dir) => path.resolve(dir)),
     ...(tasks !== undefined && { tasks }),
     tasksDir: TASKS_DIR,
@@ -37,6 +37,7 @@ function bundle(args: readonly string[]): void {
     random: randomInt,
   });
   for (const id of skipped) process.stdout.write(`skip (no src change) ${id}\n`);
+  for (const { id, reason } of excluded) process.stdout.write(`exclude ${id}: ${reason}\n`);
   const rows = Object.entries(counts).map(([task, runs]) => [task, String(runs), String(runs + 1)]);
   process.stdout.write(`${renderTable(["task", "runs", "submissions"], rows)}\nkey: ${path.join(path.dirname(out), "key.json")}\n`);
 }

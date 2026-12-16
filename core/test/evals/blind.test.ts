@@ -41,11 +41,22 @@ function fakeTasks(root: string): string {
   return tasksDir;
 }
 
-function fakeConfig(root: string, group: string, config: string, runs: Readonly<Record<string, Record<string, string>>>): string {
+type FakeRecord = Readonly<{ outcome: string; reason: string; invalid?: string }>;
+
+const PASSED: FakeRecord = { outcome: "pass", reason: "checks passed" };
+
+function fakeConfig(root: string, group: string, config: string, runs: Readonly<Record<string, Record<string, string>>>, records: Readonly<Record<string, FakeRecord | null>> = {}): string {
   const dir = path.join(root, "results", group, config);
   for (const [run, files] of Object.entries(runs)) {
     for (const [file, content] of Object.entries(files)) write(path.join(dir, run, "work"), { [file]: content });
   }
+  const recorded = Object.keys(runs).flatMap((run) => {
+    const record = run in records ? records[run] : PASSED;
+    if (record === null || record === undefined) return [];
+    const [task, number] = run.split("-");
+    return [{ task, run: Number(number), ...record }];
+  });
+  writeFileSync(path.join(dir, "results.json"), JSON.stringify({ runs: recorded }));
   return dir;
 }
 
@@ -76,6 +87,37 @@ test("bundling selects only created or changed src and test files and skips a ru
   assert.ok(!bundled.some((file) => file.includes("package.json")));
   assert.ok(!existsSync(path.join(out, "l")));
   assert.deepEqual(result.skipped, ["g3/sonnet-solo-thin/l-1"]);
+});
+
+test("runs that are not a gradable pass or fail, or are invalid, are left out even with src changes and listed with their reason", () => {
+  const root = sandbox();
+  const tasksDir = fakeTasks(root);
+  const opus = fakeConfig(
+    root,
+    "b1",
+    "opus-h",
+    { "k-1": { "src/edit.ts": "one" }, "k-2": { "src/edit.ts": "two" }, "k-3": { "src/edit.ts": "quota" }, "k-4": { "src/edit.ts": "knobs" }, "k-5": { "src/edit.ts": "lost" } },
+    {
+      "k-1": { outcome: "fail", reason: "checks/check.ts exited 1" },
+      "k-3": { outcome: "error", reason: "claude reported success: You've hit your 5-hour limit" },
+      "k-4": { outcome: "pass", reason: "checks passed", invalid: "knobs not applied" },
+      "k-5": null,
+    },
+  );
+  const out = path.join(root, "bundle", "blind");
+  const result = bundleResults({ resultsDirs: [opus], tasks: ["k"], tasksDir, out, random: alwaysZero });
+  assert.deepEqual(result.counts, { k: 2 });
+  assert.deepEqual(
+    result.excluded.map((exclusion) => [exclusion.id, exclusion.reason]),
+    [
+      ["b1/opus-h/k-3", "error: claude reported success: You've hit your 5-hour limit"],
+      ["b1/opus-h/k-4", "invalid: knobs not applied"],
+      ["b1/opus-h/k-5", "no record in results.json"],
+    ],
+  );
+  const key = JSON.parse(readFileSync(path.join(root, "bundle", "key.json"), "utf8")) as BlindKey;
+  assert.deepEqual([...new Set(Object.values(key).map((entry) => entry.id))].sort(), ["b1/opus-h/k-1", "b1/opus-h/k-2"]);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, "bundle", "excluded.json"), "utf8")), result.excluded);
 });
 
 test("bundling writes the task spec and the fixture file list for the judges", () => {
