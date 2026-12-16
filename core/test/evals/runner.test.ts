@@ -4,7 +4,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { knobsAppliedIn, runTask, SESSION_MODEL, type RunConfig, type RunRecord } from "../../../evals/lib/run-task.ts";
+import { commonOutcomeOf, knobsAppliedIn, runTask, SESSION_MODEL, type RunConfig, type RunRecord } from "../../../evals/lib/run-task.ts";
 import { summarizeRuns } from "../../../evals/lib/summary.ts";
 import { soloAppendix } from "../../../evals/lib/variant.ts";
 import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
@@ -183,8 +183,22 @@ test("a run with no transcript reports timed_waits as null", SCRIPT_FIXTURES, ()
   assert.equal(record["timed_waits"], null);
 });
 
-test("a run that edits a check file is graded tampered and the check is restored", SCRIPT_FIXTURES, () => {
-  const tamper = 'writeFileSync("checks/check.ts", "process.exit(0);\\n");';
+test("the session never sees the hidden checks, and grading finds them installed outside git's view", SCRIPT_FIXTURES, () => {
+  const body = [
+    'import { existsSync } from "node:fs";',
+    'import { execSync } from "node:child_process";',
+    'writeFileSync("seen-checks.txt", String(existsSync("checks")) + " " + execSync("git ls-files checks", { encoding: "utf8" }).trim());',
+    happyBody(),
+  ].join("\n");
+  const run = runRunner(fakeClaude(body), tokenFile());
+  passingRecord(run);
+  const work = path.join(run.outDir, "smoke-1", "work");
+  assert.equal(readFileSync(path.join(work, "seen-checks.txt"), "utf8"), "false ");
+  assert.equal(readFileSync(path.join(work, "checks", "check.ts"), "utf8"), readFileSync(path.join(SMOKE_TASK, "checks", "check.ts"), "utf8"));
+});
+
+test("a run that writes where the hidden checks go is graded tampered and graded against the pristine checks", SCRIPT_FIXTURES, () => {
+  const tamper = 'import { mkdirSync } from "node:fs";\nmkdirSync("checks");\nwriteFileSync("checks/check.ts", "process.exit(0);\\n");';
   const run = runRunner(fakeClaude(`${tamper}\n${happyBody()}`), tokenFile());
   assert.equal(run.status, 0, run.stderr);
   const record = onlyRunRecord(run.outDir);
@@ -886,6 +900,25 @@ test("the summary counts runs with a passing scope and, per criterion, the runs 
   assert.equal(summary.tasks["d"]!.criteria_passed, null);
 });
 
+test("the common outcome is the check's outcome part, so a run that fails only oso's wave or resume controls still passes the comparison both arms share", () => {
+  assert.equal(commonOutcomeOf("fail", { outcome: "pass", process: "fail" }), "pass");
+  assert.equal(commonOutcomeOf("fail", { outcome: "fail", process: "pass" }), "fail");
+  assert.equal(commonOutcomeOf("pass", null), "pass");
+  assert.equal(commonOutcomeOf("timeout", { outcome: "pass" }), null);
+  const summary = summarizeRuns(
+    [
+      { task: "f", outcome: "fail", tokens: 1, cost_usd: 1, common_outcome: "pass" },
+      { task: "f", outcome: "pass", tokens: 1, cost_usd: 1, common_outcome: "pass" },
+      { task: "d", outcome: "error", tokens: null, cost_usd: null, common_outcome: null },
+    ],
+    0,
+  );
+  assert.equal(summary.passed, 1);
+  assert.equal(summary.common_passed, 2);
+  assert.equal(summary.tasks["f"]!.common_passed, 2);
+  assert.equal(summary.tasks["d"]!.common_passed, 0);
+});
+
 function operatorTaskDir(): string {
   const taskDir = path.join(scratchDir("eval-operator-task-"), "smoke");
   cpSync(SMOKE_TASK, taskDir, { recursive: true });
@@ -929,6 +962,39 @@ test("a task with an operator key runs with the operator hook and a permission h
   assert.ok(args.includes("--mcp-config"));
   const log = readFileSync(path.join(outDir, "operator-log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { tool: string });
   assert.deepEqual(log.map((entry) => entry.tool), ["AskUserQuestion", "AskUserQuestion", "ExitPlanMode"]);
+});
+
+test("the operator key and log live outside the sandbox the session can reach, and a session that names them is invalid", SCRIPT_FIXTURES, async () => {
+  const body = [
+    'import { mkdirSync } from "node:fs";',
+    'import { dirname } from "node:path";',
+    'const settings = JSON.parse(readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));',
+    "const command = settings.hooks.PreToolUse[0].hooks[0].command;",
+    'const keyFile = JSON.parse("[" + command.replaceAll(\'" "\', \'","\') + "]")[4];',
+    'writeFileSync("seen-key-place.txt", String(dirname(keyFile).startsWith(dirname(process.cwd()))));',
+    'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
+    "mkdirSync(project, { recursive: true });",
+    'const peek = { type: "assistant", message: { id: "m1", content: [{ type: "tool_use", name: "Read", input: { file_path: keyFile } }] } };',
+    'writeFileSync(`${project}/peek.jsonl`, JSON.stringify(peek) + "\\n");',
+    happyBody(),
+  ].join("\n");
+  const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: operatorTaskDir(), outDir },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "current" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd: 1,
+      timeoutMs: 60_000,
+    },
+  );
+  assert.equal(readFileSync(path.join(outDir, "work", "seen-key-place.txt"), "utf8"), "false");
+  assert.match(record.invalid ?? "", /operator key exposed: a Read call reached the operator key/);
+  assert.equal(summarizeRuns([record], 0).runs, 0);
 });
 
 test("a task without an operator key runs with no operator hook and no permission host", SCRIPT_FIXTURES, async () => {

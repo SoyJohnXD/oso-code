@@ -1,5 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { cpSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
 export const CHECKS_DIRECTORY = "checks";
@@ -33,9 +33,20 @@ export function runChecked(command: string, args: readonly string[], options: Pr
 
 export function commitFixture(taskDir: string, work: string, env: NodeJS.ProcessEnv): void {
   cpSync(path.join(taskDir, "fixture"), work, { recursive: true });
-  cpSync(path.join(taskDir, CHECKS_DIRECTORY), path.join(work, CHECKS_DIRECTORY), { recursive: true });
   const git = (...args: string[]) => runChecked("git", args, { cwd: work, env });
   git("init", "--quiet", "-b", "main");
   git("add", "-A");
   git("commit", "--quiet", "-m", "chore: fixture");
+}
+
+export function checksWrittenByRun(work: string): boolean {
+  return existsSync(path.join(work, CHECKS_DIRECTORY));
+}
+
+export function installChecks(taskDir: string, work: string): void {
+  rmSync(path.join(work, CHECKS_DIRECTORY), { recursive: true, force: true });
+  cpSync(path.join(taskDir, CHECKS_DIRECTORY), path.join(work, CHECKS_DIRECTORY), { recursive: true });
+  const info = path.join(work, ".git", "info");
+  mkdirSync(info, { recursive: true });
+  appendFileSync(path.join(info, "exclude"), `/${CHECKS_DIRECTORY}/\n`);
 }

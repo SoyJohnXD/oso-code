@@ -1,10 +1,11 @@
 import type { RunRecord } from "./run-task.ts";
 
-export type SummarizedRun = Pick<RunRecord, "task" | "outcome" | "tokens" | "cost_usd"> & Partial<Pick<RunRecord, "tokens_by_model" | "invalid" | "defects" | "scope" | "criteria">>;
+export type SummarizedRun = Pick<RunRecord, "task" | "outcome" | "tokens" | "cost_usd"> & Partial<Pick<RunRecord, "tokens_by_model" | "invalid" | "defects" | "scope" | "criteria" | "common_outcome">>;
 
 export type Summary = Readonly<{
   runs: number;
   passed: number;
+  common_passed: number;
   tokens_per_run: number | null;
   opus_share: number | null;
   share_by_model: Readonly<Record<string, number>> | null;
@@ -64,6 +65,7 @@ function summarize(runs: readonly SummarizedRun[], spentUsd: number): Summary {
   return {
     runs: runs.length,
     passed,
+    common_passed: runs.filter((record) => (record.common_outcome ?? record.outcome) === "pass").length,
     tokens_per_run: counted.length === 0 ? null : counted.reduce((sum, tokens) => sum + tokens, 0) / counted.length,
     opus_share: opusShare(runs),
     share_by_model: shareByModel(runs),

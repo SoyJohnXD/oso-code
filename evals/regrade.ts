@@ -6,7 +6,7 @@ import { criteriaFromOutput, type Criteria, type RunRecord } from "./lib/run-tas
 import { gradeScope, readScopeSpec, touchedFiles, type ScopeResult } from "./lib/scope.ts";
 import { renderTable } from "./lib/table.ts";
 import { assistantEntriesIn, blocksOf } from "./lib/transcript.ts";
-import { CHECKS_DIRECTORY, commitFixture, GIT_IDENTITY, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked, runProcess } from "./lib/workspace.ts";
+import { CHECKS_DIRECTORY, commitFixture, GIT_IDENTITY, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked, runProcess } from "./lib/workspace.ts";
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const TASKS_DIR = path.join(EVALS_DIR, "tasks");
@@ -44,9 +44,9 @@ function gradedCopy(taskDir: string, work: string): string {
   for (const entry of readdirSync(copy)) if (entry !== ".git") rmSync(path.join(copy, entry), { recursive: true, force: true });
   cpSync(work, copy, { recursive: true });
   rmSync(path.join(copy, CHECKS_DIRECTORY), { recursive: true, force: true });
-  cpSync(path.join(taskDir, CHECKS_DIRECTORY), path.join(copy, CHECKS_DIRECTORY), { recursive: true });
   git("add", "-A");
   git("commit", "--quiet", "--allow-empty", "-m", "work");
+  installChecks(taskDir, copy);
   return copy;
 }
 

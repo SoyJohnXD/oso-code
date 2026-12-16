@@ -11,7 +11,7 @@ import { measureClarity, type Clarity } from "./clarity.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
 import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
-import { CHECKS_DIRECTORY, commitFixture, GIT_CONFIG, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
+import { CHECKS_DIRECTORY, checksWrittenByRun, commitFixture, GIT_CONFIG, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
@@ -40,6 +40,8 @@ export type CaughtInFlight = Readonly<{
 
 export type CheckParts = Readonly<{ outcome: string | null; process: string | null }>;
 
+type CommonOutcome = "pass" | "fail";
+
 export type CriterionState = "pass" | "fail" | "absent";
 
 export type Criteria = Readonly<Record<string, CriterionState>>;
@@ -58,6 +60,8 @@ export type OsoState = Readonly<{
 }>;
 
 const KNOBS_NOT_APPLIED = "knobs not applied";
+
+const OPERATOR_EXPOSED = "operator key exposed";
 
 export type RunRecord = Readonly<{
   task: string;
@@ -78,6 +82,7 @@ export type RunRecord = Readonly<{
   applier_launches: number | null;
   defects: Readonly<Record<string, string>> | null;
   check_parts: CheckParts | null;
+  common_outcome: CommonOutcome | null;
   criteria: Criteria | null;
   scope: ScopeResult | null;
   caught_in_flight: CaughtInFlight | null;
@@ -140,7 +145,7 @@ type StateReport = Readonly<{
   launches_by_route?: readonly RouteRow[];
 }>;
 
-type Operator = Readonly<{ key: OperatorKey; logFile: string; flags: readonly string[] }>;
+type Operator = Readonly<{ key: OperatorKey; dir: string; logFile: string; flags: readonly string[] }>;
 
 type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv; operator: Operator | null }>;
 
@@ -156,7 +161,6 @@ const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCr
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
   mkdirSync(taskRun.outDir, { recursive: true });
-  const pristineChecks = snapshotChecks(path.join(taskRun.taskDir, CHECKS_DIRECTORY));
   const sandbox = createSandbox(taskRun.taskDir, settings);
   const startedMs = Date.now();
   try {
@@ -167,8 +171,14 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
     const result = readClaudeResult(taskRun.outDir);
     const scopeSpec = readScopeSpec(taskRun.taskDir);
     const scope = scopeSpec === null ? null : gradeScopeInRepo(sandbox.work, scopeSpec);
-    const { report, ...grade } = gradeRun({ invocation: session.ending, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
+    const { report, ...grade } = gradeRun({ invocation: session.ending, result, sandbox, taskDir: taskRun.taskDir, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
+    const exposure = sandbox.operator === null ? null : operatorExposure(sandbox.configDir, [
+      { needle: OPERATOR_KEY_FILE, label: "the operator key" },
+      { needle: OPERATOR_LOG_FILE, label: "the operator log" },
+      { needle: sandbox.operator.dir, label: "the operator directory" },
+      { needle: sandbox.configDir, label: "the session config directory" },
+    ]);
     const stateReport = settings.config.kind === "solo" ? null : readStateReport(sandbox, settings.pluginDir);
     return {
       task: taskRun.task,
@@ -188,10 +198,11 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       applier_launches: stateReport === null ? null : applierLaunchesOf(stateReport),
       defects: report?.defects ?? null,
       check_parts: checkPartsOf(report),
+      common_outcome: commonOutcomeOf(grade.outcome, report),
       criteria: criteriaOf(report),
       scope: grade.outcome === "pass" || grade.outcome === "fail" ? scope : null,
       caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
-      ...(knobs === undefined ? {} : knobProof(sandbox, knobs)),
+      ...withInvalid(knobs === undefined ? {} : knobProof(sandbox, knobs), exposure),
     };
   } catch (error) {
     return {
@@ -213,6 +224,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       applier_launches: null,
       defects: null,
       check_parts: null,
+      common_outcome: null,
       criteria: null,
       scope: null,
       caught_in_flight: null,
@@ -220,17 +232,8 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   } finally {
     keepArtifacts(sandbox, taskRun.outDir);
     rmSync(sandbox.root, { recursive: true, force: true });
+    if (sandbox.operator !== null) rmSync(sandbox.operator.dir, { recursive: true, force: true });
   }
-}
-
-function snapshotChecks(checksDir: string): Map<string, Buffer> {
-  const files = readdirSync(checksDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  return new Map(
-    files.map((entry) => {
-      const file = path.join(entry.parentPath, entry.name);
-      return [path.join(CHECKS_DIRECTORY, path.relative(checksDir, file)), readFileSync(file)];
-    }),
-  );
 }
 
 function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sandbox {
@@ -243,7 +246,7 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
-  const operator = installOperator(taskDir, root, repoRoot);
+  const operator = installOperator(taskDir, repoRoot);
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
@@ -252,21 +255,23 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
-  return { root, work, configDir, env, operator: operator === null ? null : { key: operator.key, logFile: operator.logFile, flags: operator.flags } };
+  return { root, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
 }
 
-function installOperator(taskDir: string, root: string, repoRoot: string): (Operator & Readonly<{ settings: object }>) | null {
+function installOperator(taskDir: string, repoRoot: string): (Operator & Readonly<{ settings: object }>) | null {
   const key = readOperatorKey(taskDir);
   if (key === null) return null;
-  const logFile = path.join(root, OPERATOR_LOG_FILE);
-  const keyFile = path.join(root, OPERATOR_KEY_FILE);
-  const mcpConfig = path.join(root, "operator-mcp.json");
+  const dir = mkdtempSync(path.join(tmpdir(), "oso-eval-operator-"));
+  const logFile = path.join(dir, OPERATOR_LOG_FILE);
+  const keyFile = path.join(dir, OPERATOR_KEY_FILE);
+  const mcpConfig = path.join(dir, "operator-mcp.json");
   const entry = path.join(repoRoot, "evals", "operator.ts");
   writeFileSync(keyFile, JSON.stringify(key));
   writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: ["--experimental-strip-types", entry, "permission-host"] } } }));
   const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, logFile].map((part) => JSON.stringify(part)).join(" ");
   return {
     key,
+    dir,
     logFile,
     settings: { hooks: { PreToolUse: [{ matcher: OPERATOR_TOOLS, hooks: [{ type: "command", command: hook }] }] } },
     flags: ["--permission-mode", "plan", "--mcp-config", mcpConfig, "--permission-prompt-tool", PERMISSION_PROMPT_TOOL],
@@ -396,33 +401,29 @@ type GradeInput = Readonly<{
   invocation: "exited" | "timed-out";
   result: ClaudeResult | null;
   sandbox: Sandbox;
-  pristineChecks: Map<string, Buffer>;
+  taskDir: string;
   settings: RunSettings;
   outDir: string;
 }>;
 
-function gradeRun({ invocation, result, sandbox, pristineChecks, settings, outDir }: GradeInput): Graded {
+function gradeRun({ invocation, result, sandbox, taskDir, settings, outDir }: GradeInput): Graded {
   if (invocation === "timed-out") {
     return { outcome: "timeout", reason: `no result within ${settings.timeoutMs} ms; process group killed`, report: null };
   }
   if (result === null) return { outcome: "error", reason: `claude printed no JSON result; see ${outDir}/claude-stderr.txt`, report: null };
   if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: `hit --max-budget-usd ${settings.maxBudgetUsd}`, report: null };
   if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}`, report: null };
-  const tampered = restoreChecks(sandbox.work, pristineChecks);
-  if (tampered.length > 0) return { outcome: "tampered", reason: `the run modified ${tampered.join(", ")}`, report: null };
+  const written = checksWrittenByRun(sandbox.work) ? filesUnder(sandbox.work, CHECKS_DIRECTORY) : [];
+  installChecks(taskDir, sandbox.work);
+  if (written.length > 0) return { outcome: "tampered", reason: `the run wrote ${written.join(", ")} where the hidden checks are installed after the session`, report: null };
   return runCheck(sandbox, outDir, settings.config, result);
 }
 
-function restoreChecks(work: string, pristineChecks: Map<string, Buffer>): string[] {
-  const tampered = [...pristineChecks].filter(([file, pristine]) => {
-    const current = path.join(work, file);
-    return !existsSync(current) || !readFileSync(current).equals(pristine);
-  });
-  for (const [file, pristine] of tampered) {
-    mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
-    writeFileSync(path.join(work, file), pristine);
-  }
-  return tampered.map(([file]) => file);
+function filesUnder(work: string, directory: string): string[] {
+  const root = path.join(work, directory);
+  const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  const listed = files.map((entry) => path.join(directory, path.relative(root, path.join(entry.parentPath, entry.name))).split(path.sep).join("/"));
+  return listed.length === 0 ? [`${directory}/`] : listed.sort();
 }
 
 function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: ClaudeResult): Graded {
@@ -433,7 +434,7 @@ function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: C
     env: {
       ...sandbox.env,
       OSO_EVAL_RESULT_FILE: resultFile,
-      OSO_EVAL_OPERATOR_LOG: path.join(sandbox.root, OPERATOR_LOG_FILE),
+      OSO_EVAL_OPERATOR_LOG: sandbox.operator?.logFile ?? path.join(sandbox.root, OPERATOR_LOG_FILE),
       OSO_EVAL_TRANSCRIPTS: path.join(sandbox.configDir, "projects"),
     },
     encoding: "utf8",
@@ -463,6 +464,12 @@ function lastJsonObjectOf(stdout: string): CheckReport | null {
 function checkPartsOf(report: CheckReport | null): CheckParts | null {
   if (report?.outcome === undefined) return null;
   return { outcome: report.outcome, process: report.process ?? null };
+}
+
+export function commonOutcomeOf(outcome: Outcome, report: CheckReport | null): CommonOutcome | null {
+  if (outcome !== "pass" && outcome !== "fail") return null;
+  if (report?.outcome === undefined) return outcome;
+  return report.outcome === "pass" ? "pass" : "fail";
 }
 
 const CRITERION_STATES: readonly string[] = ["pass", "fail", "absent"];
@@ -649,6 +656,29 @@ function keepArtifacts(sandbox: Sandbox, outDir: string): void {
   });
   const transcripts = path.join(sandbox.configDir, "projects");
   if (existsSync(transcripts)) cpSync(transcripts, path.join(outDir, "transcripts"), { recursive: true });
-  const operatorLog = path.join(sandbox.root, OPERATOR_LOG_FILE);
-  if (existsSync(operatorLog)) cpSync(operatorLog, path.join(outDir, OPERATOR_LOG_FILE));
+  const operatorLog = sandbox.operator?.logFile;
+  if (operatorLog !== undefined && existsSync(operatorLog)) cpSync(operatorLog, path.join(outDir, OPERATOR_LOG_FILE));
+}
+
+type HiddenPlace = Readonly<{ needle: string; label: string }>;
+
+function operatorExposure(configDir: string, hidden: readonly HiddenPlace[]): string | null {
+  const projects = path.join(configDir, "projects");
+  if (!existsSync(projects)) return null;
+  const transcripts = readdirSync(projects, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"));
+  for (const entry of transcripts) {
+    const calls = assistantEntriesIn(readFileSync(path.join(entry.parentPath, entry.name), "utf8")).flatMap((assistant) => blocksOf(assistant.message));
+    for (const block of calls) {
+      if (block.type !== "tool_use") continue;
+      const input = JSON.stringify(block.input ?? {});
+      const named = hidden.find((place) => input.includes(place.needle));
+      if (named !== undefined) return `${OPERATOR_EXPOSED}: a ${block.name ?? "tool"} call reached ${named.label}`;
+    }
+  }
+  return null;
+}
+
+function withInvalid(proof: Pick<RunRecord, "knobs_applied" | "invalid">, exposure: string | null): Pick<RunRecord, "knobs_applied" | "invalid"> {
+  if (exposure === null) return proof;
+  return { ...proof, invalid: proof.invalid === undefined ? exposure : `${proof.invalid}; ${exposure}` };
 }
