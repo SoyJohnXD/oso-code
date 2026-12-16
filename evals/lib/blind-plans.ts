@@ -28,8 +28,8 @@ export function bundlePlans(request: PlanBundleRequest): BundleResult {
   const counts: Record<string, number> = {};
   for (const [task, runs] of byTask) {
     counts[task] = runs.length;
-    const submissions = [...runs, ...calibrationPlans(calibrationDir, task)];
-    for (const { label, run } of labelRuns<PlanSubmission & { duplicate: boolean }>(task, submissions, random)) {
+    const calibration = calibrationPlans(calibrationDir, task);
+    for (const { label, run } of labelRuns<PlanSubmission & { duplicate: boolean }>(task, runs, random, calibration)) {
       writePlan(path.join(out, task, label), run);
       key[label] = run.duplicate ? { ...run.entry, duplicate: true, of: run.entry.id } : run.entry;
     }
@@ -51,7 +51,7 @@ function collectPlans(resultsDir: string, tasks: readonly string[] | undefined, 
     const exclusion = exclusionOf(records.get(run));
     const log = readLog(path.join(resultsDir, run, OPERATOR_LOG_FILE));
     const handoverAt = log.findIndex((exchange) => exchange.tool === "ExitPlanMode");
-    if (exclusion !== null || handoverAt === -1) {
+    if (exclusion !== null || !log[handoverAt]?.plan?.trim()) {
       excluded.push({ id, reason: exclusion ?? "no plan was handed over" });
       continue;
     }

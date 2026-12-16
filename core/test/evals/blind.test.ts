@@ -257,7 +257,7 @@ test("a score missing a criterion fails naming the label and the criterion", () 
   );
 });
 
-function planningFixture() {
+function planningFixture(random: (max: number) => number = alwaysZero) {
   const root = sandbox();
   const tasksDir = path.join(root, "tasks");
   write(tasksDir, { "m/fixture/src/codes.ts": "codes", "m/prompt.solo.md": "the m request" });
@@ -269,15 +269,23 @@ function planningFixture() {
       { tool: "ExitPlanMode", plan: "# the m-1 plan", decisions: [] },
     ]),
     "m-2/operator-log.jsonl": log([{ tool: "turn-end", text: "Still thinking.", decisions: [], reply: "ok" }]),
+    "m-4/operator-log.jsonl": log([{ tool: "ExitPlanMode", plan: "  ", decisions: [] }]),
     "m-3/operator-log.jsonl": log([{ tool: "ExitPlanMode", plan: "# quota plan", decisions: [] }]),
   });
   writeFileSync(
     path.join(config, "results.json"),
-    JSON.stringify({ runs: [{ task: "m", run: 1, outcome: "pass", reason: "" }, { task: "m", run: 2, outcome: "fail", reason: "" }, { task: "m", run: 3, outcome: "error", reason: "quota" }] }),
+    JSON.stringify({
+      runs: [
+        { task: "m", run: 1, outcome: "pass", reason: "" },
+        { task: "m", run: 2, outcome: "fail", reason: "" },
+        { task: "m", run: 3, outcome: "error", reason: "quota" },
+        { task: "m", run: 4, outcome: "fail", reason: "" },
+      ],
+    }),
   );
   const calibrationDir = write(path.join(root, "calibration"), { "m/high/plan.md": "# high", "m/high/conversation.md": "asked well", "m/low/plan.md": "# low" });
   const out = path.join(root, "bundle", "blind");
-  const result = bundlePlans({ resultsDirs: [config], tasks: ["m"], tasksDir, out, random: alwaysZero, calibrationDir });
+  const result = bundlePlans({ resultsDirs: [config], tasks: ["m"], tasksDir, out, random, calibrationDir });
   return { root, out, result, key: JSON.parse(readFileSync(path.join(root, "bundle", "key.json"), "utf8")) as BlindKey };
 }
 
@@ -295,11 +303,17 @@ test("plan bundling holds each handed-over plan with its conversation, two calib
   assert.ok(!JSON.stringify(filesUnder(out)).includes("operator-log"));
 });
 
+test("the duplicate measures agreement on a submitted plan even when the last candidate is drawn", () => {
+  const { key } = planningFixture((max) => max - 1);
+  assert.equal(Object.values(key).find((entry) => entry.duplicate)?.of, "s5/sonnet-solo/m-1");
+});
+
 test("plan bundling leaves out a run that handed no plan over and a run that did not end gradably, with their reasons", () => {
   const { result } = planningFixture();
   assert.deepEqual(result.excluded, [
     { id: "s5/sonnet-solo/m-2", reason: "no plan was handed over" },
     { id: "s5/sonnet-solo/m-3", reason: "error: quota" },
+    { id: "s5/sonnet-solo/m-4", reason: "no plan was handed over" },
   ]);
 });
 

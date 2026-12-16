@@ -1,5 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -46,7 +46,10 @@ function bundle(args: readonly string[], plans = false): void {
   const { skipped, excluded, counts } = plans ? bundlePlans({ ...request, calibrationDir: CALIBRATION_DIR }) : bundleResults(request);
   for (const id of skipped) process.stdout.write(`skip (no src change) ${id}\n`);
   for (const { id, reason } of excluded) process.stdout.write(`exclude ${id}: ${reason}\n`);
-  const rows = Object.entries(counts).map(([task, runs]) => [task, String(runs), String(runs + 1)]);
+  const rows = Object.entries(counts).map(([task, runs]) => {
+    const submissions = readdirSync(path.join(out, task)).filter((entry) => entry !== "_task");
+    return [task, String(runs), String(submissions.length)];
+  });
   process.stdout.write(`${renderTable(["task", "runs", "submissions"], rows)}\nkey: ${path.join(path.dirname(out), "key.json")}\n`);
 }
 

@@ -87,9 +87,11 @@ export function labelRuns<T extends { duplicate: boolean }>(
   task: string,
   runs: readonly Omit<T, "duplicate">[],
   random: (max: number) => number,
+  calibration: readonly Omit<T, "duplicate">[] = [],
 ): { label: string; run: T }[] {
   const copied = runs[random(runs.length)]!;
-  const everything = [...runs.map((run) => ({ ...run, duplicate: false })), { ...copied, duplicate: true }] as T[];
+  const originals = [...runs, ...calibration].map((run) => ({ ...run, duplicate: false }));
+  const everything = [...originals, { ...copied, duplicate: true }] as T[];
   return shuffled(everything, random).map((run, index) => ({ label: `${task.toUpperCase()}${String(index + 1).padStart(2, "0")}`, run }));
 }
 
