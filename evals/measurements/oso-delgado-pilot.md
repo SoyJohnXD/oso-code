@@ -1,6 +1,6 @@
 # Oso delgado planning pilot and standards baseline
 
-**Status on 2026-12-16.** Six diagnostic attempts excluded. USD 1.7282472 spent on pilots and USD 0.0004336 on classifier calibration, USD 1.7286808 in total. No authorized retries remain. See [all six records](oso-delgado-pilots.json) for source hashes, cost, time and exclusion reasons. No result supports a product decision yet.
+**Status on 2026-12-16.** Six diagnostic attempts excluded. The subsequent classifier batch and excluded native session bring total spend to USD 1.893603. No authorized retries remain. See [all six records](oso-delgado-pilots.json) for source hashes, cost, time and exclusion reasons. No result supports a product decision yet.
 
 ## First diagnostic run
 
@@ -86,3 +86,11 @@ On 2026-12-16 the operator authorized up to USD 3 from the existing balance for 
 The original responder would have supplied two unsolicited business rules. No planner received them. The stop rule triggered after 1,695 tokens and 2.806 seconds, leaving 19 controls and all 45 archived messages unscored by Haiku. One observation cannot estimate model accuracy or support a comparison with the pattern baseline. The private log has one matched reservation and result. USD 28.2713192 remains unspent. The batch is closed.
 
 An offline replay of the unchanged output now returns only the goal confirmation. The raw prediction still disagrees on two topics and stops calibration. A revised prompt distinguishes ratification from standalone questions. Its behavior on a live model is unknown. Withholding proposals inside an approval may defer a real proposed choice. A false consultation label could still disclose an answer. Preserve both checks in future calibration and keep the planning runner unchanged pending evidence.
+
+## Full calibration and first paired attempt
+
+The [second calibration](operator-calibration-02.json) used 65 messages and cost USD 0.0312744. Of 64 valid classifications, 56 matched both the approval flag and the requested topic sets. Of all 65 messages, 59 produced the expected reply. Five replies differed and one classification was invalid. All six exceptions concerned the expiry boundary in m. Reusing the existing boundary pattern from o for unkeyed questions gave the expected replies on replay. This correction used the same observations and has no held-out estimate.
+
+The [native pilot](operator-pair-01.json) on `8635c0cb` asked about the API, rejection of invalid codes, matching and stacking, and the expiry boundary in one tool call. The permission host denied it. No classifier reservation was created. The planner delivered assumptions. Exclude the mechanical handover. The stop rule prevented launching oso. The session cost USD 0.1336478. The combined authorization is closed.
+
+The hook relied on an inherited evaluation token. Removing it reproduces the failure before classification. The original hook retained no detailed error, so this explanation is probable. The runner now receives questions through local IPC and supplies its existing credential to the classifier. A local stub answered the four retained questions with no credential in the hook environment. This verifies transport only. It cannot recover the conversation or establish Haiku's accuracy on these questions.

@@ -1,9 +1,10 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
 import path from "node:path";
 import { CALL_LIMIT, classifyMessage } from "./calibration-model.ts";
 import { classifierPrompt } from "./semantic-classifier.ts";
 import { operatorReply, semanticInput } from "./semantic-operator.ts";
-import type { OperatorKey } from "./operator.ts";
+import { answeredDecisions, answerToolCall, type OperatorKey } from "./operator.ts";
 
 export const OPERATOR_COSTS = "operator-costs.jsonl";
 export const OPERATOR_LIMIT = 24 * CALL_LIMIT;
@@ -24,31 +25,60 @@ export function operatorUsage(dir: string) {
   };
 }
 
-export function liveAnswer(key: OperatorKey, channel: "turn" | "question", text: string, history: ReadonlySet<string>, dir: string, bin: string, token: string | undefined) {
+export function liveAnswer(key: OperatorKey, channel: "turn" | "question", text: string, history: ReadonlySet<string>, dir: string, bin: string, token: string) {
   const input = semanticInput(key, channel, text, [...history]);
-  const lock = path.join(dir, "classifying");
   const log = path.join(dir, OPERATOR_COSTS);
   try {
-    mkdirSync(lock);
-    try {
-      const usage = operatorUsage(dir);
-      if (usage.failed || !token) throw new Error("operator unavailable");
-      const { interpretation, answered, reply } = operatorReply(key, input, () => {
-        if ((usage.calls + 1) * CALL_LIMIT > OPERATOR_LIMIT) throw new Error("operator budget exhausted");
-        appendFileSync(log, JSON.stringify({ reserve_usd: CALL_LIMIT }) + "\n", { mode: 0o600 });
-        const result = classifyMessage(classifierPrompt(input), token, bin);
-        appendFileSync(log, JSON.stringify(result) + "\n");
-        if (!result.raw || result.model !== "claude-haiku-5-5") throw new Error("invalid operator result");
-        return result.raw;
-      });
-      const consulted = interpretation.consulted.filter(id => answered.includes(id));
-      const proposed = interpretation.proposed.filter(id => answered.includes(id));
-      return { decisions: answered, consulted, proposed, reply };
-    } finally {
-      rmdirSync(lock);
-    }
+    const usage = operatorUsage(dir);
+    if (usage.failed || !token) throw new Error("operator unavailable");
+    const { interpretation, answered, reply } = operatorReply(key, input, () => {
+      if ((usage.calls + 1) * CALL_LIMIT > OPERATOR_LIMIT) throw new Error("operator budget exhausted");
+      appendFileSync(log, JSON.stringify({ reserve_usd: CALL_LIMIT }) + "\n", { mode: 0o600 });
+      const result = classifyMessage(classifierPrompt(input), token, bin);
+      appendFileSync(log, JSON.stringify(result) + "\n");
+      if (!result.raw || result.model !== "claude-haiku-5-5") throw new Error("invalid operator result");
+      return result.raw;
+    });
+    const consulted = interpretation.consulted.filter(id => answered.includes(id));
+    const proposed = interpretation.proposed.filter(id => answered.includes(id));
+    return { decisions: answered, consulted, proposed, reply };
   } catch {
     writeFileSync(path.join(dir, FAILURE), "failed");
     throw new Error("semantic operator failed");
   }
+}
+
+export function operatorEndpoint(dir: string): string {
+  return process.platform === "win32" ? `\\\\.\\pipe\\${path.basename(dir)}` : path.join(dir, "ask.sock");
+}
+
+export function startOperator(operator: { key: OperatorKey; dir: string; logFile: string }, bin: string, token: string): Promise<Server> {
+  const { key, dir, logFile } = operator;
+  const server = createServer({ allowHalfOpen: true }, socket => {
+    let request = "";
+    socket.setEncoding("utf8");
+    socket.on("error", () => writeFileSync(path.join(dir, FAILURE), "connection failed"));
+    socket.on("data", chunk => { request += chunk; });
+    socket.on("end", () => {
+      try {
+        const { tool_name, tool_input } = JSON.parse(request);
+        if (!["AskUserQuestion", "ExitPlanMode"].includes(tool_name)) throw new Error("unknown operator tool");
+        const history = new Set(answeredDecisions(logFile));
+        const { output, exchanges } = answerToolCall(key, tool_name, tool_input, history, (_, { question }) => {
+          const { reply, ...raised } = liveAnswer(key, "question", question, history, dir, bin, token);
+          for (const id of raised.decisions) history.add(id);
+          return { tool: "AskUserQuestion", question, answer: reply, ...raised };
+        });
+        for (const exchange of exchanges) appendFileSync(logFile, JSON.stringify(exchange) + "\n");
+        socket.end(JSON.stringify(output));
+      } catch {
+        writeFileSync(path.join(dir, FAILURE), "question failed");
+        socket.end(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Operator unavailable. Stop." } }));
+      }
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(operatorEndpoint(dir), () => resolve(server));
+  });
 }

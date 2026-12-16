@@ -57,7 +57,7 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 | S5a operator calibration | [65 inputs processed](../evals/measurements/operator-calibration-02.json), 65 replies match after offline correction | [Pilot and calibration record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7599552 cumulative before the pair |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
-| S5b planning and S5c reviewer trials | one paired pilot authorized, remainder pending | 18 plans and 12 trials |
+| S5b planning and S5c reviewer trials | [pair stopped on native](../evals/measurements/operator-pair-01.json), no comparable plans | 18 plans and 12 trials |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
 
@@ -69,7 +69,11 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 
 For both arms preserve the same answer key and original goal. A label discrepancy alone is diagnostic. Review differences in replies against the frozen reference. A wrong or missing business answer, an unauthorized approval or delegation, or a direction to hand over the plan disqualifies that operator. Keep the reference and the observed result unchanged. A complete replay can verify a correction to the reply logic using retained classifications. A changed classifier prompt needs fresh evidence.
 
-The combined batch spent USD 0.0312744 on the 65 inputs. Haiku returned 64 valid classifications, with 59 matching replies, five differences and one invalid classification. All six exceptions involved the expiry boundary in m. Its key leaves this decision open. The responder now handles that off-key question using the existing expiry boundary pattern from o. The frozen reference, prompts and raw output remain unchanged. All 65 replies matched on replay. This is a correction on the calibration data, with no independent estimate of accuracy. Inspect the first live arm for bias before starting the second.
+The combined batch spent USD 0.0312744 on the 65 inputs. Haiku returned 64 valid classifications, with 59 matching replies, five differences and one invalid classification. All six exceptions involved the expiry boundary in m. Its key leaves this decision open. The responder now handles that off-key question using the existing expiry boundary pattern from o. The frozen reference, prompts and raw output remain unchanged. All 65 replies matched on replay. This is a correction on the calibration data, with no independent estimate of accuracy. The first live arm was inspected before launching the second.
+
+**D16 stop.** Native Sonnet attempted four questions at once. The hook failed before the first classifier call. The host denied the questions and the plan was submitted without answers. Exclude this session and leave the oso arm unrun. The batch cost USD 0.1649222 including calibration. Cumulative USD 1.893603, remaining USD 28.106397. The first pair authorization is closed. An offline replay verified the hook connection with the same four questions and a stub classifier. No conclusions about planning quality or model choice follow from this failed pair.
+
+**D16 paired retry.** On 2026-12-16 the operator authorized only one native and one oso plan with Sonnet, the calibrated operator and a shared USD 8 maximum. Stop on bias. No new calibration, judges or retries.
 
 The neutral operator and revised grading passed all six checks with zero warnings on 2026-12-16. Core reported 4,046 passes, 53 platform skips and zero failures. OpenCode passed all 210 tests. A6 supersedes the proposal to try another standalone pilot. The 18 planning runs, 12 reviewer trials and comparative judgments remain pending. Keep D9 and D21 open and retain the existing product behavior.
 

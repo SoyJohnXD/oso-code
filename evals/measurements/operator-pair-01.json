@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-16",
+  "sha": "8635c0cbf96433f0556aee3400bed6c7ced99c7d",
+  "cli_version": "2.1.341 (Claude Code)",
+  "task": "m",
+  "model": "claude-sonnet-5-5",
+  "arm": "native",
+  "results_sha256": "27cc89ea9b61b601cff3e05f73d9f5c6a0b55a5ed3d4923ea512c9b2c643fcb5",
+  "planner_tokens": 121081,
+  "wall_ms": 17829,
+  "operator_usage": {
+    "calls": 0,
+    "spend_bound_usd": 0,
+    "wall_ms": 0,
+    "tokens": 0,
+    "failed": true
+  },
+  "denied": [
+    "AskUserQuestion",
+    "ExitPlanMode"
+  ],
+  "questions_denied": 4,
+  "mechanical_handover": "pass",
+  "excluded": "semantic operator failed",
+  "comparable_runs": 0,
+  "oso_launched": false,
+  "accounting": {
+    "batch_limit_usd": 10,
+    "calibration_usd": 0.0312744,
+    "native_usd": 0.1336478,
+    "batch_spent_usd": 0.1649222,
+    "cumulative_usd": 1.893603,
+    "remaining_usd": 28.106397
+  }
+}

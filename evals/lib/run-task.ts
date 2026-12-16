@@ -8,7 +8,7 @@ import type { Escapes, ModelVerdicts, RouteRow } from "../../core/src/verdict/re
 import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts";
 import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
-import { liveAnswer, operatorUsage, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
+import { liveAnswer, operatorEndpoint, operatorUsage, startOperator, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
 import { answeredDecisions, OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
 import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./planning-grade.ts";
@@ -203,7 +203,9 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   mkdirSync(taskRun.outDir, { recursive: true });
   const sandbox = createSandbox(taskRun.taskDir, settings);
   const startedMs = Date.now();
+  let host: Awaited<ReturnType<typeof startOperator>> | undefined;
   try {
+    if (settings.semanticOperator && sandbox.operator) host = await startOperator(sandbox.operator, settings.claudeBin, settings.token);
     const knobs = settings.config.kind === "solo" ? undefined : settings.config.knobs;
     if (knobs !== undefined) seedKnobProfile(sandbox, knobs);
     const session = await runSession(sandbox, taskRun, settings);
@@ -271,13 +273,14 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       caught_in_flight: null,
     };
   } finally {
+    host?.close();
     keepArtifacts(sandbox, taskRun.outDir);
     rmSync(sandbox.root, { recursive: true, force: true });
     if (sandbox.operator !== null) rmSync(sandbox.operator.dir, { recursive: true, force: true });
   }
 }
 
-function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator, claudeBin }: RunSettings): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -287,7 +290,7 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticO
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
-  const operator = installOperator(taskDir, repoRoot, semanticOperator ? claudeBin : undefined);
+  const operator = installOperator(taskDir, repoRoot, semanticOperator);
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   if (operator !== null && !solo) {
@@ -304,7 +307,7 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticO
   return { root, pluginDir, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
 }
 
-function installOperator(taskDir: string, repoRoot: string, classifierBin?: string): (Operator & Readonly<{ settings: object }>) | null {
+function installOperator(taskDir: string, repoRoot: string, semantic?: boolean): (Operator & Readonly<{ settings: object }>) | null {
   const key = readOperatorKey(taskDir);
   if (key === null) return null;
   const dir = mkdtempSync(path.join(tmpdir(), "oso-eval-operator-"));
@@ -312,12 +315,13 @@ function installOperator(taskDir: string, repoRoot: string, classifierBin?: stri
   const keyFile = path.join(dir, OPERATOR_KEY_FILE);
   const mcpConfig = path.join(dir, "operator-mcp.json");
   const entry = path.join(dir, "operator.ts");
-  for (const file of ["operator.ts", "lib/operator.ts", "lib/live-operator.ts", "lib/calibration-model.ts", "lib/semantic-classifier.ts", "lib/semantic-operator.ts", "package.json"]) {
+  for (const file of ["operator.ts", "lib/operator.ts", "package.json"]) {
     cpSync(path.join(repoRoot, "evals", file), path.join(dir, file));
   }
-  writeFileSync(keyFile, JSON.stringify(key));
+  if (!semantic) writeFileSync(keyFile, JSON.stringify(key));
   writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: ["--experimental-strip-types", entry, "permission-host"] } } }));
-  const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, logFile, ...(classifierBin ? [classifierBin] : [])].map((part) => JSON.stringify(part)).join(" ");
+  const args = semantic ? ["semantic-hook", operatorEndpoint(dir)] : ["hook", keyFile, logFile];
+  const hook = [process.execPath, "--experimental-strip-types", entry, ...args].map((part) => JSON.stringify(part)).join(" ");
   return {
     key,
     dir,

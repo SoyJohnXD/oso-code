@@ -1387,10 +1387,11 @@ test("a check that exits 0 while reporting a failed outcome, could not load, thr
   }
 });
 
-test("the planning pilot shares answers across channels, meters the operator separately and withholds unknown dates", SCRIPT_FIXTURES, () => {
+test("the planning pilot shares answers and meters the operator when hook credentials are stripped", SCRIPT_FIXTURES, () => {
   const body = `
     import { execSync } from "node:child_process";
     if (process.argv.includes("--tools")) {
+      if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) process.exit(3);
       const prompt = readFileSync(0, "utf8");
       if (prompt.includes("expiry date?")) process.exit(2);
       const result = JSON.stringify({ kind:"question", consulted:["rounding"], proposed:[] });
@@ -1399,6 +1400,7 @@ test("the planning pilot shares answers across channels, meters the operator sep
       process.exit(0);
     }
     const settings = JSON.parse(readFileSync(process.env.CLAUDE_CONFIG_DIR + "/settings.json", "utf8"));
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     const hook = (tool_name, tool_input) => execSync(settings.hooks.PreToolUse[0].hooks[0].command, {input:JSON.stringify({ tool_name, tool_input })});
     const resumed = process.argv.includes("--resume");
     if (!resumed) {
@@ -1427,4 +1429,5 @@ test("the planning pilot shares answers across channels, meters the operator sep
   assert.deepEqual(log[2].decisions, []);
   assert.match(log[2].reply, /previous answers/);
   assert.equal(log[3].tool, "ExitPlanMode");
+  for (const file of filesUnder(run.outDir)) assert.ok(!readFileSync(file, "utf8").includes(FAKE_TOKEN));
 });
