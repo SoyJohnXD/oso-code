@@ -23,6 +23,12 @@ Three issues invalidate the pilot as a comparison.
 
 Before expanding the sample, inspect the first corrected run for tool denials, answer relevance, repeated approval requests, billing and an actual plan with no implementation. Check the native arm under the same conditions. Preserve failed and excluded attempts in the accounting. A tool restriction that prevents necessary work makes an arm incomparable.
 
+## Second diagnostic run and approval exception
+
+The second m run at `42bab981` handed over a plan in two legs after 72.295 seconds. The CLI reported USD 0.2434875 and 353,405 tokens. Only the intended stop at plan handover was denied. No explorer ran. The plan recorded the intent as approved by delegation after the question tool answered an approval request with the default D2 reply. Stop and exclude it from the sample. Together the two pilots consumed USD 0.6194711.
+
+The operator approved A5 and a fresh pilot after all checks pass. Confirm only the original goal for planning when asked to approve. The ordinary off-key rule still applies to technical preferences. Both channels leave approval of assumptions, the plan and implementation with the operator. Keep the plugin and operator entry point away from the evaluation checkout to remove a route to the hidden fixtures. The observed plugin reads give no evidence of a key read.
+
 ## S13 independent standards review
 
 The review covered `308b3702` using the harness and prompt audit guides in `anthropics/skills` at `c82f95bc9d46711013adb11f692bcd915f559ce0`. The [baseline](oso-delgado-s13.json) records the inputs, word counts, review layers, model choices and limits for S14 and S15. The coordinator checked the five file hashes against Git. S13 consumed no evaluation runs. Its proposed patches remain unapplied.
