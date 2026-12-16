@@ -206,7 +206,7 @@ function separateQuestions(text: string): string {
 
 function questionSubject(text: string): string {
   if (requestsApproval(text)) return separateQuestions(text);
-  const questions = text.match(/¿[^?¿]+\?/g);
+  const questions = text.match(/(?:[^.!?¿\n,;:]*[,;:]\s*)?¿[^?¿]+\?/g);
   return questions?.join("\n") ?? text.replace(/^.*\b(?:covers|already specifies|already answers)\b[^?:]*:\s*(?=\w+[^?]*\?)/i, "");
 }
 

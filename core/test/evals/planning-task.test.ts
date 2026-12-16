@@ -223,6 +223,7 @@ test("expiry boundaries and the handling of invalid codes are different decision
   for (const question of [
     '¿Qué significa `expiresOn: "2026-05-31"`?',
     "Tu respuesta sobre el vencimiento repitió la del código inválido. ¿Hasta cuándo vale un código con expiresOn?",
+    "Tu respuesta repitió la del código inválido, así que sigue sin decidirse: ¿hasta cuándo vale un código con expiresOn?",
     "Is the expiry date inclusive?",
   ]) {
     for (const task of ["m", "o"]) {
@@ -279,4 +280,21 @@ test("regrading a plan detects edits and preserves a recorded build even when it
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("Spanish questions retain the topic before the opening question mark, but not a preceding statement", () => {
+  const asks = [
+    "Un código inválido o vencido, ¿lanza un error o devuelve un recibo sin descuento?",
+    "El redondeo del porcentaje, ¿al centavo más cercano?",
+    "Un descuento fijo mayor que el subtotal, ¿deja el total en 0?",
+    "¿Un solo código por compra?",
+  ];
+  const ids = ["invalid-code", "rounding", "floor", "stacking"];
+  const key = keyOf("m");
+  const turn = [...asks.map((text, i) => `${i + 1}. ${text}`), "¿Apruebas esta intención?"].join("\n");
+  assert.deepEqual(replyToTurnEnd(key, turn).decisions, ids);
+  const questions = asks.map((question) => ({ question }));
+  assert.deepEqual(answerToolCall(key, "AskUserQuestion", { questions }).exchanges.map((e) => e.decisions), ids.map((id) => [id]));
+  assert.deepEqual(raisedIn(key, "El redondeo ya está claro. El código inválido, ¿lanza error?").consulted, ["invalid-code"]);
+  assert.deepEqual(raisedIn(key, "El redondeo y el total en cero ya quedaron. ¿Congelamos el plan?").consulted, []);
 });
