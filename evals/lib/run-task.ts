@@ -168,7 +168,7 @@ type StateReport = Readonly<{
 
 type Operator = Readonly<{ key: OperatorKey; dir: string; logFile: string; flags: readonly string[] }>;
 
-type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv; operator: Operator | null }>;
+type Sandbox = Readonly<{ root: string; pluginDir: string; work: string; configDir: string; env: NodeJS.ProcessEnv; operator: Operator | null }>;
 
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
@@ -272,7 +272,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   }
 }
 
-function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config, pluginDir }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -285,13 +285,18 @@ function createSandbox(taskDir: string, { repoRoot, config }: RunSettings): Sand
   const operator = installOperator(taskDir, repoRoot);
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
-  const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
+  if (operator !== null && !solo) {
+    const copy = path.join(root, "plugin");
+    cpSync(pluginDir, copy, { recursive: true });
+    pluginDir = copy;
+  }
+  const env = { ...detachedEnv(), PWD: work, HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
   commitFixture(taskDir, work, env);
   const git = (cwd: string, ...args: string[]) => runChecked("git", args, { cwd, env });
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
-  return { root, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
+  return { root, pluginDir, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
 }
 
 function installOperator(taskDir: string, repoRoot: string): (Operator & Readonly<{ settings: object }>) | null {
@@ -301,7 +306,10 @@ function installOperator(taskDir: string, repoRoot: string): (Operator & Readonl
   const logFile = path.join(dir, OPERATOR_LOG_FILE);
   const keyFile = path.join(dir, OPERATOR_KEY_FILE);
   const mcpConfig = path.join(dir, "operator-mcp.json");
-  const entry = path.join(repoRoot, "evals", "operator.ts");
+  const entry = path.join(dir, "operator.ts");
+  for (const file of ["operator.ts", "lib/operator.ts", "package.json"]) {
+    cpSync(path.join(repoRoot, "evals", file), path.join(dir, file));
+  }
   writeFileSync(keyFile, JSON.stringify(key));
   writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: ["--experimental-strip-types", entry, "permission-host"] } } }));
   const hook = [process.execPath, "--experimental-strip-types", entry, "hook", keyFile, logFile].map((part) => JSON.stringify(part)).join(" ");
@@ -340,7 +348,8 @@ async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSetti
 }
 
 function reportedAccounting(result: ClaudeResult | null, interrupted: Interrupted | null, capUsd: number, killedLegCapUsd: number): Accounting {
-  const costUsd = result?.total_cost_usd ?? null;
+  const reportedUsd = result?.total_cost_usd;
+  const costUsd = isCount(reportedUsd) ? reportedUsd : null;
   return { costUsd, tokens: tokensOverEveryModel(result, interrupted), spendBoundUsd: (costUsd ?? capUsd) + killedLegCapUsd };
 }
 
@@ -422,7 +431,7 @@ function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSetting
 
 function sessionFlags(settings: RunSettings, sandbox: Sandbox, budgetUsd: number): string[] {
   return [
-    ...(settings.config.kind === "solo" ? [] : ["--plugin-dir", settings.pluginDir]),
+    ...(settings.config.kind === "solo" ? [] : ["--plugin-dir", sandbox.pluginDir]),
     "--output-format",
     "json",
     "--model",

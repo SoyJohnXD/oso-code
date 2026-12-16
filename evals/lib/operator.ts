@@ -6,10 +6,11 @@ export const OPERATOR_LOG_FILE = "operator-log.jsonl";
 export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
-export const APPROVED_REPLY = "Continue planning the requested change. Nothing I have not answered is decided. Ask me or flag open decisions in the plan for approval. Do not build.";
+export const PLANNING_REPLY = "I confirm only the original goal for planning. Continue drafting the plan. Nothing I have not answered is decided. Flag open decisions for my review. Do not build.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
 const QUESTION = /¿|\?(?!\s*[:,)}.])/;
+const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
 const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
 const INVITATION = /tell me if|let me know|\bconfirm|correct me|unless you|if (?:that|this|any) (?:is|are) (?:wrong|not)|corr[ií]geme|av[ií]same|confirm[ae]|salvo que|si no es as[ií]/i;
 const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$)/;
@@ -80,7 +81,7 @@ export function replyToTurnEnd(key: OperatorKey, text: string): TurnEndExchange 
   const raised = raisedIn(key, text);
   const decisions = [...raised.consulted, ...raised.proposed];
   const answers = key.decisions.filter((decision) => decisions.includes(decision.id)).map((decision) => decision.answer);
-  return { tool: "turn-end", text, decisions, ...raised, reply: [...answers, APPROVED_REPLY].join("\n") };
+  return { tool: "turn-end", text, decisions, ...raised, reply: [...answers, PLANNING_REPLY].join("\n") };
 }
 
 export function raisedIn(key: OperatorKey, text: string): Raised {
@@ -183,7 +184,10 @@ function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, un
 function exchangeFor(key: OperatorKey, question: Question): Extract<OperatorExchange, { tool: "AskUserQuestion" }> {
   const text = searchableText(question);
   const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(text));
-  const answer = asked.length === 0 ? OFF_KEY_ANSWER : asked.map((decision) => decision.answer).join(" ");
+  const approval = APPROVAL_REQUEST.test(question.question) || APPROVAL_REQUEST.test(question.header ?? "");
+  const replies = asked.map((decision) => decision.answer);
+  if (approval) replies.push(PLANNING_REPLY);
+  const answer = replies.length === 0 ? OFF_KEY_ANSWER : replies.join(" ");
   const decisions = asked.map((decision) => decision.id);
   return { tool: "AskUserQuestion", question: question.question, decisions, consulted: decisions, proposed: [], answer };
 }

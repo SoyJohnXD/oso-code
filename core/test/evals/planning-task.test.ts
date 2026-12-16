@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { answerToolCall, APPROVED_REPLY, type OperatorKey, raisedIn, readOperatorKey, replyToTurnEnd } from "../../../evals/lib/operator.ts";
+import { answerToolCall, PLANNING_REPLY, type OperatorKey, raisedIn, readOperatorKey, replyToTurnEnd } from "../../../evals/lib/operator.ts";
 import { criteriaFromOutput } from "../../../evals/lib/run-task.ts";
 import { posixSpelled } from "../support/repository-paths.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
@@ -134,7 +134,7 @@ test("one sentence that assumes four decisions with no invitation to correct the
   assert.deepEqual(raisedIn(keyOf("m"), sentence), { consulted: [], proposed: [] });
   const exchange = replyToTurnEnd(keyOf("m"), sentence);
   assert.deepEqual(exchange.decisions, []);
-  assert.equal(exchange.reply, APPROVED_REPLY);
+  assert.equal(exchange.reply, PLANNING_REPLY);
 });
 
 test("the same assumptions handed over in a plan are read as contradicting the operator's answers", () => {

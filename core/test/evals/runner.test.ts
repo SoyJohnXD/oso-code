@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { budgetLeftUsd, commonOutcomeOf, cumulativeTotals, knobsAppliedIn, operatorExposure, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type SessionTotals } from "../../../evals/lib/run-task.ts";
 import { summarizeRuns } from "../../../evals/lib/summary.ts";
-import { APPROVED_REPLY } from "../../../evals/lib/operator.ts";
+import { PLANNING_REPLY } from "../../../evals/lib/operator.ts";
 import { soloAppendix } from "../../../evals/lib/variant.ts";
 import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
@@ -940,6 +940,9 @@ test("a task with an operator key runs with the operator hook and a permission h
     'execSync(command, { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "ExitPlanMode", tool_input: { plan: "the plan" } }) });',
     'writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));',
     'writeFileSync("seen-matcher.txt", settings.hooks.PreToolUse[0].matcher);',
+    'import { existsSync } from "node:fs";',
+    'const plugin = process.argv[process.argv.indexOf("--plugin-dir") + 1];',
+    'writeFileSync("isolated-plugin.txt", String(existsSync(plugin + "/skills/plan/SKILL.md") && !existsSync(plugin + "/../evals")));',
     happyBody(),
   ].join("\n");
   const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
@@ -964,6 +967,11 @@ test("a task with an operator key runs with the operator hook and a permission h
   const args = JSON.parse(seen("seen-args.json")) as string[];
   assert.equal(args[args.indexOf("--permission-prompt-tool") + 1], "mcp__operator__approve");
   assert.ok(args.includes("--mcp-config"));
+  const plugin = args[args.indexOf("--plugin-dir") + 1]!;
+  assert.equal(path.basename(plugin), "plugin");
+  assert.notEqual(path.dirname(plugin), repositoryRoot);
+  assert.equal(existsSync(plugin), false);
+  assert.equal(seen("isolated-plugin.txt"), "true");
   const log = readFileSync(path.join(outDir, "operator-log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { tool: string });
   assert.deepEqual(log.map((entry) => entry.tool), ["AskUserQuestion", "AskUserQuestion", "ExitPlanMode"]);
 });
@@ -1068,7 +1076,7 @@ test("a planning task resumes the session with the operator's reply each time a 
   }
   const resumedLeg = legs[1]!;
   assert.equal(resumedLeg[resumedLeg.indexOf("--resume") + 1], "session-1");
-  assert.equal(resumedLeg[resumedLeg.indexOf("-p") + 1], `Round half up.\n${APPROVED_REPLY}`);
+  assert.equal(resumedLeg[resumedLeg.indexOf("-p") + 1], `Round half up.\n${PLANNING_REPLY}`);
   const log = readFileSync(path.join(outDir, "operator-log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { tool: string; decisions?: string[] });
   assert.deepEqual(log.map((entry) => entry.tool), ["turn-end", "ExitPlanMode"]);
   assert.deepEqual(log[0]?.decisions, ["rounding"]);
