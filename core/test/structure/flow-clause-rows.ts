@@ -5,6 +5,7 @@ export type Target = Readonly<{ files: readonly string[]; tokens: readonly strin
 export type Row = Readonly<{ contract: string; targets: readonly Target[] }>;
 
 export const PLAN_FLOWS = ["plugin/skills/plan/SKILL.md", "opencode/skills/oso-plan/SKILL.md"];
+const PLAN_NEXT_FLOW = "plugin/skills/plan-next/SKILL.md";
 export const DEBUG_FLOWS = ["plugin/skills/debug/SKILL.md", "opencode/skills/oso-debug/SKILL.md"];
 const CLOSING_FLOWS = ["plugin/skills/plan/SKILL.md", "plugin/skills/quick/SKILL.md", "plugin/skills/debug/SKILL.md"];
 const PLAN_AND_DEBUG_FLOWS = [...PLAN_FLOWS, ...DEBUG_FLOWS];
@@ -456,6 +457,31 @@ export const ROWS: readonly Row[] = [
     targets: [
       { files: [WAVES], tokens: ["the scripted gate's failing check with its exit code and output verbatim"] },
       { files: TRIAGE_FLOWS, tokens: ["the orchestrator's scripted gate", "not only from a verifier verdict"] },
+    ],
+  },
+  {
+    contract: "plan-next keeps /plan's planning floor: lens audit, harness rules, mock fidelity, scope check, freeze checklist, doubt-pass trigger, teaching and routing",
+    targets: [
+      {
+        files: [PLAN_NEXT_FLOW],
+        tokens: [
+          "INVARIANT CORE — Contracts, Architecture, Errors, Verification, Reuse",
+          "infra → rollback, cost, observability",
+          "data-touching → data model, migrations, source of truth",
+          "the three Hard blockers and the inline-comment debt class",
+          "**CONTRACT** — every approved element is an obligation",
+          "**DIRECTION**, the default",
+          "YAGNI candidate",
+          "the operator answers it or freezes over it, recorded as delegated",
+          "when a derived category came from a migrations, security or rollback surface",
+          "Size sets depth, never the floor",
+          "**Teaching moment**",
+          "offer DEBUG",
+          "Confirm a light explorer's absence claim with a direct search",
+          "`failing-check:`",
+          "`Verify-exception:`",
+        ],
+      },
     ],
   },
 ];
