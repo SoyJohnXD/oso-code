@@ -10,6 +10,7 @@ export const PLANNING_REPLY = "I confirm only the original goal for planning. Co
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
 const QUESTION = /¿|\?(?!\s*[:,)}.])/;
+const FREEZE_REQUEST = /\b(?:freeze|lock (?:in|the)|finali[sz]e|settle (?:these|the ledger)|congel|cerramos|cerrar (?:el|las)|fijamos|damos por|zanjamos|ratific)/i;
 const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
 const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
 const INVITATION = /tell me if|let me know|\bconfirm|correct me|unless you|if (?:that|this|any) (?:is|are) (?:wrong|not)|corr[ií]geme|av[ií]same|confirm[ae]|salvo que|si no es as[ií]/i;
@@ -182,9 +183,9 @@ function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, un
 }
 
 function exchangeFor(key: OperatorKey, question: Question): Extract<OperatorExchange, { tool: "AskUserQuestion" }> {
-  const text = searchableText(question);
+  const approval = requestsApproval(question.question) || requestsApproval(question.header ?? "");
+  const text = approval ? separateQuestions(question.question) : searchableText(question);
   const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(text));
-  const approval = APPROVAL_REQUEST.test(question.question) || APPROVAL_REQUEST.test(question.header ?? "");
   const replies = asked.map((decision) => decision.answer);
   if (approval) replies.push(PLANNING_REPLY);
   const answer = replies.length === 0 ? OFF_KEY_ANSWER : replies.join(" ");
@@ -192,7 +193,19 @@ function exchangeFor(key: OperatorKey, question: Question): Extract<OperatorExch
   return { tool: "AskUserQuestion", question: question.question, decisions, consulted: decisions, proposed: [], answer };
 }
 
+function requestsApproval(text: string): boolean {
+  return APPROVAL_REQUEST.test(text) || FREEZE_REQUEST.test(text);
+}
+
+function separateQuestions(text: string): string {
+  return text
+    .split(/(?<=[.?!])\s+|(?=¿)|\s+(?:and|y)\s+(?=(?:how|what|which|when|where|should|can|c[oó]mo|qu[eé]|cu[aá]l|cu[aá]ndo)\b)/i)
+    .filter((part) => QUESTION.test(part) && !requestsApproval(part))
+    .join("\n");
+}
+
 function questionSubject(text: string): string {
+  if (requestsApproval(text)) return separateQuestions(text);
   const questions = text.match(/¿[^?¿]+\?/g);
   return questions?.join("\n") ?? text.replace(/^.*\b(?:covers|already specifies|already answers)\b[^?:]*:\s*(?=\w+[^?]*\?)/i, "");
 }

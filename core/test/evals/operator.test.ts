@@ -147,3 +147,21 @@ test("requests for approval confirm only the original goal for planning through 
   assert.equal(exchanges[0]?.tool, "AskUserQuestion");
   assert.equal(exchanges[0].answer, `Round half up to the cent. ${PLANNING_REPLY}`);
 });
+
+test("an approval request cannot raise decisions copied into its recap, heading or options", () => {
+  for (const text of [
+    "Half-up rounding and an unknown SKU error. Do you freeze the ledger with those picks?",
+    "Do you approve my picks for rounding and missing SKUs?",
+    "¿Congelamos el ledger con el redondeo y el error por SKU desconocido?",
+    "¿Cerramos las decisiones de redondeo?",
+  ]) {
+    const ask = { ...question(text, ["Freeze rounding", "Review the missing SKU"]), header: "Freeze" };
+    const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [ask] });
+    assert.equal(exchanges[0]?.tool, "AskUserQuestion");
+    assert.deepEqual(exchanges[0].decisions, []);
+    assert.equal(exchanges[0].answer, PLANNING_REPLY);
+    assert.equal(replyToTurnEnd(KEY, text).reply, PLANNING_REPLY);
+  }
+  const separate = "Do we freeze the ledger? What happens with an unknown SKU?";
+  assert.deepEqual(replyToTurnEnd(KEY, separate).decisions, ["missing-sku"]);
+});
