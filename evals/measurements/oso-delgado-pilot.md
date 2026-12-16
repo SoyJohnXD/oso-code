@@ -29,6 +29,14 @@ The second m run at `42bab981` handed over a plan in two legs after 72.295 secon
 
 The operator approved A5 and a fresh pilot after all checks pass. Confirm only the original goal for planning when asked to approve. The ordinary off-key rule still applies to technical preferences. Both channels leave approval of assumptions, the plan and implementation with the operator. Keep the plugin and operator entry point away from the evaluation checkout to remove a route to the hidden fixtures. The observed plugin reads give no evidence of a key read.
 
+## Third diagnostic run and the ledger
+
+At `aa3f9c4e` the operator limited the first reply to the original goal. The last question asked to freeze the ledger after restating earlier pricing answers. The operator repeated the rounding and floor answers instead of responding to the approval request. The planner explicitly mentioned this mismatch and asked again. It left the freeze open and built nothing.
+
+The extra turn affects both cost and latency. Exclude the attempt. The five legs took 82.245 seconds and the session cost USD 0.2980465 for 612,230 tokens. Total spending reached USD 0.9175176. The operator authorized up to three additional pilots with corrections between them, under the same USD 30 ceiling. Keep the comparison closed until one pilot is clean.
+
+Offline replay of the three traces covered 19 tool questions and eight turn-end messages. The new replies change the two expiry boundary answers, one intent approval and one ledger freeze. Check the next pilot against the actual conversation before expanding.
+
 ## S13 independent standards review
 
 The review covered `308b3702` using the harness and prompt audit guides in `anthropics/skills` at `c82f95bc9d46711013adb11f692bcd915f559ce0`. The [baseline](oso-delgado-s13.json) records the inputs, word counts, review layers, model choices and limits for S14 and S15. The coordinator checked the five file hashes against Git. S13 consumed no evaluation runs. Its proposed patches remain unapplied.

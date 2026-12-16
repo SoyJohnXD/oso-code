@@ -32,7 +32,7 @@ Amendments: A1 standards passes S13, S14, S15; A2 permission host plus hook for 
 
 ### A5 (approved by the operator, 2026-12-15)
 
-When the planner requests approval, confirm only the original goal for planning. Apply the same limit through the question tool and turn-end replies. Other questions outside the key retain the D2 answer. The second pilot exposed the need for this exception. Both pilots are excluded and count toward the USD 30 cap. After all checks pass, repeat the pilot and continue only if it is clean.
+When the planner requests approval, confirm only the original goal for planning. Apply the same limit through the question tool and turn-end replies. Other questions outside the key retain the D2 answer. The second pilot exposed the need for this exception. The third pilot surfaced a request to freeze the ledger that repeated earlier answers in its preamble. Ignore that recap when answering a request for approval. All three pilots are excluded. The operator authorized up to three additional pilots, with correction between attempts and a USD 30 total across every attempt. Expand S5 only after a clean pilot.
 
 ## State, reconciled with git and the run journal
 
@@ -44,15 +44,15 @@ When the planner requests approval, confirm only the original goal for planning.
 | S4 planning task m | done | `76637617`, fix `0f49fddf`; journal: wave 2 closed |
 | S4a evaluation biases (A4.1) | reviewed and corrected offline | `1e9da660` k prompts, `5c03b3fe` blind exclusions, `d68a6e11` hidden checks, key isolation, common outcome, `10042d8e` whole-run budget; offline tests only |
 | S4b tasks n and o, operator grading, blind plan judging | reviewed and corrected offline | `43d856f3` tasks n (the interrupted session's fixture, finished) and o, grading; `5f36f60e` plan bundling, rubric, calibration; bar: build, typecheck, test 4073 (4020 pass, 53 skipped, 0 fail), check, fallow, opencode 210/0, zero warnings |
-| S5 planning measurement | fresh pilot authorized under D16 | [Pilot record](../evals/measurements/oso-delgado-pilot.md) · USD 0.6194711 of USD 30 consumed, zero comparable runs |
+| S5 planning measurement | fresh pilot authorized under D16 | [Pilot record](../evals/measurements/oso-delgado-pilot.md) · USD 0.9175176 of USD 30 consumed, zero comparable runs |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
 
-The corrected runner passed all six repository checks with zero warnings. Core had 4,042 passes and 53 platform skips. OpenCode had 210 passes. The offline replay covered all four CLI responses and all five tool questions.
+The corrected runner passed all six repository checks with zero warnings. Core had 4,042 passes and 53 platform skips after the second pilot. OpenCode had 210 passes. The offline replay covered all four CLI responses and all five tool questions.
 
-The operator authorized up to USD 30 for S5 including the pilot, with a stop on bias. The first run exposed operator and measurement errors. The second exposed the approval issue under A5. Keep both excluded. The operator authorized a fresh pilot once all checks pass. Resume the batch only on a clean pilot, under the same total cap and stop condition. The D9 and D21 checkpoint remains open.
+The operator authorized up to USD 30 for S5 including the pilot, with a stop on bias. The first run exposed operator and measurement errors. The second exposed the approval issue under A5. The third exposed repeated answers to a request for approval. Keep all three excluded. Resume the batch only on a clean pilot, under the same total cap and stop condition. The D9 and D21 checkpoint remains open.
 
 ## Order and dependencies
 
