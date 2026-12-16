@@ -488,6 +488,21 @@ function sliceLabelOpening(line) {
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
 }
+function sliceTextsOf(document) {
+  return sliceBlocksIn(document).map(({ text }) => text);
+}
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+function sliceFieldOf(sliceText, name) {
+  const lines = [];
+  let inside = false;
+  for (const line of sliceText.split("\n")) {
+    const field = SLICE_FIELD.exec(line)?.[1];
+    if (field !== void 0) inside = field === name;
+    if (inside) lines.push(line.trim());
+  }
+  if (lines.length === 0) return void 0;
+  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
+}
 function namesTheSameSlice(label, slice) {
   if (label === slice) return true;
   const number = /\d+$/.exec(label)?.[0];
@@ -495,6 +510,7 @@ function namesTheSameSlice(label, slice) {
 }
 
 // core/src/verdict/record.ts
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync3 } from "node:fs";
 import path3 from "node:path";
 
 // core/src/verdict/grammar.ts
@@ -506,6 +522,7 @@ var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
 
 // core/src/verdict/record.ts
 var VERIFIER_ROLE = "verifier";
+var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var RISK_HIGH = "risk-high";
 var BATCH_BLOCKED = "batch-blocked";
@@ -554,6 +571,20 @@ function armingsOf(entries) {
     if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
   }
   return { everyArming, armMarkers, newestArmingOfSlice };
+}
+function appendJsonLine(jsonlFile, session, lineOf) {
+  try {
+    const line = `${JSON.stringify(lineOf())}
+`;
+    withOwnerOnlyUmask(() => {
+      mkdirSync3(path3.dirname(jsonlFile), { recursive: true });
+      appendFileSync2(jsonlFile, line);
+    });
+    return true;
+  } catch (error) {
+    logEvent({ event: TELEMETRY_WRITE_FAILED, session, command: causeOf(error) });
+    return false;
+  }
 }
 function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
@@ -641,7 +672,6 @@ function isTextOrNull(value) {
 
 // core/src/verdict/green-receipt.ts
 var GREEN_RECEIPT = "green-receipt";
-var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
 var BACKTICKED = /`([^`]*)`/gu;
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
@@ -649,7 +679,7 @@ function receiptsFileFor(stateFile) {
   return path4.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
-  const field = verifyFieldOf(sliceText);
+  const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
   if (field.startsWith(VERIFY_EXCEPTION)) {
     const reason = field.slice(VERIFY_EXCEPTION.length).trim();
@@ -661,17 +691,6 @@ function approvedVerifyOf(sliceText) {
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
   return { kind: "commands", commands };
-}
-function verifyFieldOf(sliceText) {
-  const lines = [];
-  let inside = false;
-  for (const line of sliceText.split("\n")) {
-    const field = SLICE_FIELD.exec(line)?.[1];
-    if (field !== void 0) inside = field === "Verify";
-    if (inside) lines.push(line.trim());
-  }
-  if (lines.length === 0) return void 0;
-  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
 }
 function approvedSliceOf(cwd, slice) {
   const held = heldPlanOf(cwd);
@@ -1130,6 +1149,43 @@ function gateErrorText(subject) {
 `;
 }
 
+// core/src/verdict/scope.ts
+import { spawnSync as spawnSync3 } from "node:child_process";
+import path7 from "node:path";
+var OUT_OF_PLAN = "out-of-plan";
+var BACKTICKED2 = /`([^`]+)`/gu;
+function scopeFileFor(stateFile) {
+  return path7.join(runsDirectoryOf(stateFile), "scope.jsonl");
+}
+function plannedFilesOf(document) {
+  return sliceTextsOf(document).flatMap((text) => [...(sliceFieldOf(text, "Files") ?? "").matchAll(BACKTICKED2)].map((match) => match[1].trim()));
+}
+function isPlanned(file, planned) {
+  return planned.some((entry) => file === entry || file.startsWith(entry.endsWith("/") ? entry : `${entry}/`) || globMatches(entry, file));
+}
+function globMatches(entry, file) {
+  if (!entry.includes("*")) return false;
+  const pattern = entry.split("**").map((part) => part.split("*").map(escapeRegExp).join("[^/]*")).join(".*");
+  return new RegExp(`^${pattern}$`, "u").test(file);
+}
+function escapeRegExp(text) {
+  return text.replace(/[.+?^${}()|[\]\\]/gu, "\\$&");
+}
+function stagedFilesOf(cwd) {
+  const run2 = spawnSync3("git", ["-C", cwd, "diff", "--cached", "--name-only", "--no-renames", "-z"], { encoding: "utf8" });
+  return run2.status === 0 ? run2.stdout.split("\0").filter((file) => file !== "") : [];
+}
+function outOfPlanWarning(cwd, stateFile, session, slice) {
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none") return void 0;
+  const planned = plannedFilesOf(held.document);
+  const outside = stagedFilesOf(cwd).filter((file) => !isPlanned(file, planned));
+  if (outside.length === 0) return void 0;
+  const record = { kind: OUT_OF_PLAN, slice, session, files: outside, time: isoTimestamp() };
+  appendJsonLine(scopeFileFor(stateFile), session, () => record);
+  return `oso-code: slice ${slice} commits files outside the approved plan, recorded for the final review: ${outside.join(", ")}`;
+}
+
 // core/src/bin/precommit.ts
 var COMMIT_PROCEEDS = { exit: 0, stderr: "", events: [] };
 var ABORTED_EXIT = 1;
@@ -1145,8 +1201,12 @@ function preCommitRun(cwd, marker) {
   }
   if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
   if (isThinExecution(state.content)) {
-    const refusal = thinCommitRefusal(cwd, thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd)));
-    return refusal === void 0 ? COMMIT_PROCEEDS : aborted(`oso-code: ${refusal}.`, "commit-denied", session);
+    const place = thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd));
+    const refusal = thinCommitRefusal(cwd, place);
+    if (refusal !== void 0) return aborted(`oso-code: ${refusal}.`, "commit-denied", session);
+    const warning = place.slice === void 0 ? void 0 : outOfPlanWarning(cwd, stateFile, session, place.slice);
+    return warning === void 0 ? COMMIT_PROCEEDS : { exit: 0, stderr: `${warning}
+`, events: [{ event: "out-of-plan", session }] };
   }
   if (verifyIsGreen(state.content)) {
     const refusal = windowCommitRefusal(stateFile, state.content, cwd);

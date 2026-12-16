@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { approvedSliceText, heldPlanOf } from "../state/plan.ts";
+import { approvedSliceText, heldPlanOf, sliceFieldOf } from "../state/plan.ts";
 import { isoTimestamp, readFileIfPresent, runsDirectoryOf, sha256Hex } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
@@ -35,7 +35,6 @@ export type VerifyOutcome =
 
 type ApprovedSlice = Readonly<{ digest: string; verify: ApprovedVerify }> | Readonly<{ refusal: string }>;
 
-const SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
 const BACKTICKED = /`([^`]*)`/gu;
 const FAILING_CHECK = /failing-check:/iu;
 const VERIFY_EXCEPTION = "Verify-exception:";
@@ -45,7 +44,7 @@ function receiptsFileFor(stateFile: string): string {
 }
 
 export function approvedVerifyOf(sliceText: string): ApprovedVerify {
-  const field = verifyFieldOf(sliceText);
+  const field = sliceFieldOf(sliceText, "Verify");
   if (field === undefined) return { kind: "missing", reason: "its approved block has no Verify line" };
   if (field.startsWith(VERIFY_EXCEPTION)) {
     const reason = field.slice(VERIFY_EXCEPTION.length).trim();
@@ -57,18 +56,6 @@ export function approvedVerifyOf(sliceText: string): ApprovedVerify {
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
   return { kind: "commands", commands };
-}
-
-function verifyFieldOf(sliceText: string): string | undefined {
-  const lines: string[] = [];
-  let inside = false;
-  for (const line of sliceText.split("\n")) {
-    const field = SLICE_FIELD.exec(line)?.[1];
-    if (field !== undefined) inside = field === "Verify";
-    if (inside) lines.push(line.trim());
-  }
-  if (lines.length === 0) return undefined;
-  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
 }
 
 function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
@@ -173,6 +160,15 @@ function parsedReceipt(line: string): GreenReceiptRecord | undefined {
   } catch {
     return undefined;
   }
+}
+
+export function verifyExceptionsOf(stateFile: string): readonly Readonly<{ slice: string; reason: string }>[] {
+  const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
+  const reasons = new Map<string, string>();
+  for (const receipt of content.split("\n").flatMap((line) => parsedReceipt(line) ?? [])) {
+    if (receipt.passed === true && typeof receipt.exception === "string") reasons.set(receipt.slice, receipt.exception);
+  }
+  return [...reasons].map(([slice, reason]) => ({ slice, reason }));
 }
 
 function receiptMismatch(receipt: GreenReceiptRecord, approved: ApprovedSlice): string | undefined {

@@ -7,6 +7,7 @@ import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
 import { runApprovePlan, runCapturePlan } from "../../src/state/plan.ts";
 import { repositoryIdentityFor, sha256Hex } from "../../src/state/store.ts";
 import { approvedVerifyOf } from "../../src/verdict/green-receipt.ts";
+import { plannedFilesOf } from "../../src/verdict/scope.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 import {
   repositoryRoot,
@@ -273,6 +274,39 @@ describe("the thin path keeps the commit in its checkout and its hook", () => {
       git(repository, "add", "-A");
       git(repository, "commit", "-qm", "unit");
       assert.equal(oso("--session", SESSION, "close-slice", "S1").exit, 0);
+    });
+  });
+});
+
+describe("files outside the approved plan are warned and recorded at commit, never blocked", () => {
+  test("the Files lines of every slice are the planned files, directories and globs included", () => {
+    const planned = plannedFilesOf(EVERY_SLICE_NAMES_ITS_CHECK);
+    assert.deepEqual(planned, ["core/src/state/plan.ts", "core/test/state/", "core/src/install/", "opencode/dist/oso-code.js", "CHANGELOG.md"]);
+  });
+
+  test("a planned file commits silently; an unplanned one commits with a warning and reaches the report", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify, hook, oso }) => {
+      writeFiles(repository, { "counter.txt": "1\n" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      assert.deepEqual(hook(), { exit: 0, stdout: "", stderr: "" });
+      writeFiles(repository, { "notes.txt": "draft\n" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      const warned = hook();
+      assert.equal(warned.exit, 0);
+      assert.match(warned.stderr, /slice S1 commits files outside the approved plan, recorded for the final review: notes\.txt/u);
+      const report = JSON.parse(oso("report", "--json").stdout);
+      assert.deepEqual(report.thin.out_of_plan, [{ slice: "S1", files: ["notes.txt"] }]);
+    });
+  });
+
+  test("a receipted Verify-exception reaches the report as a visible exception", () => {
+    withThinSlice(planWithVerify("Verify-exception: a counter needs no test."), ({ verify, oso }) => {
+      assert.equal(verify().exit, 0);
+      const report = JSON.parse(oso("report", "--json").stdout);
+      assert.deepEqual(report.thin.verify_exceptions, [{ slice: "S1", reason: "a counter needs no test." }]);
+      assert.match(oso("report").stdout, /verify exception {4}S1: a counter needs no test\./u);
     });
   });
 });

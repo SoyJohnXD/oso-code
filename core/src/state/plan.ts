@@ -475,6 +475,24 @@ export function approvedSliceText(document: string, slice: string): string | und
   return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
 }
 
+export function sliceTextsOf(document: string): readonly string[] {
+  return sliceBlocksIn(document).map(({ text }) => text);
+}
+
+const SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+
+export function sliceFieldOf(sliceText: string, name: "Files" | "Verify"): string | undefined {
+  const lines: string[] = [];
+  let inside = false;
+  for (const line of sliceText.split("\n")) {
+    const field = SLICE_FIELD.exec(line)?.[1];
+    if (field !== undefined) inside = field === name;
+    if (inside) lines.push(line.trim());
+  }
+  if (lines.length === 0) return undefined;
+  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
+}
+
 function namesTheSameSlice(label: string, slice: string): boolean {
   if (label === slice) return true;
   const number = /\d+$/.exec(label)?.[0];

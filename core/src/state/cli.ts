@@ -30,6 +30,7 @@ import {
 import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
 import { greenReceiptOf, type GreenReceipt, openWindowSliceOf, type PreWriteState } from "../verdict/receipt.ts";
 import { committedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
+import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
 import { recheckSlice, verifyRecheckSlice } from "../verdict/recheck.ts";
 import {
   appendJsonLine,
@@ -869,7 +870,10 @@ function runReport(remaining: readonly string[]): number {
     launchesRead,
     readUsage(usageFileFor(stateFile)),
   );
-  process.stdout.write(flag === "--json" ? `${JSON.stringify(metrics)}\n` : renderReportTable(metrics));
+  const thin = thinFindingsOf(stateFile);
+  const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}\n`);
+  else process.stdout.write(renderReportTable(metrics) + renderThinFindings(thin));
   return 0;
 }
 

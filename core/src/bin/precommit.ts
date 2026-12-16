@@ -4,6 +4,7 @@ import { integrationCommitVerdict, windowCommitRefusal } from "../gates/wave-com
 import { gateErrorText } from "../hosts/hook-run.ts";
 import { logEvent, stateFileFor, type LoggedEvent } from "../state/store.ts";
 import { stagedTreeOf, thinCommitRefusal } from "../verdict/green-receipt.ts";
+import { outOfPlanWarning } from "../verdict/scope.ts";
 
 type PreCommitRun = Readonly<{ exit: number; stderr: string; events: readonly LoggedEvent[] }>;
 
@@ -23,8 +24,11 @@ function preCommitRun(cwd: string, marker: string): PreCommitRun {
   }
   if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
   if (isThinExecution(state.content)) {
-    const refusal = thinCommitRefusal(cwd, thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd)));
-    return refusal === undefined ? COMMIT_PROCEEDS : aborted(`oso-code: ${refusal}.`, "commit-denied", session);
+    const place = thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd));
+    const refusal = thinCommitRefusal(cwd, place);
+    if (refusal !== undefined) return aborted(`oso-code: ${refusal}.`, "commit-denied", session);
+    const warning = place.slice === undefined ? undefined : outOfPlanWarning(cwd, stateFile, session, place.slice);
+    return warning === undefined ? COMMIT_PROCEEDS : { exit: 0, stderr: `${warning}\n`, events: [{ event: "out-of-plan", session }] };
   }
   if (verifyIsGreen(state.content)) {
     const refusal = windowCommitRefusal(stateFile, state.content, cwd);

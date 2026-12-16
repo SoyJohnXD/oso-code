@@ -5,10 +5,10 @@
 # Claude plugin ships plus the committed OpenCode plugin bundle. The
 # installer compares these published digests with installed bytes; it never
 # replaces them with hashes calculated after installation.
-ce3234c91e86301c63b10ab2411e02cfba6e2a9858d2382f3494c185f3a7e40b  plugin/dist/gate.js
-44bb09b1e538808a838ea092d4f5d607205ea74f3454bc7bd3245b1613cebca2  plugin/dist/precommit.js
+27472ed7b8ead326253f70eb72e426e1530722358d6b6adfc95584f61ee5d715  plugin/dist/gate.js
+d973487a2a910794b4b4eb5a8b8e6a707a03d8d18bb259aac91c8a0fbffb8409  plugin/dist/precommit.js
 609158e6c5fbc237939fa3ddf7faab80ab690bdc0c8d584414a885130103c4e8  plugin/dist/package.json
 3aaa67c6df371430b5ec708eb9f7314104998fde2507d25a02a3c419435e30dc  plugin/git-hooks/pre-commit
-fbe4e6a175c538cfd4e03d6b2849bb6310700cc3307a5a95a0f93e9eef8cfaf1  plugin/bin/oso-state
+637e6d8556bc4ac535b15dd8eb47616aebe6c69aba53850c4a03bae1577461cc  plugin/bin/oso-state
 609158e6c5fbc237939fa3ddf7faab80ab690bdc0c8d584414a885130103c4e8  plugin/bin/package.json
-fde4e08d695b4665024f6085e6cfbde08b568f7405d0712513aeb6ad8e7b9b6a  opencode/dist/oso-code.js
+23f156178cb373c8a461a74a850f9e0791b6ab62e4491b81c746d6fc40bf8d2b  opencode/dist/oso-code.js

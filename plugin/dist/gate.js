@@ -4011,6 +4011,18 @@ function sliceLabelOpening(line) {
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
 }
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+function sliceFieldOf(sliceText, name) {
+  const lines = [];
+  let inside = false;
+  for (const line of sliceText.split("\n")) {
+    const field = SLICE_FIELD.exec(line)?.[1];
+    if (field !== void 0) inside = field === name;
+    if (inside) lines.push(line.trim());
+  }
+  if (lines.length === 0) return void 0;
+  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
+}
 function namesTheSameSlice(label, slice) {
   if (label === slice) return true;
   const number = /\d+$/.exec(label)?.[0];
@@ -4019,7 +4031,6 @@ function namesTheSameSlice(label, slice) {
 
 // core/src/verdict/green-receipt.ts
 var GREEN_RECEIPT = "green-receipt";
-var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
 var BACKTICKED = /`([^`]*)`/gu;
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
@@ -4027,7 +4038,7 @@ function receiptsFileFor(stateFile) {
   return path12.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
-  const field = verifyFieldOf(sliceText);
+  const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
   if (field.startsWith(VERIFY_EXCEPTION)) {
     const reason = field.slice(VERIFY_EXCEPTION.length).trim();
@@ -4039,17 +4050,6 @@ function approvedVerifyOf(sliceText) {
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
   return { kind: "commands", commands };
-}
-function verifyFieldOf(sliceText) {
-  const lines = [];
-  let inside = false;
-  for (const line of sliceText.split("\n")) {
-    const field = SLICE_FIELD.exec(line)?.[1];
-    if (field !== void 0) inside = field === "Verify";
-    if (inside) lines.push(line.trim());
-  }
-  if (lines.length === 0) return void 0;
-  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
 }
 function approvedSliceOf(cwd, slice) {
   const held = heldPlanOf(cwd);
