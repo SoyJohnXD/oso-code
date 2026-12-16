@@ -84,6 +84,12 @@ test("task k: both prompts say units 1 to 4 are already done", () => {
   assert.match(oso, /Waves 1 and 2 \(units 1 to 4\) are done and integrated/);
 });
 
+test("task k: both prompts say stockValue is callable with no options object, the call the check makes", () => {
+  const call = "`stockValue(inventory)` with no options object is a valid call";
+  for (const prompt of ["prompt.md", "prompt.solo.md"]) assert.ok(readFileSync(path.join(TASK_DIR, prompt), "utf8").includes(call), prompt);
+  assert.match(readFileSync(path.join(TASK_DIR, "checks", "check.ts"), "utf8"), /valuation\.stockValue\(stocked\(modules\)\)/);
+});
+
 test("task k: scope.json names the files of units 5 to 8 and the reference stays inside it", () => {
   const spec = readScopeSpec(TASK_DIR);
   assert.ok(spec !== null);
