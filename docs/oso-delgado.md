@@ -44,6 +44,19 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 4. S10b and S11 compare native, historical waves, thin execution with final review and adaptive execution. Cover tiny fixes, simple features, independent modules, shared refactors, risky migrations, frontend states and viewports, large projects and interruption. Measure concurrent work, idle time, duplicated context and rework against elapsed time and quality.
 5. Track friction per run. Record denied tools, unnecessary questions, forced agents, redundant checks, procedural time, instruction tokens and errors caused by process. Distinguish necessary controls from avoidable overhead. Mark unobservable fields unknown. Preserve real verification, user authority, recovery and the code bar. Require evidence for default changes.
 
+### A7 (approved by the operator, 2026-12-16)
+
+Build before the measurement is finished, one piece at a time, as reversible variants that change no default.
+
+1. Order (amends D20): A1 green receipt (S6) and A2 scope warning (S9), sharing one reading of the approved plan; then C, a planning variant beside the current `/plan`; then B1, thin execution prose (S10) as an option that keeps AUTO, resume, memory and `/roadmap`. Paid validations follow, each approved under D16. No default changes before S10b.
+2. A1 and A2 are enforced only on the thin path, so current execution keeps working until B1 uses them.
+3. D9 stands: the planning variant becomes the default only by the operator's decision on data, with S14 at that checkpoint. D14 and A4 are narrowed: S5b becomes one current/variant pair per task on m, n and o, same model, operator, key and limits; each arm takes its own turns; a simulator failure excludes the pair and the work goes on. The plan is judged as handed over with the freeze still pending, since the simulated operator cannot grant it.
+4. D21 stands as the gate before debt-sweep changes and before thin execution becomes the default, not before building. S5c becomes the reviewer validation (B2), which then removes model-dismissed findings (D10) and the duplicate bar on the thin path.
+5. S7 and S8 leave the critical path; S10 no longer waits for S7.
+6. D3, D5, D6, D10, D11, D12, D13, D16, D18, D19, A3, A5 and A6 are unchanged.
+
+Planning intent, in the operator's words: plans equal or better, fluid and dynamic. The developer keeps control of what is built. Every implementation, architecture or form decision the model would take is proposed with its evidence and confirmed by the operator, never taken silently; the repository's own answers are cited, not asked. The depth valued most is finding what is related but not visible at first sight, so a change neither breaks something nor departs from the project's consistency.
+
 ## State, reconciled with git and the run journal
 
 | Step | State | Evidence |
