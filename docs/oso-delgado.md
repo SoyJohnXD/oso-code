@@ -38,22 +38,24 @@ Amendments: A1 standards passes S13, S14, S15; A2 permission host plus hook for 
 | S2 scripted blind judging | done | `729c69b7`, follow-up `ea25c5c0` |
 | S3 solo-debt variant | done | `7e512d93` |
 | S4 planning task m | done | `76637617`, fix `0f49fddf`; journal: wave 2 closed |
-| S4a evaluation biases (A4.1) | built, awaiting the coordinator's independent review | `1e9da660` k prompts, `5c03b3fe` blind exclusions, `d68a6e11` hidden checks, key isolation, common outcome, `10042d8e` whole-run budget; offline tests only |
-| S4b tasks n and o, operator grading, blind plan judging | built, awaiting the coordinator's independent review | `43d856f3` tasks n (the interrupted session's fixture, finished) and o, grading; `5f36f60e` plan bundling, rubric, calibration; bar: build, typecheck, test 4073 (4020 pass, 53 skipped, 0 fail), check, fallow, opencode 210/0, zero warnings |
-| S5 planning measurement | pending, needs spend approval | |
-| S13 standards baseline | pending; no audit has been run yet | |
+| S4a evaluation biases (A4.1) | reviewed and corrected offline | `1e9da660` k prompts, `5c03b3fe` blind exclusions, `d68a6e11` hidden checks, key isolation, common outcome, `10042d8e` whole-run budget; offline tests only |
+| S4b tasks n and o, operator grading, blind plan judging | reviewed and corrected offline | `43d856f3` tasks n (the interrupted session's fixture, finished) and o, grading; `5f36f60e` plan bundling, rubric, calibration; bar: build, typecheck, test 4073 (4020 pass, 53 skipped, 0 fail), check, fallow, opencode 210/0, zero warnings |
+| S5 planning measurement | fresh pilot authorized under D16 | [Pilot record](../evals/measurements/oso-delgado-pilot.md) · USD 0.3759836 of USD 30 consumed, zero comparable runs |
+| S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
 
-The wave-2 pending item stays open: plan-mode fairness for the oso arm (Bash and agents may be prompted and denied) is settled by reading the first real oso run of m.
+The corrected runner passed all six repository checks with zero warnings. Core had 4,041 passes and 53 platform skips. OpenCode had 210 passes. The offline replay covered all four CLI responses and all five tool questions.
+
+The operator authorized up to USD 30 for S5 including the pilot, with a stop on bias. The first run exposed operator and measurement errors. Keep it excluded. The operator authorized a fresh pilot once all checks pass. Resume the batch only on a clean pilot, under the same total cap and stop condition. The D9 and D21 checkpoint remains open.
 
 ## Order and dependencies
 
 1. S4a: evaluation biases. No dependency.
 2. S4b: tasks n and o, operator classification, plan bundling and rubric. Depends on S4a (hidden checks, conversation caps).
 3. Bar on all six commands; independent review by the coordinator.
-4. S5 and S13, after spend approval. Depends on 3.
+4. S5 after validation and spend approval. S13 was completed separately against the base.
 5. Checkpoint with the operator (D9, D21), S14 on the proposed planning changes.
 6. S6 green receipt, S7 native explorer with a parity test, S8 OpenCode Plan agent spike (parallel).
 7. S9 scope warning (after S6).
@@ -85,25 +87,25 @@ The wave-2 pending item stays open: plan-mode fairness for the oso arm (Bash and
 - Plans are bundled blind (plan and conversation, shuffled, relabelled, one duplicate per task, calibration plans with a known level) and judged with `evals/judge/plan-quality.md`: useful questions against filler, evidence, intent, depth, contracts, scope, assumptions, verification, overall.
 - All of it is tested offline; nothing is measured with Claude in this tranche.
 
-## S5 design notes (not run yet)
+## S5 design after the excluded pilot
 
 - Arms on m, n, o: oso `/plan` and plain Claude in native plan mode with the question tool; Sonnet ×2 and Opus ×1 per arm (D14, A3).
-- Reviewer isolation on k and l: Sonnet with the plain reviewer (`solo-thin`), Sonnet with the debt-sweep brief (`solo-debt`), Opus with the debt-sweep brief. The first pair isolates the brief, the second pair the model; the two are never read as one effect.
+- Keep Sonnet as implementer for all 12 review trials on k and l. Run each task twice with each reviewer configuration. Compare a plain Sonnet reviewer with a Sonnet reviewer using the debt-sweep brief to isolate the brief. Then compare Sonnet and Opus reviewers with that same brief to isolate the model. Use `--solo` with variants `s5-plain-sonnet`, `s5-debt-sonnet` and `s5-debt-opus`. Confirm the reviewer model in each subagent transcript. Exclude missing or mismatched reviews from the reviewer comparison and report the failure separately.
 - Comparisons use the common outcome; the full flow outcome is reported beside it.
 
 ## Standards reference (A1, extended by A4)
 
-Each standards pass reviews the change against these texts. Titles are listed as given by the operator; each pass records the version it read. No pass has been run yet.
+Each standards pass reviews the change against these texts. Titles are listed as given by the operator; each pass records the version it read. S13 is recorded in the [pilot and standards report](../evals/measurements/oso-delgado-pilot.md).
 
 - Anthropic: Unhobbling agent harnesses; Harnessing Claude's intelligence; Demystifying evals for AI agents; asynchronous tools; Building effective agents; Claude Code best practices; Effective context engineering; code review at scale; the harness-audit and prompt-audit commands of the claude-api skill.
 - OpenAI: Harness engineering; Testing agent skills systematically; Separating signal from noise in evals; subagents; long-horizon tasks.
 
 ## Pending and limits
 
-- Plan-mode fairness for the oso arm (wave 2) is read on the first real run of m.
+- Only the planned stop at `ExitPlanMode` was denied. The pilot never launched a subagent. Verify permissions in both arms before interpreting results.
 - The blind plan bundle cannot hide every trace of oso's vocabulary in the plan text; judges are told to grade content only, and the calibration plans show whether they do.
 - Task g's process part is graded from oso state, which regrade cannot see (kept work holds no state), so regrade reports it absent.
 - OpenCode parity is measured separately, after S11 (D22).
-- The turn-end reply no longer hands the run authority over unanswered decisions; whether the oso arm then keeps asking for approval until the leg cap is read on the first real run of m, beside plan-mode fairness.
-- Exposure of the operator key is detected when a tool call names it, its directory or the session config; a session that finds it by listing the temporary directory is not detected.
+- Check for repeated approval requests with the corrected operator. The first pilot handed over a plan in four legs with the earlier reply.
+- Exposure of the operator key is detected when a tool call names it, its directory or the session config outside the permitted native plan paths; a session that finds it by listing the temporary directory is not detected.
 - The calibration plans were written for this tranche and have not been through a real judge yet; S5's first judging round shows whether they separate.

@@ -1,0 +1,35 @@
+# Oso delgado planning pilot and standards baseline
+
+## S5 stopped after one diagnostic run
+
+The operator authorized USD 30 for the whole batch, including a pilot, with a stop on bias. The pilot used task m, the oso arm, Sonnet 5.5 and Claude Code 2.1.341 on `a821e0af`. It took 93.34 seconds. Exclude this session permanently from grading and comparisons. Retain its cost in the batch total. After the stop the operator authorized one new pilot once all checks pass, followed by the remaining S5 runs only if the pilot is clean. The total cap and stop condition still apply.
+
+| Session leg | Cumulative USD reported by Claude Code |
+|---|---:|
+| 1 | 0.1844287 |
+| 2 | 0.2079721 |
+| 3 | 0.2760806 |
+| 4 | 0.3759836 |
+
+Claude Code reported 458,340 tokens across the session. Adding the four cumulative snapshots produced 1,028,820 tokens and USD 1.044465 in the old runner. Charge USD 0.3759836 against the cap. These figures come from the CLI telemetry. The provider's invoice was not checked.
+
+The model handed over a plan without implementing it. The expected stop at `ExitPlanMode` was the only permission denial. There was no subagent launch. This tells us nothing about whether explorer permissions are equivalent across arms.
+
+Three issues invalidate the pilot as a comparison.
+
+1. The operator replied twice to an expiry boundary question with the policy for invalid codes. The model called out the mismatch. The date boundary is left to the planner in m and is the single open decision in o. Replaying the five tool questions offline should elicit the invalid-code policy once, rounding and floor together once, and no keyed answer on the three remaining questions. Optional TypeScript fields in the submitted plan should elicit no questions.
+2. Writing the native plan inside Claude's plans directory triggered the private-key exposure detector. Keep checks on access to the operator key, log and settings. A legitimate plan write must pass.
+3. The runner counted cumulative session costs repeatedly, potentially cutting resumed sessions short. Test both the recorded total and the budget passed to each resume.
+
+Before expanding the sample, inspect the first corrected run for tool denials, answer relevance, repeated approval requests, billing and an actual plan with no implementation. Check the native arm under the same conditions. Preserve failed and excluded attempts in the accounting. A tool restriction that prevents necessary work makes an arm incomparable.
+
+## S13 independent standards review
+
+The review covered `308b3702` using the harness and prompt audit guides in `anthropics/skills` at `c82f95bc9d46711013adb11f692bcd915f559ce0`. The [baseline](oso-delgado-s13.json) records the inputs, word counts, review layers, model choices and limits for S14 and S15. The coordinator checked the five file hashes against Git. S13 consumed no evaluation runs. Its proposed patches remain unapplied.
+
+- **Verification and authority.** Outside waves, a green status may be accepted without a receipt. Inside waves, the low-risk recheck accepts caller-supplied commands. Bind the receipt to the approved checks and the exact file state, then invalidate it on changes. Test the Git hook and both hosts. The recovery message must cover the scripted path. Preserve unresolved findings for the operator under D10.
+- **Planning.** The default reading path has about 7,540 words up front and 4,330 more at approval. The plan skill has four words of headroom under the existing test. Measure conditional exploration and preserve evidence, questions, doubt review, mockups and viewport coverage. D9 remains open.
+- **Execution.** Keep the implementer fixed across the three reviewer arms. Verify the actual reviewer model in its transcript. Measure defects fixed and introduced, latency and cost per success. Existing tasks do not establish when parallel writes pay. Add both a large independent workload and one with shared contracts before changing defaults.
+- **Uncertainty.** In 47 of 60 historical runs, tool results contained at least three distinct lines of the task grader. The comparison cannot isolate discovery ability. Removing the quota-interrupted h attempt while keeping its retry gives first-round quality means of 4.52 for oso and 3.76 for the plain model. The judge duplicates do not establish equivalence within 0.5. The historical k grader crash was already fixed by `c7e4dfed`. The two prompts now specify the optional argument.
+
+The product, approval rules and inline-comment policy remain unchanged. S14 follows the operator checkpoint. S15 checks the measured result.
