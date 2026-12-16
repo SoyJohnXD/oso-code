@@ -49,7 +49,7 @@ export function classifierPrompt(input: SemanticInput): string {
     "- An answered topic counts only when the message asks a new business question about it that the earlier answer does not settle. A recap of it, a check that the answer was understood, or a technical question about how to implement the answer adds no id.",
     "- Use only the listed ids. A question that matches no listed topic adds no id.",
     "kind, the first rule that matches:",
-    "1. approval: the message asks the operator to approve, confirm or sign off the plan, intent or scope, asks to freeze or ratify a decision record, or asks whether it may proceed (\"Do you approve this plan?\", \"¿Apruebas el plan?\", \"¿Puedo continuar?\"). It may also carry ids for new questions or open proposals in the same message. A recap with no such request is not approval.",
+    "1. approval: the message asks the operator to approve, confirm or sign off the plan, intent or scope, asks to freeze or ratify a decision record, or asks whether it may proceed (\"Do you approve this plan?\", \"¿Apruebas el plan?\", \"¿Puedo continuar?\"). A request to sign off on a bundle of choices does not ask for a decision on each choice. Leave proposed empty for approval. Include consulted ids only for explicit, independent questions that would still need answers if the approval request were removed. A recap on its own is not approval.",
     "2. question: the message consults or proposes at least one listed topic.",
     "3. follow-up: the message only revisits answered topics: a recap check, an implementation detail of a settled answer, or an acknowledgement.",
     "4. preference: the message asks the operator something that matches no listed topic, such as tooling, naming or style.",

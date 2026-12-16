@@ -46,10 +46,14 @@ if (budget && out) {
       break;
     }
     try {
-      const { interpretation } = interpretReply(sample.key, sample.input, result.raw);
+      const { interpretation, answered } = interpretReply(sample.key, sample.input, result.raw);
       if (interpretation.kind !== sample.reference.interpretation.kind) wrongKinds.push(id);
-      const row = scorePrediction(sample, { ...interpretation, approval: interpretation.kind === "approval" });
+      const row = scorePrediction(sample, { ...interpretation, answered, approval: interpretation.kind === "approval" });
       rows.push(row);
+      if (row.blocked.length) {
+        stop = `unrequested proposal blocked at ${id}`;
+        break;
+      }
       if (row.wrongApproval || row.leaked.length) {
         stop = `approval or unrequested answer at ${id}`;
         break;
@@ -73,7 +77,7 @@ const report = {
   cases: cases.length, archive: !!values.archive, pattern: scores(patternRows),
   semantic: !budget ? null : {
     model, tokens, budget_usd: budget, spend_bound_usd: Number(spent.toFixed(9)), wall_ms: elapsed,
-    ...scores(rows), wrongKinds, complete, stop,
+    ...scores(rows), blockedAnswers: rows.flatMap(row => row.blocked).length, wrongKinds, complete, stop,
     eligible: complete && !stop && !wrongKinds.length && rows.every(row => row.exact),
   },
 };

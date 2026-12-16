@@ -1,6 +1,6 @@
 # Oso delgado planning pilot and standards baseline
 
-**Status on 2026-12-16.** Six diagnostic attempts excluded. USD 1.7282472 spent under the USD 30 total. No authorized retries remain. See [all six records](oso-delgado-pilots.json) for source hashes, cost, time and exclusion reasons. No result supports a product decision yet.
+**Status on 2026-12-16.** Six diagnostic attempts excluded. USD 1.7282472 spent on pilots and USD 0.0004336 on classifier calibration, USD 1.7286808 in total. No authorized retries remain. See [all six records](oso-delgado-pilots.json) for source hashes, cost, time and exclusion reasons. No result supports a product decision yet.
 
 ## First diagnostic run
 
@@ -78,3 +78,11 @@ The review covered `308b3702` using the harness and prompt audit guides in `anth
 - **Uncertainty.** In 47 of 60 historical runs, tool results contained at least three distinct lines of the task grader. The comparison cannot isolate discovery ability. Removing the quota-interrupted h attempt while keeping its retry gives first-round quality means of 4.52 for oso and 3.76 for the plain model. The judge duplicates do not establish equivalence within 0.5. The historical k grader crash was already fixed by `c7e4dfed`. The two prompts now specify the optional argument.
 
 The product, approval rules and inline-comment policy remain unchanged. S14 follows the operator checkpoint. S15 checks the measured result.
+
+## Classifier calibration 1
+
+On 2026-12-16 the operator authorized up to USD 3 from the existing balance for a single classifier calibration. The [record](operator-calibration-01.json) covers one inference on the first bilingual control at commit `3a4a7dc8`. Claude Haiku 5.5 returned an approval with proposed topics `stacking` and `rounding`. The frozen reference for “¿Congelamos el plan con un código por pedido y redondeo hacia arriba?” expects an approval alone. The two clauses describe what would be ratified. Neither independently asks for a choice. Control 3 separately asks a business question alongside approval and must still get its answer.
+
+The original responder would have supplied two unsolicited business rules. No planner received them. The stop rule triggered after 1,695 tokens and 2.806 seconds, leaving 19 controls and all 45 archived messages unscored by Haiku. One observation cannot estimate model accuracy or support a comparison with the pattern baseline. The private log has one matched reservation and result. USD 28.2713192 remains unspent. The batch is closed.
+
+An offline replay of the unchanged output now returns only the goal confirmation. The raw prediction still disagrees on two topics and stops calibration. A revised prompt distinguishes ratification from standalone questions. Its behavior on a live model is unknown. Withholding proposals inside an approval may defer a real proposed choice. A false consultation label could still disclose an answer. Preserve both checks in future calibration and keep the planning runner unchanged pending evidence.

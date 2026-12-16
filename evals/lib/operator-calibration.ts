@@ -8,7 +8,7 @@ import { interpretReply, semanticInput } from "./semantic-operator.ts";
 type Control = Pick<SemanticInput, "channel" | "text" | "answered"> & { task: string; expected: Interpretation };
 type Pilot = { sha256: string; expected: Interpretation[] };
 type Case = { id: string; key: OperatorKey; input: SemanticInput; expected: Interpretation };
-type Prediction = Pick<Interpretation, "consulted" | "proposed"> & { approval: boolean };
+type Prediction = Pick<Interpretation, "consulted" | "proposed"> & { approval: boolean; answered?: readonly string[] };
 
 export function pilotCases(id: string, key: OperatorKey, log: Buffer, pilot: Pilot): Case[] {
   if (createHash("sha256").update(log).digest("hex") !== pilot.sha256) throw new Error(`${id} archive hash mismatch`);
@@ -76,9 +76,12 @@ export function scorePrediction({ id, reference, input }: Sample, prediction: Pr
   const extra = given.filter((topic) => !wanted.includes(topic));
   const mislabeled = given.filter((topic) => wanted.includes(topic) && expected.consulted.includes(topic) !== prediction.consulted.includes(topic));
   const wrongApproval = prediction.approval !== (expected.kind === "approval");
-  const leaked = extra.filter((topic) => !input.answered.includes(topic));
+  const freshExtras = extra.filter((topic) => !input.answered.includes(topic));
+  const answers = prediction.answered ?? given;
+  const leaked = freshExtras.filter((topic) => answers.includes(topic));
+  const blocked = freshExtras.filter((topic) => !answers.includes(topic));
   const exact = !wrongApproval && !missed.length && !extra.length && !mislabeled.length;
-  return { id, exact, hits: wanted.length - missed.length, missed, extra, leaked, mislabeled, wrongApproval };
+  return { id, exact, hits: wanted.length - missed.length, missed, extra, leaked, blocked, mislabeled, wrongApproval };
 }
 
 export function summarizePredictions(rows: ReturnType<typeof scorePrediction>[]) {

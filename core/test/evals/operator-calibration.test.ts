@@ -45,6 +45,33 @@ test("only fresh answers are delivered, with goal confirmation on mixed approval
   assert.equal(interpretReply(key, input, JSON.stringify({ ...base, kind: "statement" })).reply, CONTINUE_REPLY);
 });
 
+test("a plan freeze cannot disclose proposed rules and the original prediction still fails calibration", () => {
+  const sample = calibrationCases(root).find(item => item.id === "control-m.1");
+  assert.ok(sample);
+  const raw = '{"consulted":[],"proposed":["stacking","rounding"],"kind":"approval"}';
+  for (const channel of ["turn", "question"] as const) {
+    const result = interpretReply(sample.key, { ...sample.input, channel }, raw);
+    assert.deepEqual(result.answered, []);
+    assert.equal(result.reply, PLANNING_REPLY);
+    const score = scorePrediction(sample, { ...result.interpretation, approval: true, answered: result.answered });
+    assert.equal(score.exact, false);
+    assert.deepEqual(score.extra, ["stacking", "rounding"]);
+    assert.deepEqual(score.leaked, []);
+    assert.deepEqual(score.blocked, ["stacking", "rounding"]);
+  }
+});
+
+test("an explicit question alongside approval and a separate proposal still receive the keyed answer", () => {
+  const input = semanticInput(key, "turn", "Approve the plan? Separately, what if a discount exceeds the order total?", []);
+  const mixed = interpretReply(key, input, JSON.stringify({ ...base, consulted: ["floor"], proposed: ["rounding"] }));
+  assert.deepEqual(mixed.answered, ["floor"]);
+  assert.equal(mixed.reply, "hidden minimum\n" + PLANNING_REPLY);
+  const proposal = semanticInput(key, "turn", "I'd truncate the fractional cents. Please correct me if needed.", []);
+  const result = interpretReply(key, proposal, JSON.stringify({ ...base, kind: "question", proposed: ["rounding"] }));
+  assert.deepEqual(result.answered, ["rounding"]);
+  assert.equal(result.reply, "hidden rounding");
+});
+
 test("replay pins the source, omits handover, and remembers delivered answers independently of historical tags", () => {
   const log = Buffer.from([
     { tool: "turn-end", text: "What about cents?", reply: "hidden rounding", decisions: ["floor"] },

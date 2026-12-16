@@ -54,14 +54,16 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 | S4 planning task m | done | `76637617`, fix `0f49fddf`; journal: wave 2 closed |
 | S4a evaluation biases (A4.1) | reviewed and corrected offline | `1e9da660` k prompts, `5c03b3fe` blind exclusions, `d68a6e11` hidden checks, key isolation, common outcome, `10042d8e` whole-run budget; offline tests only |
 | S4b tasks n and o, operator grading, blind plan judging | reviewed and corrected offline | `43d856f3` tasks n (the interrupted session's fixture, finished) and o, grading; `5f36f60e` plan bundling, rubric, calibration; bar: build, typecheck, test 4073 (4020 pass, 53 skipped, 0 fail), check, fallow, opencode 210/0, zero warnings |
-| S5a operator calibration | [offline replay complete](../evals/measurements/operator-replay.json), semantic model pending | [Pilot record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7282472 of USD 30 consumed, zero comparable runs |
+| S5a operator calibration | [stopped on control 1 of 65](../evals/measurements/operator-calibration-01.json), offline fix only | [Pilot and calibration record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7286808 of USD 30 consumed, zero comparable runs |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
 | S5b planning and S5c reviewer trials | pending calibration and spend approval | 18 plans and 12 trials |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
 
-**Stop recorded on 2026-12-16.** All six attempts on m were excluded. See the [accounting](../evals/measurements/oso-delgado-pilots.json). The last operator reply explicitly requested handover before decision rounds. Removing that direction and regrading the saved plan cannot recover an unobserved conversation. No further spend is authorized. The remaining USD 28.2717528 is an accounting balance.
+**Stop recorded on 2026-12-16.** All six attempts on m were excluded. See the [accounting](../evals/measurements/oso-delgado-pilots.json). The last operator reply explicitly requested handover before decision rounds. Removing that direction and regrading the saved plan cannot recover an unobserved conversation. The six attempts left USD 28.2717528 before calibration.
+
+**S5a on 2026-12-16.** The operator authorized one classifier-only batch up to USD 3 within the prior balance. Haiku identified a plan freeze but marked two bundled choices as proposals. The stop rule fired after USD 0.0004336. USD 28.2713192 remains unspent. No retries or planning runs are authorized. The experimental responder now withholds approval proposals and preserves raw classifier errors for scoring. The revised prompt has only been checked offline.
 
 The neutral operator and revised grading passed all six checks with zero warnings on 2026-12-16. Core reported 4,046 passes, 53 platform skips and zero failures. OpenCode passed all 210 tests. A6 supersedes the proposal to try another standalone pilot. The 18 planning runs, 12 reviewer trials and comparative judgments remain pending. Keep D9 and D21 open and retain the existing product behavior.
 
@@ -122,6 +124,6 @@ Each standards pass reviews the change against these texts. Titles are listed as
 - The blind plan bundle cannot hide every trace of oso's vocabulary in the plan text; judges are told to grade content only, and the calibration plans show whether they do.
 - Task g's process part is graded from oso state, which regrade cannot see (kept work holds no state), so regrade reports it absent.
 - OpenCode parity is measured separately, after S11 (D22).
-- The neutral operator has only been checked offline. The replay found 35 exact matches on 45 archived messages and 12 on 20 authored controls using the existing pattern rules. These are provisional coordinator labels. Verify that approval replies leave the next planning action to the model and that follow-up questions lead to useful answers.
+- The [offline replay](../evals/measurements/operator-replay.json) found 35 exact matches on 45 archived messages and 12 on 20 authored controls using the existing pattern rules. These are provisional coordinator labels. Verify that approval replies leave the next planning action to the model and that follow-up questions lead to useful answers.
 - Exposure of the operator key is detected when a tool call names it, its directory or the session config outside the permitted native plan paths; a session that finds it by listing the temporary directory is not detected.
 - The calibration plans were written for this tranche and have not been through a real judge yet; S5's first judging round shows whether they separate.

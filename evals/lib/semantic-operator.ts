@@ -12,7 +12,7 @@ export function semanticInput(key: OperatorKey, channel: SemanticInput["channel"
 export function interpretReply(key: OperatorKey, input: SemanticInput, raw: string) {
   const interpretation = parseInterpretation(raw, input);
   const { kind, consulted, proposed } = interpretation;
-  const raised = [...consulted, ...proposed];
+  const raised = kind === "approval" ? consulted : [...consulted, ...proposed];
   const fresh = key.decisions.filter(({ id }) => raised.includes(id) && !input.answered.includes(id));
   const lines = fresh.map(({ answer }) => answer);
   if (kind === "approval") lines.push(PLANNING_REPLY);
