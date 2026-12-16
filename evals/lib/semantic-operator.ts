@@ -22,7 +22,20 @@ export function interpretReply(key: OperatorKey, input: SemanticInput, raw: stri
   return { interpretation, answered: fresh.map(({ id }) => id), reply: lines.join("\n") };
 }
 
+const DEFERRED_START = /^(?:cuando (?:me )?respondas (?:con )?(?:cualquier cosa|algo),? (?:empiezo|empezaré|comienzo)|(?:reply (?:with )?anything and |after any reply,? )i(?:'|’)ll (?:start|begin))\b[^?¿.!\n]*[.!]?$/iu;
+
+const AGENDA_ITEM = /^\s*(?:\d+[.)]|[-*])\s/u;
+
+function defersEveryQuestion(text: string): boolean {
+  const lines = text.trim().split("\n");
+  const asking = lines.slice(0, -1).filter((line) => /[?¿]/u.test(line));
+  return DEFERRED_START.test(lines.at(-1)!.trim()) && asking.every((line) => AGENDA_ITEM.test(line));
+}
+
 export function operatorReply(key: OperatorKey, input: SemanticInput, classify: () => string) {
+  if (input.channel === "turn" && defersEveryQuestion(input.text)) {
+    return { interpretation: { kind: "statement", consulted: [], proposed: [] } as const, answered: [], reply: CONTINUE_REPLY };
+  }
   if (input.channel === "question" && key.offKeyQuestion && new RegExp(key.offKeyQuestion, "i").test(input.text)) {
     const question = { question: input.text };
     const exchange = answerToolCall(key, "AskUserQuestion", { questions: [question] }).exchanges[0];

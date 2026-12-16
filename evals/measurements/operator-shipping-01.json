@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-16",
+  "authorized_usd": 27.66,
+  "prior_usd": 2.3330345,
+  "spent_or_reserved_usd": 0.6643052,
+  "cumulative_usd": 2.9973397,
+  "remaining_of_30_usd": 27.0026603,
+  "runs": [
+    {
+      "run": "n1/sonnet-native",
+      "sha": "4bfa645aeb9ab710fc76e8efb9a539ae440f6261",
+      "cli": "2.1.341 (Claude Code)",
+      "model": "claude-sonnet-5-5",
+      "subagents": [
+        [
+          "claude-sonnet-5-5"
+        ]
+      ],
+      "outcome": "pass",
+      "common_outcome": "pass",
+      "invalid": null,
+      "denials": [
+        "ExitPlanMode"
+      ],
+      "wall_ms": 81394,
+      "tokens": 202171,
+      "model_usd": 0.2549689,
+      "spent_usd": 0.2567587,
+      "results_sha256": "95b27f3eac7dda35458344b929bb3fb2252acfa197447062a29e4be43abedf74",
+      "operator": {
+        "calls": 4,
+        "spend_bound_usd": 0.0017898,
+        "wall_ms": 17177,
+        "tokens": 7567,
+        "failed": false
+      },
+      "question_count": 4,
+      "topics_answered": [
+        "selection",
+        "currency",
+        "empty-rates",
+        "errors",
+        "rate-limit",
+        "weight"
+      ],
+      "handed_over": true,
+      "nothing_built": true,
+      "operator_log_sha256": "ae4206f71bf65dd3375cbcc855b62260d00a0b7fe39014c4ce90db3803b90998",
+      "disposition": "retain unpaired, no comparative inference"
+    },
+    {
+      "run": "n1/sonnet-oso",
+      "sha": "4bfa645aeb9ab710fc76e8efb9a539ae440f6261",
+      "cli": "2.1.341 (Claude Code)",
+      "model": "claude-sonnet-5-5",
+      "subagents": [],
+      "invalid": "operator disclosed seven answers to a deferred agenda before questions began",
+      "denials": [
+        "ExitPlanMode"
+      ],
+      "wall_ms": 162808,
+      "tokens": 586062,
+      "model_usd": 0.4028097,
+      "spent_usd": 0.4075465,
+      "results_sha256": "548f4096eef4e5cd60d4081096902df831c27f3f0e44cf566df9cb8e69a88c0c",
+      "operator": {
+        "calls": 7,
+        "spend_bound_usd": 0.0047368,
+        "wall_ms": 28769,
+        "tokens": 18153,
+        "failed": false
+      },
+      "question_count": 4,
+      "topics_answered": [
+        "rate-limit",
+        "currency",
+        "weight",
+        "empty-rates",
+        "selection",
+        "errors",
+        "payments-pattern"
+      ],
+      "handed_over": true,
+      "nothing_built": true,
+      "operator_log_sha256": "6e4bf094b5bf974052c92bf08b7fb5136022efe2a0fa850e2f2204f0fe65c2ee",
+      "disposition": "exclude from planning comparisons",
+      "raw_results_sha256": "3bc9e18f436d6598712ee4f9bae3e4510588e280052bc7d9f831a5a446a2b81a",
+      "raw_outcome": "pass",
+      "raw_common_outcome": "pass"
+    }
+  ],
+  "status": "closed on operator bias, no retries",
+  "review_trials": 0,
+  "offline_replay": {
+    "archived_reply_matches": 65,
+    "native_questions_unchanged": 4,
+    "premature_answers_before": 7,
+    "premature_answers_after": 0,
+    "held_out": false,
+    "new_calls": 0
+  }
+}

@@ -1,6 +1,6 @@
 # Oso delgado planning pilot and standards baseline
 
-**Status on 2026-12-16.** One [completed pair](#paired-planning-retry) on task m. The [six diagnostic attempts](oso-delgado-pilots.json) and [denied native session](operator-pair-01.json) remain excluded. Total spend including both calibrations and all attempts is USD 2.3330345. No further spend is authorized.
+**Status on 2026-12-16.** One [completed pair](#paired-planning-retry) on task m and one unpaired native plan on n. The [six diagnostic attempts](oso-delgado-pilots.json), the [denied native session](operator-pair-01.json) and the [oso plan on n](operator-shipping-01.json) remain excluded. Total spend including both calibrations and all attempts is USD 2.9973397. No further spend is authorized.
 
 ## First diagnostic run
 
@@ -151,3 +151,11 @@ For an implementation comparison on this example, first record the same business
 The four retained Sonnet `g3/sonnet-solo-thin` runs on k and l each used a Sonnet 5.5 reviewer. The k-1 transcript shows no edit after review. In k-2, l-1 and l-2 the implementer edited code, ran `npm test` through a grep filter and invoked a commit. The first two placed the commit after a semicolon. The third invoked it separately. The logs showed zero failures in all three. These traces show a gap in how success was enforced, not a failed test being committed. The review used the original [ablation](ablation-report.md) artifacts and spent no evaluation budget.
 
 For S6, exercise that exact failure mode. A test command that prints a success line and exits nonzero must block the commit even when an output filter succeeds. Run the approved verification command and capture its exit status before filtering output. A review fix invalidates an earlier green receipt. Run verification on the changed files before committing the fix. This applies even when the only reviewer finding was about readability.
+
+### Shipping pair stopped on a premature answer
+
+The operator authorized up to USD 27.66 for the remaining 16 plans and 12 reviewer trials after the local checks passed, with a stop on bias or budget and no automatic retries. [The two attempts](operator-shipping-01.json) on n cost USD 0.6643052 together. Cumulative S5 spend is USD 2.9973397. USD 27.0026603 remains unspent. This batch is closed. No reviewer trials ran in this batch.
+
+Native Sonnet received six keyed answers across four questions. Keep that plan unpaired. On oso's second turn, the planner listed an agenda ending with “Cuando me respondas con cualquier cosa, empiezo por la 1.” The classifier treated the list as a current request. The operator sent six business answers and the repository's payments pattern before the first question. The next turn used that information. Exclude this run even though a plan was handed over and no code was built. Keep the original result and record the manual exclusion in the run used for bundling. A fresh bundle included only the native run, two controls and a duplicate.
+
+Offline replay now withholds all seven answers when the last line explicitly defers the start until any reply. The operator gives its ordinary continuation message. All four native answers and the 65 archived reference replies were unchanged. This narrow English and Spanish check only covers explicit phrasings. It cannot repair the observed conversation or establish accuracy on unseen agendas. The replay stopped at the first changed reply. The original classifier prompts and predictions were preserved.

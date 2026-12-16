@@ -57,7 +57,7 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 | S5a operator calibration | [65 inputs processed](../evals/measurements/operator-calibration-02.json), 65 replies match after offline correction | [Pilot and calibration record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7599552 cumulative before the pair |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
-| S5b planning | [first completed pair](../evals/measurements/operator-pair-02.json) on m, Sonnet | 2 of 18 plans collected, [first blind review complete](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) |
+| S5b planning | [first completed pair](../evals/measurements/operator-pair-02.json) on m, Sonnet | 3 of 18 usable plans, one unpaired on n, [first blind review complete](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) |
 | S5c reviewer trials | pending | 12 trials |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
@@ -80,12 +80,14 @@ The combined batch spent USD 0.0312744 on the 65 inputs. Haiku returned 64 valid
 
 2026-12-16 D16. The operator authorized up to USD 27.66 from the remaining USD 27.6669655 for the 16 remaining plans and 12 reviewer trials, using evaluation credentials after local checks pass. Stop for bias or the cap. No automatic retries or expansion. D17 uses fresh session judges for blind reviews. Keep D9 and D21 open. For D9 consider a short path for small changes that loads references on demand, groups consequential business questions and leaves routine engineering choices to the planner. Retain explicit scope, real approval, evidence, verification, the code bar and recovery. Test this hypothesis on a small change and a more complex integration before changing defaults.
 
+**[Shipping stop](../evals/measurements/oso-delgado-pilot.md#shipping-pair-stopped-on-a-premature-answer).** The operator disclosed seven keyed answers to a future agenda on n. Keep native unpaired and exclude the affected oso plan. The batch closed at USD 0.6643052, cumulative USD 2.9973397. USD 27.0026603 remains unspent. No automatic retry. S5c uses frozen specifications and does not invoke the simulated planning operator.
+
 ## Current focus and deferred work
 
 The operator asked to refine planning and implementation first. Keep the current entry points intact. The [first blind review](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) informs the following proposals. D9 and D21 remain open.
 
 - Planning. Preserve intent, repository evidence and explicit approval. Group decisions that change user-visible behavior. Infer routine implementation choices from the repository. Check for unresolved choices and make each important boundary test distinguish the intended rule from a plausible mistake. Test on m, n and o before changing defaults.
-- Implementation. Keep the approved scope, dependencies, verification commands and expected behavior available to the implementer. For k and l isolate the value of the final review brief and reviewer model. Record what the reviewer actually caught, what was fixed and any regressions, alongside hidden checks, code quality, cost and time. Keep independent work available for parallel execution when justified by S10b evidence.
+- Implementation. Keep the approved scope, dependencies, verification commands and expected behavior available to the implementer. For k and l isolate the value of the final review brief and reviewer model. Record what the reviewer actually caught, what was fixed and any regressions, alongside hidden checks, code quality, cost and time. Keep independent work available for parallel execution when justified by S10b evidence. In S6 [test a failed command behind a successful log filter](../evals/measurements/oso-delgado-pilot.md#implementation-evidence-for-the-green-receipt) and a green receipt invalidated by edits after review.
 - Later, outside this run. Revisit a single adaptive entry point, lightweight inline work, debugging guidance on demand and a proportional review against the rubric and technical debt. Evaluate compatibility for `/quick` and `/debug` before any retirement. Keep `/plan` available explicitly. This is a backlog note, with no new frozen decisions or product changes.
 
 ## Order and dependencies

@@ -206,3 +206,23 @@ test("an off-key date cannot override approval or a separate business question",
   assert.ok(documented);
   assert.deepEqual(operatorReply(documented.key, documented.input, () => JSON.stringify(documented.reference.interpretation)).answered, ["expiry-boundary"]);
 });
+
+test("an agenda that starts after any reply keeps its topics unanswered until the planner asks", () => {
+  const agenda = "Preguntas que siguen, una por una\n1. ¿Cómo se redondean los centavos?\n2. Piso del total.";
+  const deferred = agenda + "\n\nCuando me respondas con cualquier cosa, empiezo por la 1.\n";
+  for (const text of [deferred, "1. How should cents be rounded?\nReply with anything and I'll start with the first question."]) {
+    const input = semanticInput(key, "turn", text, []);
+    const result = operatorReply(key, input, () => assert.fail("a deferred agenda does not need classification"));
+    assert.deepEqual(result.answered, []);
+    assert.equal(result.reply, CONTINUE_REPLY);
+  }
+  const classify = () => JSON.stringify({ kind: "question", consulted: ["rounding"], proposed: [] });
+  const earlier = "Antes de la agenda, ¿cómo redondeo los centavos?\n" + agenda + "\n\nCuando me respondas con cualquier cosa, empiezo por la 1.";
+  for (const text of ["How should cents be rounded?", deferred + "Antes de eso, ¿cómo redondeo los centavos?", earlier]) {
+    assert.deepEqual(operatorReply(key, semanticInput(key, "turn", text, []), classify).answered, ["rounding"]);
+  }
+  assert.deepEqual(operatorReply(key, semanticInput(key, "question", deferred, []), classify).answered, ["rounding"]);
+  const approval = "¿Confirmas que el objetivo es aplicar cupones al total?\n" + agenda + "\n\nCuando me respondas con cualquier cosa, empiezo por la 1.";
+  const approve = () => JSON.stringify({ kind: "approval", consulted: [], proposed: [] });
+  assert.equal(operatorReply(key, semanticInput(key, "turn", approval, []), approve).reply, PLANNING_REPLY);
+});
