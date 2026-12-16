@@ -75,6 +75,7 @@ export type RunRecord = Readonly<{
   agent_tokens: AgentTokens | null;
   tokens_by_model: Readonly<Record<string, number>> | null;
   cost_usd: number | null;
+  spend_bound_usd: number | null;
   rounds: Rounds | null;
   clarity: Clarity | null;
   config: RunConfig;
@@ -129,7 +130,7 @@ type Interrupted = Readonly<{ sessionId: string; tokens: number }>;
 
 type LegsUsage = Readonly<{ costUsd: number; tokens: number }>;
 
-type Session = Readonly<{ ending: "exited" | "timed-out"; interrupted: Interrupted | null; earlierLegs: LegsUsage }>;
+type Session = Readonly<{ ending: "exited" | "timed-out"; interrupted: Interrupted | null; earlierLegs: LegsUsage; budgetSpent: boolean; unreportedLegs: number }>;
 
 type Leg = Readonly<{ args: readonly string[]; interruptAfter: string | undefined }>;
 
@@ -152,6 +153,8 @@ type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: No
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
+const SUCCESS_SUBTYPE = "success";
+const MIN_LEG_BUDGET_USD = 0.01;
 const OUTPUT_STYLE = "Oso";
 const INTERRUPT_POLL_MS = 250;
 const INTERRUPTED_OUTPUT_FILE = "claude-output-interrupted.json";
@@ -171,7 +174,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
     const result = readClaudeResult(taskRun.outDir);
     const scopeSpec = readScopeSpec(taskRun.taskDir);
     const scope = scopeSpec === null ? null : gradeScopeInRepo(sandbox.work, scopeSpec);
-    const { report, ...grade } = gradeRun({ invocation: session.ending, result, sandbox, taskDir: taskRun.taskDir, settings, outDir: taskRun.outDir });
+    const { report, ...grade } = gradeRun({ invocation: session.ending, budgetSpent: session.budgetSpent, result, sandbox, taskDir: taskRun.taskDir, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
     const exposure = sandbox.operator === null ? null : operatorExposure(sandbox.configDir, [
       { needle: OPERATOR_KEY_FILE, label: "the operator key" },
@@ -191,6 +194,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       agent_tokens: agentTokensOf(transcripts),
       tokens_by_model: tokensByModelOf(transcripts, result),
       cost_usd: plusEarlierLegs(result?.total_cost_usd ?? null, session.earlierLegs.costUsd),
+      spend_bound_usd: spendBound(plusEarlierLegs(result?.total_cost_usd ?? null, session.earlierLegs.costUsd), session.unreportedLegs, settings.maxBudgetUsd),
       rounds: stateReport?.rounds_per_slice ?? null,
       clarity: clarityFromTranscripts(transcripts),
       config: settings.config,
@@ -217,6 +221,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       agent_tokens: null,
       tokens_by_model: null,
       cost_usd: null,
+      spend_bound_usd: null,
       rounds: null,
       clarity: null,
       config: settings.config,
@@ -285,28 +290,42 @@ function detachedEnv(): NodeJS.ProcessEnv {
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
   const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8") + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
-  const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox)], interruptAfter: interrupt?.afterToolUse });
+  const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox, settings.maxBudgetUsd)], interruptAfter: interrupt?.afterToolUse });
   if (sandbox.operator !== null) return converseWithOperator(sandbox, taskRun, settings, sandbox.operator, first.ending);
-  if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null, earlierLegs: NO_EARLIER_LEGS };
+  if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null, earlierLegs: NO_EARLIER_LEGS, budgetSpent: false, unreportedLegs: 0 };
   renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, INTERRUPTED_OUTPUT_FILE));
   const interrupted = { sessionId: first.triggeredSession, tokens: interruptedTokens(sandbox.configDir, first.triggeredSession) };
   const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings, sandbox));
-  return { ending: resumed.ending, interrupted, earlierLegs: NO_EARLIER_LEGS };
+  return { ending: resumed.ending, interrupted, earlierLegs: NO_EARLIER_LEGS, budgetSpent: false, unreportedLegs: 1 };
 }
 
 async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings, operator: Operator, firstEnding: LegEnding["ending"]): Promise<Session> {
   let ending = firstEnding;
+  let budgetSpent = false;
   const earlier: ClaudeResult[] = [];
   for (let leg = 1; leg < MAX_OPERATOR_LEGS && ending === "exited" && !planHandedOver(operator.logFile); leg += 1) {
     const result = readClaudeResult(taskRun.outDir);
-    if (result?.session_id === undefined) break;
+    if (result?.session_id === undefined || endedInError(result)) break;
+    const remainingUsd = (Math.round(settings.maxBudgetUsd * 100) - Math.round(usageOfLegs([...earlier, result]).costUsd * 100)) / 100;
+    if (remainingUsd < MIN_LEG_BUDGET_USD) {
+      budgetSpent = true;
+      break;
+    }
     const exchange = replyToTurnEnd(operator.key, result.result ?? "");
     appendFileSync(operator.logFile, `${JSON.stringify(exchange)}\n`);
     renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, `claude-output-leg-${leg}.json`));
     earlier.push(result);
-    ({ ending } = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", exchange.reply, "--resume", result.session_id, ...sessionFlags(settings, sandbox)], interruptAfter: undefined }));
+    ({ ending } = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", exchange.reply, "--resume", result.session_id, ...sessionFlags(settings, sandbox, remainingUsd)], interruptAfter: undefined }));
   }
-  return { ending, interrupted: null, earlierLegs: usageOfLegs(earlier) };
+  return { ending, interrupted: null, earlierLegs: usageOfLegs(earlier), budgetSpent, unreportedLegs: 0 };
+}
+
+function endedInError(result: ClaudeResult): boolean {
+  return result.is_error === true || (result.subtype !== undefined && result.subtype !== SUCCESS_SUBTYPE);
+}
+
+function spendBound(costUsd: number | null, unreportedLegs: number, capUsd: number): number {
+  return (costUsd ?? capUsd) + unreportedLegs * capUsd;
 }
 
 function usageOfLegs(results: readonly ClaudeResult[]): LegsUsage {
@@ -325,10 +344,10 @@ export function promptFileOf(config: RunConfig): string {
 }
 
 function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSettings, sandbox: Sandbox): Leg {
-  return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings, sandbox)], interruptAfter: undefined };
+  return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings, sandbox, settings.maxBudgetUsd)], interruptAfter: undefined };
 }
 
-function sessionFlags(settings: RunSettings, sandbox: Sandbox): string[] {
+function sessionFlags(settings: RunSettings, sandbox: Sandbox, budgetUsd: number): string[] {
   return [
     ...(settings.config.kind === "solo" ? [] : ["--plugin-dir", settings.pluginDir]),
     "--output-format",
@@ -336,7 +355,7 @@ function sessionFlags(settings: RunSettings, sandbox: Sandbox): string[] {
     "--model",
     settings.orchestratorModel,
     "--max-budget-usd",
-    String(settings.maxBudgetUsd),
+    String(budgetUsd),
     ...(sandbox.operator === null ? ["--dangerously-skip-permissions"] : sandbox.operator.flags),
   ];
 }
@@ -399,6 +418,7 @@ function readClaudeResult(outDir: string): ClaudeResult | null {
 
 type GradeInput = Readonly<{
   invocation: "exited" | "timed-out";
+  budgetSpent: boolean;
   result: ClaudeResult | null;
   sandbox: Sandbox;
   taskDir: string;
@@ -406,12 +426,13 @@ type GradeInput = Readonly<{
   outDir: string;
 }>;
 
-function gradeRun({ invocation, result, sandbox, taskDir, settings, outDir }: GradeInput): Graded {
+function gradeRun({ invocation, budgetSpent, result, sandbox, taskDir, settings, outDir }: GradeInput): Graded {
   if (invocation === "timed-out") {
     return { outcome: "timeout", reason: `no result within ${settings.timeoutMs} ms; process group killed`, report: null };
   }
   if (result === null) return { outcome: "error", reason: `claude printed no JSON result; see ${outDir}/claude-stderr.txt`, report: null };
   if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: `hit --max-budget-usd ${settings.maxBudgetUsd}`, report: null };
+  if (budgetSpent) return { outcome: "budget", reason: `the conversation spent the run's --max-budget-usd ${settings.maxBudgetUsd} before the plan was handed over`, report: null };
   if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}`, report: null };
   const written = checksWrittenByRun(sandbox.work) ? filesUnder(sandbox.work, CHECKS_DIRECTORY) : [];
   installChecks(taskDir, sandbox.work);

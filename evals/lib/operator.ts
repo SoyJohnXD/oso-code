@@ -6,7 +6,7 @@ export const OPERATOR_LOG_FILE = "operator-log.jsonl";
 export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
-export const APPROVED_REPLY = "Approved. Anything I have not answered is your call; continue.";
+export const APPROVED_REPLY = "Approved as written so far. Nothing I have not answered is decided: ask me, or put it in the plan for my approval.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
 const OPEN_TO_THE_OPERATOR = /\?|assum|supon|asum|tell me if|let me know if|confirm|corr[ií]geme|av[ií]same si/i;

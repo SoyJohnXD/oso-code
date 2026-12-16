@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { commonOutcomeOf, knobsAppliedIn, runTask, SESSION_MODEL, type RunConfig, type RunRecord } from "../../../evals/lib/run-task.ts";
 import { summarizeRuns } from "../../../evals/lib/summary.ts";
+import { APPROVED_REPLY } from "../../../evals/lib/operator.ts";
 import { soloAppendix } from "../../../evals/lib/variant.ts";
 import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
@@ -467,6 +468,9 @@ test("an interrupted run's tokens and agent tokens sum both legs without countin
   const record = results.runs[0]!;
   assert.equal(record["tokens"], 220);
   assert.deepEqual(record["agent_tokens"], { main: 10, subagents: 0 });
+  assert.equal(record["spend_bound_usd"], (record["cost_usd"] as number) + 1, "the killed leg reports no cost, so the run is counted at its whole cap");
+  const measurement = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { spent_usd: number };
+  assert.equal(measurement.spent_usd, record["spend_bound_usd"]);
 });
 
 test("a task without an interrupt is run once and never resumed", SCRIPT_FIXTURES, () => {
@@ -1063,8 +1067,61 @@ test("a planning task resumes the session with the operator's reply each time a 
   }
   const resumedLeg = legs[1]!;
   assert.equal(resumedLeg[resumedLeg.indexOf("--resume") + 1], "session-1");
-  assert.equal(resumedLeg[resumedLeg.indexOf("-p") + 1], "Round half up.\nApproved. Anything I have not answered is your call; continue.");
+  assert.equal(resumedLeg[resumedLeg.indexOf("-p") + 1], `Round half up.\n${APPROVED_REPLY}`);
   const log = readFileSync(path.join(outDir, "operator-log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { tool: string; decisions?: string[] });
   assert.deepEqual(log.map((entry) => entry.tool), ["turn-end", "ExitPlanMode"]);
   assert.deepEqual(log[0]?.decisions, ["rounding"]);
+});
+
+function conversingBody(legResult: string): string {
+  return [
+    'import { appendFileSync } from "node:fs";',
+    'appendFileSync("seen-legs.jsonl", JSON.stringify(process.argv.slice(2)) + "\\n");',
+    `console.log(JSON.stringify(${legResult}));`,
+  ].join("\n");
+}
+
+async function converse(body: string, maxBudgetUsd: number): Promise<Readonly<{ record: RunRecord; legs: string[][] }>> {
+  const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
+  const record = await runTask(
+    { task: "smoke", run: 1, taskDir: operatorTaskDir(), outDir },
+    {
+      repoRoot: repositoryRoot,
+      pluginDir: path.join(repositoryRoot, "plugin"),
+      config: { kind: "current" },
+      claudeBin: fakeClaude(body),
+      orchestratorModel: SESSION_MODEL,
+      token: FAKE_TOKEN,
+      maxBudgetUsd,
+      timeoutMs: 60_000,
+    },
+  );
+  const legs = readFileSync(path.join(outDir, "work", "seen-legs.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]);
+  return { record, legs };
+}
+
+const budgetOf = (leg: readonly string[]): string => leg[leg.indexOf("--max-budget-usd") + 1]!;
+
+test("--max-budget-usd caps the whole conversation: each resumed leg gets only what is left, and a run with nothing left ends as budget", SCRIPT_FIXTURES, async () => {
+  const leg = '{ type: "result", subtype: "success", is_error: false, session_id: "s-1", result: "How do we round the discount?", total_cost_usd: 0.25 }';
+  const { record, legs } = await converse(conversingBody(leg), 0.6);
+  assert.deepEqual(legs.map(budgetOf), ["0.6", "0.35", "0.1"]);
+  assert.equal(record.outcome, "budget");
+  assert.match(record.reason, /conversation spent the run's --max-budget-usd 0\.6/);
+  assert.equal(record.cost_usd, 0.75);
+  assert.equal(record.spend_bound_usd, 0.75);
+});
+
+test("a leg that ended in an error or a spent quota is never resumed, even when it asks the operator something", SCRIPT_FIXTURES, async () => {
+  const leg = '{ type: "result", subtype: "success", is_error: true, session_id: "s-1", result: "You\\u0027ve hit your 5-hour limit. How do we round?", total_cost_usd: 0.1 }';
+  const { record, legs } = await converse(conversingBody(leg), 1);
+  assert.equal(legs.length, 1);
+  assert.equal(record.outcome, "error");
+});
+
+test("a leg stopped by its budget is not resumed and the run is graded budget", SCRIPT_FIXTURES, async () => {
+  const leg = '{ type: "result", subtype: "error_max_budget_usd", is_error: true, session_id: "s-1", result: "", total_cost_usd: 1 }';
+  const { record, legs } = await converse(conversingBody(leg), 1);
+  assert.equal(legs.length, 1);
+  assert.equal(record.outcome, "budget");
 });

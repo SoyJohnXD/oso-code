@@ -95,6 +95,12 @@ test("a turn that ends asking a keyed decision in prose is answered from the key
   assert.equal(exchange.text, text);
 });
 
+test("a turn-end reply approves what was written and hands no authority over anything unanswered", () => {
+  const reply = replyToTurnEnd(KEY, "Intent drafted. Does it match what you want?").reply;
+  assert.doesNotMatch(reply, /your call|up to you|decide (it|them) yourself/i);
+  assert.match(reply, /Nothing I have not answered is decided/);
+});
+
 test("an assumption handed to the operator to correct counts as asking it", () => {
   assert.deepEqual(replyToTurnEnd(KEY, "Assumption: totals round half up; tell me if that is wrong.").decisions, ["rounding"]);
 });

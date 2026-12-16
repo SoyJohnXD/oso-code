@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { Clarity } from "./lib/clarity.ts";
+import { readInterrupt } from "./lib/interrupt.ts";
 import { OPERATOR_KEY_FILE } from "./lib/operator.ts";
 import { summarizeRuns, type MeasurementSummary, type SummarizedRun } from "./lib/summary.ts";
 import { EvalSetupError, promptFileOf, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type RunSettings } from "./lib/run-task.ts";
@@ -200,14 +201,15 @@ async function measure(tasks: readonly string[], runsPerTask: number, settings: 
   let partial = false;
   measuring: for (const task of tasks) {
     for (let run = 1; run <= runsPerTask; run += 1) {
-      if (spentUsd + settings.maxBudgetUsd > SPEND_CEILING_USD) {
+      const runCapUsd = settings.maxBudgetUsd * (readInterrupt(path.join(TASKS_DIR, task)) === null ? 1 : 2);
+      if (spentUsd + runCapUsd > SPEND_CEILING_USD) {
         partial = true;
         process.stderr.write(`spend ceiling ${SPEND_CEILING_USD} USD would be exceeded; measurement aborted as partial\n`);
         break measuring;
       }
       const taskRun = { task, run, taskDir: path.join(TASKS_DIR, task), outDir: path.join(outDir, `${task}-${run}`) };
       const record = await runTask(taskRun, settings);
-      spentUsd += record.cost_usd ?? settings.maxBudgetUsd;
+      spentUsd += record.spend_bound_usd ?? runCapUsd;
       runs.push(record);
     }
   }
