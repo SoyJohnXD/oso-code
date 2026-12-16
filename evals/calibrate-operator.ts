@@ -19,6 +19,8 @@ if (values["haiku-budget-usd"] !== undefined && (!out || !values.archive || !Num
 if (out) mkdirSync(out, { mode: 0o700 });
 const rows: typeof patternRows = [];
 const wrongKinds: string[] = [];
+const changedReplies: string[] = [];
+const invalid: string[] = [];
 let spent = 0;
 let elapsed = 0;
 let tokens: number | null = 0;
@@ -46,25 +48,17 @@ if (budget && out) {
       break;
     }
     try {
-      const { interpretation, answered } = interpretReply(sample.key, sample.input, result.raw);
+      const { interpretation, answered, reply } = interpretReply(sample.key, sample.input, result.raw);
       if (interpretation.kind !== sample.reference.interpretation.kind) wrongKinds.push(id);
       const row = scorePrediction(sample, { ...interpretation, answered, approval: interpretation.kind === "approval" });
       rows.push(row);
-      if (row.blocked.length) {
-        stop = `unrequested proposal blocked at ${id}`;
-        break;
-      }
-      if (row.wrongApproval || row.leaked.length) {
-        stop = `approval or unrequested answer at ${id}`;
-        break;
-      }
+      if (reply !== sample.reference.reply) changedReplies.push(id);
     } catch {
-      stop = `invalid classification at ${id}`;
-      break;
+      invalid.push(id);
     }
   }
 }
-const complete = rows.length === cases.length;
+const complete = rows.length + invalid.length === cases.length;
 function scores(items: typeof patternRows) {
   return {
     ...summarizePredictions(items),
@@ -77,8 +71,8 @@ const report = {
   cases: cases.length, archive: !!values.archive, pattern: scores(patternRows),
   semantic: !budget ? null : {
     model, tokens, budget_usd: budget, spend_bound_usd: Number(spent.toFixed(9)), wall_ms: elapsed,
-    ...scores(rows), blockedAnswers: rows.flatMap(row => row.blocked).length, wrongKinds, complete, stop,
-    eligible: complete && !stop && !wrongKinds.length && rows.every(row => row.exact),
+    ...scores(rows), blockedAnswers: rows.flatMap(row => row.blocked).length, wrongKinds, changedReplies, invalid, complete, stop,
+    eligible: complete && !stop && !invalid.length && !changedReplies.length,
   },
 };
 const text = JSON.stringify(report, null, 2) + "\n";

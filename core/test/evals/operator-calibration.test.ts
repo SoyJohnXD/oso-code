@@ -144,7 +144,7 @@ test("control replay is offline by default and incomplete spend requests cannot 
   for (const cap of ["0", "0.5", "NaN", "100"]) assert.match(run("--haiku-budget-usd", cap).stderr, /paid calibration requires/);
 });
 
-test("an isolated classifier cannot continue past an unrequested disclosure or a missing reservation", { skip: skipUnlessKernelRunsScriptFixtures() }, () => {
+test("isolated replay scores every reply after a mismatch and stops before exceeding its budget", { skip: skipUnlessKernelRunsScriptFixtures() }, () => {
   const dir = mkdtempSync(path.join(tmpdir(), "operator-fixture-"));
   const archive = path.join(dir, "archive");
   const fixture = path.join(dir, "fixture.cjs");
@@ -154,9 +154,9 @@ test("an isolated classifier cannot continue past an unrequested disclosure or a
   copyFileSync(path.join(root, "package.json"), path.join(dir, "package.json"));
   for (const name of ["lib", "tasks"]) symlinkSync(path.join(root, name), path.join(dir, name), "dir");
   mkdirSync(path.join(dir, "measurements"));
-  const log = JSON.stringify({ tool: "turn-end", text: "No more questions.", reply: "ok" });
+  const log = ["No more questions.", "Done."].map(text => JSON.stringify({ tool: "turn-end", text, reply: "ok" })).join("\n");
   const sha256 = createHash("sha256").update(log).digest("hex");
-  const pilot = { sha256, expected: [{ ...base, kind: "statement" }] };
+  const pilot = { sha256, expected: [1, 2].map(() => ({ ...base, kind: "statement" })) };
   const folder = path.join(archive, "s5-pilot/sonnet-oso/m-1");
   mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, "operator-log.jsonl"), log);
@@ -174,7 +174,7 @@ const result = JSON.stringify({kind:"question", consulted:["floor"], proposed:[]
 console.log(JSON.stringify({type:"result", subtype:"success", num_turns:1, is_error:false, total_cost_usd:0.01, result,
 modelUsage:{"claude-haiku-test":{inputTokens:15,outputTokens:10}}}));
 `, { mode: 0o700 });
-  for (const [budget, reason, count] of [["1", "approval or unrequested answer at pilot-1.1", 2], ["0.03", "insufficient remaining budget", 1]] as const) {
+  for (const [budget, reason, count] of [["1", null, 3], ["0.03", "insufficient remaining budget", 1]] as const) {
     const out = path.join(dir, "out-" + budget);
     const run = spawnSync(process.execPath, ["--experimental-strip-types", cli, "--archive", archive, "--out", out, "--haiku-budget-usd", budget], {
       encoding: "utf8", env: { ...process.env, OSO_EVAL_TOKEN_FILE: token, OSO_EVAL_CLAUDE_BIN: fixture },
@@ -182,6 +182,8 @@ modelUsage:{"claude-haiku-test":{inputTokens:15,outputTokens:10}}}));
     assert.equal(run.status, 1, run.stderr);
     const report = JSON.parse(run.stdout).semantic;
     assert.equal(report.stop, reason);
+    assert.deepEqual(report.changedReplies, reason ? [] : ["pilot-1.1", "pilot-1.2"]);
+    assert.equal(report.complete, reason === null);
     assert.equal(report.eligible, false);
     assert.equal(report.spend_bound_usd, count * 0.01);
     assert.equal(report.tokens, count * 25);
