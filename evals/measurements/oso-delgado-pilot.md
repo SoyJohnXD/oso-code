@@ -1,6 +1,6 @@
 # Oso delgado planning pilot and standards baseline
 
-**Status on 2026-12-16.** Six diagnostic attempts excluded. The subsequent classifier batch and excluded native session bring total spend to USD 1.893603. No authorized retries remain. See [all six records](oso-delgado-pilots.json) for source hashes, cost, time and exclusion reasons. No result supports a product decision yet.
+**Status on 2026-12-16.** One [completed pair](#paired-planning-retry) on task m. The [six diagnostic attempts](oso-delgado-pilots.json) and [denied native session](operator-pair-01.json) remain excluded. Total spend including both calibrations and all attempts is USD 2.3330345. No further spend is authorized.
 
 ## First diagnostic run
 
@@ -94,3 +94,37 @@ The [second calibration](operator-calibration-02.json) used 65 messages and cost
 The [native pilot](operator-pair-01.json) on `8635c0cb` asked about the API, rejection of invalid codes, matching and stacking, and the expiry boundary in one tool call. The permission host denied it. No classifier reservation was created. The planner delivered assumptions. Exclude the mechanical handover. The stop rule prevented launching oso. The session cost USD 0.1336478. The combined authorization is closed.
 
 The hook relied on an inherited evaluation token. Removing it reproduces the failure before classification. The original hook retained no detailed error, so this explanation is probable. The runner now receives questions through local IPC and supplies its existing credential to the classifier. A local stub answered the four retained questions with no credential in the hook environment. This verifies transport only. It cannot recover the conversation or establish Haiku's accuracy on these questions.
+
+## Paired planning retry
+
+The [measurement record](operator-pair-02.json) covers one run per arm on the same discount-code fixture at `82d7a85d`, with Claude Code 2.1.341, Sonnet 5.5 planning and Haiku 5.5 interpreting questions. Native ran first. Both plans reached handover. Only the intended `ExitPlanMode` denial occurred. All question batches received answers in the transcripts. The retained fixture files are byte-identical to the initial files. Neither arm implemented code or launched subagents.
+
+| Observation | Native | oso |
+|---|---:|---:|
+| Elapsed seconds, including operator | 29.156 | 102.732 |
+| Seconds in classifier calls | 3.831 | 21.998 |
+| Planner USD, CLI list basis | 0.0826747 | 0.3508017 |
+| Operator USD | 0.0009677 | 0.0049874 |
+| Total USD | 0.0836424 | 0.3557891 |
+| Planner tokens including cache traffic | 144,178 | 559,170 |
+| Question tool calls | 1 | 4 |
+| Individual questions in those calls | 3 | 10 |
+| Business rules answered before delivery | 2 of 4 | 3 of 4 |
+
+The pair cost USD 0.4394315 of the authorized USD 8. The final cumulative CLI result accounts for all four oso session legs. Adding the earlier snapshots would double count. The separate classifier records reconcile with the two totals. The previous balance of USD 28.106397 is now USD 27.6669655.
+
+### What the two plans cover
+
+This is a coordinator reading of the actual plans and conversations. The blind bundle includes both runs, the two calibration plans and one duplicate. No judge was run.
+
+- Both planners obtained the bad-code policy and half-up rounding. Both plans name the offending code and reason, round half up and cap the fixed discount at the subtotal. The native error examples and minimum formula satisfy those rules despite two automatic readings of `absent`. Preserve the raw scores.
+- Only oso explicitly asked for the bound and got the zero-floor rule. Native included the cap in a recommended option under a rounding and matching question. The classifier saw the question text only. Treat the native cap as proposed and matched, with no keyed confirmation. The difference in confirmed topics is sensitive to question packaging.
+- Neither obtained the policy for a second code. Native proposed one code per checkout. Oso withdrew its initial scope list and the final ledger did not settle this rule. A single optional argument leaves the behavior of a second submission unspecified in both plans.
+- Native specified an own-property check against inherited keys and an exact half-cent test. Oso isolated discount logic in a pure module and specified before-and-after expiry tests and a zero-warning check. Its 15% of 2,999 example is 449.85 cents and does not exercise a half-cent tie. Native also proposed a backlog edit outside the requested checkout behavior.
+- Oso asked to freeze the ledger. The operator confirmed only the original goal. Subsequent answers delegated technical choices and the plan then called the ledger frozen. There was no explicit confirmation of a final freeze. Keep delegated choices distinguishable from explicit approval. Both plans still awaited authorization to build.
+
+### First change worth testing
+
+Oso took 3.52 times as long and cost 4.25 times as much in this single pair. The difference in recorded classifier time accounts for 18.167 of 73.576 extra seconds. Even excluding classifier time, the observed durations were 80.734 and 25.325 seconds. The first oso session leg alone cost USD 0.1884756. It included reading skill references and the repository before asking for intent confirmation. This does not isolate the marginal cost of any one instruction.
+
+For small changes, try reading only the needed references, asking one group of unresolved business questions and letting the planner choose module layout, slice count and the obvious test command. Keep the explicit approval boundary and the verification standard. Measure again before changing defaults. A single pair cannot establish a quality ranking, implementation savings or the right level of parallelism.

@@ -57,13 +57,14 @@ Measure five dimensions separately. Keep D11 as the acceptance rule. Target pari
 | S5a operator calibration | [65 inputs processed](../evals/measurements/operator-calibration-02.json), 65 replies match after offline correction | [Pilot and calibration record](../evals/measurements/oso-delgado-pilot.md) · USD 1.7599552 cumulative before the pair |
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
-| S5b planning and S5c reviewer trials | [pair stopped on native](../evals/measurements/operator-pair-01.json), no comparable plans | 18 plans and 12 trials |
+| S5b planning | [first completed pair](../evals/measurements/operator-pair-02.json) on m, Sonnet | 2 of 18 plans collected, blind judging pending |
+| S5c reviewer trials | pending | 12 trials |
 | S6 to S10, S10b | pending | |
 | S11, S15, S12 | pending | spend approval for S11 |
 
 **Stop recorded on 2026-12-16.** All six attempts on m were excluded. See the [accounting](../evals/measurements/oso-delgado-pilots.json). The last operator reply explicitly requested handover before decision rounds. Removing that direction and regrading the saved plan cannot recover an unobserved conversation. The six attempts left USD 28.2717528 before calibration.
 
-**S5a on 2026-12-16.** The operator authorized one classifier-only batch up to USD 3 within the prior balance. Haiku identified a plan freeze but marked two bundled choices as proposals. The stop rule fired after USD 0.0004336. USD 28.2713192 remains unspent. That batch ended without any planning runs. The experimental responder now withholds approval proposals and preserves raw classifier errors for scoring. The revised prompt has only been checked offline.
+**S5a on 2026-12-16.** The operator authorized one classifier-only batch up to USD 3 within the prior balance. Haiku identified a plan freeze but marked two bundled choices as proposals. The stop rule fired after USD 0.0004336. USD 28.2713192 remains unspent. That batch ended without any planning runs. The experimental responder withholds approval proposals and preserves raw classifier errors for scoring. The next batch tested the revised prompt.
 
 **D16 combined batch, 2026-12-16.** The operator approved up to USD 10 from the remaining balance. Run the 65 fixed inputs once with Haiku. Finish scoring isolated classification disagreements and check their effect on replies. Account for invalid output and all costs. If the operator respects the decisions, compare one Sonnet plan per arm on m. Stop the comparison on evidence of bias. No further trials, reviewers or judges in this batch.
 
@@ -75,7 +76,9 @@ The combined batch spent USD 0.0312744 on the 65 inputs. Haiku returned 64 valid
 
 **D16 paired retry.** On 2026-12-16 the operator authorized only one native and one oso plan with Sonnet, the calibrated operator and a shared USD 8 maximum. Stop on bias. No new calibration, judges or retries.
 
-The neutral operator and revised grading passed all six checks with zero warnings on 2026-12-16. Core reported 4,046 passes, 53 platform skips and zero failures. OpenCode passed all 210 tests. A6 supersedes the proposal to try another standalone pilot. The 18 planning runs, 12 reviewer trials and comparative judgments remain pending. Keep D9 and D21 open and retain the existing product behavior.
+**Pair complete, 2026-12-16.** [Both plans](../evals/measurements/oso-delgado-pilot.md#paired-planning-retry) reached handover without building. The USD 8 batch is closed at USD 0.4394315. Cumulative S5 spend is USD 2.3330345, leaving USD 27.6669655 unspent. The blind bundle contains two runs, two anchors and a duplicate. No judge has scored it. The paired observation is descriptive, with question-option visibility and automatic grading limitations. Do not infer a quality winner.
+
+Pending under D16 are the remaining 16 plans, the 12 reviewer trials and judging. Keep D9 and D21 open. For D9 consider a short path for small changes that loads references on demand, groups consequential business questions and leaves routine engineering choices to the planner. Retain explicit scope, real approval, evidence, verification, the code bar and recovery. Test this hypothesis on a small change and a more complex integration before changing defaults.
 
 ## Order and dependencies
 
@@ -130,7 +133,7 @@ Each standards pass reviews the change against these texts. Titles are listed as
 
 ## Pending and limits
 
-- Only the planned stop at `ExitPlanMode` was denied. The pilot never launched a subagent. Verify permissions in both arms before interpreting results.
+- In the completed pair, both arms received their question answers. Only `ExitPlanMode` was denied. Neither launched a subagent. These runs cannot measure parallelism.
 - The blind plan bundle cannot hide every trace of oso's vocabulary in the plan text; judges are told to grade content only, and the calibration plans show whether they do.
 - Task g's process part is graded from oso state, which regrade cannot see (kept work holds no state), so regrade reports it absent.
 - OpenCode parity is measured separately, after S11 (D22).
