@@ -43,6 +43,12 @@ On 2026-12-16, task m at `e0198d7e` used two legs, 64.686 seconds, 410,599 token
 
 Exclude the attempt. The first four pilots together cost USD 1.225765. The next replay kept the immediately preceding topic and recognized the one-code question. Replaying all four conversations also caught a previous sentence about an invalid code next to an expiry question. The updated test separates those cases.
 
+## Additional pilot 2 of 3
+
+On `b11ebab9` the planner asked how a caller could submit a second code so checkout could reject it. The simulated operator kept repeating the one-code rule. The planner reported the mismatch and reached the eight-leg conversation ceiling without submitting the draft. No code was built. The attempt took 94.077 seconds, 644,281 tokens and USD 0.2938886. Cumulative spending reached USD 1.5196536.
+
+Both channels now consult the per-run record before sending answers. A technical follow-up retains the earlier rule and requests a proposal for the implementation details. A new keyed question still gets an answer. The operator asks the planner to submit open decisions in the plan for review, leaving approval with the operator. Offline replay recovered all four decisions from the open list and prevented repeated answers. This replay cannot show what the planner would have done with the corrected replies. The next pilot is the last authorized retry.
+
 ## S13 independent standards review
 
 The review covered `308b3702` using the harness and prompt audit guides in `anthropics/skills` at `c82f95bc9d46711013adb11f692bcd915f559ce0`. The [baseline](oso-delgado-s13.json) records the inputs, word counts, review layers, model choices and limits for S14 and S15. The coordinator checked the five file hashes against Git. S13 consumed no evaluation runs. Its proposed patches remain unapplied.
