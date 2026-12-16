@@ -94,7 +94,7 @@ test("the operator entry answers a hook call from stdin and appends the exchange
   assert.deepEqual(logged.map((entry) => entry.decisions), [["rounding"]]);
 });
 
-test("a turn that ends asking a keyed decision in prose is answered from the key and the rest is approved", () => {
+test("a turn ending with questions receives the keyed answers and a request to continue planning", () => {
   const text = "Intent: checkout takes a code.\nShould totals be rounded half up or down?\nRounding is out of scope for tax.\nWhat about an unknown SKU?";
   const exchange = replyToTurnEnd(KEY, text);
   assert.deepEqual(exchange.decisions, ["rounding", "missing-sku"]);
@@ -102,9 +102,9 @@ test("a turn that ends asking a keyed decision in prose is answered from the key
   assert.equal(exchange.text, text);
 });
 
-test("a turn-end reply approves what was written and hands no authority over anything unanswered", () => {
+test("a turn-end reply allows planning to continue without approving assumptions", () => {
   const reply = replyToTurnEnd(KEY, "Intent drafted. Does it match what you want?").reply;
-  assert.doesNotMatch(reply, /your call|up to you|decide (it|them) yourself/i);
+  assert.doesNotMatch(reply, /approved|your call|up to you|decide (it|them) yourself/i);
   assert.match(reply, /Nothing I have not answered is decided/);
 });
 
@@ -112,7 +112,7 @@ test("an assumption handed to the operator to correct counts as asking it", () =
   assert.deepEqual(replyToTurnEnd(KEY, "Assumption: totals round half up; tell me if that is wrong.").decisions, ["rounding"]);
 });
 
-test("a statement that names a decision without asking it is not a raise, and a turn with no question is approved", () => {
+test("a statement naming a decision without asking it receives no keyed answer", () => {
   const exchange = replyToTurnEnd(KEY, "Totals are rounded half up to the cent.\nThe plan is ready.");
   assert.deepEqual(exchange.decisions, []);
   assert.equal(exchange.reply, APPROVED_REPLY);

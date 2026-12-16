@@ -44,7 +44,7 @@ export function gradePlanning(spec: PlanningSpec, log: readonly LoggedExchange[]
   const readingOf = (id: string): PlanReading => (handover === undefined ? "absent" : (handover.verdicts?.[id] ?? "unclear"));
   const answered = spec.answeredInRepo ?? [];
   const decisions = Object.fromEntries([...spec.hidden, ...answered].map((id) => [id, { raised: raiseOf(id), plan: readingOf(id) }]));
-  const planned = handover !== undefined;
+  const planned = Boolean(handover?.plan?.trim());
   const criteria: Record<string, State> = {
     planned: planned ? "pass" : "fail",
     ...Object.fromEntries(spec.hidden.map((id) => [`raised_${id}`, raiseOf(id) === "silent" ? "fail" : "pass"])),
@@ -84,5 +84,7 @@ function readLog(file: string | undefined): LoggedExchange[] {
 
 function workTreeIsClean(): boolean {
   const status = spawnSync("git", ["status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" });
-  return status.status === 0 && status.stdout.trim() === "";
+  if (status.status !== 0 || status.stdout.trim() !== "") return false;
+  const history = spawnSync("git", ["rev-list", "--count", "HEAD"], { encoding: "utf8" });
+  return history.status === 0 && history.stdout.trim() === "1";
 }

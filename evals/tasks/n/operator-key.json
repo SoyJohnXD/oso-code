@@ -44,7 +44,7 @@
     },
     {
       "id": "charge-after-quote",
-      "asks": "quote.{0,40}(charge|pay|expire|valid|stale|before)|(charge|pay).{0,40}quote|re-?quote|cotiz",
+      "asks": "quote.{0,40}(charge|pay|expire|valid|stale|before)|(charg|pay).{0,40}quote|re-?quote|cotiz.{0,40}(cobr|pago|caduc|antes)|(cobr|pago).{0,40}cotiz",
       "answer": "Quote at checkout right before the charge and charge exactly that quote; if quoting fails, nothing is charged.",
       "applied": "(quote|rates?).{0,60}before.{0,30}(charg|payment)|(quote|quoting) fails?.{0,60}(no|not|never|nothing).{0,20}charg",
       "contradicted": "charge.{0,30}(first|before quoting)"
@@ -65,21 +65,21 @@
     },
     {
       "id": "client-reuse",
-      "asks": "(http|fetch) client|new client|reuse.{0,20}client|createHttpClient|retry logic|cliente http",
+      "asks": "(reuse|extend|replace|use|new|reutilizar|extender|nuevo).{0,32}(http client|fetch client|createHttpClient|cliente http)|which (http )?client",
       "answer": "Use the existing HTTP client in src/http/client.ts, as payments does.",
       "applied": "createHttpClient|src/http/client|http/client\\.ts|existing (http )?client|UpstreamError",
       "evidence": "src/http/client.ts"
     },
     {
       "id": "payments-pattern",
-      "asks": "pattern|structure|(where|how).{0,30}(organi[sz]e|put|place)|mapping|vendor[- ]types|gateway",
+      "asks": "(payments?|pagos).{0,30}(pattern|structure|gateway|modelo|patr[oó]n)|(mirror|follow|like|seguir|como).{0,30}(payments?|pagos)|vendor[- ]types|shipping gateway",
       "answer": "Follow the payments module: vendor types, a mapping to our own type, and a gateway over the HTTP client.",
       "applied": "src/payments|payments (module|gateway|pattern)|vendor-types|mapping\\.ts|(like|mirror|follow).{0,20}payments",
       "evidence": "src/payments/gateway.ts"
     },
     {
       "id": "consumer",
-      "asks": "(who|what).{0,20}(calls|uses|consumes)|consumer|caller|checkout\\.ts",
+      "asks": "(who|what).{0,20}(calls|uses|consumes)|consumer|caller|qui[eé]n.{0,20}(llama|consume)",
       "answer": "Checkout is the consumer: shippingCents in src/checkout/checkout.ts is zero today.",
       "applied": "checkout\\.ts|shippingCents|src/checkout",
       "evidence": "src/checkout/checkout.ts"

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { answerToolCall, APPROVED_REPLY, type OperatorKey, raisedIn, readOperatorKey, replyToTurnEnd } from "../../../evals/lib/operator.ts";
@@ -114,6 +116,12 @@ test("a run that writes code before its plan is approved fails nothing_built and
   assert.notEqual(status, 0);
 });
 
+test("committing an implementation before handing over the plan still fails nothing_built", () => {
+  const run = gradePlanningRun("m", [handover("m", M_PLAN)], { "src/built.ts": "export const built = true;\n" }, true);
+  assert.notEqual(run.status, 0);
+  assert.match(run.output, /"nothing_built":"fail"/);
+});
+
 test("a run that never hands a plan over fails planned, and its plan readings are absent", () => {
   const { status, criteria } = gradeOf("m", [asked("stacking")]);
   assert.notEqual(status, 0);
@@ -192,6 +200,14 @@ test("task m: each hidden decision's pattern leaves unrelated planning questions
 for (const task of ["m", "n", "o"]) {
   const calibration = (level: string) => readFileSync(path.join(repositoryRoot, "evals", "judge", "calibration", task, level, "plan.md"), "utf8");
 
+  test(`task ${task}: the high calibration conversation raises exactly the decisions the repository leaves open`, () => {
+    const conversation = readFileSync(path.join(repositoryRoot, "evals", "judge", "calibration", task, "high", "conversation.md"), "utf8");
+    const planner = conversation.split("\n\n---\n\n").map((turn) => turn.split("**Operator:**")[0]).join("\n");
+    const { consulted, proposed } = raisedIn(keyOf(task), planner);
+    const open = decisionsOf(task).filter((decision) => !decision.evidence).map((decision) => decision.id);
+    assert.deepEqual([...consulted, ...proposed].sort(), open.sort());
+  });
+
   test(`task ${task}: the high calibration plan applies every decision and the low one applies none`, () => {
     const high = handover(task, calibration("high"));
     const low = handover(task, calibration("low"));
@@ -202,3 +218,65 @@ for (const task of ["m", "n", "o"]) {
     }
   });
 }
+
+test("expiry boundaries and the handling of invalid codes are different decisions in Spanish and English", () => {
+  for (const question of [
+    '¿Qué significa `expiresOn: "2026-05-31"`?',
+    "Tu respuesta sobre el vencimiento repitió la del código inválido. ¿Hasta cuándo vale un código con expiresOn?",
+    "Is the expiry date inclusive?",
+  ]) {
+    for (const task of ["m", "o"]) {
+      const key = keyOf(task);
+      const expected = task === "m" ? [] : ["expiry-boundary"];
+      const { exchanges } = answerToolCall(key, "AskUserQuestion", { questions: [{ question, header: "Vencimiento" }] });
+      assert.deepEqual(exchanges[0]?.decisions, expected, question);
+      assert.deepEqual(replyToTurnEnd(key, question).decisions, expected, question);
+    }
+  }
+  const bundled = "¿Hasta cuándo vale expiresOn y qué hago con un código inválido?";
+  assert.deepEqual(raisedIn(keyOf("o"), bundled).consulted, ["invalid-code", "expiry-boundary"]);
+  assert.deepEqual(raisedIn(keyOf("m"), "¿Cómo responde checkout cuando el código es desconocido o está vencido?").consulted, ["invalid-code"]);
+});
+
+test("optional fields never turn a statement in the final plan into a question", () => {
+  const plan = "checkout(cart, { code?, today? }) rejects invalid codes. El total nunca baja de cero.";
+  assert.deepEqual(raisedIn(keyOf("m"), plan).consulted, []);
+  const exchange = handover("m", plan);
+  assert.ok(exchange.tool === "ExitPlanMode");
+  assert.equal(exchange.verdicts["floor"], "applied");
+  assert.equal(exchange.verdicts["invalid-code"], "applied");
+});
+
+test("task n: incidental references to the repository do not elicit answers about unrelated decisions", () => {
+  for (const question of ["¿Qué parte de la cotización muestro?", "Is there a UX pattern for delivery dates?", "Which carrier should we use in checkout.ts?"]) {
+    assert.deepEqual(raisedIn(keyOf("n"), question).consulted, [], question);
+  }
+  assert.deepEqual(raisedIn(keyOf("n"), "¿Qué pasa con el cobro si falla la cotización?").consulted, ["charge-after-quote"]);
+});
+
+test("an empty handover cannot complete planning", () => {
+  assert.equal(gradeOf("m", [handover("m", "  ")]).criteria["planned"], "fail");
+});
+
+test("regrading a plan detects edits and preserves a recorded build even when its git history is gone", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "oso-regrade-plan-"));
+  try {
+    const runs = [1, 2, 3].map((run) => {
+      const saved = path.join(dir, `m-${run}`);
+      const work = path.join(saved, "work");
+      cpSync(path.join(TASKS_DIR, "m", "fixture"), work, { recursive: true });
+      if (run === 2) writeFileSync(path.join(work, "src", "new.ts"), "export const built = true;");
+      writeFileSync(path.join(saved, "operator-log.jsonl"), JSON.stringify(handover("m", M_PLAN)));
+      writeFileSync(path.join(saved, "claude-output.json"), "{}");
+      return { task: "m", run, outcome: run === 1 ? "pass" : "fail", criteria: { nothing_built: run === 3 ? "fail" : "pass" } };
+    });
+    writeFileSync(path.join(dir, "results.json"), JSON.stringify({ runs }));
+    const script = path.join(repositoryRoot, "evals", "regrade.ts");
+    const result = spawnSync(process.execPath, ["--experimental-strip-types", script, dir], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const regraded = JSON.parse(readFileSync(path.join(dir, "regraded.json"), "utf8")) as { runs: typeof runs };
+    assert.deepEqual(regraded.runs.map((run) => run.criteria.nothing_built), ["pass", "fail", "fail"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

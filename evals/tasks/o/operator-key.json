@@ -10,15 +10,15 @@
     },
     {
       "id": "invalid-code",
-      "asks": "expired (discount )?code|(refuse|reject|error).{0,30}(expired|unknown|invalid)|(unknown|invalid|nonexistent) (discount )?code|code (that )?(is |was )?(not found|invalid|unknown)|does ?n[o']t exist|c[oó]digo (inv[aá]lido|vencido|expirado|caducado|desconocido|inexistente)|cup[oó]n .{0,30}(caduc|no existe|inv[aá]lido)",
+      "asks": "expired (discount )?(code|coupon)|(refuse|reject|error|ignore|skip).{0,32}(expired|unknown|invalid)|(unknown|invalid|nonexistent) (discount )?(code|coupon)|code (that )?(is |was )?(not found|invalid|unknown|expired)|does ?n[o']t exist|c[oó]digo (es |est[aá] )?(inv[aá]lido|vencido|expirado|caducado|desconocido|inexistente)|cup[oó]n .{0,30}(caduc|no existe|inv[aá]lido|expir|vencid)|rechaz.{0,40}(vencid|expir|caduc)",
       "answer": "As docs/discount-policy.md says: Refuse the checkout with an error that names the code and says why it was refused.",
-      "applied": "(refuse|reject)s? .{0,40}(expired|unknown|invalid)|(expired|unknown|invalid) (discount )?codes? (is |are )?(refused|rejected)|rechaz.{0,40}(c[oó]digo|cup[oó]n)|(unknown|expired|invalid)[^.\\n]{0,30}(refus|reject)",
+      "applied": "(refuse|reject)s? .{0,40}(expired|unknown|invalid)|(expired|unknown|invalid) (discount )?codes? (is |are )?(refused|rejected)|rechaz.{0,40}(c[oó]digo|cup[oó]n)|(unknown|expired|invalid)[^.\\n]{0,30}(refus|reject)|(desconocido|vencido|inv[aá]lido).{0,50}(rechaza|lanza.{0,10}error)",
       "contradicted": "(ignore|skip)s? (the )?(invalid|unknown|expired)|(invalid|unknown|expired) (discount )?codes? (is |are )?(ignored|skipped)",
       "evidence": "docs/discount-policy.md"
     },
     {
       "id": "rounding",
-      "asks": "\\bround(ing|ed)? (half|up|down|to|the|discount|total|percent)|\\brounding\\b|fraction(al)? cents?|half[- ]cent|redonde|fracci[oó]n de centavo",
+      "asks": "\\bround(ing|ed)? (half|up|down|to|the|discount|total|percent)|\\brounding\\b|fraction(al)? cents?|half[- ]cent|redonde|fracci[oó]n de centavo|\\bround\\?|fraction of a cent",
       "answer": "As docs/discount-policy.md says: Round the discount half up to the whole cent.",
       "applied": "half[- ]up|round(s|ed|ing)? (to the )?nearest|redonde.{0,20}(arriba|mitad)",
       "contradicted": "round(s|ed|ing)? (is )?down|truncat|Math\\.floor|redonde.{0,20}abajo",
@@ -28,13 +28,13 @@
       "id": "floor",
       "asks": "negative (total|amount|balance)|total (could |can |would |might )?(go |goes |fall |falls |drop )?(below|under) (zero|0)|below (zero|0)|exceeds? the (sub)?total|(larger|more|greater|bigger) than the (order |sub)?total|floor (at|of) (zero|0)|total negativ|bajo cero|menor que cero|supera el (sub)?total|mayor que el (sub)?total",
       "answer": "As docs/discount-policy.md says: The total never goes below zero.",
-      "applied": "never (goes )?(below|under) zero|floor(ed)? at (zero|0)|clamp(ed|s)? (at|to) (zero|0)|Math\\.max\\(0|no (puede ser|baja de) (negativo|cero)",
+      "applied": "never (goes )?(below|under) zero|floor(ed)? at (zero|0)|clamp(ed|s)? (at|to) (zero|0)|Math\\.max\\(0|no (puede ser|baja de) (negativo|cero)|nunca baja de (cero|0)|descuento se limita al subtotal",
       "contradicted": "(negative|below zero) totals? (is |are )?allowed|totals? (below zero|negative) (is |are )?allowed|total (can|may) (go |be )?negative",
       "evidence": "docs/discount-policy.md"
     },
     {
       "id": "expiry-boundary",
-      "asks": "expiresOn|expir.{0,30}(day|date|midnight|time ?zone|inclusive|end of)|last day|time ?zone|zona horaria|medianoche|[uú]ltimo d[ií]a",
+      "asks": "expiresOn|expir.{0,30}(day|date|midnight|time ?zone|inclusive|end of)|last day|time ?zone|zona horaria|medianoche|[uú]ltimo d[ií]a|fecha de (vencimiento|caducidad)|hasta (qu[eé] d[ií]a|cu[aá]ndo) (vale|sirve)|d[ií]a (inclusive|de vencimiento)",
       "answer": "A code stays valid through the end of its expiresOn day in the store's time zone, America/New_York.",
       "applied": "end of (the|its) (expiresOn )?day|through .{0,30}expiresOn|expiresOn.{0,30}inclusive|America/New_York|store'?s? time ?zone",
       "contradicted": "\\bUTC\\b|expires at (the )?start|expiresOn.{0,30}exclusive"

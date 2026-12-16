@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OPERATOR_LOG_FILE } from "./lib/operator.ts";
+import { OPERATOR_KEY_FILE, OPERATOR_LOG_FILE } from "./lib/operator.ts";
 import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./lib/planning-grade.ts";
 import { criteriaFromOutput, type Criteria, type RunRecord } from "./lib/run-task.ts";
 import { gradeScope, readScopeSpec, touchedFiles, type ScopeResult } from "./lib/scope.ts";
@@ -46,8 +46,10 @@ function gradedCopy(taskDir: string, work: string): string {
   for (const entry of readdirSync(copy)) if (entry !== ".git") rmSync(path.join(copy, entry), { recursive: true, force: true });
   cpSync(work, copy, { recursive: true });
   rmSync(path.join(copy, CHECKS_DIRECTORY), { recursive: true, force: true });
-  git("add", "-A");
-  git("commit", "--quiet", "--allow-empty", "-m", "work");
+  if (!existsSync(path.join(taskDir, OPERATOR_KEY_FILE))) {
+    git("add", "-A");
+    git("commit", "--quiet", "--allow-empty", "-m", "work");
+  }
   installChecks(taskDir, copy);
   return copy;
 }
@@ -67,7 +69,11 @@ function regradeRun(runDir: string, record: RunRecord): Regraded {
       cwd: copy,
       env: { ...process.env, OSO_STATE_DIR: state, OSO_EVAL_RESULT_FILE: resultFile, OSO_EVAL_OPERATOR_LOG: path.join(runDir, OPERATOR_LOG_FILE), [PLANNING_GRADER_ENV]: PLANNING_GRADER },
     });
-    return { scope, criteria: criteriaFromOutput(check.stdout) };
+    const criteria = criteriaFromOutput(check.stdout);
+    if (record.criteria?.["nothing_built"] === "fail" && criteria !== null) {
+      return { scope, criteria: { ...criteria, nothing_built: "fail" } };
+    }
+    return { scope, criteria };
   } finally {
     rmSync(copy, { recursive: true, force: true });
     rmSync(state, { recursive: true, force: true });

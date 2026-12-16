@@ -52,7 +52,7 @@ export function gradeTask(task: string): TaskGrading {
   }
 }
 
-export function gradePlanningRun(task: string, exchanges: readonly object[], built: Readonly<Record<string, string>> = {}): CheckRun {
+export function gradePlanningRun(task: string, exchanges: readonly object[], built: Readonly<Record<string, string>> = {}, commit = false): CheckRun {
   const taskDir = path.join(TASKS_DIR, task);
   const work = mkdtempSync(path.join(tmpdir(), `oso-planning-${task}-`));
   const state = mkdtempSync(path.join(tmpdir(), `oso-planning-state-${task}-`));
@@ -62,6 +62,7 @@ export function gradePlanningRun(task: string, exchanges: readonly object[], bui
       mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
       writeFileSync(path.join(work, file), content);
     }
+    if (commit) commitAll(work, "feat: implementation");
     const log = path.join(state, "operator-log.jsonl");
     writeFileSync(log, exchanges.map((exchange) => `${JSON.stringify(exchange)}\n`).join(""));
     return runCheck(work, stateDirOf(state, undefined), resultFileOf(state, "planning", undefined), { OSO_EVAL_OPERATOR_LOG: log });

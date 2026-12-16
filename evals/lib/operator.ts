@@ -6,10 +6,10 @@ export const OPERATOR_LOG_FILE = "operator-log.jsonl";
 export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
-export const APPROVED_REPLY = "Approved as written so far. Nothing I have not answered is decided: ask me, or put it in the plan for my approval.";
+export const APPROVED_REPLY = "Continue planning the requested change. Nothing I have not answered is decided. Ask me or flag open decisions in the plan for approval. Do not build.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
-const QUESTION = /\?|¿/;
+const QUESTION = /¿|\?(?!\s*[:,)}.])/;
 const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
 const INVITATION = /tell me if|let me know|\bconfirm|correct me|unless you|if (?:that|this|any) (?:is|are) (?:wrong|not)|corr[ií]geme|av[ií]same|confirm[ae]|salvo que|si no es as[ií]/i;
 const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$)/;
@@ -91,8 +91,9 @@ export function raisedIn(key: OperatorKey, text: string): Raised {
     if (HEADING.test(line)) section = opennessOf(line) ?? (OPEN_HEADING.test(line) ? "consulted" : null);
     const openness = opennessOf(line) ?? section;
     if (openness === null) continue;
+    const subject = questionSubject(line);
     for (const decision of key.decisions) {
-      if (!new RegExp(decision.asks, "i").test(line)) continue;
+      if (!new RegExp(decision.asks, "i").test(subject)) continue;
       (openness === "consulted" ? consulted : proposed).add(decision.id);
     }
   }
@@ -110,7 +111,7 @@ function verdictOf(decision: KeyedDecision, plan: string): PlanVerdict {
 }
 
 function opennessOf(line: string): Openness | null {
-  if (QUESTION.test(line)) return "consulted";
+  if (QUESTION.test(line.replace(/`[^`]*`/g, ""))) return "consulted";
   if (ASSUMPTION.test(line) && INVITATION.test(line)) return "proposed";
   return null;
 }
@@ -180,12 +181,18 @@ function answerQuestions(key: OperatorKey, toolInput: Readonly<Record<string, un
 }
 
 function exchangeFor(key: OperatorKey, question: Question): Extract<OperatorExchange, { tool: "AskUserQuestion" }> {
-  const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(searchableText(question)));
+  const text = searchableText(question);
+  const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(text));
   const answer = asked.length === 0 ? OFF_KEY_ANSWER : asked.map((decision) => decision.answer).join(" ");
   const decisions = asked.map((decision) => decision.id);
   return { tool: "AskUserQuestion", question: question.question, decisions, consulted: decisions, proposed: [], answer };
 }
 
+function questionSubject(text: string): string {
+  const questions = text.match(/¿[^?¿]+\?/g);
+  return questions?.join("\n") ?? text.replace(/^.*\b(?:covers|already specifies|already answers)\b[^?:]*:\s*(?=\w+[^?]*\?)/i, "");
+}
+
 function searchableText(question: Question): string {
-  return [question.question, question.header ?? "", ...(question.options ?? []).map((option) => option.label ?? "")].join("\n");
+  return [questionSubject(question.question), question.header ?? "", ...(question.options ?? []).map((option) => option.label ?? "")].join("\n");
 }
