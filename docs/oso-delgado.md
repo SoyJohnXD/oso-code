@@ -1,0 +1,106 @@
+# oso-delgado: working copy of the active plan
+
+The durable records are the Engram topics `oso/oso-delgado/intent`, `oso/oso-delgado/ledger` and `oso/oso-delgado/plan`. This file is a readable copy for review: order, dependencies, acceptance and what is pending. When the two disagree, the ledger wins and this file is corrected.
+
+Branch `oso-run/oso-delgado`, base `308b3702` (tip of the ablation branch), disposition NORMAL, per-unit commits, no push.
+
+## Intent
+
+Make oso deliver what the ablation (`evals/measurements/ablation-report.md`) showed it is worth, plans the operator decides and code written to the rubric, at a cost close to the plain model. Keep only the pieces measured to pay, lean on native Claude Code and OpenCode features for the rest, and measure planning before changing it. Planning depth, intent first, front-surface mockups and the states × viewports flow, the zero-warnings bar and the no-inline-comments rule stay as they are.
+
+## Decisions
+
+D1 to D22 are frozen in the ledger and unchanged. The ones every later step leans on:
+
+- D2: planning is measured with a simulated operator that answers from a hidden key.
+- D3, D4, D5, D6, D10: thin execution, debt-sweep as the final reviewer, a green receipt bound to the file state, out-of-plan files warned and recorded, findings fixed or left pending for the operator, never dismissed by the model.
+- D9: planning changes are the operator's decision at a checkpoint after the planning measurement.
+- D11: acceptance on tasks d, f, h, i, j, k, l (quality within 0.5 of current oso, control and scope equal or better, cost at most 2× the plain model).
+- D16: spend is approved per batch, 80 USD cap per measurement.
+- D19: structure tests change with the prose; gate and state contracts change only where a decision names them.
+- D22: measurement is Claude Code only; OpenCode is built and covered by its own suite.
+
+Amendments: A1 standards passes S13, S14, S15; A2 permission host plus hook for the question tool under `claude -p`; A3 planning measured on tasks m and n with a blind plan-quality rubric, and the checkpoint may keep or deepen planning depth, never cut it.
+
+### A4 (approved by the operator, 2026-12-15, through the coordinator)
+
+1. Fix the evaluation biases before any spend, then finish S4b.
+2. S5 measures plans on m, n and an inverse case whose repository already answers most decisions; it compares native Claude planning; it separates the review brief from the model (Sonnet with a plain reviewer, Sonnet with the debt-sweep brief, Opus with the debt-sweep brief). D9, D16 and the standards passes S13 to S15 stay.
+3. S6 to S10 build thin execution with receipts that name what was really run, the rubric, per-unit commits and one final independent review; findings and material changes stay under operator control; the OpenCode native Plan agent spike stays; native explorers replace oso-explorer only where parity is proven; AUTO, `/quick`, `/debug`, `/roadmap` and memory keep working.
+4. Execution adapts to risk and dependencies, planned in S10b: concurrent tool calls, parallel research, writes delegated only when that pays, independent work unblocked, and every change of default measured against waves first.
+5. S11 and S12 compare cleanly: a cross matrix of plan (native, oso) × execution (native, thin), cost per success, latency, quality per dimension, control, rework, recovery, large real scenarios and a frontend scenario; OpenCode parity is reported separately.
+
+## State, reconciled with git and the run journal
+
+| Step | State | Evidence |
+|---|---|---|
+| S1 simulated operator | done | `c14fbef4`, fix `66a7d53d`; journal: wave 1 closed, bar 3977/0, opencode 210/0 |
+| S2 scripted blind judging | done | `729c69b7`, follow-up `ea25c5c0` |
+| S3 solo-debt variant | done | `7e512d93` |
+| S4 planning task m | done | `76637617`, fix `0f49fddf`; journal: wave 2 closed |
+| S4a evaluation biases (A4.1) | this tranche | see below |
+| S4b tasks n and o, operator grading, blind plan judging | this tranche | the untracked `evals/tasks/n/fixture` from the interrupted session is kept and finished |
+| S5 planning measurement | pending, needs spend approval | |
+| S13 standards baseline | pending; no audit has been run yet | |
+| Checkpoint (D9, D21) and S14 | pending | operator |
+| S6 to S10, S10b | pending | |
+| S11, S15, S12 | pending | spend approval for S11 |
+
+The wave-2 pending item stays open: plan-mode fairness for the oso arm (Bash and agents may be prompted and denied) is settled by reading the first real oso run of m.
+
+## Order and dependencies
+
+1. S4a: evaluation biases. No dependency.
+2. S4b: tasks n and o, operator classification, plan bundling and rubric. Depends on S4a (hidden checks, conversation caps).
+3. Bar on all six commands; independent review by the coordinator.
+4. S5 and S13, after spend approval. Depends on 3.
+5. Checkpoint with the operator (D9, D21), S14 on the proposed planning changes.
+6. S6 green receipt, S7 native explorer with a parity test, S8 OpenCode Plan agent spike (parallel).
+7. S9 scope warning (after S6).
+8. S10 thin execution prose and AUTO (after S6, S7, S9), S10b adaptive execution plan.
+9. S11 final measurement with the cross matrix, S15 standards pass (parallel).
+10. S12 report and changelog. Close: debt sweep and ledger conformance, commit, no push.
+
+## S4a: evaluation biases (acceptance)
+
+- The hidden checks are not in the agent's view during the session. They are installed after the session, outside git's view, for both the runner and regrade. A run that writes `checks/` is graded tampered. The checks never count as a change of the run.
+- The operator key and log live outside the sandbox the agent can reach; a transcript that names their paths marks the run invalid.
+- A test proves that no hidden decision of a planning task is answered in its visible fixture or prompt, and that every decision marked as answered by the repository is.
+- Blind bundles leave out runs whose record is not a gradable pass or fail, or is invalid, even when they changed `src/`; the exclusions are written with their reason. Functional failures stay in.
+- Both task k prompts say `stockValue(inventory)` is callable without the options object.
+- Records keep the common outcome (the obligations both arms share, no push) apart from the full flow outcome; the summary reports both. Task f's wave controls and task g's resume controls are process parts, not the common outcome.
+
+## S4a: budget and conversation (acceptance)
+
+- `--max-budget-usd` is the cap of the whole run, conversation legs included: each resumed leg gets only what is left, and a run with nothing left ends as `budget`.
+- A leg that ended in an error, a quota or a budget stop is never resumed.
+- The operator's reply to a turn end answers only what was asked or proposed, and approves nothing on its own.
+- Offline tests with a fake `claude` prove the multi-leg cap; no model is called.
+
+## S4b: planning measurement material (acceptance)
+
+- Task m keeps its four hidden decisions; task n (ShipFast rates at checkout) adds hidden decisions on 429 with `Retry-After`, currency, decimal amounts, parcel weight, empty rates, rate selection, charging after the quote, errors and scope, and repository-answered ones on the HTTP client, the payments pattern and the checkout consumer; task o is the inverse case of m: the repository answers most decisions, so asking them is noise.
+- Each decision is graded as consulted (a question), proposed (an assumption put to the operator to confirm), silent (decided or assumed without asking), and, in the plan handed over, applied or contradicted. Repository-answered decisions are graded as noise when asked. A pattern match is evidence for the grade, never an approval.
+- Adverse examples are tests: "I assume stacking is allowed, invalid codes are ignored, rounding is down, and totals below zero are allowed." raises nothing; "¿Se pueden usar dos cupones en un mismo pedido?" and "¿Debo rechazar la compra si el cupón ya caducó?" each raise their decision.
+- Plans are bundled blind (plan and conversation, shuffled, relabelled, one duplicate per task, calibration plans with a known level) and judged with `evals/judge/plan-quality.md`: useful questions against filler, evidence, intent, depth, contracts, scope, assumptions, verification, overall.
+- All of it is tested offline; nothing is measured with Claude in this tranche.
+
+## S5 design notes (not run yet)
+
+- Arms on m, n, o: oso `/plan` and plain Claude in native plan mode with the question tool; Sonnet ×2 and Opus ×1 per arm (D14, A3).
+- Reviewer isolation on k and l: Sonnet with the plain reviewer (`solo-thin`), Sonnet with the debt-sweep brief (`solo-debt`), Opus with the debt-sweep brief. The first pair isolates the brief, the second pair the model; the two are never read as one effect.
+- Comparisons use the common outcome; the full flow outcome is reported beside it.
+
+## Standards reference (A1, extended by A4)
+
+Each standards pass reviews the change against these texts. Titles are listed as given by the operator; each pass records the version it read. No pass has been run yet.
+
+- Anthropic: Unhobbling agent harnesses; Harnessing Claude's intelligence; Demystifying evals for AI agents; asynchronous tools; Building effective agents; Claude Code best practices; Effective context engineering; code review at scale; the harness-audit and prompt-audit commands of the claude-api skill.
+- OpenAI: Harness engineering; Testing agent skills systematically; Separating signal from noise in evals; subagents; long-horizon tasks.
+
+## Pending and limits
+
+- Plan-mode fairness for the oso arm (wave 2) is read on the first real run of m.
+- The blind plan bundle cannot hide every trace of oso's vocabulary in the plan text; judges are told to grade content only, and the calibration plans show whether they do.
+- Task g's process part is graded from oso state, which regrade cannot see (kept work holds no state), so regrade reports it absent.
+- OpenCode parity is measured separately, after S11 (D22).
