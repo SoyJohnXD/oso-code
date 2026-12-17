@@ -45,3 +45,9 @@ export function promptCommandOf(overlayDir: string): string | undefined {
   if (!COMMAND_NAME.test(command)) throw new EvalSetupError(`variant overlay ${overlayDir} names no command in ${PROMPT_COMMAND}; no run was launched`);
   return command;
 }
+
+const WIRE_GIT_HOOKS = "wire-git-hooks";
+
+export function wiresGitHooks(overlayDir: string): boolean {
+  return existsSync(path.join(overlayDir, WIRE_GIT_HOOKS));
+}

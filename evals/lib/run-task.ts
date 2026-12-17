@@ -107,6 +107,7 @@ export type RunSettings = Readonly<{
   timeoutMs: number;
   promptAppendix?: string;
   promptCommand?: string;
+  wireGitHooks?: boolean;
   semanticOperator?: boolean;
 }>;
 
@@ -281,7 +282,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   }
 }
 
-function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator }: RunSettings): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator, wireGitHooks }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -305,6 +306,7 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticO
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
+  if (wireGitHooks === true) git(work, "config", "core.hooksPath", path.join(pluginDir, "git-hooks"));
   return { root, pluginDir, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
 }
 

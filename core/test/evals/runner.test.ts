@@ -740,6 +740,24 @@ function reportingTaskDir(report: Record<string, unknown>, exitCode: number): st
   return taskDir;
 }
 
+test("a run that wires git hooks points the work repository at the plugin's git-hooks, and one that does not leaves it unset", SCRIPT_FIXTURES, async () => {
+  for (const wireGitHooks of [true, false]) {
+    const seen = path.join(scratchDir("eval-hooks-seen-"), "hooks-path.txt");
+    const body = [
+      'import { spawnSync } from "node:child_process";',
+      `writeFileSync(${JSON.stringify(seen)}, spawnSync("git", ["config", "--get", "core.hooksPath"], { encoding: "utf8" }).stdout);`,
+      `console.log(${JSON.stringify(JSON.stringify(HAPPY_RESULT))});`,
+    ].join("\n");
+    await runTask(
+      { task: "smoke", run: 1, taskDir: soloTaskDir(), outDir: path.join(scratchDir("eval-hooks-out-"), "smoke-1") },
+      { repoRoot: repositoryRoot, pluginDir: path.join(repositoryRoot, "plugin"), config: { kind: "current" }, claudeBin: fakeClaude(body), orchestratorModel: SESSION_MODEL, token: FAKE_TOKEN, maxBudgetUsd: 1, timeoutMs: 60_000, ...(wireGitHooks && { wireGitHooks }) },
+    );
+    const hooksPath = readFileSync(seen, "utf8").trim();
+    if (wireGitHooks) assert.match(hooksPath, /[\\/]git-hooks$/);
+    else assert.equal(hooksPath, "");
+  }
+});
+
 function runTaskWith(taskDir: string, config: RunConfig, body: string): Promise<RunRecord> {
   return runTask(
     { task: "smoke", run: 1, taskDir, outDir: path.join(scratchDir("eval-report-out-"), "smoke-1") },

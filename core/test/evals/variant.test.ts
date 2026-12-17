@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { EvalSetupError, withPromptCommand } from "../../../evals/lib/run-task.ts";
-import { assembleVariant, overlayFiles, promptCommandOf, soloAppendix } from "../../../evals/lib/variant.ts";
+import { assembleVariant, overlayFiles, promptCommandOf, soloAppendix, wiresGitHooks } from "../../../evals/lib/variant.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 function tree(files: Readonly<Record<string, string>>): string {
@@ -99,4 +99,9 @@ test("a variant with no prompt-command keeps the task's command, and a prompt th
   assert.throws(() => promptCommandOf(tree({ "prompt-command": "Plan Next!" })), EvalSetupError);
   assert.throws(() => withPromptCommand("/oso-code:quick fix it", "plan-next"), EvalSetupError);
   assert.throws(() => withPromptCommand("/oso-code:planner x", "plan-next"), EvalSetupError);
+});
+
+test("only a variant that asks for it gets oso's git hook wired, as the installer wires it for thin execution", () => {
+  assert.equal(wiresGitHooks(path.join(repositoryRoot, "evals", "variants", "plan-next")), true);
+  assert.equal(wiresGitHooks(path.join(repositoryRoot, "evals", "variants", "solo-thin")), false);
 });
