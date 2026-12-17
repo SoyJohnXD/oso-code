@@ -1,13 +1,15 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
 import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
-import { runAmendPlan, runApprovePlan, runCapturePlan, runChildPlan } from "../../src/state/plan.ts";
+import { runAmendPlan, runApprovePlan, runCapturePlan, runChildPlan, runRestorePlan } from "../../src/state/plan.ts";
 import { repositoryIdentityFor, sha256Hex } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 import { repositoryRoot, STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox, type StateSubject, withStateSandbox } from "../support/state-sandbox.ts";
 import { git, writeFiles } from "../support/repository-files.ts";
+import { posixRelativeTo } from "../support/repository-paths.ts";
 
 const SESSION = "multi-session";
 const OSO_GIT_HOOKS = path.join(repositoryRoot, "plugin", "git-hooks");
@@ -30,6 +32,37 @@ function counterPlan(verify: string): string {
     "  Depends-on: nothing.",
     "",
   ].join("\n");
+}
+
+function slicePlan(slices: readonly Readonly<{ id: string; file: string; repo?: string }>[]): string {
+  return [
+    "# Repaso de cambios",
+    "",
+    "## Slices",
+    "",
+    ...slices.flatMap(({ id, file, repo }) => [
+      `- **${id} — ${file}.**`,
+      `  Goal: ${file} holds 1.`,
+      `  Files: \`${file}\`.`,
+      `  Verify: \`grep -q 1 ${file}\`; failing-check: ${file} holds 1.`,
+      "  Depends-on: nothing.",
+      ...(repo === undefined ? [] : [`  Repo: ${repo}`]),
+    ]),
+    "",
+  ].join("\n");
+}
+
+function approveIn(repository: string, plan: string, root?: string): void {
+  git(repository, "config", "core.hooksPath", OSO_GIT_HOOKS);
+  runCapturePlan(repository, SESSION, sha256Hex(plan), plan, root);
+  runApprovePlan(repository, SESSION, sha256Hex(plan));
+}
+
+function armSlice(sandbox: StateSandbox, repository: string, slice: string): void {
+  const stateFile = stateFileOf(repository);
+  const held = sandbox.read(stateFile);
+  const kept = (held.kind === "file" ? held.content : "").replace(/^(mode|active_slice|verify_green|session|execution)=.*\n/gmu, "");
+  sandbox.seed({ [stateFile]: `${kept}mode=plan\nactive_slice=${slice}\nverify_green=false\nexecution=thin\nsession=${SESSION}\n` });
 }
 
 function stateFileOf(repository: string): string {
@@ -115,10 +148,91 @@ describe("a roadmap child publishes its own plan under the roadmap's approval", 
       assert.equal(publish(), 0);
       const armed = sandbox.read(stateFile);
       const kept = (armed.kind === "file" ? armed.content : "").replace(/^(active_slice|session)=.*\n/gmu, "");
-      sandbox.seed({ [stateFile]: `${kept}active_slice=S1\nexecution=thin\nsession=${SESSION}\n` });
+      sandbox.seed({ [stateFile]: `${kept}active_slice=S1\nsession=${SESSION}\n` });
       writeFiles(front, { "counter.txt": "1\n" });
       const verified = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: front });
       assert.equal(verified.exit, 0, verified.stderr);
+    });
+  });
+});
+
+describe("a receipt holds only for its own plan, its own repository and its own child", () => {
+  test("an operational plan edited outside an amendment is refused by verify", () => {
+    withTwoRepositories((sandbox, front) => {
+      armThinSlice(sandbox, front, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      const stateFile = sandbox.read(stateFileOf(front));
+      const current = /^plan_current_file=(.*)$/mu.exec(stateFile.kind === "file" ? stateFile.content : "")?.[1] as string;
+      writeFileSync(current, readFileSync(current, "utf8").replace("`grep -q 1 counter.txt`", "`true`"));
+      const run = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: front });
+      assert.equal(run.exit, 1);
+      assert.match(run.stderr, /operational plan changed outside an approval or an amendment/u);
+    });
+  });
+
+  test("a slice whose Repo names another repository is refused there, and scope counts only this repository's files", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const plan = slicePlan([
+        { id: "S1", file: "counter.txt", repo: "." },
+        { id: "S2", file: "counter.txt", repo: posixRelativeTo(front, back) },
+      ]);
+      approveIn(front, plan);
+      approveIn(back, plan, front);
+      armSlice(sandbox, back, "S1");
+      writeFiles(back, { "counter.txt": "1\n" });
+      const wrong = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: back });
+      assert.equal(wrong.exit, 1);
+      assert.match(wrong.stderr, /slice S1 belongs to .*front/u);
+      armSlice(sandbox, back, "S2");
+      const right = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: back });
+      assert.equal(right.exit, 0, right.stderr);
+    });
+  });
+
+  test("two roadmap children with the same slice id never share a receipt, and the second publishes after the first closes", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const queue = "# Roadmap\n\n1. first.\n2. second.\n";
+      approveIn(front, queue);
+      const stateFile = stateFileOf(front);
+      const held = sandbox.read(stateFile);
+      sandbox.seed({ [stateFile]: `${held.kind === "file" ? held.content : ""}roadmap=queue\n` });
+      const first = slicePlan([{ id: "S1", file: "counter.txt" }]);
+      assert.equal(runChildPlan(front, SESSION, sha256Hex(first), first), 0);
+      armSlice(sandbox, front, "S1");
+      writeFiles(front, { "counter.txt": "1\n" });
+      assert.equal(sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: front }).exit, 0);
+      assert.equal(sandbox.run(OSO_STATE, ["--session", SESSION, "close"], { cwd: front }).exit, 0);
+      const second = slicePlan([
+        { id: "S1", file: "counter.txt" },
+        { id: "S2", file: "counter.txt", repo: posixRelativeTo(front, back) },
+      ]);
+      assert.equal(runChildPlan(front, SESSION, sha256Hex(second), second), 0);
+      armSlice(sandbox, front, "S1");
+      assert.equal(pretoolVerdict(front, "Bash", { command: "git add -A && git commit -m second" }), "deny");
+      git(back, "config", "core.hooksPath", OSO_GIT_HOOKS);
+      assert.equal(runChildPlan(back, SESSION, sha256Hex(second), second, front), 0);
+      armSlice(sandbox, back, "S2");
+      writeFiles(back, { "counter.txt": "1\n" });
+      const inBack = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: back });
+      assert.equal(inBack.exit, 0, inBack.stderr);
+    });
+  });
+});
+
+describe("a resume restores a granted approval after the session ended", () => {
+  test("restore-plan brings back the approval and its amendments, and refuses a digest never approved here", () => {
+    withTwoRepositories((sandbox, front) => {
+      const plan = counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1.");
+      armThinSlice(sandbox, front, plan);
+      const amended = counterPlan("`grep -q 2 counter.txt`; failing-check: the counter holds 2.").replace(/^[\s\S]*?(?=- \*\*S1)/u, "");
+      runAmendPlan(front, SESSION, "S1", amended);
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      assert.equal(sandbox.read(stateFileOf(front)).kind, "absent");
+      assert.throws(() => runRestorePlan(front, SESSION, sha256Hex("never approved\n")), /ever approved here/u);
+      assert.equal(runRestorePlan(front, SESSION, sha256Hex(plan)), 0);
+      armSlice(sandbox, front, "S1");
+      writeFiles(front, { "counter.txt": "2\n" });
+      const run = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: front });
+      assert.equal(run.exit, 0, run.stderr);
     });
   });
 });
@@ -146,7 +260,35 @@ describe("the gates judge the repository the tool call touches", () => {
   });
 });
 
+describe("every git call in a line is judged by its own destination", () => {
+  test("a second -C, a chained commit, or --git-dir into an armed repository cannot skip its receipt", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      writeFiles(back, { "counter.txt": "1\n" });
+      const fromFront = (command: string) => pretoolVerdict(front, "Bash", { command });
+      const fromBack = (command: string) => pretoolVerdict(back, "Bash", { command });
+      assert.equal(fromFront(`git -C ${front} -C ${back} commit --no-verify -m m`), "deny");
+      assert.equal(fromFront(`git -C ${front} commit -m first && git -C ${back} commit --no-verify -m second`), "deny");
+      assert.equal(fromBack(`git -C ${front} commit -m first && git commit --no-verify -m second`), "deny");
+      assert.equal(fromFront(`git --git-dir=${back}/.git --work-tree=${back} commit -m x`), "deny");
+      assert.equal(fromFront(`git -C ${front} commit -m unarmed`), "allow");
+    });
+  });
+});
+
 describe("teardown releases every repository the session armed", () => {
+  test("a live run keeps every state its session armed, an approved roadmap sibling included", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      sandbox.seed({
+        [stateFileOf(front)]: `mode=plan\nactive_slice=none\nplan_approval=approved\nplan_approval_session=${SESSION}\nroadmap=queue\nsession=${SESSION}\n`,
+        [stateFileOf(back)]: `mode=plan\nactive_slice=S1\nauto=running\nauto_change=demo\nsession=${SESSION}\n`,
+      });
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      assert.equal(sandbox.read(stateFileOf(front)).kind, "file");
+      assert.equal(sandbox.read(stateFileOf(back)).kind, "file");
+    });
+  });
+
   test("each state file the session owns is dropped, another session's is kept", () => {
     withTwoRepositories((sandbox, front, back) => {
       sandbox.seed({

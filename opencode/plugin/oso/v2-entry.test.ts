@@ -110,6 +110,23 @@ test("shell create.before publishes the identity variables and OSO_STATE_BIN der
   }
 });
 
+test("a shell a session's tool call launches carries that session's identity, whatever directory it runs in", async () => {
+  const session = mkdtempSync(join(tmpdir(), "oso-v2-shell-session-"));
+  const elsewhere = mkdtempSync(join(tmpdir(), "oso-v2-shell-elsewhere-"));
+  try {
+    const host = fakeHostContext({ directory: elsewhere, sessionDirectories: { "ses-a": session } });
+    await entry.setup(host.context);
+    await host.hook("tool", "execute.before")(executeBefore("ses-a", "shell", { command: "oso-state show" }));
+    const env: Record<string, string | undefined> = {};
+    await host.hook("shell", "create.before")({ command: "oso-state show", cwd: elsewhere, timeout: 1, shell: "sh", env });
+    assert.equal(env.OSO_AGENT, publishIdentity(session).OSO_AGENT);
+    assert.notEqual(env.OSO_AGENT, publishIdentity(elsewhere).OSO_AGENT);
+  } finally {
+    rmSync(session, { recursive: true, force: true });
+    rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
 test("a shell create.before that cannot publish the identity is traced under the hook's own name and never thrown", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "oso-v2-shell-trace-"));
   const traced = mock.method(console, "error", () => {});

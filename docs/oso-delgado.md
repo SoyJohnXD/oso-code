@@ -163,6 +163,19 @@ Slices, in order:
 2. **L2, multi-repository and receipts.** `oso-state ready`, `child-plan`, verify on the operational plan, gates resolving per repository on both hosts, resume and close across repositories; tests with two repositories.
 3. **L3, docs and close.** Blueprint, README, CHANGELOG; full bar; debt-sweep; independent review by Astra; commit, no push.
 
+## A11 and the fixes after the final review
+
+A11 (approved by the operator, 2026-12-17): Claude Code and OpenCode behave the same, multi-repository plans included. Claude Code is the reference; OpenCode adapts to it. No host-specific gap ships.
+
+Astra's final review of 63a40fbf..21abd4a6 found, and this round fixes:
+
+- **F1, commit gate per invocation.** Every gated git call in a line is judged by its own destination; multiple `-C`, `--git-dir` or `--work-tree` are refused under thin execution before any early allow.
+- **F2, receipts bound to the plan identity.** The operational plan's digest is recorded at every authorized publication (capture, approval, amendment, child-plan) and checked before verify runs it; receipts and scope findings carry the child plan's digest.
+- **F3, `Repo:` enforced.** Each slice's repository resolves against the planning root at publication; verify and commit refuse a slice run from another repository; scope filters `Files` by repository.
+- **F4, roadmap succession.** `child-plan` arms the retained approval itself; each child starts from a recorded safe ref per repository, and a child depending on a set-aside one does not start.
+- **F5, teardown.** The retained ownership set is excluded from every later sweep; orphaned-pending cleanup touches only pending approvals.
+- **F6, OpenCode parity.** The granted approval is published into every repository of the plan; caller identity is the same across adapter, CLI and git hook; every `patch` destination is judged; resume restores a granted approval by digest after teardown.
+
 ## Current focus and deferred work
 
 The operator asked to refine planning and implementation first. Keep the current entry points intact. The [first blind review](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) informs the following proposals. D9 and D21 remain open.

@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { approvedSliceText, heldPlanOf, sliceFieldCountOf, sliceFieldOf } from "../state/plan.ts";
-import { isoTimestamp, readFileIfPresent, runsDirectoryOf, sha256Hex } from "../state/store.ts";
+import { approvedSliceText, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
+import { gitTopLevelOf, isoTimestamp, readFileIfPresent, runsDirectoryOf, sha256Hex } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
 const GREEN_RECEIPT = "green-receipt";
@@ -79,10 +79,23 @@ function commandsOf(field: string): ApprovedVerify {
 function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
-  if (sha256Hex(held.document) !== held.digest) return { refusal: "the approved plan snapshot no longer hashes to its approved digest" };
+  const integrity = planIntegrityRefusal(held);
+  if (integrity !== undefined) return { refusal: integrity };
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === undefined) return { refusal: `the approved plan has no slice ${slice}` };
-  return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+  const here = gitTopLevelOf(cwd);
+  const repository = here === undefined ? { kind: "unresolved" as const, reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
+  if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
+  if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
+  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+}
+
+function planIntegrityRefusal(held: Extract<HeldPlan, { kind: "held" }>): string | undefined {
+  if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
+  if (held.currentDigest === undefined || sha256Hex(held.current) !== held.currentDigest) {
+    return "the operational plan changed outside an approval or an amendment; publish it again through the amendment lane";
+  }
+  return undefined;
 }
 
 const OSO_PRE_COMMIT = /precommit\.js|git-hooks\/pre-commit/u;
@@ -101,7 +114,7 @@ function isExecutableHook(hook: string): boolean {
 export function receiptGovernsSlice(cwd: string, slice: string | undefined): boolean {
   if (slice === undefined) return true;
   const held = heldPlanOf(cwd);
-  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  if (held.kind === "none" || held.approval !== "approved" || planIntegrityRefusal(held) !== undefined) return true;
   return approvedSliceText(held.current, slice) !== undefined;
 }
 

@@ -42,7 +42,7 @@ To ABANDON the plan instead, the operator asks for `oso_plan_cancel`. It raises 
 
 ## Publishing the plan
 
-The grant publishes it: `oso_plan_approve` writes the immutable approved snapshot every receipt reads, so `capture-plan` and `approve-plan` never run here. A resume republishes nothing; it confirms the snapshot `oso-state show` names still matches the plan record's digest.
+The grant publishes it: `oso_plan_approve` writes the immutable approved snapshot every receipt reads, in the session's repository and, under the same one grant, in every repository a slice's `Repo` names, each recording the session's directory as the planning root. So `capture-plan` and `approve-plan` never run here. A resume after the session ended restores the granted approval with `oso-state restore-plan <digest>` (adding `--root <the session's directory>` in another repository); where it refuses, the plan goes back through `oso_plan_approve`.
 
 ## Shared-file paths
 
@@ -52,7 +52,7 @@ Wherever the neutral body names a file as `_shared/<file>.md`, it is spelled `..
 
 `OSO_STATE_BIN` and `OSO_AGENT` reach every shell command on this host through the installed plugin's `shell.create.before` hook, whose env mutation reaches the spawned command. So `oso-state` is spelled `"${OSO_STATE_BIN:-oso-state}"` here.
 
-The installed plugin publishes `OSO_AGENT`, a repository-derived identity computed from the shell's cwd, not a host session id. Spell every state call as `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" <verb> …`. In a folder holding several repositories, run every `oso-state` call from the session's own directory, never with a workdir inside one of the repositories: state and `OSO_AGENT` key on the directory the call runs in.
+The installed plugin publishes `OSO_AGENT`, the identity of the session that launched the shell, derived from that session's directory, so it is the same whichever repository the command runs in, and it is the owner the gates judge every repository's state against. Spell every state call as `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" <verb> …`, run from the repository the slice lives in: state keys on the repository the call runs in, as on Claude Code.
 
 ## The runtime gates, and the two layers of the commit rail
 

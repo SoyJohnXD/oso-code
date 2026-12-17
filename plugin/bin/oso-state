@@ -346,6 +346,14 @@ function homeDirectoryFrom(platform, environment) {
 function homeDirectory() {
   return homeDirectoryFrom(process.platform, process.env);
 }
+function gitTopLevelOf(directory) {
+  try {
+    const top = execFileSync("git", ["-C", directory, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return top === "" ? void 0 : realpathSync(top);
+  } catch {
+    return void 0;
+  }
+}
 function gitCommonDirectory(cwd) {
   try {
     const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
@@ -1864,8 +1872,7 @@ import { tmpdir } from "node:os";
 import path7 from "node:path";
 
 // core/src/state/plan.ts
-import { createHash as createHash2 } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path6 from "node:path";
 
 // core/src/state/transitions.ts
@@ -1908,7 +1915,7 @@ function requireNonSymlinkDirectory(target, symlinkLabel, directoryLabel = symli
   mkdirSync3(target, { recursive: true, mode: 448 });
   if (!isDirectory(target)) throw new PlanFailure(`${directoryLabel} is not a directory: ${target}`);
 }
-function runCapturePlan(cwd, sessionId, digest, document) {
+function runCapturePlan(cwd, sessionId, digest, document, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
   const stateFile = stateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
@@ -1934,10 +1941,12 @@ function runCapturePlan(cwd, sessionId, digest, document) {
         `plan_approval_session=${sessionId}`,
         `plan_snapshot_file=${paths.presentedFile}`,
         `plan_current_file=${paths.currentFile}`,
-        "plan_revision=0"
+        "plan_revision=0",
+        `plan_current_digest=${sha256Hex(document)}`,
+        ...planRootPairOf(cwd, root)
       ],
       sessionId,
-      PRESENTED_PLAN_KEYS
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...planRootPairOf(cwd, root).length === 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -1966,7 +1975,10 @@ function heldPlanOf(cwd) {
     approval,
     digest,
     document: privatePlanText(snapshotFile, "the immutable snapshot"),
-    current: privatePlanText(paths.currentFile, "current plan")
+    current: privatePlanText(paths.currentFile, "current plan"),
+    currentDigest: readValue(stateFile, "plan_current_digest"),
+    identity: readValue(stateFile, "plan_child_digest") ?? digest,
+    root: readValue(stateFile, "plan_root")
   };
 }
 function runApprovePlan(cwd, sessionId, digest) {
@@ -2095,34 +2107,117 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
 ${document}
 `;
     writeFileAtomically(paths.dir, paths.currentFile, amended, ".amended.");
-    writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false"], sessionId);
+    writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${sha256Hex(amended)}`], sessionId);
     logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
     return 0;
   });
 }
-function runChildPlan(cwd, sessionId, digest, document) {
+function runChildPlan(cwd, sessionId, digest, document, from) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("child-plan requires one lowercase SHA-256 digest");
   if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
-  if (createHash2("sha256").update(document).digest("hex") !== digest) {
-    throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
-  }
+  if (sha256Hex(document) !== digest) throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
   refuseASliceNamingNoCheck("child-plan", document);
+  const planning = from === void 0 ? cwd : path6.resolve(cwd, from);
+  const roadmapState = stateFileFor(planning);
+  const roadmap = readValue(roadmapState, "roadmap") ?? "none";
+  if (readValue(roadmapState, "plan_approval") !== "approved" || roadmap === "none") {
+    throw new PlanFailure(`child-plan is refused: ${planning} holds no approved roadmap`);
+  }
+  if (readValue(roadmapState, "plan_approval_session") !== sessionId) {
+    throw new PlanFailure("child-plan is refused: the approved roadmap belongs to another session");
+  }
+  const roadmapDigest = readValue(roadmapState, "plan_approval_digest") ?? "";
+  if (!isValidPlanDigest(roadmapDigest)) throw new PlanFailure("the approved roadmap has no valid digest");
+  const roadmapSnapshot = privatePlanText(planPaths(roadmapState, roadmapDigest).approvedFile, "the approved roadmap");
+  if (sha256Hex(roadmapSnapshot) !== roadmapDigest) throw new PlanFailure("the approved roadmap no longer hashes to its digest");
   const stateFile = stateFileFor(cwd);
   return withLock(stateFile, sessionId, () => {
-    const roadmap = readValue(stateFile, "roadmap") ?? "none";
-    if (readValue(stateFile, "mode") !== "plan" || readValue(stateFile, "plan_approval") !== "approved" || roadmap === "none") {
-      throw new PlanFailure("child-plan is refused: this repository holds no approved roadmap");
-    }
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
     refuseGateWritesByAForeignSession(stateFile, sessionId);
-    const paths = planPaths(stateFile, readValue(stateFile, "plan_approval_digest") ?? "");
-    if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
-      throw new PlanFailure("plan state does not name its operational plan");
-    }
+    const paths = planPaths(stateFile, roadmapDigest);
     ensurePlanDirectory(paths);
+    if (!isPrivateRegularFile(paths.approvedFile)) writeFileAtomically(paths.dir, paths.approvedFile, roadmapSnapshot, ".roadmap.");
     writeFileAtomically(paths.dir, paths.currentFile, document, ".child.");
-    writeStatePairs(stateFile, [`plan_child_digest=${digest}`, "plan_revision=0", "verify_green=false"], sessionId);
+    const arming = armPlan();
+    writeStatePairs(
+      stateFile,
+      [
+        `mode=${arming.mode}`,
+        `active_slice=${arming.active_slice}`,
+        `verify_green=${arming.verify_green}`,
+        "execution=thin",
+        "plan_approval=approved",
+        `plan_approval_digest=${roadmapDigest}`,
+        `plan_approval_session=${sessionId}`,
+        `plan_snapshot_file=${paths.approvedFile}`,
+        `plan_current_file=${paths.currentFile}`,
+        "plan_revision=0",
+        `plan_current_digest=${digest}`,
+        `plan_child_digest=${digest}`,
+        ...planRootPairOf(planning),
+        `roadmap=${roadmap}`
+      ],
+      sessionId,
+      PRESENTED_PLAN_KEYS
+    );
     logEvent({ event: "plan-child-published", session: sessionId, command: digest });
+    return 0;
+  });
+}
+function planRootPairOf(cwd, root) {
+  const named = root === void 0 ? cwd : path6.resolve(cwd, root);
+  const top = gitTopLevelOf(named);
+  if (top !== void 0) return [`plan_root=${top}`];
+  if (root === void 0) return [];
+  if (!isDirectory(named)) throw new PlanFailure(`the planning root ${named} is no directory`);
+  return [`plan_root=${realpathSync3(named)}`];
+}
+function sliceRepositoryOf(root, sliceText, here) {
+  const named = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
+  if (root === void 0) {
+    return named === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named}, but the plan records no planning root; publish it again` };
+  }
+  const target = gitTopLevelOf(path6.resolve(root, named));
+  if (target === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${root}` };
+  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
+}
+function runRestorePlan(cwd, sessionId, digest, root) {
+  if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
+  const stateFile = stateFileFor(cwd);
+  const paths = planPaths(stateFile, digest);
+  return withLock(stateFile, sessionId, () => {
+    refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const approval = readValue(stateFile, "plan_approval");
+    if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
+    if (!isPrivateRegularFile(paths.approvedFile)) {
+      throw new PlanFailure("restore-plan is refused: no plan with this digest was ever approved here; publish it through the approval gate");
+    }
+    const snapshot = privatePlanText(paths.approvedFile, "the approved snapshot");
+    if (sha256Hex(snapshot) !== digest) throw new PlanFailure("restore-plan is refused: the approved snapshot no longer hashes to its digest");
+    const kept = isPrivateRegularFile(paths.currentFile) ? readFileSync3(paths.currentFile, "utf8") : void 0;
+    const current = kept !== void 0 && kept.startsWith(snapshot) ? kept : snapshot;
+    ensurePlanDirectory(paths);
+    writeFileAtomically(paths.dir, paths.currentFile, current, ".restored.");
+    const arming = armPlan();
+    writeStatePairs(
+      stateFile,
+      [
+        `mode=${arming.mode}`,
+        `active_slice=${arming.active_slice}`,
+        `verify_green=${arming.verify_green}`,
+        "plan_approval=approved",
+        `plan_approval_digest=${digest}`,
+        `plan_approval_session=${sessionId}`,
+        `plan_snapshot_file=${paths.approvedFile}`,
+        `plan_current_file=${paths.currentFile}`,
+        "plan_revision=0",
+        `plan_current_digest=${sha256Hex(current)}`,
+        ...planRootPairOf(cwd, root)
+      ],
+      sessionId,
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest"]
+    );
+    logEvent({ event: "plan-restored", session: sessionId, command: digest });
     return 0;
   });
 }
@@ -2225,7 +2320,7 @@ function sliceLabelOpening(line) {
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
 }
-var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
 function sliceFieldCountOf(sliceText, name) {
   return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
 }
@@ -2292,10 +2387,22 @@ function commandsOf(field) {
 function approvedSliceOf(cwd, slice) {
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
-  if (sha256Hex(held.document) !== held.digest) return { refusal: "the approved plan snapshot no longer hashes to its approved digest" };
+  const integrity = planIntegrityRefusal(held);
+  if (integrity !== void 0) return { refusal: integrity };
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
-  return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+  const here = gitTopLevelOf(cwd);
+  const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
+  if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
+  if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
+  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+}
+function planIntegrityRefusal(held) {
+  if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
+  if (held.currentDigest === void 0 || sha256Hex(held.current) !== held.currentDigest) {
+    return "the operational plan changed outside an approval or an amendment; publish it again through the amendment lane";
+  }
+  return void 0;
 }
 var OSO_PRE_COMMIT = /precommit\.js|git-hooks\/pre-commit/u;
 function preCommitHookRefusal(cwd) {
@@ -2310,7 +2417,7 @@ function isExecutableHook(hook) {
 function receiptGovernsSlice(cwd, slice) {
   if (slice === void 0) return true;
   const held = heldPlanOf(cwd);
-  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  if (held.kind === "none" || held.approval !== "approved" || planIntegrityRefusal(held) !== void 0) return true;
   return approvedSliceText(held.current, slice) !== void 0;
 }
 function workingTreeOf(cwd) {
@@ -3048,11 +3155,12 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> close
        oso-state --session <id> close-slice <n>
        oso-state --session <id> event <type> [detail]
-       oso-state --session <id> capture-plan <sha256>
+       oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
        oso-state --session <id> cancel-plan <sha256>
        oso-state --session <id> amend-plan <slice-id>
-       oso-state --session <id> child-plan <sha256>
+       oso-state --session <id> child-plan <sha256> [--from <planning repository>]
+       oso-state --session <id> restore-plan <sha256> [--root <planning repository>]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
@@ -3235,6 +3343,10 @@ function dispatch(argv) {
       return runAmendPlan2(sessionId, remaining);
     case "child-plan":
       return runChildPlan2(sessionId, remaining);
+    case "restore-plan": {
+      const [digest, root] = digestWithOptional(remaining, "--root");
+      return runRestorePlan(process.cwd(), sessionId, digest, root);
+    }
     case "deny-pattern":
       return runDenyPattern(sessionId, remaining);
     case "watch":
@@ -3461,7 +3573,7 @@ function runReport(remaining) {
 function approvedPlanDigestOf(cwd) {
   try {
     const held = heldPlanOf(cwd);
-    return held.kind !== "none" && held.approval === "approved" ? held.digest : void 0;
+    return held.kind !== "none" && held.approval === "approved" ? held.identity : void 0;
   } catch {
     return void 0;
   }
@@ -3648,9 +3760,13 @@ function parkLiveRun(stateFile, sessionId) {
   logSet(sessionId, pairs);
 }
 function runCapturePlan2(sessionId, remaining) {
-  if (remaining.length !== 1) throw new UsageError();
-  const digest = remaining[0];
-  return runCapturePlan(process.cwd(), sessionId, digest, readStdin());
+  const [digest, root] = digestWithOptional(remaining, "--root");
+  return runCapturePlan(process.cwd(), sessionId, digest, readStdin(), root);
+}
+function digestWithOptional(remaining, flag) {
+  if (remaining.length === 1) return [remaining[0], void 0];
+  if (remaining.length === 3 && remaining[1] === flag && remaining[2] !== "") return [remaining[0], remaining[2]];
+  throw new UsageError();
 }
 function runApprovePlan2(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
@@ -3668,8 +3784,8 @@ function runAmendPlan2(sessionId, remaining) {
   return runAmendPlan(process.cwd(), sessionId, sliceId, readStdin());
 }
 function runChildPlan2(sessionId, remaining) {
-  if (remaining.length !== 1) throw new UsageError();
-  return runChildPlan(process.cwd(), sessionId, remaining[0], readStdin());
+  const [digest, from] = digestWithOptional(remaining, "--from");
+  return runChildPlan(process.cwd(), sessionId, digest, readStdin(), from);
 }
 function readStdin() {
   return readFileSync4(0, "utf8");

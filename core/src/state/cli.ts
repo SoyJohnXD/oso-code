@@ -48,11 +48,12 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> close
        oso-state --session <id> close-slice <n>
        oso-state --session <id> event <type> [detail]
-       oso-state --session <id> capture-plan <sha256>
+       oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
        oso-state --session <id> cancel-plan <sha256>
        oso-state --session <id> amend-plan <slice-id>
-       oso-state --session <id> child-plan <sha256>
+       oso-state --session <id> child-plan <sha256> [--from <planning repository>]
+       oso-state --session <id> restore-plan <sha256> [--root <planning repository>]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
@@ -234,6 +235,10 @@ function dispatch(argv: readonly string[]): number {
       return runAmendPlan(sessionId, remaining);
     case "child-plan":
       return runChildPlan(sessionId, remaining);
+    case "restore-plan": {
+      const [digest, root] = digestWithOptional(remaining, "--root");
+      return plan.runRestorePlan(process.cwd(), sessionId, digest, root);
+    }
     case "deny-pattern":
       return runDenyPattern(sessionId, remaining);
     case "watch":
@@ -468,7 +473,7 @@ function runReport(remaining: readonly string[]): number {
 function approvedPlanDigestOf(cwd: string): string | undefined {
   try {
     const held = plan.heldPlanOf(cwd);
-    return held.kind !== "none" && held.approval === "approved" ? held.digest : undefined;
+    return held.kind !== "none" && held.approval === "approved" ? held.identity : undefined;
   } catch {
     return undefined;
   }
@@ -665,9 +670,14 @@ function parkLiveRun(stateFile: string, sessionId: string): void {
 }
 
 function runCapturePlan(sessionId: string, remaining: readonly string[]): number {
-  if (remaining.length !== 1) throw new UsageError();
-  const digest = remaining[0] as string;
-  return plan.runCapturePlan(process.cwd(), sessionId, digest, readStdin());
+  const [digest, root] = digestWithOptional(remaining, "--root");
+  return plan.runCapturePlan(process.cwd(), sessionId, digest, readStdin(), root);
+}
+
+function digestWithOptional(remaining: readonly string[], flag: string): readonly [string, string | undefined] {
+  if (remaining.length === 1) return [remaining[0] as string, undefined];
+  if (remaining.length === 3 && remaining[1] === flag && remaining[2] !== "") return [remaining[0] as string, remaining[2]];
+  throw new UsageError();
 }
 
 function runApprovePlan(sessionId: string, remaining: readonly string[]): number {
@@ -689,8 +699,8 @@ function runAmendPlan(sessionId: string, remaining: readonly string[]): number {
 }
 
 function runChildPlan(sessionId: string, remaining: readonly string[]): number {
-  if (remaining.length !== 1) throw new UsageError();
-  return plan.runChildPlan(process.cwd(), sessionId, remaining[0] as string, readStdin());
+  const [digest, from] = digestWithOptional(remaining, "--from");
+  return plan.runChildPlan(process.cwd(), sessionId, digest, readStdin(), from);
 }
 
 function readStdin(): string {

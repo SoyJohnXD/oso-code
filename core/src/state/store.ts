@@ -516,6 +516,15 @@ function homeDirectory(): string {
   return homeDirectoryFrom(process.platform, process.env);
 }
 
+export function gitTopLevelOf(directory: string): string | undefined {
+  try {
+    const top = execFileSync("git", ["-C", directory, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return top === "" ? undefined : realpathSync(top);
+  } catch {
+    return undefined;
+  }
+}
+
 export function isInsideGitRepository(directory: string): boolean {
   return gitCommonDirectory(directory) !== "";
 }

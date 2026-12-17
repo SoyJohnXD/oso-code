@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import * as store from "./store.ts";
 import * as transitions from "./transitions.ts";
@@ -48,7 +47,7 @@ function requireNonSymlinkDirectory(target: string, symlinkLabel: string, direct
   if (!store.isDirectory(target)) throw new PlanFailure(`${directoryLabel} is not a directory: ${target}`);
 }
 
-export function runCapturePlan(cwd: string, sessionId: string, digest: string, document: string): number {
+export function runCapturePlan(cwd: string, sessionId: string, digest: string, document: string, root?: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
   const stateFile = store.stateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
@@ -75,9 +74,11 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
         `plan_snapshot_file=${paths.presentedFile}`,
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
+        `plan_current_digest=${store.sha256Hex(document)}`,
+        ...planRootPairOf(cwd, root),
       ],
       sessionId,
-      PRESENTED_PLAN_KEYS,
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...(planRootPairOf(cwd, root).length === 0 ? ["plan_root"] : [])],
     );
     store.logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -88,7 +89,16 @@ const PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "pl
 
 export type HeldPlan =
   | Readonly<{ kind: "none" }>
-  | Readonly<{ kind: "held"; approval: "pending" | "approved"; digest: string; document: string; current: string }>;
+  | Readonly<{
+      kind: "held";
+      approval: "pending" | "approved";
+      digest: string;
+      document: string;
+      current: string;
+      currentDigest: string | undefined;
+      identity: string;
+      root: string | undefined;
+    }>;
 
 export function heldPlanOf(cwd: string): HeldPlan {
   const stateFile = store.stateFileFor(cwd);
@@ -113,6 +123,9 @@ export function heldPlanOf(cwd: string): HeldPlan {
     digest,
     document: privatePlanText(snapshotFile, "the immutable snapshot"),
     current: privatePlanText(paths.currentFile, "current plan"),
+    currentDigest: store.readValue(stateFile, "plan_current_digest"),
+    identity: store.readValue(stateFile, "plan_child_digest") ?? digest,
+    root: store.readValue(stateFile, "plan_root"),
   };
 }
 
@@ -187,9 +200,10 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
         `plan_snapshot_file=${paths.approvedFile}`,
         `plan_current_file=${paths.currentFile}`,
         `plan_revision=${Number(revisionText) + 1}`,
+        `plan_current_digest=${store.sha256Hex(document)}`,
       ],
       sessionId,
-      PRESENTED_PLAN_KEYS,
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest"],
     );
     store.logEvent({ event: "plan-superseded", session: sessionId, command: digest });
     return 0;
@@ -352,37 +366,141 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
       `- Added-at: ${store.isoTimestamp()}\n- Requested-by: operator\n- Classification: ${shape.classification}\n\n` +
       `${document}\n`;
     store.writeFileAtomically(paths.dir, paths.currentFile, amended, ".amended.");
-    store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false"], sessionId);
+    store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${store.sha256Hex(amended)}`], sessionId);
     store.logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
     return 0;
   });
 }
 
-export function runChildPlan(cwd: string, sessionId: string, digest: string, document: string): number {
+export function runChildPlan(cwd: string, sessionId: string, digest: string, document: string, from?: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("child-plan requires one lowercase SHA-256 digest");
   if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
-  if (createHash("sha256").update(document).digest("hex") !== digest) {
-    throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
-  }
+  if (store.sha256Hex(document) !== digest) throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
   refuseASliceNamingNoCheck("child-plan", document);
+  const planning = from === undefined ? cwd : path.resolve(cwd, from);
+  const roadmapState = store.stateFileFor(planning);
+  const roadmap = store.readValue(roadmapState, "roadmap") ?? "none";
+  if (store.readValue(roadmapState, "plan_approval") !== "approved" || roadmap === "none") {
+    throw new PlanFailure(`child-plan is refused: ${planning} holds no approved roadmap`);
+  }
+  if (store.readValue(roadmapState, "plan_approval_session") !== sessionId) {
+    throw new PlanFailure("child-plan is refused: the approved roadmap belongs to another session");
+  }
+  const roadmapDigest = store.readValue(roadmapState, "plan_approval_digest") ?? "";
+  if (!isValidPlanDigest(roadmapDigest)) throw new PlanFailure("the approved roadmap has no valid digest");
+  const roadmapSnapshot = privatePlanText(planPaths(roadmapState, roadmapDigest).approvedFile, "the approved roadmap");
+  if (store.sha256Hex(roadmapSnapshot) !== roadmapDigest) throw new PlanFailure("the approved roadmap no longer hashes to its digest");
   const stateFile = store.stateFileFor(cwd);
   return store.withLock(stateFile, sessionId, () => {
-    const roadmap = store.readValue(stateFile, "roadmap") ?? "none";
-    if (store.readValue(stateFile, "mode") !== "plan" || store.readValue(stateFile, "plan_approval") !== "approved" || roadmap === "none") {
-      throw new PlanFailure("child-plan is refused: this repository holds no approved roadmap");
-    }
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
-    const paths = planPaths(stateFile, store.readValue(stateFile, "plan_approval_digest") ?? "");
-    if (store.readValue(stateFile, "plan_current_file") !== paths.currentFile) {
-      throw new PlanFailure("plan state does not name its operational plan");
-    }
+    const paths = planPaths(stateFile, roadmapDigest);
     ensurePlanDirectory(paths);
+    if (!store.isPrivateRegularFile(paths.approvedFile)) store.writeFileAtomically(paths.dir, paths.approvedFile, roadmapSnapshot, ".roadmap.");
     store.writeFileAtomically(paths.dir, paths.currentFile, document, ".child.");
-    store.writeStatePairs(stateFile, [`plan_child_digest=${digest}`, "plan_revision=0", "verify_green=false"], sessionId);
+    const arming = transitions.armPlan();
+    store.writeStatePairs(
+      stateFile,
+      [
+        `mode=${arming.mode}`,
+        `active_slice=${arming.active_slice}`,
+        `verify_green=${arming.verify_green}`,
+        "execution=thin",
+        "plan_approval=approved",
+        `plan_approval_digest=${roadmapDigest}`,
+        `plan_approval_session=${sessionId}`,
+        `plan_snapshot_file=${paths.approvedFile}`,
+        `plan_current_file=${paths.currentFile}`,
+        "plan_revision=0",
+        `plan_current_digest=${digest}`,
+        `plan_child_digest=${digest}`,
+        ...planRootPairOf(planning),
+        `roadmap=${roadmap}`,
+      ],
+      sessionId,
+      PRESENTED_PLAN_KEYS,
+    );
     store.logEvent({ event: "plan-child-published", session: sessionId, command: digest });
     return 0;
   });
+}
+
+function planRootPairOf(cwd: string, root?: string): readonly string[] {
+  const named = root === undefined ? cwd : path.resolve(cwd, root);
+  const top = store.gitTopLevelOf(named);
+  if (top !== undefined) return [`plan_root=${top}`];
+  if (root === undefined) return [];
+  if (!store.isDirectory(named)) throw new PlanFailure(`the planning root ${named} is no directory`);
+  return [`plan_root=${realpathSync(named)}`];
+}
+
+export type SliceRepository =
+  | Readonly<{ kind: "here" }>
+  | Readonly<{ kind: "elsewhere"; repository: string }>
+  | Readonly<{ kind: "unresolved"; reason: string }>;
+
+export function sliceRepositoryOf(root: string | undefined, sliceText: string, here: string): SliceRepository {
+  const named = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
+  if (root === undefined) {
+    return named === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named}, but the plan records no planning root; publish it again` };
+  }
+  const target = store.gitTopLevelOf(path.resolve(root, named));
+  if (target === undefined) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${root}` };
+  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
+}
+
+export function runRestorePlan(cwd: string, sessionId: string, digest: string, root?: string): number {
+  if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
+  const stateFile = store.stateFileFor(cwd);
+  const paths = planPaths(stateFile, digest);
+  return store.withLock(stateFile, sessionId, () => {
+    store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const approval = store.readValue(stateFile, "plan_approval");
+    if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
+    if (!store.isPrivateRegularFile(paths.approvedFile)) {
+      throw new PlanFailure("restore-plan is refused: no plan with this digest was ever approved here; publish it through the approval gate");
+    }
+    const snapshot = privatePlanText(paths.approvedFile, "the approved snapshot");
+    if (store.sha256Hex(snapshot) !== digest) throw new PlanFailure("restore-plan is refused: the approved snapshot no longer hashes to its digest");
+    const kept = store.isPrivateRegularFile(paths.currentFile) ? readFileSync(paths.currentFile, "utf8") : undefined;
+    const current = kept !== undefined && kept.startsWith(snapshot) ? kept : snapshot;
+    ensurePlanDirectory(paths);
+    store.writeFileAtomically(paths.dir, paths.currentFile, current, ".restored.");
+    const arming = transitions.armPlan();
+    store.writeStatePairs(
+      stateFile,
+      [
+        `mode=${arming.mode}`,
+        `active_slice=${arming.active_slice}`,
+        `verify_green=${arming.verify_green}`,
+        "plan_approval=approved",
+        `plan_approval_digest=${digest}`,
+        `plan_approval_session=${sessionId}`,
+        `plan_snapshot_file=${paths.approvedFile}`,
+        `plan_current_file=${paths.currentFile}`,
+        "plan_revision=0",
+        `plan_current_digest=${store.sha256Hex(current)}`,
+        ...planRootPairOf(cwd, root),
+      ],
+      sessionId,
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest"],
+    );
+    store.logEvent({ event: "plan-restored", session: sessionId, command: digest });
+    return 0;
+  });
+}
+
+export function repositoriesOfPlan(document: string, root: string): readonly string[] {
+  const repositories = new Set<string>();
+  for (const text of sliceTextsOf(document)) {
+    const named = sliceFieldOf(text, "Repo")?.replace(/`/gu, "").trim() || ".";
+    const top = store.gitTopLevelOf(path.resolve(root, named));
+    if (top === undefined) throw new PlanFailure(`the plan names Repo ${named}, which is no git repository under ${root}`);
+    repositories.add(top);
+  }
+  const planning = store.gitTopLevelOf(root);
+  if (planning !== undefined) repositories.delete(planning);
+  return [...repositories];
 }
 
 function byteIdentical(leftFile: string, rightFile: string): boolean {
@@ -507,13 +625,13 @@ export function sliceTextsOf(document: string): readonly string[] {
   return sliceBlocksIn(document).map(({ text }) => text);
 }
 
-const SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+const SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
 
 export function sliceFieldCountOf(sliceText: string, name: "Files" | "Verify"): number {
   return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
 }
 
-export function sliceFieldOf(sliceText: string, name: "Files" | "Verify"): string | undefined {
+export function sliceFieldOf(sliceText: string, name: "Files" | "Verify" | "Repo"): string | undefined {
   const lines: string[] = [];
   let inside = false;
   for (const line of sliceText.split("\n")) {

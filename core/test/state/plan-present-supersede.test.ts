@@ -92,7 +92,8 @@ function replacePresentedSnapshot(sandbox: StateSandbox, digest: string, substit
 }
 
 function heldAs(approval: "pending" | "approved", document: string): HeldPlan {
-  return { kind: "held", approval, digest: sha256Hex(document), document, current: document };
+  const digest = sha256Hex(document);
+  return { kind: "held", approval, digest, document, current: document, currentDigest: digest, identity: digest, root: undefined };
 }
 
 describe(
@@ -249,6 +250,7 @@ describe(
             `plan_snapshot_file=${path.join(directory, `approved-${NEXT_DIGEST}.md`)}`,
             `plan_current_file=${path.join(directory, "current.md")}`,
             "plan_revision=2",
+            `plan_current_digest=${NEXT_DIGEST}`,
             `session=${OWNER}`,
             "",
           ].join("\n"),

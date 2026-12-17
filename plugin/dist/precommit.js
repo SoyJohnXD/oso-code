@@ -267,6 +267,14 @@ function homeDirectoryFrom(platform, environment) {
 function homeDirectory() {
   return homeDirectoryFrom(process.platform, process.env);
 }
+function gitTopLevelOf(directory) {
+  try {
+    const top = execFileSync("git", ["-C", directory, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return top === "" ? void 0 : realpathSync(top);
+  } catch {
+    return void 0;
+  }
+}
 function gitCommonDirectory(cwd) {
   try {
     const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
@@ -383,7 +391,7 @@ import { spawnSync } from "node:child_process";
 import path4 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import { chmodSync, existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path2 from "node:path";
 var PlanFailure = class extends Error {
 };
@@ -424,8 +432,20 @@ function heldPlanOf(cwd) {
     approval,
     digest,
     document: privatePlanText(snapshotFile, "the immutable snapshot"),
-    current: privatePlanText(paths.currentFile, "current plan")
+    current: privatePlanText(paths.currentFile, "current plan"),
+    currentDigest: readValue(stateFile, "plan_current_digest"),
+    identity: readValue(stateFile, "plan_child_digest") ?? digest,
+    root: readValue(stateFile, "plan_root")
   };
+}
+function sliceRepositoryOf(root, sliceText, here) {
+  const named = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
+  if (root === void 0) {
+    return named === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named}, but the plan records no planning root; publish it again` };
+  }
+  const target = gitTopLevelOf(path2.resolve(root, named));
+  if (target === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${root}` };
+  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
 }
 function privatePlanText(file, label) {
   if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);
@@ -474,7 +494,7 @@ function approvedSliceText(document, slice) {
 function sliceTextsOf(document) {
   return sliceBlocksIn(document).map(({ text }) => text);
 }
-var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
 function sliceFieldCountOf(sliceText, name) {
   return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
 }
@@ -563,15 +583,27 @@ function commandsOf(field) {
 function approvedSliceOf(cwd, slice) {
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
-  if (sha256Hex(held.document) !== held.digest) return { refusal: "the approved plan snapshot no longer hashes to its approved digest" };
+  const integrity = planIntegrityRefusal(held);
+  if (integrity !== void 0) return { refusal: integrity };
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
-  return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+  const here = gitTopLevelOf(cwd);
+  const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
+  if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
+  if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
+  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+}
+function planIntegrityRefusal(held) {
+  if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
+  if (held.currentDigest === void 0 || sha256Hex(held.current) !== held.currentDigest) {
+    return "the operational plan changed outside an approval or an amendment; publish it again through the amendment lane";
+  }
+  return void 0;
 }
 function receiptGovernsSlice(cwd, slice) {
   if (slice === void 0) return true;
   const held = heldPlanOf(cwd);
-  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  if (held.kind === "none" || held.approval !== "approved" || planIntegrityRefusal(held) !== void 0) return true;
   return approvedSliceText(held.current, slice) !== void 0;
 }
 function stagedTreeOf(cwd) {
@@ -675,8 +707,8 @@ var BACKTICKED = /`([^`]+)`/gu;
 function scopeFileFor(stateFile) {
   return path5.join(runsDirectoryOf(stateFile), "scope.jsonl");
 }
-function plannedFilesOf(document) {
-  return sliceTextsOf(document).flatMap((text) => [...(sliceFieldOf(text, "Files") ?? "").matchAll(BACKTICKED)].map((match) => match[1].trim()));
+function plannedFilesOf(document, belongs = () => true) {
+  return sliceTextsOf(document).filter(belongs).flatMap((text) => [...(sliceFieldOf(text, "Files") ?? "").matchAll(BACKTICKED)].map((match) => match[1].trim()));
 }
 function isPlanned(file, planned) {
   return planned.some((entry) => file === entry || file.startsWith(entry.endsWith("/") ? entry : `${entry}/`) || globMatches(entry, file));
@@ -703,10 +735,11 @@ function outOfPlanWarning(cwd, stateFile, session, slice) {
   if (held.kind === "none") return void 0;
   const staged = stagedFilesOf(cwd);
   if (staged === void 0) return `oso-code: slice ${slice}'s staged files could not be listed, so this commit's scope was not checked`;
-  const planned = plannedFilesOf(held.current);
+  const here = gitTopLevelOf(cwd);
+  const planned = plannedFilesOf(held.current, (text) => here !== void 0 && sliceRepositoryOf(held.root, text, here).kind === "here");
   const outside = staged.filter((file) => !isPlanned(file, planned));
   if (outside.length === 0) return void 0;
-  const record = { kind: OUT_OF_PLAN, slice, session, plan_digest: held.digest, files: outside, time: isoTimestamp() };
+  const record = { kind: OUT_OF_PLAN, slice, session, plan_digest: held.identity, files: outside, time: isoTimestamp() };
   const recorded = appendJsonLine(scopeFileFor(stateFile), session, () => record);
   const fate = recorded ? "recorded for the final review" : "NOT recorded, so the final review will not see them unless you report them";
   return `oso-code: slice ${slice} commits files outside the approved plan, ${fate}: ${outside.join(", ")}`;

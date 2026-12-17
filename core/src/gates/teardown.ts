@@ -32,14 +32,15 @@ function judgeTeardown({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict>
   const ownStates = statesArmedBy(sessionId);
   removeLegacyWaitMarks(stateFileFor(envelope.cwd));
   const liveStates = ownStates.filter(holdsLiveAuto);
+  const retained = liveStates.length > 0 ? ownStates : [];
   if (liveStates.length > 0) {
     for (const stateFile of liveStates) keepLiveRun(sessionId, stateFile);
   } else {
     dropInFlightRegistriesOf(sessionId);
     for (const stateFile of ownStates) dropStateFile(stateFile);
   }
-  clearOrphanedPendingOf(sanitizeSession(envelope.sessionId));
-  clearRoadmapInFlightOf(sessionId);
+  clearOrphanedPendingOf(sanitizeSession(envelope.sessionId), retained);
+  clearRoadmapInFlightOf(sessionId, retained);
   rotateAgedEventsLog();
   pruneAbandonedState(sessionId, ownStates);
   return NO_VERDICT;
@@ -74,18 +75,21 @@ function dropStateFile(stateFile: string): void {
   rmSync(`${stateFile}.lock`, { recursive: true, force: true });
 }
 
-function clearOrphanedPendingOf(realSessionId: string): void {
+function clearOrphanedPendingOf(realSessionId: string, retained: readonly string[]): void {
   if (realSessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
+    if (retained.includes(stateFile)) continue;
     if (stateValueOf(stateFile, "plan_approval_session") !== realSessionId) continue;
+    if (stateValueOf(stateFile, "plan_approval") !== "pending") continue;
     if (holdsLiveAuto(stateFile)) continue;
     dropStateFile(stateFile);
   }
 }
 
-function clearRoadmapInFlightOf(sessionId: string): void {
+function clearRoadmapInFlightOf(sessionId: string, retained: readonly string[]): void {
   if (sessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
+    if (retained.includes(stateFile)) continue;
     if (stateValueOf(stateFile, "session") !== sessionId) continue;
     const roadmap = stateValueOf(stateFile, "roadmap");
     if (roadmap === "" || roadmap === "none") continue;

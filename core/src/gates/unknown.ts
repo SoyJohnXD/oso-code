@@ -10,6 +10,7 @@ import {
   sessionStateFor,
   type GateDefinition,
   type GateRequest,
+  writeTargetsOf,
 } from "./preflight.ts";
 
 const TOOL_NAME = /^[A-Za-z0-9_:.-]+$/;
@@ -83,14 +84,6 @@ function harnessTreeTargetOf(envelope: HookEnvelope): string | undefined {
   if (targets.length === 0) return undefined;
   const harnessTree = installedHarnessTree();
   return targets.find((target) => harnessTree.some((directory) => liesWithin(directory, target)));
-}
-
-const PATCH_TARGET_MARKER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
-
-function writeTargetsOf({ toolName, filePath, patchText }: HookEnvelope): string[] {
-  if (toolName === "edit" || toolName === "write") return filePath === "" ? [] : [filePath];
-  if (toolName === "patch") return [...patchText.matchAll(PATCH_TARGET_MARKER)].map((marker) => (marker[1] ?? "").trim());
-  return [];
 }
 
 function installedHarnessTree(): string[] {

@@ -186,13 +186,21 @@ function hooksManifestFingerprinted(manifestFile: string): boolean {
   return readFileIfPresent(manifestFile, "skip")?.includes(HOOKS_MANIFEST_FINGERPRINT) ?? false;
 }
 
-export function repositoryDirectoryOfFile(envelope: HookEnvelope): string {
-  if (envelope.filePath === "") return envelope.cwd;
-  let directory = path.dirname(path.resolve(envelope.cwd, envelope.filePath));
+const PATCH_TARGET_MARKER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+
+export function writeTargetsOf({ toolName, filePath, patchText }: HookEnvelope): string[] {
+  if (toolName === "edit" || toolName === "write") return filePath === "" ? [] : [filePath];
+  if (toolName === "patch") return [...patchText.matchAll(PATCH_TARGET_MARKER)].map((marker) => (marker[1] ?? "").trim());
+  return [];
+}
+
+export function repositoryDirectoryOfFile(cwd: string, file: string): string {
+  if (file === "") return cwd;
+  let directory = path.dirname(path.resolve(cwd, file));
   while (!existsSync(directory)) {
     const parent = path.dirname(directory);
-    if (parent === directory) return envelope.cwd;
+    if (parent === directory) return cwd;
     directory = parent;
   }
-  return isInsideGitRepository(directory) ? directory : envelope.cwd;
+  return isInsideGitRepository(directory) ? directory : cwd;
 }

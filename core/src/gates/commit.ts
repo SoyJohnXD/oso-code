@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
-import { commitDirectoryOf, thinCommitLineRefusal } from "./thin-commit-line.ts";
+import { commitDirectoriesOf, thinCommitLineRefusal } from "./thin-commit-line.ts";
 import { gitVerb, isFedByXargs, isGitCall, isResidueCall, type LexedCommand } from "../shell/lexed-command.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import {
@@ -65,23 +65,25 @@ export function verifyIsGreen(stateContent: string): boolean {
 }
 
 function judgeCommit({ envelope }: GateRequest): GateOutcome {
-  const { directory, redirectRefusal } = commitDirectoryIn(envelope.commandLine, envelope.cwd);
+  const destinations = commitDestinationsIn(envelope.commandLine, envelope.cwd);
+  if (destinations.size === 0) destinations.set(envelope.cwd, { refusals: [] });
+  for (const [directory, { refusals }] of destinations) {
+    const outcome = judgeCommitAt(envelope, directory, refusals);
+    if (outcome.verdict.kind !== "allow" || (outcome.events?.length ?? 0) > 0) return outcome;
+  }
+  return ALLOWED;
+}
+
+function judgeCommitAt(envelope: GateRequest["envelope"], directory: string, callRefusals: readonly string[]): GateOutcome {
   const state = sessionStateFor("commit", envelope, directory);
   if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
 
-  const thinLineRefusals: string[] = redirectRefusal === undefined ? [] : [redirectRefusal];
-  const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, (command, soFar) => {
-    if (isGatedGitCall(command)) {
-      const refusal = thinCommitLineRefusal(command);
-      if (refusal !== undefined) thinLineRefusals.push(refusal);
-    }
-    return judgeCommitLine(command, soFar);
-  });
+  const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, judgeCommitLine);
   if (verdict === "clear") return ALLOWED;
   if (receiptGovernsCommit(directory, content)) {
-    const refusal = thinLineRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
+    const refusal = callRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
     if (refusal === undefined) return ALLOWED;
     if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);
     return denied({ gate: "commit", message: `oso-code: ${refusal}.`, event: "commit-denied", session, detail: envelope.commandLine });
@@ -99,16 +101,25 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
   });
 }
 
-type CommitDirectory = Readonly<{ directory: string; redirectRefusal?: string }>;
+type Destination = { refusals: string[] };
 
-function commitDirectoryIn(commandLine: string, cwd: string): CommitDirectory {
-  let named = cwd;
+function commitDestinationsIn(commandLine: string, cwd: string): Map<string, Destination> {
+  const destinations = new Map<string, Destination>();
   lineVerdict<CommitJudgement>(commandLine, (command, soFar) => {
-    if (named === cwd && isGatedGitCall(command)) named = commitDirectoryOf(command, cwd);
+    if (isGatedGitCall(command)) {
+      const refusal = thinCommitLineRefusal(command);
+      for (const named of commitDirectoriesOf(command, cwd)) {
+        const isRepository = existsSync(named) && isInsideGitRepository(named);
+        const directory = isRepository ? named : cwd;
+        const destination = destinations.get(directory) ?? { refusals: [] };
+        if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named}, which is none`);
+        if (refusal !== undefined) destination.refusals.push(refusal);
+        destinations.set(directory, destination);
+      }
+    }
     return judgeCommitLine(command, soFar);
   });
-  if (named === cwd || (existsSync(named) && isInsideGitRepository(named))) return { directory: named };
-  return { directory: cwd, redirectRefusal: `a thin-execution commit runs in a git repository; it refused -C ${named}, which is none` };
+  return destinations;
 }
 
 function commitWithoutState(envelope: GateRequest["envelope"], settled: GateOutcome, absentStateFile: string | undefined): GateOutcome {

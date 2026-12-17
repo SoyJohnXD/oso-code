@@ -15,7 +15,7 @@ const BASH_USAGE = `usage: oso-state --session <id> set key=value [key=value ...
        oso-state --session <id> show
        oso-state --session <id> clear
        oso-state --session <id> event <type> [detail]
-       oso-state --session <id> capture-plan <sha256>
+       oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
        oso-state --session <id> cancel-plan <sha256>
        oso-state --session <id> amend-plan <slice-id>
@@ -96,7 +96,7 @@ const TS_USAGE = BASH_USAGE.replace(
 )
   .replace(
     "       oso-state --session <id> amend-plan <slice-id>\n",
-    `       oso-state --session <id> amend-plan <slice-id>\n       oso-state --session <id> child-plan <sha256>\n${DENY_PATTERN_LINE}${WATCH_LINE}${MARK_LINE}`,
+    `       oso-state --session <id> amend-plan <slice-id>\n       oso-state --session <id> child-plan <sha256> [--from <planning repository>]\n       oso-state --session <id> restore-plan <sha256> [--root <planning repository>]\n${DENY_PATTERN_LINE}${WATCH_LINE}${MARK_LINE}`,
   )
   .replace(
     "       oso-state journal --path\n",

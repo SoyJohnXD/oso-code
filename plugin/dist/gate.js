@@ -783,6 +783,14 @@ function configuredClaudeConfigDir(environment) {
 function homeDirectory() {
   return homeDirectoryFrom(process.platform, process.env);
 }
+function gitTopLevelOf(directory) {
+  try {
+    const top = execFileSync("git", ["-C", directory, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return top === "" ? void 0 : realpathSync(top);
+  } catch {
+    return void 0;
+  }
+}
 function isInsideGitRepository(directory) {
   return gitCommonDirectory(directory) !== "";
 }
@@ -1331,15 +1339,21 @@ function isVerifiedOsoCodeRoot(root) {
 function hooksManifestFingerprinted(manifestFile) {
   return readFileIfPresent(manifestFile, "skip")?.includes(HOOKS_MANIFEST_FINGERPRINT) ?? false;
 }
-function repositoryDirectoryOfFile(envelope) {
-  if (envelope.filePath === "") return envelope.cwd;
-  let directory = path5.dirname(path5.resolve(envelope.cwd, envelope.filePath));
+var PATCH_TARGET_MARKER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+function writeTargetsOf({ toolName, filePath, patchText }) {
+  if (toolName === "edit" || toolName === "write") return filePath === "" ? [] : [filePath];
+  if (toolName === "patch") return [...patchText.matchAll(PATCH_TARGET_MARKER)].map((marker) => (marker[1] ?? "").trim());
+  return [];
+}
+function repositoryDirectoryOfFile(cwd, file) {
+  if (file === "") return cwd;
+  let directory = path5.dirname(path5.resolve(cwd, file));
   while (!existsSync(directory)) {
     const parent = path5.dirname(directory);
-    if (parent === directory) return envelope.cwd;
+    if (parent === directory) return cwd;
     directory = parent;
   }
-  return isInsideGitRepository(directory) ? directory : envelope.cwd;
+  return isInsideGitRepository(directory) ? directory : cwd;
 }
 
 // core/src/gates/agent-model.ts
@@ -2342,10 +2356,25 @@ function thinCommitLineRefusal(command) {
 function optionsBeforeTheVerb(tokens) {
   return tokens[0] === "-C" && tokens[1] !== void 0 ? tokens.slice(2) : tokens;
 }
-function commitDirectoryOf(command, cwd) {
-  const { verb, at } = gitVerbAt(command);
-  if (verb !== "commit" || at < 3 || command.tokens[1] !== "-C") return cwd;
-  return path11.resolve(cwd, command.tokens[2]);
+var REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
+function commitDirectoriesOf(command, cwd) {
+  const { at } = gitVerbAt(command);
+  const options = command.tokens.slice(1, at);
+  let directory = cwd;
+  const named2 = [];
+  for (let position = 0; position < options.length; position += 1) {
+    const token = options[position];
+    if (token === "-C") {
+      directory = path11.resolve(directory, options[position + 1] ?? "");
+      position += 1;
+      continue;
+    }
+    const option = REPOSITORY_OPTIONS.find((name) => token === name || token.startsWith(`${name}=`));
+    if (option === void 0) continue;
+    const value = token === option ? options[position += 1] ?? "" : token.slice(option.length + 1);
+    named2.push(path11.resolve(directory, value));
+  }
+  return [directory, ...named2];
 }
 function refusedCommitOption(argv) {
   for (let position = 0; position < argv.length; position += 1) {
@@ -3543,7 +3572,7 @@ import { tmpdir } from "node:os";
 import path13 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync2, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
+import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
 import path12 from "node:path";
 var PlanFailure = class extends Error {
 };
@@ -3584,8 +3613,20 @@ function heldPlanOf(cwd) {
     approval,
     digest,
     document: privatePlanText(snapshotFile, "the immutable snapshot"),
-    current: privatePlanText(paths.currentFile, "current plan")
+    current: privatePlanText(paths.currentFile, "current plan"),
+    currentDigest: readValue(stateFile, "plan_current_digest"),
+    identity: readValue(stateFile, "plan_child_digest") ?? digest,
+    root: readValue(stateFile, "plan_root")
   };
+}
+function sliceRepositoryOf(root, sliceText, here) {
+  const named2 = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
+  if (root === void 0) {
+    return named2 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named2}, but the plan records no planning root; publish it again` };
+  }
+  const target = gitTopLevelOf(path12.resolve(root, named2));
+  if (target === void 0) return { kind: "unresolved", reason: `its Repo ${named2} is no git repository under ${root}` };
+  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
 }
 function privatePlanText(file, label) {
   if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);
@@ -3631,7 +3672,7 @@ function sliceLabelOpening(line) {
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
 }
-var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
 function sliceFieldCountOf(sliceText, name) {
   return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
 }
@@ -3693,15 +3734,27 @@ function commandsOf(field) {
 function approvedSliceOf(cwd, slice) {
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
-  if (sha256Hex(held.document) !== held.digest) return { refusal: "the approved plan snapshot no longer hashes to its approved digest" };
+  const integrity = planIntegrityRefusal(held);
+  if (integrity !== void 0) return { refusal: integrity };
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
-  return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+  const here = gitTopLevelOf(cwd);
+  const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
+  if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
+  if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
+  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+}
+function planIntegrityRefusal(held) {
+  if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
+  if (held.currentDigest === void 0 || sha256Hex(held.current) !== held.currentDigest) {
+    return "the operational plan changed outside an approval or an amendment; publish it again through the amendment lane";
+  }
+  return void 0;
 }
 function receiptGovernsSlice(cwd, slice) {
   if (slice === void 0) return true;
   const held = heldPlanOf(cwd);
-  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  if (held.kind === "none" || held.approval !== "approved" || planIntegrityRefusal(held) !== void 0) return true;
   return approvedSliceText(held.current, slice) !== void 0;
 }
 function workingTreeOf(cwd) {
@@ -3825,22 +3878,23 @@ function verifyIsGreen(stateContent) {
   return stateValue(stateContent, "verify_green") === "true";
 }
 function judgeCommit({ envelope }) {
-  const { directory, redirectRefusal } = commitDirectoryIn(envelope.commandLine, envelope.cwd);
+  const destinations = commitDestinationsIn(envelope.commandLine, envelope.cwd);
+  if (destinations.size === 0) destinations.set(envelope.cwd, { refusals: [] });
+  for (const [directory, { refusals }] of destinations) {
+    const outcome = judgeCommitAt(envelope, directory, refusals);
+    if (outcome.verdict.kind !== "allow" || (outcome.events?.length ?? 0) > 0) return outcome;
+  }
+  return ALLOWED;
+}
+function judgeCommitAt(envelope, directory, callRefusals) {
   const state = sessionStateFor("commit", envelope, directory);
   if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
-  const thinLineRefusals = redirectRefusal === void 0 ? [] : [redirectRefusal];
-  const verdict = lineVerdict(envelope.commandLine, (command, soFar) => {
-    if (isGatedGitCall(command)) {
-      const refusal = thinCommitLineRefusal(command);
-      if (refusal !== void 0) thinLineRefusals.push(refusal);
-    }
-    return judgeCommitLine(command, soFar);
-  });
+  const verdict = lineVerdict(envelope.commandLine, judgeCommitLine);
   if (verdict === "clear") return ALLOWED;
   if (receiptGovernsCommit(directory, content)) {
-    const refusal = thinLineRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
+    const refusal = callRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
     if (refusal === void 0) return ALLOWED;
     if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);
     return denied({ gate: "commit", message: `oso-code: ${refusal}.`, event: "commit-denied", session, detail: envelope.commandLine });
@@ -3857,14 +3911,23 @@ function judgeCommit({ envelope }) {
     detail: envelope.commandLine
   });
 }
-function commitDirectoryIn(commandLine, cwd) {
-  let named2 = cwd;
+function commitDestinationsIn(commandLine, cwd) {
+  const destinations = /* @__PURE__ */ new Map();
   lineVerdict(commandLine, (command, soFar) => {
-    if (named2 === cwd && isGatedGitCall(command)) named2 = commitDirectoryOf(command, cwd);
+    if (isGatedGitCall(command)) {
+      const refusal = thinCommitLineRefusal(command);
+      for (const named2 of commitDirectoriesOf(command, cwd)) {
+        const isRepository = existsSync5(named2) && isInsideGitRepository(named2);
+        const directory = isRepository ? named2 : cwd;
+        const destination = destinations.get(directory) ?? { refusals: [] };
+        if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named2}, which is none`);
+        if (refusal !== void 0) destination.refusals.push(refusal);
+        destinations.set(directory, destination);
+      }
+    }
     return judgeCommitLine(command, soFar);
   });
-  if (named2 === cwd || existsSync5(named2) && isInsideGitRepository(named2)) return { directory: named2 };
-  return { directory: cwd, redirectRefusal: `a thin-execution commit runs in a git repository; it refused -C ${named2}, which is none` };
+  return destinations;
 }
 function commitWithoutState(envelope, settled, absentStateFile) {
   if (absentStateFile === void 0) return settled;
@@ -3902,7 +3965,16 @@ var EDITS_GATE = {
   judge: judgeEdits
 };
 function judgeEdits({ envelope }) {
-  const state = sessionStateFor("edits", envelope, repositoryDirectoryOfFile(envelope));
+  const targets = envelope.filePath !== "" ? [envelope.filePath] : writeTargetsOf(envelope);
+  const directories = new Set((targets.length === 0 ? [""] : targets).map((target) => repositoryDirectoryOfFile(envelope.cwd, target)));
+  for (const directory of directories) {
+    const outcome = judgeEditIn(envelope, directory, targets.join(", "));
+    if (outcome.verdict.kind !== "allow" || (outcome.events?.length ?? 0) > 0) return outcome;
+  }
+  return ALLOWED;
+}
+function judgeEditIn(envelope, directory, detail) {
+  const state = sessionStateFor("edits", envelope, directory);
   if (state.kind === "settled") return state.outcome;
   const { session, content } = state;
   if (!planAwaitsItsSlice(content, session)) return ALLOWED;
@@ -3911,7 +3983,7 @@ function judgeEdits({ envelope }) {
     message: `oso-code: plan mode is active but no slice is active. Activate it first (${sliceArmingRemedy(session)}), then retry the edit.`,
     event: "edit-denied",
     session,
-    detail: envelope.filePath
+    detail
   });
 }
 function planAwaitsItsSlice(stateContent, session) {
@@ -4595,14 +4667,15 @@ function judgeTeardown({ envelope }) {
   const ownStates = statesArmedBy(sessionId);
   removeLegacyWaitMarks(stateFileFor(envelope.cwd));
   const liveStates = ownStates.filter(holdsLiveAuto);
+  const retained = liveStates.length > 0 ? ownStates : [];
   if (liveStates.length > 0) {
     for (const stateFile of liveStates) keepLiveRun(sessionId, stateFile);
   } else {
     dropInFlightRegistriesOf(sessionId);
     for (const stateFile of ownStates) dropStateFile(stateFile);
   }
-  clearOrphanedPendingOf(sanitizeSession(envelope.sessionId));
-  clearRoadmapInFlightOf(sessionId);
+  clearOrphanedPendingOf(sanitizeSession(envelope.sessionId), retained);
+  clearRoadmapInFlightOf(sessionId, retained);
   rotateAgedEventsLog();
   pruneAbandonedState(sessionId, ownStates);
   return NO_VERDICT;
@@ -4631,17 +4704,20 @@ function dropStateFile(stateFile) {
   rmSync6(stateFile, { force: true });
   rmSync6(`${stateFile}.lock`, { recursive: true, force: true });
 }
-function clearOrphanedPendingOf(realSessionId) {
+function clearOrphanedPendingOf(realSessionId, retained) {
   if (realSessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
+    if (retained.includes(stateFile)) continue;
     if (stateValueOf(stateFile, "plan_approval_session") !== realSessionId) continue;
+    if (stateValueOf(stateFile, "plan_approval") !== "pending") continue;
     if (holdsLiveAuto(stateFile)) continue;
     dropStateFile(stateFile);
   }
 }
-function clearRoadmapInFlightOf(sessionId) {
+function clearRoadmapInFlightOf(sessionId, retained) {
   if (sessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
+    if (retained.includes(stateFile)) continue;
     if (stateValueOf(stateFile, "session") !== sessionId) continue;
     const roadmap = stateValueOf(stateFile, "roadmap");
     if (roadmap === "" || roadmap === "none") continue;
@@ -4853,12 +4929,6 @@ function harnessTreeTargetOf(envelope) {
   if (targets.length === 0) return void 0;
   const harnessTree = installedHarnessTree();
   return targets.find((target) => harnessTree.some((directory) => liesWithin(directory, target)));
-}
-var PATCH_TARGET_MARKER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
-function writeTargetsOf({ toolName, filePath, patchText }) {
-  if (toolName === "edit" || toolName === "write") return filePath === "" ? [] : [filePath];
-  if (toolName === "patch") return [...patchText.matchAll(PATCH_TARGET_MARKER)].map((marker) => (marker[1] ?? "").trim());
-  return [];
 }
 function installedHarnessTree() {
   const paths = opencodePathsFor(homeDirectoryFrom(process.platform, process.env), process.env);

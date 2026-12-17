@@ -33,10 +33,26 @@ function optionsBeforeTheVerb(tokens: readonly string[]): readonly string[] {
   return tokens[0] === "-C" && tokens[1] !== undefined ? tokens.slice(2) : tokens;
 }
 
-export function commitDirectoryOf(command: LexedCommand, cwd: string): string {
-  const { verb, at } = gitVerbAt(command);
-  if (verb !== "commit" || at < 3 || command.tokens[1] !== "-C") return cwd;
-  return path.resolve(cwd, command.tokens[2] as string);
+const REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
+
+export function commitDirectoriesOf(command: LexedCommand, cwd: string): readonly string[] {
+  const { at } = gitVerbAt(command);
+  const options = command.tokens.slice(1, at);
+  let directory = cwd;
+  const named: string[] = [];
+  for (let position = 0; position < options.length; position += 1) {
+    const token = options[position] as string;
+    if (token === "-C") {
+      directory = path.resolve(directory, options[position + 1] ?? "");
+      position += 1;
+      continue;
+    }
+    const option = REPOSITORY_OPTIONS.find((name) => token === name || token.startsWith(`${name}=`));
+    if (option === undefined) continue;
+    const value = token === option ? (options[(position += 1)] ?? "") : token.slice(option.length + 1);
+    named.push(path.resolve(directory, value));
+  }
+  return [directory, ...named];
 }
 
 function refusedCommitOption(argv: readonly string[]): string | undefined {

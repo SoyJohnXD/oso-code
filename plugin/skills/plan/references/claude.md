@@ -18,7 +18,7 @@ The mock is an Artifact.
 
 ## Publishing the plan
 
-From the repository the plan file sits in: `oso-state capture-plan <sha256 of that file> < <that file>`, then `oso-state approve-plan <the same sha256>`.
+From the repository the plan file sits in: `oso-state capture-plan <sha256 of that file> < <that file>`, then `oso-state approve-plan <the same sha256>`. In every other repository the plan touches: the same, the capture adding `--root <planning repository>`.
 
 ## The amendment lane
 

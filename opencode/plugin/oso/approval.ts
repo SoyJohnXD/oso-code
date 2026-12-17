@@ -9,6 +9,7 @@ import {
   PlanFailure,
   presentedPlanOf,
   refuseReplacingAHeldPlanWhileASliceIsActive,
+  repositoriesOfPlan,
   renderPlanDelta,
   runApprovePlan,
   runCancelApprovedPlan,
@@ -129,11 +130,14 @@ async function operatorTurnOf(host: ToolHost, call: OsoToolContext): Promise<str
 async function approveTheWholePlan(presentation: PlanPresentation, unavailableDelta?: string): Promise<ToolResult> {
   const { host, call, directory, owner, digest, plan } = presentation;
   refuseReplacingAHeldPlanWhileASliceIsActive(directory, PLAN_APPROVAL_TOOL_ID);
+  const others = otherRepositoriesOf(directory, plan);
   runCapturePlan(directory, owner, digest, plan);
-  await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, { digest, characters: plan.length });
+  await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, { digest, characters: plan.length, ...(others.length > 0 ? { repositories: others } : {}) });
   promoteThePresentedPlan(directory, owner, digest);
+  publishInto(others, directory, owner, digest, plan);
   const granted = `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}.`
-    + ` Execution may begin against that exact document, and the operational plan is amendable under ${owner}.`;
+    + ` Execution may begin against that exact document, and the operational plan is amendable under ${owner}.`
+    + publishedNote(others);
   const metadata = { digest, owner, session: call.sessionID };
   if (unavailableDelta === undefined) return { content: granted, metadata };
   return {
@@ -182,6 +186,7 @@ async function presentTheDelta(
 async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: HeldDocument): Promise<ToolResult> {
   const { host, call, directory, owner, digest, plan } = presentation;
   refuseReplacingAHeldPlanWhileASliceIsActive(directory, PLAN_APPROVAL_TOOL_ID);
+  const others = otherRepositoriesOf(directory, plan);
   const delta = deltaAgainst(held, plan);
   const summary = delta.kind === "computed" ? { summary: delta.summary } : {};
   await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, {
@@ -192,6 +197,7 @@ async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: He
     ...summary,
   });
   supersedeTheHeldPlan(directory, owner, digest);
+  publishInto(others, directory, owner, digest, plan);
   const through = delta.kind === "computed"
     ? `through the delta whose digest is ${delta.digest}`
     : `with no delta digest, because the delta could not be computed: ${delta.cause}`;
@@ -199,7 +205,7 @@ async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: He
     content: `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}, over`
       + ` the base plan whose digest is ${held.digest}, ${through}. The new document superseded the previous plan,`
       + " whose snapshot stays on disk as history, and the operational plan is amendable under"
-      + ` ${owner}. Update the Engram oso/{change}/plan topic with the new document.`,
+      + ` ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others)}`,
     metadata: { digest, owner, session: call.sessionID, base: held.digest, ...deltaMetadataOf(delta) },
   };
 }
@@ -295,6 +301,33 @@ function abandonTheApprovedPlan(directory: string, owner: string, digest: string
     if (!(err instanceof PlanApprovalError) && !(err instanceof GatesOwnedElsewhereError)) throw err;
     throw new Error(`${PLAN_CANCEL_TOOL_ID} did not abandon the plan: ${err.message}`);
   }
+}
+
+function otherRepositoriesOf(directory: string, plan: string): readonly string[] {
+  try {
+    const others = repositoriesOfPlan(plan, directory);
+    for (const repository of others) refuseReplacingAHeldPlanWhileASliceIsActive(repository, PLAN_APPROVAL_TOOL_ID);
+    return others;
+  } catch (err) {
+    if (!(err instanceof PlanFailure)) throw err;
+    throw new Error(`${PLAN_APPROVAL_TOOL_ID} raised no prompt: ${err.message}`);
+  }
+}
+
+function publishInto(repositories: readonly string[], root: string, owner: string, digest: string, plan: string): void {
+  for (const repository of repositories) {
+    try {
+      runCapturePlan(repository, owner, digest, plan, root);
+      runApprovePlan(repository, owner, digest);
+    } catch (err) {
+      if (!(err instanceof PlanApprovalError) && !(err instanceof PlanFailure) && !(err instanceof GatesOwnedElsewhereError)) throw err;
+      throw new Error(`${PLAN_APPROVAL_TOOL_ID} recorded the grant here but could not publish it into ${repository}: ${err.message}`);
+    }
+  }
+}
+
+function publishedNote(repositories: readonly string[]): string {
+  return repositories.length === 0 ? "" : ` The same approval was published into ${repositories.join(", ")}.`;
 }
 
 function planDocumentOf(args: unknown): string {

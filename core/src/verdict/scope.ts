@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { heldPlanOf, sliceFieldOf, sliceTextsOf } from "../state/plan.ts";
-import { isoTimestamp, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
+import { heldPlanOf, sliceFieldOf, sliceRepositoryOf, sliceTextsOf } from "../state/plan.ts";
+import { gitTopLevelOf, isoTimestamp, readFileIfPresent, runsDirectoryOf } from "../state/store.ts";
 import { verifyExceptionsOf } from "./green-receipt.ts";
 import { appendJsonLine } from "./record.ts";
 
@@ -19,8 +19,8 @@ function scopeFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "scope.jsonl");
 }
 
-export function plannedFilesOf(document: string): readonly string[] {
-  return sliceTextsOf(document).flatMap((text) => [...(sliceFieldOf(text, "Files") ?? "").matchAll(BACKTICKED)].map((match) => match[1]!.trim()));
+export function plannedFilesOf(document: string, belongs: (sliceText: string) => boolean = () => true): readonly string[] {
+  return sliceTextsOf(document).filter(belongs).flatMap((text) => [...(sliceFieldOf(text, "Files") ?? "").matchAll(BACKTICKED)].map((match) => match[1]!.trim()));
 }
 
 function isPlanned(file: string, planned: readonly string[]): boolean {
@@ -53,10 +53,11 @@ export function outOfPlanWarning(cwd: string, stateFile: string, session: string
   if (held.kind === "none") return undefined;
   const staged = stagedFilesOf(cwd);
   if (staged === undefined) return `oso-code: slice ${slice}'s staged files could not be listed, so this commit's scope was not checked`;
-  const planned = plannedFilesOf(held.current);
+  const here = gitTopLevelOf(cwd);
+  const planned = plannedFilesOf(held.current, (text) => here !== undefined && sliceRepositoryOf(held.root, text, here).kind === "here");
   const outside = staged.filter((file) => !isPlanned(file, planned));
   if (outside.length === 0) return undefined;
-  const record: OutOfPlanRecord = { kind: OUT_OF_PLAN, slice, session, plan_digest: held.digest, files: outside, time: isoTimestamp() };
+  const record: OutOfPlanRecord = { kind: OUT_OF_PLAN, slice, session, plan_digest: held.identity, files: outside, time: isoTimestamp() };
   const recorded = appendJsonLine(scopeFileFor(stateFile), session, () => record);
   const fate = recorded ? "recorded for the final review" : "NOT recorded, so the final review will not see them unless you report them";
   return `oso-code: slice ${slice} commits files outside the approved plan, ${fate}: ${outside.join(", ")}`;

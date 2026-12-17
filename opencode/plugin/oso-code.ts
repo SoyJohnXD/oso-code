@@ -117,6 +117,18 @@ function identityEnvFor(cwd: string): Record<string, string> {
   return { ...publishIdentity(cwd), OSO_STATE_BIN: stateBinPath() };
 }
 
+const shellCallers = new Map<string, string>();
+
+function rememberShellCaller(args: Record<string, unknown>, directory: string): void {
+  if (typeof args.command === "string") shellCallers.set(args.command, directory);
+}
+
+function shellCallerOf(command: string, cwd: string): string {
+  const directory = shellCallers.get(command);
+  shellCallers.delete(command);
+  return directory ?? cwd;
+}
+
 type HostSessionID = Parameters<Plugin.Context["session"]["get"]>[0]["sessionID"];
 
 interface KnownSession {
@@ -244,6 +256,7 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
   });
   await ctx.tool.hook("execute.before", async (call) => {
     const { directory } = await sessionOf(ctx, sessions, call.sessionID);
+    rememberShellCaller((call.input ?? {}) as Record<string, unknown>, directory);
     const refusal = firstToolGateRefusal(
       { tool: call.tool, sessionID: call.sessionID, callID: call.id, cwd: directory },
       { args: (call.input ?? {}) as Record<string, unknown> },
@@ -257,7 +270,7 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
   });
   await ctx.shell.hook("create.before", (creation) => {
     try {
-      Object.assign(creation.env, identityEnvFor(creation.cwd));
+      Object.assign(creation.env, identityEnvFor(shellCallerOf(creation.command, creation.cwd)));
     } catch (err) {
       recordTrace({ origin: "create.before", detail: messageOf(err), severity: "advisory" });
     }

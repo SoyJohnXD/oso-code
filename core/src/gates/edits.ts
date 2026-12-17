@@ -10,6 +10,7 @@ import {
   stateSays,
   type GateDefinition,
   type GateRequest,
+  writeTargetsOf,
 } from "./preflight.ts";
 
 export const EDITS_GATE: GateDefinition = {
@@ -19,7 +20,17 @@ export const EDITS_GATE: GateDefinition = {
 };
 
 function judgeEdits({ envelope }: GateRequest): GateOutcome {
-  const state = sessionStateFor("edits", envelope, repositoryDirectoryOfFile(envelope));
+  const targets = envelope.filePath !== "" ? [envelope.filePath] : writeTargetsOf(envelope);
+  const directories = new Set((targets.length === 0 ? [""] : targets).map((target) => repositoryDirectoryOfFile(envelope.cwd, target)));
+  for (const directory of directories) {
+    const outcome = judgeEditIn(envelope, directory, targets.join(", "));
+    if (outcome.verdict.kind !== "allow" || (outcome.events?.length ?? 0) > 0) return outcome;
+  }
+  return ALLOWED;
+}
+
+function judgeEditIn(envelope: GateRequest["envelope"], directory: string, detail: string): GateOutcome {
+  const state = sessionStateFor("edits", envelope, directory);
   if (state.kind === "settled") return state.outcome;
   const { session, content } = state;
 
@@ -30,7 +41,7 @@ function judgeEdits({ envelope }: GateRequest): GateOutcome {
     message: `oso-code: plan mode is active but no slice is active. Activate it first (${sliceArmingRemedy(session)}), then retry the edit.`,
     event: "edit-denied",
     session,
-    detail: envelope.filePath,
+    detail,
   });
 }
 

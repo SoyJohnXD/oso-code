@@ -208,6 +208,45 @@ test("a folder holding several repositories and no git of its own approves a pla
   }
 });
 
+test("one grant publishes the approved plan into every repository its slices name, with the same digest", async () => {
+  const base = mkdtempSync(join(tmpdir(), "oso-approval-repos-"));
+  const parent = join(base, "workspace");
+  mkdirSync(parent);
+  for (const name of ["alpha", "beta"]) {
+    mkdirSync(join(parent, name));
+    git(join(parent, name), "init", "-b", "main");
+  }
+  const plan = [
+    "# Repaso de cambios",
+    "",
+    "- **S1 — alpha.**",
+    "  Files: `a.txt`.",
+    "  Verify: `true`; failing-check: a holds.",
+    "  Depends-on: nothing.",
+    "  Repo: alpha",
+    "- **S2 — beta.**",
+    "  Files: `b.txt`.",
+    "  Verify: `true`; failing-check: b holds.",
+    "  Depends-on: nothing.",
+    "  Repo: beta",
+    "",
+  ].join("\n");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const result = await planApprovalTool(toolHostFor(parent, granted)).execute({ plan }, CALL);
+      assert.match(String(result.content), /published into .*alpha.*beta/u);
+      for (const name of ["alpha", "beta"]) {
+        const stateFile = stateFileFor(join(parent, name));
+        assert.equal(readValue(stateFile, "plan_approval"), "approved", name);
+        assert.equal(readValue(stateFile, "plan_approval_digest"), sha256Hex(plan), name);
+        assert.equal(readValue(stateFile, "plan_approval_session"), deriveRootId(parent), name);
+      }
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("the approved plan is one the state command can amend in place", async () => {
   await withApprovalFixture(granted, async (fixture, call) => {
     await planApprovalTool(fixture.host).execute({ plan: PLAN_DOCUMENT }, call);
