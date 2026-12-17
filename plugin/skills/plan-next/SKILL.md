@@ -97,12 +97,13 @@ Sort each question:
 
 1. **The repository answers it.** Record the answer with its `path:line`; do not ask. Show these answers to the operator in one compact list they can correct.
 2. **The repository's answer clashes with a harness rule** (§2 step 6). Ask it, with the clash and its consequence.
-3. **Everything else is the operator's** — business rules, money, data, scope, UI and UX, and the architecture, implementation and form choices you would otherwise make. Put each one with:
+3. **A reversible engineering choice is recommended, not asked.** It changes nothing outside the code: no caller or consumer breaks, no stored data changes, nothing the user or an integrator sees changes, and it can be redone later without cost to anyone else — which file or module holds internal logic, internal names and private types, whether a helper gets its own file, how tests are split across files, the order of internal steps that leave the result unchanged. Decide it yourself with a one-line reason and list it in the plan as `proposed`, marked as your engineering recommendation, so the operator can change any of them while reading; one the reply leaves standing becomes `accepted` at freeze. When in doubt whether a choice is reversible, it is not: ask it.
+4. **Everything else is the operator's** — business rules and money, public contracts and signatures, the data model, errors a user or a consumer sees, new dependencies, architecture patterns, scope, and UI and UX. Put each one with:
    - 2–3 options that are each genuinely viable, your recommendation first with why and whether it is current standard practice, each option with its tradeoff. An option you would never pick is not an option.
    - When only one option is viable, no options: state it, argue why the others fail with evidence, and ask the operator to confirm it.
    - The consequence of leaving it undecided.
 
-Blocking decisions go first. Group independent questions into as few rounds as the reference file's cap allows; ask a follow-up only when an answer opens a new question. The operator can confirm an enumerated block of your proposals at once or change any of them.
+Business decisions and blocking decisions go first. Group independent questions into as few rounds as the reference file's cap allows; ask a follow-up only when an answer opens a new question. The operator can confirm an enumerated block of your proposals at once or change any of them.
 
 **Rules that decide behavior** — a rounding, a limit, a priority, a state transition — each carry one input, its expected result, and a check that fails on the plausible mistake (for half-up rounding to cents, 15 % of 30 cents is 4.5 and must become 5; an example that rounds the same way under every rule proves nothing).
 

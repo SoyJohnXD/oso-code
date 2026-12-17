@@ -474,6 +474,8 @@ export const ROWS: readonly Row[] = [
           "YAGNI candidate",
           "every other listed item becomes `accepted`",
           "**Boundary cases first.**",
+          "**A reversible engineering choice is recommended, not asked.**",
+          "When in doubt whether a choice is reversible, it is not: ask it.",
           "A contract option that cannot express every listed case is not viable.",
           "**Coherence pass**, yours, before the document is shown — no agent.",
           "**How you talk to the operator.**",
