@@ -68,8 +68,7 @@ function refuseAnOperationalPlanChangedOutsideTheLanes(stateFile: string, paths:
 
 export function runCapturePlan(cwd: string, sessionId: string, digest: string, document: string, root?: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
-  store.refuseArmingOutsideARepository(cwd);
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
@@ -165,8 +164,7 @@ export function presentedPlanOf(cwd: string): PresentedPlan | undefined {
 export function runPresentPlan(cwd: string, sessionId: string, digest: string, document: string, turn: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("present-plan requires one lowercase SHA-256 digest");
   if (turn === "" || turn.includes("\n")) throw new PlanFailure("present-plan requires a single-line turn id");
-  store.refuseArmingOutsideARepository(cwd);
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("present-plan requires a non-empty plan document");
@@ -193,8 +191,7 @@ export function runPresentPlan(cwd: string, sessionId: string, digest: string, d
 
 export function runSupersedePlan(cwd: string, sessionId: string, digest: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("supersede-plan requires one lowercase SHA-256 digest");
-  store.refuseArmingOutsideARepository(cwd);
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   return store.withLock(stateFile, sessionId, () => {
@@ -240,8 +237,7 @@ export function runApprovePlan(cwd: string, sessionId: string, digest: string): 
   if (!isValidPlanDigest(digest)) {
     throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
   }
-  store.refuseArmingOutsideARepository(cwd);
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     if (!store.isReadableRegularFile(stateFile)) {
@@ -358,8 +354,7 @@ export function runCancelApprovedPlan(cwd: string, sessionId: string, digest: st
 
 export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, document: string): number {
   if (!store.isNameToken(sliceId)) throw new PlanFailure("amend-plan requires a safe slice id");
-  store.refuseArmingOutsideARepository(cwd);
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   if (document.length === 0) throw new PlanFailure("amend-plan requires a non-empty document on stdin");
   return store.withLock(stateFile, sessionId, () => {
@@ -530,8 +525,7 @@ function refuseASliceOutsideItsRepository(verb: string, document: string, planRo
 
 export function runRestorePlan(cwd: string, sessionId: string, digest: string, root?: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
-  store.refuseArmingOutsideARepository(cwd);
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   const planRoot = planRootOf(cwd, root);
   return store.withLock(stateFile, sessionId, () => {

@@ -192,6 +192,10 @@ function refuseGateWritesByAForeignSession(stateFile, sessionId) {
 function refuseArmingOutsideARepository(directory) {
   if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
 }
+function armableStateFileFor(directory) {
+  refuseArmingOutsideARepository(directory);
+  return stateFileFor(directory);
+}
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
   if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
@@ -1874,8 +1878,7 @@ function refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, verb) {
 }
 function runCapturePlan(cwd, sessionId, digest, document, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
@@ -1946,8 +1949,7 @@ function runApprovePlan(cwd, sessionId, digest) {
   if (!isValidPlanDigest(digest)) {
     throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
   }
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   mkdirSync3(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     if (!isReadableRegularFile(stateFile)) {
@@ -2025,8 +2027,7 @@ function runCancelPlan(cwd, sessionId, digest) {
 }
 function runAmendPlan(cwd, sessionId, sliceId, document) {
   if (!isNameToken(sliceId)) throw new PlanFailure("amend-plan requires a safe slice id");
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   mkdirSync3(stateRootDirectory(), { recursive: true });
   if (document.length === 0) throw new PlanFailure("amend-plan requires a non-empty document on stdin");
   return withLock(stateFile, sessionId, () => {
@@ -2187,8 +2188,7 @@ function refuseASliceOutsideItsRepository(verb, document, planRoot) {
 }
 function runRestorePlan(cwd, sessionId, digest, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   const planRoot = planRootOf(cwd, root);
   return withLock(stateFile, sessionId, () => {
@@ -3120,8 +3120,8 @@ function dispatch(argv) {
   if (first !== "--session") throw new UsageError();
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
-  if (argv[2] === REPO_FLAG) enterRepository(argv[3], argv[4]);
   const verbAt = verbIndexOf(argv);
+  if (argv[2] === REPO_FLAG) enterRepository(argv[3], argv[verbAt]);
   const action = argv[verbAt] ?? "";
   const remaining = argv.slice(verbAt + 1);
   switch (action) {
@@ -3256,8 +3256,7 @@ function runMark(sessionId, remaining) {
 }
 function runVerify(sessionId, remaining) {
   if (remaining.length > 0) throw new UsageError();
-  refuseArmingOutsideARepository(process.cwd());
-  const stateFile = stateFileFor(process.cwd());
+  const stateFile = armableStateFileFor(process.cwd());
   if (readValue(stateFile, "mode") !== "plan" || readValue(stateFile, "execution") !== "thin") {
     throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
   }
@@ -3464,8 +3463,7 @@ function runClose(sessionId) {
 function runCloseSlice(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0];
-  refuseArmingOutsideARepository(process.cwd());
-  const stateFile = stateFileFor(process.cwd());
+  const stateFile = armableStateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const activeSlice = readValue(stateFile, "active_slice") ?? "none";

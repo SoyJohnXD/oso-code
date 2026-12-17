@@ -540,6 +540,10 @@ function refuseGateWritesByAForeignSession(stateFile, sessionId) {
 function refuseArmingOutsideARepository(directory) {
   if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
 }
+function armableStateFileFor(directory) {
+  refuseArmingOutsideARepository(directory);
+  return stateFileFor(directory);
+}
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
   if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
@@ -2338,7 +2342,7 @@ function optionsBeforeTheVerb(tokens) {
 }
 var REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
 var ASSIGNED_REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
-var EXPANDED_IN_AN_ASSIGNMENT = /[$`]/;
+var SPELLED_THROUGH_AN_EXPANSION = /[$`]/;
 function commitDirectoriesOf(command, cwd, assignments = []) {
   const { at } = gitVerbAt(command);
   const options = command.tokens.slice(1, at);
@@ -2356,7 +2360,7 @@ function commitDirectoriesOf(command, cwd, assignments = []) {
     named.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
   named.push(...assignments.filter((assignment) => ASSIGNED_REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
-  return [directory, ...named.map((value) => EXPANDED_IN_AN_ASSIGNMENT.test(value) ? void 0 : physicalPathOf(path11.resolve(directory, value)))];
+  return [directory, ...named.map((value) => SPELLED_THROUGH_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path11.resolve(directory, value)))];
 }
 function physicalPathOf(target) {
   try {
@@ -3811,8 +3815,7 @@ function writeOperationalPlan(paths, document, suffix) {
 }
 function runCapturePlan(cwd, sessionId, digest, document, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
@@ -3889,8 +3892,7 @@ function presentedPlanOf(cwd) {
 function runPresentPlan(cwd, sessionId, digest, document, turn) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("present-plan requires one lowercase SHA-256 digest");
   if (turn === "" || turn.includes("\n")) throw new PlanFailure("present-plan requires a single-line turn id");
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("present-plan requires a non-empty plan document");
@@ -3916,8 +3918,7 @@ function runPresentPlan(cwd, sessionId, digest, document, turn) {
 }
 function runSupersedePlan(cwd, sessionId, digest) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("supersede-plan requires one lowercase SHA-256 digest");
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   return withLock(stateFile, sessionId, () => {
@@ -3962,8 +3963,7 @@ function runApprovePlan(cwd, sessionId, digest) {
   if (!isValidPlanDigest(digest)) {
     throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
   }
-  refuseArmingOutsideARepository(cwd);
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     if (!isReadableRegularFile(stateFile)) {

@@ -197,8 +197,8 @@ function dispatch(argv: readonly string[]): number {
 
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
-  if (argv[2] === REPO_FLAG) enterRepository(argv[3], argv[4]);
   const verbAt = verbIndexOf(argv);
+  if (argv[2] === REPO_FLAG) enterRepository(argv[3], argv[verbAt]);
   const action = argv[verbAt] ?? "";
   const remaining = argv.slice(verbAt + 1);
 
@@ -345,8 +345,7 @@ function runMark(sessionId: string, remaining: readonly string[]): number {
 
 function runVerify(sessionId: string, remaining: readonly string[]): number {
   if (remaining.length > 0) throw new UsageError();
-  store.refuseArmingOutsideARepository(process.cwd());
-  const stateFile = store.stateFileFor(process.cwd());
+  const stateFile = store.armableStateFileFor(process.cwd());
   if (store.readValue(stateFile, "mode") !== "plan" || store.readValue(stateFile, "execution") !== "thin") {
     throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
   }
@@ -560,8 +559,7 @@ function runClose(sessionId: string): number {
 function runCloseSlice(sessionId: string, remaining: readonly string[]): number {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0] as string;
-  store.refuseArmingOutsideARepository(process.cwd());
-  const stateFile = store.stateFileFor(process.cwd());
+  const stateFile = store.armableStateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const activeSlice = store.readValue(stateFile, "active_slice") ?? "none";

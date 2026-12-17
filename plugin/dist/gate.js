@@ -2219,7 +2219,7 @@ function optionsBeforeTheVerb(tokens) {
 }
 var REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
 var ASSIGNED_REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
-var EXPANDED_IN_AN_ASSIGNMENT = /[$`]/;
+var SPELLED_THROUGH_AN_EXPANSION = /[$`]/;
 function commitDirectoriesOf(command, cwd, assignments = []) {
   const { at } = gitVerbAt(command);
   const options = command.tokens.slice(1, at);
@@ -2237,7 +2237,7 @@ function commitDirectoriesOf(command, cwd, assignments = []) {
     named2.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
   named2.push(...assignments.filter((assignment) => ASSIGNED_REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
-  return [directory, ...named2.map((value) => EXPANDED_IN_AN_ASSIGNMENT.test(value) ? void 0 : physicalPathOf(path11.resolve(directory, value)))];
+  return [directory, ...named2.map((value) => SPELLED_THROUGH_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path11.resolve(directory, value)))];
 }
 function physicalPathOf(target) {
   try {

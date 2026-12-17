@@ -280,6 +280,11 @@ export function refuseArmingOutsideARepository(directory: string): void {
   if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
 }
 
+export function armableStateFileFor(directory: string): string {
+  refuseArmingOutsideARepository(directory);
+  return stateFileFor(directory);
+}
+
 export function readValue(stateFile: string, key: string): string | undefined {
   const content = readFileIfPresent(stateFile, "skip");
   if (content === undefined || stateRecords(content, key).length === 0) return undefined;
