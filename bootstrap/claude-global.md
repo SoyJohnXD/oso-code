@@ -13,7 +13,7 @@
 # Workflow
 
 - Substantial changes (features, refactors, anything needing architecture or contract decisions): use `/oso-code:plan`.
-- Small, quickly verifiable changes: use `/oso-code:quick`.
-- Something broke (a bug, a crash, a failing behavior): use `/oso-code:debug`.
+- Small, quickly verifiable changes, and something that broke (a bug, a crash, a failing behavior): use the fix skill, `/oso-code:fix`; the model may also reach for it itself.
 - Several substantial changes known up front, decided in one sitting and run one after another: use `/oso-code:roadmap`.
-- Every change closes at zero warnings. `/plan` commits each slice as it lands; never push or open a PR unless asked. The one exception is armed, never assumed: a run under the AUTO disposition finishes by pushing its own change branch and opening the PR for it, and stops there — the merge, a release and any production deploy stay yours.
+- Every change closes at zero warnings. Before calling work done, or before a commit or push of code changed without `/oso-code:plan`: offer the review the fix skill closes with — the debt-sweep judge in its own fresh context. Offer it, never require it: the operator decides.
+- `/plan` commits each slice as it lands; never push or open a PR unless asked. The one exception is armed, never assumed: a run under the AUTO disposition finishes by pushing its own change branch and opening the PR for it, and stops there — the merge, a release and any production deploy stay yours.
