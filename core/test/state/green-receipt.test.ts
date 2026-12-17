@@ -10,6 +10,7 @@ import { approvedSliceText } from "../../src/state/plan.ts";
 import { approvedVerifyOf, committedTreeOf, workingTreeOf } from "../../src/verdict/green-receipt.ts";
 import { plannedFilesOf } from "../../src/verdict/scope.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
+import { skipUnlessChmodChangesFileMode } from "../support/win32-skip-guards.ts";
 import {
   repositoryRoot,
   STATE_ROOT_THESE_TESTS_SPELL,
@@ -253,7 +254,7 @@ describe("oso-state verify runs the approved commands with their real exit statu
     });
   });
 
-  test("a verify that cannot record its attempt runs nothing and says so", () => {
+  test("a verify that cannot record its attempt runs nothing and says so", { skip: skipUnlessChmodChangesFileMode() }, () => {
     withThinSlice(planWithVerify("`touch ran`; failing-check: red."), ({ repository, verify, runsFile }) => {
       writeFileSync(path.join(repository, ".git", "info", "exclude"), "ran\n");
       verify();
@@ -489,6 +490,18 @@ describe("the thin path runs only where oso's git hook runs", () => {
       assert.equal(verify().exit, 0);
     });
   });
+
+  test("an oso hook git would skip because it is not executable counts as no hook", { skip: skipUnlessChmodChangesFileMode() }, () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify }) => {
+      writeFiles(repository, { "counter.txt": "1\n", "hooks/pre-commit": `#!/bin/sh\nexec node ${OSO_GIT_HOOKS}/../dist/precommit.js\n` });
+      writeFileSync(path.join(repository, ".git", "info", "exclude"), "hooks/\n");
+      chmodSync(path.join(repository, "hooks", "pre-commit"), 0o644);
+      git(repository, "config", "core.hooksPath", path.join(repository, "hooks"));
+      assert.match(verify().stderr, /pre-commit hook does not run in this repository/u);
+      chmodSync(path.join(repository, "hooks", "pre-commit"), 0o755);
+      assert.equal(verify().exit, 0);
+    });
+  });
 });
 
 describe("outside an approved slice the thin path keeps the classic green rail", () => {
@@ -541,7 +554,7 @@ describe("files outside the approved plan are warned and recorded at commit, nev
     });
   });
 
-  test("a warning that cannot be recorded says so, and the commit still proceeds", () => {
+  test("a warning that cannot be recorded says so, and the commit still proceeds", { skip: skipUnlessChmodChangesFileMode() }, () => {
     withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify, hook, runsFile }) => {
       writeFiles(repository, { "counter.txt": "1\n", "notes.txt": "draft\n" });
       assert.equal(verify().exit, 0);

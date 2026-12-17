@@ -3144,8 +3144,11 @@ var OSO_PRE_COMMIT = /precommit\.js|git-hooks\/pre-commit/u;
 function preCommitHookRefusal(cwd) {
   const hook = gitOutput2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"]);
   const text = hook === void 0 ? void 0 : readFileIfPresent(hook, "skip");
-  if (text !== void 0 && OSO_PRE_COMMIT.test(text)) return void 0;
+  if (hook !== void 0 && text !== void 0 && OSO_PRE_COMMIT.test(text) && isExecutableHook(hook)) return void 0;
   return "oso's git pre-commit hook does not run in this repository, so a thin commit could record files its receipt never covered; wire it with `git config core.hooksPath <oso plugin>/git-hooks`, or call that pre-commit from the hook you already have, or run this change with /plan's execution";
+}
+function isExecutableHook(hook) {
+  return process.platform === "win32" || (statSync2(hook).mode & 73) !== 0;
 }
 function receiptGovernsSlice(cwd, slice) {
   if (slice === void 0) return true;
