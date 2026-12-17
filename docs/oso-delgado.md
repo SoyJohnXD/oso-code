@@ -72,7 +72,11 @@ Planning intent, in the operator's words: plans equal or better, fluid and dynam
 | Checkpoint (D9, D21) and S14 | pending | operator |
 | S5b planning | [first completed pair](../evals/measurements/operator-pair-02.json) on m, Sonnet | 3 of 18 usable plans, one unpaired on n, [first blind review complete](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) |
 | S5c reviewer trials | pending | 12 trials |
-| S6 to S10, S10b | pending | |
+| S6 green receipt (A1) | built under A7, thin path only | `78488b6c`, review fixes `fb2c78c6`, `ff8ced03`, `bbffb533`; [details below](#a7-build-2026-12-16) |
+| S9 scope warning (A2) | built under A7, approved by independent review | `c3404607`, fixes `fb2c78c6` |
+| C planning variant `/oso-code:plan-next` | built under A7, Claude Code only | `a8f6a0bd`, `3b490d47`, `07a10031`, `2b3c7d71`, `c8dc8d5a` |
+| S10 thin execution (B1) | built inside `plan-next` under A7 | `07a9756b`, `2b3c7d71`, `c8dc8d5a` |
+| S7, S8, S10b | pending | off the critical path (A7.5) |
 | S11, S15, S12 | pending | spend approval for S11 |
 
 **Stop recorded on 2026-12-16.** All six attempts on m were excluded. See the [accounting](../evals/measurements/oso-delgado-pilots.json). The last operator reply explicitly requested handover before decision rounds. Removing that direction and regrading the saved plan cannot recover an unobserved conversation. The six attempts left USD 28.2717528 before calibration.
@@ -94,6 +98,25 @@ The combined batch spent USD 0.0312744 on the 65 inputs. Haiku returned 64 valid
 2026-12-16 D16. The operator authorized up to USD 27.66 from the remaining USD 27.6669655 for the 16 remaining plans and 12 reviewer trials, using evaluation credentials after local checks pass. Stop for bias or the cap. No automatic retries or expansion. D17 uses fresh session judges for blind reviews. Keep D9 and D21 open. For D9 consider a short path for small changes that loads references on demand, groups consequential business questions and leaves routine engineering choices to the planner. Retain explicit scope, real approval, evidence, verification, the code bar and recovery. Test this hypothesis on a small change and a more complex integration before changing defaults.
 
 **[Shipping stop](../evals/measurements/oso-delgado-pilot.md#shipping-pair-stopped-on-a-premature-answer).** The operator disclosed seven keyed answers to a future agenda on n. Keep native unpaired and exclude the affected oso plan. The batch closed at USD 0.6643052, cumulative USD 2.9973397. USD 27.0026603 remains unspent. No automatic retry. S5c uses frozen specifications and does not invoke the simulated planning operator.
+
+## A7 build, 2026-12-16
+
+Claude built each piece; GPT-6.3 Astra (high) reviewed and verified each one independently, read-only, in temporary clones. The operator asked that review stay proportionate: only what is severe or plausible in real use.
+
+- **Green receipt (S6).** `oso-state verify` runs the armed slice's approved Verify commands with `bash -o pipefail` from the repository top and records a receipt bound to the plan digest and the working tree. Every attempt is recorded before anything runs, so a failed or killed verify withdraws the earlier green. The Verify field parses whole or not at all: commands in backticks before `failing-check:`, or `Verify: Verify-exception: <reason>`. On the thin path both commit layers check the receipt against the files being committed. The PreToolUse gate accepts only a plain `git commit` with known options. `verify` refuses where oso's git pre-commit hook does not run or is not executable. A slice armed outside the approved plan, such as the close, keeps the classic `verify_green` rail.
+- **Scope warning (S9).** Staged files outside the approved plan's `Files` warn at commit without blocking. They are recorded and shown with the Verify exceptions in `oso-state report`, scoped to the approved plan held now. By operator decision the comparison is plan-wide, not per slice.
+- **`/oso-code:plan-next` (C).** A planning variant beside the unchanged `/plan`, Claude Code only until D9. Its additions:
+  - It sizes the change, which decides the planning depth; `/plan`'s planning floor runs at every size.
+  - It maps change impact: code dependencies, traceability outside the code, consistency, and cross-project contracts.
+  - It challenges a request that the evidence or the standards contradict.
+  - Every decision the operator owns arrives with two or three viable options, the recommended one first; nothing freezes without explicit settlement.
+  - Before slicing, the operator confirms Mermaid diagrams. By operator decision small changes skip them.
+- **Thin execution (B1).** It lives inside `plan-next`, the default there when per-slice commits are on and a base ref exists.
+  1. On approval the plan is published from `.git/oso-approved-plan.md`. The file is never tracked, and resume republishes from it.
+  2. Each slice is armed, built in the main conversation to the rubric, verified with `oso-state verify`, committed plainly, and closed.
+  3. The close runs the full bar once, then debt-sweep as the final reviewer.
+  4. The model never dismisses a finding: an operator decision stays `pending-operator`, is listed first in the final report, and never parks AUTO.
+- **Left out on purpose.** The AUTO park and resume behavior inherited from `/plan` §0 is pre-existing `/plan` behavior.
 
 ## Current focus and deferred work
 
