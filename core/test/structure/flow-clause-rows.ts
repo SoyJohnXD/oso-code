@@ -501,6 +501,8 @@ export const ROWS: readonly Row[] = [
           "reviewing it yourself in this conversation does not count as the final review",
           "`oso-state close` does not run until that judge has returned its two verdicts",
           "under **Decided by me without your answer**",
+          "Only a line that states the answer counts",
+          "every answer listed as the repository's cites a line that states it",
           "`oso-state set mode=plan active_slice=none verify_green=false execution=thin`",
           "`oso-state set mode=plan active_slice=close verify_green=true`",
           "`oso-state capture-plan <sha256 of that file> < <that file>`",
