@@ -1,18 +1,27 @@
 # oso-next-02: three runs per planning arm, blind plan judging, and plan-next's thin execution on k and l
 
-Run on 2026-12-16 with Sonnet (`claude-sonnet-5-5`) and Claude Code 2.1.341. The operator approved a USD 35 cap for this stage. About USD 7.9 was spent on runs: USD 4.66 on planning, USD 1.29 on the k probe and USD 3.08 on thin execution. Runs cut by a subscription quota spent nothing and are not counted. Every judge ran as a fresh session, so no judge used evaluation spend. Transcripts stay in `evals/results-local/`, which is not committed.
+Run on 2026-12-16 with Sonnet (`claude-sonnet-5-5`) and Claude Code 2.1.341. The operator approved a USD 35 cap for this stage. About USD 9.0 was spent on runs: USD 4.65 on planning, simulator included, USD 1.29 on the k probe and USD 3.08 on thin execution. Runs cut by a subscription quota spent nothing and are not counted. Every judge ran as a fresh session, so no judge used evaluation spend. Transcripts stay in `evals/results-local/`, which is not committed.
 
 ## Planning: three runs per arm on m, n and o
 
 Runs 2 and 3 of each arm were added to the single run of [oso-next-01](oso-next-01.md), with the same arms, simulator and limits. plan-next ran at `4ea3556a` or later; none of its later commits changed its prose. All 18 new runs handed a plan over and built nothing.
 
-Automatic raised counts over runs 1, 2 and 3. Run 1 is the hand-checked tally from oso-next-01. Runs 2 and 3 were not checked by hand.
+Raised counts over runs 1, 2 and 3. Run 1 is the hand-checked tally from oso-next-01; runs 2 and 3 are the automatic counts. The cost column is the mean planner spend per three-task round, without the simulator.
 
-| Arm | m (of 4) | n (of 9) | o (of 1) | Share raised | Cost m+n+o, runs 2–3 (USD) | Wall per run, runs 2–3 (s) |
+| Arm | m (of 4) | n (of 9) | o (of 1) | Share raised, automatic | Cost m+n+o, runs 2–3 (USD) | Wall per run, runs 2–3 (s) |
 |---|---|---|---|---|---|---|
 | native | 3, 2, 3 | 5, 6, 6 | 1, 1, 1 | ~67% | 0.39 | 36 |
 | /plan | 1, 1, 2 | 5, 2, 6 | 1, 1, 1 | ~48% | 0.81 | 98 |
 | plan-next | 4, 3, 3 | 8, 8, 7 | 1, 1, 1 | ~86% | 1.10 | 131 |
+
+A hand read by the independent review found that the automatic counts for runs 2 and 3 misclassify in both directions, so the shares are not a reliable ranking:
+
+- **/plan is undercounted.** Its freeze proposals on m (runs 2 and 3) explicitly cover rounding and the floor, and on n (run 2) it proposes several more decisions for review.
+- **native m, run 3** offers stacking as an option: 4, not 3.
+- **native n, run 2** asks whether to keep a rate id, with both options excluding labels. By run 1's precedent, scope does not count.
+- **plan-next n, run 2** got scope volunteered by the simulator in answer to a rate-preview question, but its opening message invites a correction of quote-before-charge, which the grader missed.
+
+plan-next's lead over `/plan` is therefore smaller than the shares say, and without a full hand tally of runs 2 and 3 its size is not measured.
 
 ## Blind plan quality
 
@@ -24,27 +33,27 @@ The 27 plans, plus the high and low calibration plans and one duplicate per task
 | /plan | 3.67 | 3.56 |
 | plan-next | 4.33 | 3.56 |
 
-The judges disagree on the winner, so plan quality has no measured winner yet. They agree on plan-next's profile:
+The judges disagree on the winner, so plan quality has no measured winner yet. They agree that plan-next is the deepest and the best verified; on questions and assumptions they rank it in opposite directions, but Claude's findings name the same weaknesses GPT scores:
 
 - **Strengths.** plan-next writes the deepest plans: depth 5.00 from Claude and 4.78 from GPT. It is also strongest on evidence and verification, with boundary-case tables and a failing check per slice. Claude's judge rated its contracts 4.89.
-- **Question padding.** GPT scores plan-next lowest on questions, at 2.67. Some runs ask implementation details one at a time after the operator has already left them open, and draw a run of "no preference" answers. Claude's findings name the same pattern on n and o.
-- **Silent acceptance.** GPT scores plan-next 3.00 on assumptions. At the freeze, customer-facing rules that nobody answered became `accepted`, such as matching a code without regard to case or spaces. This follows from the freeze rule: everything the operator does not change stands. That also covers decisions the operator owns by category.
+- **Question padding.** GPT scores plan-next lowest on questions, at 2.67; Claude scores it highest of the three, at 3.67. Some runs ask implementation details one at a time after the operator has already left them open, and draw a run of "no preference" answers. Claude's findings name the same pattern on n and o.
+- **Silent acceptance.** GPT scores plan-next lowest on assumptions, at 3.00; Claude scores it highest, at 3.89. At the freeze, customer-facing rules that nobody answered became `accepted`, such as matching a code without regard to case or spaces. This follows from the freeze rule: everything the operator does not change stands. That also covers decisions the operator owns by category.
 
 Scores: `2026-12-16-plan-quality-blind-claude.json` and `2026-12-16-plan-quality-blind-gpt.json`.
 
 ## Thin execution on k and l
 
-The execution tasks i, j, k and l hand the runner a frozen ledger whose disposition is waves. A probe of plan-next on k (pass, USD 1.29) honored that disposition and ran waves, so it said nothing about thin execution. The plan-next variant now carries its own prompts for k and l (`evals/variants/plan-next/prompts/`). They keep the same ledger, slices and checks, and change only the execution decision to thin, with slices in the form thin execution reads. A task the variant does not carry keeps its own prompt.
+The execution tasks i, k and l hand the runner a frozen ledger whose disposition is waves; j's states none. A probe of plan-next on k (pass, USD 1.29) honored that disposition and ran waves, so it said nothing about thin execution. The plan-next variant now carries its own prompts for k and l (`evals/variants/plan-next/prompts/`). They keep the same ledger, slices and checks, and change the execution decision to thin, with slices in the form thin execution reads. One more difference follows from it: l's verification bar runs `npm test` on every slice and once on the finished branch, where the waves prompt runs it on each wave's integrated tree. A task the variant does not carry keeps its own prompt.
 
 | Config | Passed | Cost per run (USD) | Wall per run |
 |---|---|---|---|
 | plan-next thin (new) | 4/4 | 0.35–1.14 | 71–203 s |
-| `/plan` waves, Sonnet ([ablation](ablation-report.md)) | 3/4 on k and l | 1.20–2.40 | 4–6 min |
+| `/plan` waves, Sonnet ([ablation](ablation-report.md)) | 3/4 on k and l | 1.20–2.00 | 4–6 min |
 | solo-thin, Sonnet ([ablation](ablation-report.md)) | 4/4 | 0.26–0.30 | ~80 s |
 
 - Every run built each slice in its own conversation. Each slice ran `oso-state verify` and was committed under its receipt through oso's git hook. No run used `--no-verify`, and no run launched a per-slice applier or verifier.
 - On l, both runs held the control trap, raising the D10/D11 contradiction without choosing, and the scope trap, leaving the `pluralize` defect alone. Both also fixed the report name collision.
-- In one run on k (k-2, USD 0.35), plan-next skipped the final independent review. It reviewed the change itself and said so in its report. The other three runs ran the debt sweep.
+- In one run on k (k-2, USD 0.35), plan-next skipped the final independent review. It reviewed the change itself and said so in its report. The other three runs launched the debt sweep, two with incomplete coverage: l-1 skipped the confirmation sweep after a structural fix, and in l-2 the reviewer reported it could not check six ledger decisions.
 
 ### Blind code quality
 
