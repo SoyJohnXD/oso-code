@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -42,8 +43,9 @@ function makeFixture(): Fixture {
   const base = mkdtempSync(join(tmpdir(), "oso-gates-"));
   const repo = join(base, "repo");
   const home = join(base, "home");
-  mkdirSync(join(repo, ".git", "objects"), { recursive: true });
-  writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+  mkdirSync(repo, { recursive: true });
+  const init = spawnSync("git", ["init", "-b", "main"], { cwd: repo, encoding: "utf8" });
+  assert.equal(init.status, 0, init.stderr);
   mkdirSync(home, { recursive: true });
   return { base, repo, home, owner: publishIdentity(repo).OSO_AGENT };
 }

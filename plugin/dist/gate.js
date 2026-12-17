@@ -548,7 +548,9 @@ function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
 }
 function journalFileFor(cwd) {
-  const stateFile = stateFileFor(cwd);
+  return journalFileOf(stateFileFor(cwd));
+}
+function journalFileOf(stateFile) {
   const autoChange = readValue(stateFile, "auto_change") ?? "";
   const change = slugOrUndefined(autoChange) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
@@ -575,6 +577,9 @@ function runningRunRepositoryOf(sessionId) {
 function stateFilesOfSession(sessionId) {
   if (sessionId === "") return [];
   return stateFilesWhere((content) => stateValue(content, "session") === sessionId);
+}
+function stateFilesSeenFrom(cwd, sessionId) {
+  return isInsideGitRepository(cwd) ? [stateFileFor(cwd)] : stateFilesOfSession(sessionId);
 }
 function stateFilesWhere(holds) {
   return entriesOfDirectory(stateRootDirectory()).filter((name) => name.endsWith(".state")).map((name) => path.join(stateRootDirectory(), name)).filter((stateFile) => {
@@ -1136,7 +1141,23 @@ function readArmedState(stateFile) {
 function sessionStateFor(gate, envelope, cwd = envelope.cwd) {
   const session = hookSessionId(envelope);
   if (session === "") return { kind: "settled", outcome: payloadUnparseable() };
-  const stateFile = stateFileFor(cwd);
+  return sessionStateOf(gate, session, stateFileFor(cwd));
+}
+function strictestOverSessionStates(gate, envelope, judge) {
+  let lenient;
+  for (const state of sessionStatesFor(gate, envelope)) {
+    const outcome = judge(state);
+    if (outcome.verdict.kind === "deny") return outcome;
+    lenient ??= outcome;
+  }
+  return lenient ?? ALLOWED;
+}
+function sessionStatesFor(gate, envelope) {
+  const session = hookSessionId(envelope);
+  if (session === "") return [{ kind: "settled", outcome: payloadUnparseable() }];
+  return stateFilesSeenFrom(envelope.cwd, session).map((stateFile) => sessionStateOf(gate, session, stateFile));
+}
+function sessionStateOf(gate, session, stateFile) {
   const state = readArmedState(stateFile);
   if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
@@ -1250,7 +1271,9 @@ var AGENT_MODEL_GATE = {
 };
 function judgeAgentLaunch({ envelope }) {
   if (envelope.agentId !== "") return ALLOWED;
-  const state = sessionStateFor("agentmodel", envelope);
+  return strictestOverSessionStates("agentmodel", envelope, (state) => judgeLaunchUnder(envelope, state));
+}
+function judgeLaunchUnder(envelope, state) {
   if (state.kind === "settled") return state.outcome;
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
@@ -1519,24 +1542,28 @@ var SUBAGENT_STOP_GATE = {
   judge: forgetStoppedAgent
 };
 function registerStartedAgent({ envelope }) {
-  const run2 = armedRunOf(envelope);
-  if (run2 === void 0) return NO_VERDICT;
+  const runs = armedRunsOf(envelope);
+  if (runs.length === 0) return NO_VERDICT;
   if (!isNameToken(envelope.agentId)) return unregistered(envelope, "subagentstart");
-  writeRegisteredAgent(inFlightRegistryOf(run2.stateFile, run2.sessionId), {
-    agentId: envelope.agentId,
-    agentType: envelope.agentType,
-    transcriptPath: derivedTranscriptPath(envelope, envelope.agentId),
-    startedAt: isoTimestamp()
-  });
+  for (const run2 of runs) {
+    writeRegisteredAgent(inFlightRegistryOf(run2.stateFile, run2.sessionId), {
+      agentId: envelope.agentId,
+      agentType: envelope.agentType,
+      transcriptPath: derivedTranscriptPath(envelope, envelope.agentId),
+      startedAt: isoTimestamp()
+    });
+  }
   return NO_VERDICT;
 }
 function forgetStoppedAgent({ envelope }) {
   recordSubagentUsage(envelope);
-  const run2 = armedRunOf(envelope);
-  if (run2 === void 0) return NO_VERDICT;
+  const runs = armedRunsOf(envelope);
+  if (runs.length === 0) return NO_VERDICT;
   if (!isNameToken(envelope.agentId)) return unregistered(envelope, "subagentstop");
-  forgetAgent(inFlightRegistryOf(run2.stateFile, run2.sessionId), envelope.agentId);
-  recordCompletion(completedAgentsLogOf(run2.stateFile, run2.sessionId), envelope.agentId);
+  for (const run2 of runs) {
+    forgetAgent(inFlightRegistryOf(run2.stateFile, run2.sessionId), envelope.agentId);
+    recordCompletion(completedAgentsLogOf(run2.stateFile, run2.sessionId), envelope.agentId);
+  }
   flagEndedWithoutNotice(envelope);
   return NO_VERDICT;
 }
@@ -1621,19 +1648,19 @@ function flaggedIn(registered) {
   return registered.filter((agent) => agent.endedWithoutNotice).map((agent) => agent.agentId);
 }
 function registryOf(envelope) {
-  const run2 = sessionRunOf(envelope);
+  const run2 = armedRunsOf(envelope)[0] ?? sessionRunsOf(envelope)[0];
   return run2 === void 0 ? void 0 : inFlightRegistryOf(run2.stateFile, run2.sessionId);
 }
-function armedRunOf(envelope) {
-  const run2 = sessionRunOf(envelope);
-  if (run2 === void 0) return void 0;
-  const content = ownRunState(run2.stateFile, run2.sessionId);
-  return content !== void 0 && stateValue(content, "auto") === RUN_ARMED ? run2 : void 0;
+function armedRunsOf(envelope) {
+  return sessionRunsOf(envelope).filter((run2) => {
+    const content = ownRunState(run2.stateFile, run2.sessionId);
+    return content !== void 0 && stateValue(content, "auto") === RUN_ARMED;
+  });
 }
-function sessionRunOf(envelope) {
+function sessionRunsOf(envelope) {
   const sessionId = hookSessionId(envelope);
-  if (sessionId === "" || !isDirectory(envelope.cwd)) return void 0;
-  return { sessionId, stateFile: stateFileFor(envelope.cwd) };
+  if (sessionId === "" || !isDirectory(envelope.cwd)) return [];
+  return stateFilesSeenFrom(envelope.cwd, sessionId).map((stateFile) => ({ sessionId, stateFile }));
 }
 function derivedTranscriptPath(envelope, agentId) {
   const sessionId = sanitizeSession(envelope.sessionId);
@@ -4590,10 +4617,13 @@ function judgeReanchor({ envelope }) {
   const sessionId = hookSessionId(envelope);
   if (sessionId === "") return ALLOWED;
   if (!isDirectory(envelope.cwd)) return ALLOWED;
-  const stateFile = stateFileFor(envelope.cwd);
+  const stateFiles = stateFilesSeenFrom(envelope.cwd, sessionId);
+  return contextsJoined(stateFiles.map((stateFile) => reanchoredOn({ envelope, sessionId, opening, stateFile })));
+}
+function reanchoredOn({ envelope, sessionId, opening, stateFile }) {
   const content = readFileIfPresent(stateFile, "skip");
-  if (content === void 0) return judgeMissingState(envelope, sessionId, stateFile);
-  const journalFile = journalFileFor(envelope.cwd);
+  if (content === void 0) return judgeMissingState(sessionId, stateFile);
+  const journalFile = journalFileOf(stateFile);
   if (stateValue(content, "session") !== sessionId) {
     if (envelope.source === "compact" || !isLiveAuto(content)) return ALLOWED;
     const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile), runClockLine(content, isoTimestamp())];
@@ -4605,16 +4635,22 @@ function judgeReanchor({ envelope }) {
   const clock = isLiveAuto(content) ? [runClockLine(content)] : [];
   return contextOutcome([opening, ...positionLines(journalFile), ...clock, ...closingLines(unattendedRun)]);
 }
-function judgeMissingState(envelope, sessionId, stateFile) {
+function judgeMissingState(sessionId, stateFile) {
   const run2 = liveAutoRunWithoutState(stateFile);
   if (run2 === void 0) return ALLOWED;
   const lines = [
     `${liveRunStateGone("production deploys and commits are denied until it is re-armed")} Re-arm it before anything else: ${liveRunRearmRemedy(sessionId, run2)}.`,
-    ...positionLines(journalFileFor(envelope.cwd)),
+    ...positionLines(journalFileOf(stateFile)),
     ...closingLines(run2.auto === RUN_ARMED)
   ];
   const context = { kind: "context", additionalContext: lines.join("\n") };
   return { verdict: context, events: [{ event: "state-missing-live-auto", session: sessionId }] };
+}
+function contextsJoined(outcomes) {
+  const contexts = outcomes.flatMap(({ verdict }) => verdict.kind === "context" ? [verdict.additionalContext] : []);
+  const events = outcomes.flatMap((outcome) => outcome.events);
+  if (contexts.length === 0) return { ...ALLOWED, events };
+  return { verdict: { kind: "context", additionalContext: contexts.join("\n") }, events };
 }
 function foreignRunRoutes(content, sessionId) {
   const change = stateValue(content, "auto_change");
@@ -4671,9 +4707,9 @@ var STALE_GATE = {
 };
 function judgeStale({ envelope }) {
   if (!isDirectory(stateRootDirectory())) return ALLOWED;
-  const stateFile = stateFileFor(envelope.cwd);
-  const advisories = advisoriesFor(envelope, stateFile);
-  removeLegacyWaitMarks(stateFile);
+  const stateFiles = stateFilesSeenFrom(envelope.cwd, hookSessionId(envelope));
+  const advisories = stateFiles.flatMap((stateFile) => advisoriesFor(envelope, stateFile));
+  stateFiles.forEach(removeLegacyWaitMarks);
   if (advisories.length === 0) return ALLOWED;
   return { verdict: { kind: "context", additionalContext: advisories.join(" ") }, events: [] };
 }
@@ -4750,7 +4786,7 @@ var TEARDOWN_GATE = {
 function judgeTeardown({ envelope }) {
   const sessionId = hookSessionId(envelope);
   const ownStates = statesArmedBy(sessionId);
-  removeLegacyWaitMarks(stateFileFor(envelope.cwd));
+  stateFilesSeenFrom(envelope.cwd, sessionId).forEach(removeLegacyWaitMarks);
   const liveStates = ownStates.filter(holdsLiveAuto);
   const retained = liveStates.length > 0 ? ownStates : [];
   if (liveStates.length > 0) {
@@ -4969,7 +5005,9 @@ var UNKNOWN_TOOL_GATE = {
 function judgeUnknownTool({ envelope, argv }) {
   const configured = readAllowlist(argv);
   if (configured.kind === "misconfigured") return configurationError(configured.cause);
-  const state = sessionStateFor("unknown", envelope);
+  return strictestOverSessionStates("unknown", envelope, (state) => judgeToolUnder(envelope, configured.allowlist, state));
+}
+function judgeToolUnder(envelope, allowlist, state) {
   if (state.kind === "settled") return state.outcome;
   const { session, content } = state;
   const toolName = envelope.toolName;
@@ -4977,7 +5015,7 @@ function judgeUnknownTool({ envelope, argv }) {
   const harnessTarget = harnessTreeTargetOf(envelope);
   if (harnessTarget !== void 0) return deniedAsHarnessWrite(toolName, harnessTarget, session);
   if (!planAwaitsItsSlice(content, session)) return ALLOWED;
-  if (TOOL_NAME.test(toolName) && allowlistCarries(configured.allowlist, toolName)) return ALLOWED;
+  if (TOOL_NAME.test(toolName) && allowlistCarries(allowlist, toolName)) return ALLOWED;
   return deniedUntilASliceIsArmed(toolName, session);
 }
 var RELEASE_SHAPED_TOOL = /(deploy|publish|release)/i;

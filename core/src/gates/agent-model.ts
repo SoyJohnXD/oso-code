@@ -14,10 +14,11 @@ import {
   armedFlowOwnedBy,
   denied,
   osoStateRemedy,
-  sessionStateFor,
   stateValue,
+  strictestOverSessionStates,
   type GateDefinition,
   type GateRequest,
+  type SessionState,
 } from "./preflight.ts";
 
 export const AGENT_MODEL_GATE: GateDefinition = {
@@ -36,7 +37,10 @@ type StrongLaunch = Readonly<{
 
 function judgeAgentLaunch({ envelope }: GateRequest): GateOutcome {
   if (envelope.agentId !== "") return ALLOWED;
-  const state = sessionStateFor("agentmodel", envelope);
+  return strictestOverSessionStates("agentmodel", envelope, (state) => judgeLaunchUnder(envelope, state));
+}
+
+function judgeLaunchUnder(envelope: HookEnvelope, state: SessionState): GateOutcome {
   if (state.kind === "settled") return state.outcome;
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;

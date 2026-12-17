@@ -7,7 +7,7 @@ import {
   type SessionStartVerdict,
 } from "../hosts/envelope.ts";
 import type { HostName, PerHost } from "../routes/routes.ts";
-import { CHANGE_SLUG_PATTERN, isDirectory, readStateFile, stateFileFor, stateRootDirectory } from "../state/store.ts";
+import { CHANGE_SLUG_PATTERN, isDirectory, readStateFile, stateFilesSeenFrom, stateRootDirectory } from "../state/store.ts";
 import { removeLegacyWaitMarks } from "./delegation.ts";
 import {
   holdsMode,
@@ -32,9 +32,9 @@ export const STALE_GATE: GateDefinition<SessionStartVerdict> = {
 function judgeStale({ envelope }: GateRequest): GateOutcome<SessionStartVerdict> {
   if (!isDirectory(stateRootDirectory())) return ALLOWED;
 
-  const stateFile = stateFileFor(envelope.cwd);
-  const advisories = advisoriesFor(envelope, stateFile);
-  removeLegacyWaitMarks(stateFile);
+  const stateFiles = stateFilesSeenFrom(envelope.cwd, hookSessionId(envelope));
+  const advisories = stateFiles.flatMap((stateFile) => advisoriesFor(envelope, stateFile));
+  stateFiles.forEach(removeLegacyWaitMarks);
   if (advisories.length === 0) return ALLOWED;
 
   return { verdict: { kind: "context", additionalContext: advisories.join(" ") }, events: [] };

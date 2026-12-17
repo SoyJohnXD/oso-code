@@ -96,7 +96,10 @@ export function repositoryIdFor(stateFile: string): string {
 }
 
 export function journalFileFor(cwd: string): string {
-  const stateFile = stateFileFor(cwd);
+  return journalFileOf(stateFileFor(cwd));
+}
+
+export function journalFileOf(stateFile: string): string {
   const autoChange = readValue(stateFile, "auto_change") ?? "";
   const change = slugOrUndefined(autoChange) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
@@ -132,6 +135,10 @@ export function runningRunRepositoryOf(sessionId: string): string | undefined {
 export function stateFilesOfSession(sessionId: string): readonly string[] {
   if (sessionId === "") return [];
   return stateFilesWhere((content) => stateValue(content, "session") === sessionId);
+}
+
+export function stateFilesSeenFrom(cwd: string, sessionId: string): readonly string[] {
+  return isInsideGitRepository(cwd) ? [stateFileFor(cwd)] : stateFilesOfSession(sessionId);
 }
 
 export function stateFilesWhere(holds: (content: string) => boolean): readonly string[] {

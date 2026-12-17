@@ -7,9 +7,10 @@ import { homeDirectoryFrom } from "../state/store.ts";
 import { planAwaitsItsSlice, sliceArmingRemedy } from "./edits.ts";
 import {
   denied,
-  sessionStateFor,
+  strictestOverSessionStates,
   type GateDefinition,
   type GateRequest,
+  type SessionState,
   writeTargetsOf,
 } from "./preflight.ts";
 
@@ -23,8 +24,10 @@ export const UNKNOWN_TOOL_GATE: GateDefinition = {
 function judgeUnknownTool({ envelope, argv }: GateRequest): GateOutcome {
   const configured = readAllowlist(argv);
   if (configured.kind === "misconfigured") return configurationError(configured.cause);
+  return strictestOverSessionStates("unknown", envelope, (state) => judgeToolUnder(envelope, configured.allowlist, state));
+}
 
-  const state = sessionStateFor("unknown", envelope);
+function judgeToolUnder(envelope: HookEnvelope, allowlist: string, state: SessionState): GateOutcome {
   if (state.kind === "settled") return state.outcome;
   const { session, content } = state;
 
@@ -35,7 +38,7 @@ function judgeUnknownTool({ envelope, argv }: GateRequest): GateOutcome {
   if (harnessTarget !== undefined) return deniedAsHarnessWrite(toolName, harnessTarget, session);
 
   if (!planAwaitsItsSlice(content, session)) return ALLOWED;
-  if (TOOL_NAME.test(toolName) && allowlistCarries(configured.allowlist, toolName)) return ALLOWED;
+  if (TOOL_NAME.test(toolName) && allowlistCarries(allowlist, toolName)) return ALLOWED;
   return deniedUntilASliceIsArmed(toolName, session);
 }
 

@@ -13,6 +13,7 @@ import {
   readFileIfPresent,
   readStateFile,
   stateFileFor,
+  stateFilesSeenFrom,
   stateValue,
 } from "../state/store.ts";
 
@@ -74,8 +75,30 @@ export function readArmedState(stateFile: string): ArmedState {
 export function sessionStateFor(gate: GateId, envelope: HookEnvelope, cwd: string = envelope.cwd): SessionState {
   const session = hookSessionId(envelope);
   if (session === "") return { kind: "settled", outcome: payloadUnparseable() };
+  return sessionStateOf(gate, session, stateFileFor(cwd));
+}
 
-  const stateFile = stateFileFor(cwd);
+export function strictestOverSessionStates(
+  gate: GateId,
+  envelope: HookEnvelope,
+  judge: (state: SessionState) => GateOutcome,
+): GateOutcome {
+  let lenient: GateOutcome | undefined;
+  for (const state of sessionStatesFor(gate, envelope)) {
+    const outcome = judge(state);
+    if (outcome.verdict.kind === "deny") return outcome;
+    lenient ??= outcome;
+  }
+  return lenient ?? ALLOWED;
+}
+
+function sessionStatesFor(gate: GateId, envelope: HookEnvelope): readonly SessionState[] {
+  const session = hookSessionId(envelope);
+  if (session === "") return [{ kind: "settled", outcome: payloadUnparseable() }];
+  return stateFilesSeenFrom(envelope.cwd, session).map((stateFile) => sessionStateOf(gate, session, stateFile));
+}
+
+function sessionStateOf(gate: GateId, session: string, stateFile: string): SessionState {
   const state = readArmedState(stateFile);
   if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };

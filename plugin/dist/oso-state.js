@@ -87,7 +87,9 @@ function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
 }
 function journalFileFor(cwd) {
-  const stateFile = stateFileFor(cwd);
+  return journalFileOf(stateFileFor(cwd));
+}
+function journalFileOf(stateFile) {
   const autoChange = readValue(stateFile, "auto_change") ?? "";
   const change = slugOrUndefined(autoChange) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);

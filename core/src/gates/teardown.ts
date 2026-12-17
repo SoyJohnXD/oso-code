@@ -10,7 +10,7 @@ import {
   runsRootDirectory,
   secondsSinceModified,
   sessionRunDirectoryOf,
-  stateFileFor,
+  stateFilesSeenFrom,
   stateRootDirectory,
   syncLiveAutoMarker,
 } from "../state/store.ts";
@@ -30,7 +30,7 @@ export const TEARDOWN_GATE: GateDefinition<NoVerdictVerdict> = {
 function judgeTeardown({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict> {
   const sessionId = hookSessionId(envelope);
   const ownStates = statesArmedBy(sessionId);
-  removeLegacyWaitMarks(stateFileFor(envelope.cwd));
+  stateFilesSeenFrom(envelope.cwd, sessionId).forEach(removeLegacyWaitMarks);
   const liveStates = ownStates.filter(holdsLiveAuto);
   const retained = liveStates.length > 0 ? ownStates : [];
   if (liveStates.length > 0) {
