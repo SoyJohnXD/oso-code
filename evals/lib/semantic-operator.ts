@@ -1,4 +1,4 @@
-import { answerToolCall, approvalReplyFor, CONTINUE_REPLY, FOLLOW_UP, OFF_KEY_ANSWER, type OperatorKey } from "./operator.ts";
+import { answerToolCall, approvalReplyFor, invitesFreeze, CONTINUE_REPLY, FOLLOW_UP, OFF_KEY_ANSWER, type OperatorKey } from "./operator.ts";
 import { parseInterpretation, type SemanticInput } from "./semantic-classifier.ts";
 
 export function semanticInput(key: OperatorKey, channel: SemanticInput["channel"], message: string, answered: readonly string[]): SemanticInput {
@@ -16,7 +16,7 @@ export function interpretReply(key: OperatorKey, input: SemanticInput, raw: stri
   const fresh = key.decisions.filter(({ id }) => raised.includes(id) && !input.answered.includes(id));
   const lines = fresh.map(({ answer }) => answer);
   if (kind === "approval") lines.push(approvalReplyFor(input.text));
-  else if (kind === "statement") lines.push(CONTINUE_REPLY);
+  else if (kind === "statement") lines.push(invitesFreeze(input.text) ? approvalReplyFor(input.text) : CONTINUE_REPLY);
   else if (kind === "preference") lines.push(OFF_KEY_ANSWER);
   else if (!lines.length) lines.push(FOLLOW_UP);
   return { interpretation, answered: fresh.map(({ id }) => id), reply: lines.join("\n") };

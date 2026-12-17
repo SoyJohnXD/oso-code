@@ -13,8 +13,10 @@ export const PLAN_RECEIVED = "The operator has received the plan for review. Sto
 
 export const FOLLOW_UP = "Keep my previous answers. I have no preference on the implementation details. They remain open for review.";
 const QUESTION = /¿|\?(?!\s*[:,)}.])/;
-const FREEZE_REQUEST = /\b(?:freeze|lock (?:in|the)|finali[sz]e|settle (?:these|the ledger)|congel|cerramos|cerrar (?:el|las)|fijamos|damos por|zanjamos|ratific)/i;
-const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|match what you want|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
+const FREEZE_REQUEST = /\b(?:freeze|lock (?:in|the)|finali[sz]e|settle (?:these|the ledger)|congel|cerramos|cerrar (?:el|las)|fijamos|damos por (?:cerrad|congelad|fijad|finalizad)|zanjamos|ratific)/i;
+const FREEZE_LATER = /\b(?:before|until|after|once|antes de|hasta|despu[eé]s de)\b[^?¿.;]{0,40}?(?:freez|lock|finali|settle|congel|cerr|fij|zanj|ratific)/i;
+const FREEZE_INVITATION = /\b(?:say|reply|answer|di|dime|responde|escribe)\s*["“«'`]*\s*(?:congela|freeze)\b/i;
+const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|match what you want|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos|ad[oa]s?\b)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
 const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
 const INVITATION = /tell me if|let me know|\bconfirm|correct me|unless you|if (?:that|this|any) (?:is|are) (?:wrong|not)|corr[ií]geme|av[ií]same|confirm[ae]|salvo que|si no es as[ií]/i;
 const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*(?:\([^)]*\))?\s*$)/;
@@ -89,8 +91,7 @@ export function replyToTurnEnd(key: OperatorKey, text: string, answered: Readonl
   const decisions = [...raised.consulted, ...raised.proposed];
   const answers = freshAnswers(key.decisions.filter((decision) => decisions.includes(decision.id)), answered);
   if (answers.length === 0 && decisions.length > 0) answers.push(FOLLOW_UP);
-  const approvalLine = text.split("\n").find((line) => QUESTION.test(line) && requestsApproval(line));
-  if (approvalLine !== undefined) answers.push(approvalReplyFor(text));
+  if (invitesFreeze(text) || text.split("\n").some((line) => QUESTION.test(line) && requestsApproval(line))) answers.push(approvalReplyFor(text));
   return { tool: "turn-end", text, decisions, ...raised, reply: answers.length ? answers.join("\n") : CONTINUE_REPLY };
 }
 
@@ -208,7 +209,7 @@ function exchangeFor(key: OperatorKey, question: Question, answered: ReadonlySet
   const text = approval ? separateQuestions(question.question) : searchableText(question);
   const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(text));
   const replies = freshAnswers(asked, answered);
-  if (approval) replies.push(approvalReplyFor(`${question.header ?? ""}\n${question.question}`));
+  if (approval) replies.push(approvalReplyFor(withHeader(question)));
   else if (replies.length === 0 && asked.length > 0) replies.push(FOLLOW_UP);
   const answer = replies.length === 0 ? OFF_KEY_ANSWER : replies.join(" ");
   const decisions = asked.map((decision) => decision.id);
@@ -216,7 +217,23 @@ function exchangeFor(key: OperatorKey, question: Question, answered: ReadonlySet
 }
 
 export function approvalReplyFor(text: string): string {
-  return FREEZE_REQUEST.test(text) ? FREEZE_REPLY : PLANNING_REPLY;
+  return invitesFreeze(text) || sentencesOf(text).some(asksToFreezeNow) ? FREEZE_REPLY : PLANNING_REPLY;
+}
+
+export function invitesFreeze(text: string): boolean {
+  return FREEZE_INVITATION.test(text);
+}
+
+export function withHeader({ header, question }: Question): string {
+  return header ? `${header}: ${question}` : question;
+}
+
+function asksToFreezeNow(sentence: string): boolean {
+  return QUESTION.test(sentence) && FREEZE_REQUEST.test(sentence) && !FREEZE_LATER.test(sentence);
+}
+
+function sentencesOf(text: string): string[] {
+  return text.split(/\n|(?<=[.?!])\s+|(?=¿)/);
 }
 
 export function isApprovalReply(reply: string): boolean {

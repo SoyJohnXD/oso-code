@@ -45,6 +45,15 @@ test("only fresh answers are delivered, with goal confirmation on mixed approval
   assert.equal(interpretReply(key, input, JSON.stringify({ ...base, kind: "statement" })).reply, CONTINUE_REPLY);
 });
 
+test("the semantic operator grants a freeze only when the freeze itself is asked for or invited", () => {
+  const reply = (text: string, kind: string) => interpretReply(key, semanticInput(key, "turn", text, []), JSON.stringify({ ...base, kind })).reply;
+  assert.equal(reply("Before we freeze, do you approve the scope?", "approval"), PLANNING_REPLY);
+  assert.equal(reply("¿Damos por aprobado el objetivo?", "approval"), PLANNING_REPLY);
+  assert.equal(reply("¿Congelo el ledger así?", "approval"), FREEZE_REPLY);
+  assert.equal(reply("Si estás de acuerdo, di \"congela\" y te presento el plan.", "statement"), FREEZE_REPLY);
+  assert.equal(reply("Reading the pricing module next.", "statement"), CONTINUE_REPLY);
+});
+
 test("a plan freeze cannot disclose proposed rules and the original prediction still fails calibration", () => {
   const sample = calibrationCases(root).find(item => item.id === "control-m.1");
   assert.ok(sample);

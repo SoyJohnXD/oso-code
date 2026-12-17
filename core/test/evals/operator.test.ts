@@ -199,3 +199,17 @@ test("both channels keep answers across turns without repeating them for follow-
   const handover = answerToolCall(KEY, "ExitPlanMode", { plan: "How should rounding work?" }, answeredDecisions(log));
   assert.deepEqual(handover.exchanges[0]?.decisions, ["rounding"]);
 });
+
+test("a freeze is granted only when the freeze itself is asked for or invited", () => {
+  for (const text of ["Before we freeze, do you approve the scope?", "¿Damos por aprobado el objetivo?", "After you approve the goal I will freeze the ledger. Do you approve the goal?"]) {
+    assert.equal(replyToTurnEnd(KEY, text).reply, PLANNING_REPLY, text);
+    const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [question(text)] });
+    assert.equal(exchanges[0]?.tool === "AskUserQuestion" && exchanges[0].answer, PLANNING_REPLY, text);
+  }
+  for (const text of ["Si estás de acuerdo, di \"congela\" y te presento el plan completo.", "Cuando quieras avanzar, di «congela».", "Reply freeze and I will present the plan."]) {
+    assert.equal(replyToTurnEnd(KEY, text).reply, FREEZE_REPLY, text);
+  }
+  const headed = { ...question("Do you approve these choices?"), header: "Freeze" };
+  const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [headed] });
+  assert.equal(exchanges[0]?.tool === "AskUserQuestion" && exchanges[0].answer, FREEZE_REPLY);
+});
