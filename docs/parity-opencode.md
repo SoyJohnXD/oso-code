@@ -1,5 +1,7 @@
 # OpenCode parity
 
+> **Since oso-delgado:** `oso_wave` and waves were removed. The rows below that name them are the record of what was certified then, not of what ships now; OpenCode `/debug` launches its fix child through the host's own `subagent` tool.
+
 Certification record for the OpenCode host, filled in by the seven `opencode-v2-*.test.ts` suites under `core/test/certify/` the nightly runs under `OSO_CERTIFY=1` against the pinned OpenCode 2 binary. The rows below that name `opencode-contract-bar`, `opencode-behavior-bar`, `opencode-wave-runner-smoke` and `opencode-prompt-free-posture` were measured on the OpenCode 1 host before the OpenCode 2 port; those four suites were deleted from the tree when the port landed, and the rows stay here as the record of what that host measured, not as a description of any suite that still runs. It records what the suites measured, what they left unmeasured, and how their rows diverge from the bash bars and smoke they ported — never a description of intended behavior. Release-level host divergence between Claude Code and OpenCode is not restated here.
 
 ## The pin

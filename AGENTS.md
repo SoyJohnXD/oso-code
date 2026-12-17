@@ -22,7 +22,7 @@ Evals: `node --experimental-strip-types evals/run.ts <tasks> --orchestrator-mode
 - `core/src/`: the TypeScript source of everything generated.
   - `gates/`: the hook gates.
   - `state/`: the `oso-state` CLI.
-  - `verdict/`: launches, verdicts, waves and usage records.
+  - `verdict/`: launches, verdicts, receipts and usage records.
   - `install/`: the installer and model profiles.
   - `hosts/`: hook envelopes.
   - `prose/`: agent bodies, OpenCode deltas and shared prose.
