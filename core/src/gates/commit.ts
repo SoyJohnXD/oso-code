@@ -14,7 +14,7 @@ import {
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
-import { type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
+import { receiptGovernsSlice, type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
 import { type CommitPlace, integrationCommitVerdict, windowMembershipRefusal } from "./wave-commit.ts";
 
 type CommitJudgement = "gated" | "residue";
@@ -45,8 +45,14 @@ export function untilGreenMessage(stateContent: string, integrationRefusal?: str
   return integrationRefusal === undefined ? message : `${message}\noso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`;
 }
 
-export function isThinExecution(stateContent: string): boolean {
+function isThinExecution(stateContent: string): boolean {
   return stateValue(stateContent, "mode") === "plan" && stateValue(stateContent, "execution") === "thin";
+}
+
+export function receiptGovernsCommit(cwd: string, stateContent: string): boolean {
+  if (!isThinExecution(stateContent)) return false;
+  const slice = stateValue(stateContent, "active_slice");
+  return receiptGovernsSlice(cwd, slice === "" || slice === "none" ? undefined : slice);
 }
 
 export function thinPlaceOf(stateFile: string, stateContent: string, session: string, tree: string | undefined): ThinCommitPlace {
@@ -77,7 +83,7 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
-  if (isThinExecution(content)) {
+  if (receiptGovernsCommit(envelope.cwd, content)) {
     const refusal = thinLineRefusals[0] ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
     if (refusal === undefined) return ALLOWED;
     if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);

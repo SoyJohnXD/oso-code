@@ -3069,6 +3069,9 @@ function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
 }
 var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+function sliceFieldCountOf(sliceText, name) {
+  return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
+}
 function sliceFieldOf(sliceText, name) {
   const lines = [];
   let inside = false;
@@ -3096,12 +3099,14 @@ var LAUNCH_FAILED_EXIT = 127;
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
 var WORD = /[\p{L}\p{N}]/u;
+var COMMAND_SEPARATORS = /^[\s;,]*$/u;
 function receiptsFileFor(stateFile) {
   return path9.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
+  if (sliceFieldCountOf(sliceText, "Verify") > 1) return { kind: "missing", reason: "its approved block has more than one Verify line" };
   return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
 }
 function exceptionOf(reason) {
@@ -3118,6 +3123,10 @@ function commandsOf(field) {
   if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
     return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
+  const prose = before.filter((_, index) => index % 2 === 0).find((part) => !COMMAND_SEPARATORS.test(part));
+  if (prose !== void 0) {
+    return { kind: "missing", reason: `its Verify line has text outside backticks before failing-check: (${prose.trim()}); every command goes in backticks, separated by ; or ,` };
+  }
   const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
@@ -3130,6 +3139,19 @@ function approvedSliceOf(cwd, slice) {
   const sliceText = approvedSliceText(held.document, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+}
+var OSO_PRE_COMMIT = /precommit\.js|git-hooks\/pre-commit/u;
+function preCommitHookRefusal(cwd) {
+  const hook = gitOutput2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"]);
+  const text = hook === void 0 ? void 0 : readFileIfPresent(hook, "skip");
+  if (text !== void 0 && OSO_PRE_COMMIT.test(text)) return void 0;
+  return "oso's git pre-commit hook does not run in this repository, so a thin commit could record files its receipt never covered; wire it with `git config core.hooksPath <oso plugin>/git-hooks`, or call that pre-commit from the hook you already have, or run this change with /plan's execution";
+}
+function receiptGovernsSlice(cwd, slice) {
+  if (slice === void 0) return true;
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  return approvedSliceText(held.document, slice) !== void 0;
 }
 function workingTreeOf(cwd) {
   const indexPath = gitOutput2(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
@@ -4351,6 +4373,8 @@ function runVerify(sessionId, remaining) {
   refuseGateWritesByAForeignSession(stateFile, sessionId);
   const slice = activeSliceIn(stateFile);
   if (slice === null) throw new RefusedError("verify", "no slice is armed");
+  const unhooked = preCommitHookRefusal(process.cwd());
+  if (unhooked !== void 0) throw new RefusedError("verify", unhooked);
   const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
   if (outcome.kind === "refused") throw new RefusedError("verify", outcome.reason);
   const report2 = outcome.kind === "failed" ? outcome.runs : outcome.receipt.commands;
@@ -4827,7 +4851,7 @@ function runCloseSlice(sessionId, remaining) {
     }
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const thin = readValue(stateFile, "mode") === "plan" && readValue(stateFile, "execution") === "thin";
-    if (thin) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
+    if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = closeSlice();
     const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, { slice: sliceId, openWindow: void 0 }, new Map(Object.entries(patch)));
     writeStatePairs(

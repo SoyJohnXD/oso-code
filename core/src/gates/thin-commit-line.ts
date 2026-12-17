@@ -1,15 +1,18 @@
 import { gitVerbAt, type LexedCommand } from "../shell/lexed-command.ts";
 
-const GIT_OPTIONS_KEEPING_THE_CHECKOUT = new Set(["-p", "-P", "--paginate", "--no-pager", "--no-optional-locks", "--no-advice"]);
-const SHORT_FLAGS = new Set(["a", "s", "q", "v", "e"]);
+const GIT_OPTIONS_KEEPING_THE_CHECKOUT = new Set([
+  "-p", "-P", "--paginate", "--no-pager", "--no-optional-locks", "--no-advice",
+  "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs",
+]);
+const SHORT_FLAGS = new Set(["a", "s", "q", "v", "e", "i", "o"]);
 const SHORT_FLAGS_TAKING_A_VALUE = new Set(["m", "F", "t", "c", "C"]);
 const SHORT_FLAGS_WITH_AN_ATTACHED_VALUE = new Set(["S", "u"]);
 const LONG_FLAGS = new Set([
   "all", "signoff", "no-signoff", "quiet", "verbose", "edit", "no-edit", "amend", "allow-empty", "allow-empty-message",
-  "no-gpg-sign", "reset-author", "only", "include", "status", "no-status",
+  "no-gpg-sign", "reset-author", "only", "include", "status", "no-status", "no-post-rewrite", "pathspec-file-nul",
 ]);
 const LONG_FLAGS_TAKING_A_VALUE = new Set([
-  "message", "file", "author", "date", "template", "cleanup", "trailer", "fixup", "squash", "reuse-message", "reedit-message",
+  "message", "file", "author", "date", "template", "cleanup", "trailer", "fixup", "squash", "reuse-message", "reedit-message", "pathspec-from-file",
 ]);
 const LONG_FLAGS_WITH_AN_OPTIONAL_ATTACHED_VALUE = new Set(["gpg-sign", "untracked-files"]);
 

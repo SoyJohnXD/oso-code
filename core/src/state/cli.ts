@@ -29,7 +29,7 @@ import {
 } from "../verdict/launch.ts";
 import { type IntegrateRequest, integrateWave, integrationReportOf, type IntegrateReport } from "../verdict/integrate.ts";
 import { greenReceiptOf, type GreenReceipt, openWindowSliceOf, type PreWriteState } from "../verdict/receipt.ts";
-import { committedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
+import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
 import { recheckSlice, verifyRecheckSlice } from "../verdict/recheck.ts";
 import {
@@ -466,6 +466,8 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   store.refuseGateWritesByAForeignSession(stateFile, sessionId);
   const slice = activeSliceIn(stateFile);
   if (slice === null) throw new RefusedError("verify", "no slice is armed");
+  const unhooked = preCommitHookRefusal(process.cwd());
+  if (unhooked !== undefined) throw new RefusedError("verify", unhooked);
   const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
   if (outcome.kind === "refused") throw new RefusedError("verify", outcome.reason);
   const report = outcome.kind === "failed" ? outcome.runs : outcome.receipt.commands;
@@ -985,7 +987,7 @@ function runCloseSlice(sessionId: string, remaining: readonly string[]): number 
     }
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     const thin = store.readValue(stateFile, "mode") === "plan" && store.readValue(stateFile, "execution") === "thin";
-    if (thin) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
+    if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = transitions.closeSlice();
     const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, { slice: sliceId, openWindow: undefined }, new Map(Object.entries(patch)));
     store.writeStatePairs(

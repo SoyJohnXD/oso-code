@@ -492,6 +492,9 @@ function sliceTextsOf(document) {
   return sliceBlocksIn(document).map(({ text }) => text);
 }
 var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+function sliceFieldCountOf(sliceText, name) {
+  return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
+}
 function sliceFieldOf(sliceText, name) {
   const lines = [];
   let inside = false;
@@ -675,12 +678,14 @@ var GREEN_RECEIPT = "green-receipt";
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
 var WORD = /[\p{L}\p{N}]/u;
+var COMMAND_SEPARATORS = /^[\s;,]*$/u;
 function receiptsFileFor(stateFile) {
   return path4.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
+  if (sliceFieldCountOf(sliceText, "Verify") > 1) return { kind: "missing", reason: "its approved block has more than one Verify line" };
   return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
 }
 function exceptionOf(reason) {
@@ -697,6 +702,10 @@ function commandsOf(field) {
   if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
     return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
+  const prose = before.filter((_, index) => index % 2 === 0).find((part) => !COMMAND_SEPARATORS.test(part));
+  if (prose !== void 0) {
+    return { kind: "missing", reason: `its Verify line has text outside backticks before failing-check: (${prose.trim()}); every command goes in backticks, separated by ; or ,` };
+  }
   const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
@@ -709,6 +718,12 @@ function approvedSliceOf(cwd, slice) {
   const sliceText = approvedSliceText(held.document, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+}
+function receiptGovernsSlice(cwd, slice) {
+  if (slice === void 0) return true;
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  return approvedSliceText(held.document, slice) !== void 0;
 }
 function stagedTreeOf(cwd) {
   return gitOutput(cwd, ["write-tree"]);
@@ -1162,6 +1177,11 @@ oso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`
 function isThinExecution(stateContent) {
   return stateValue(stateContent, "mode") === "plan" && stateValue(stateContent, "execution") === "thin";
 }
+function receiptGovernsCommit(cwd, stateContent) {
+  if (!isThinExecution(stateContent)) return false;
+  const slice = stateValue(stateContent, "active_slice");
+  return receiptGovernsSlice(cwd, slice === "" || slice === "none" ? void 0 : slice);
+}
 function thinPlaceOf(stateFile, stateContent, session, tree) {
   const slice = stateValue(stateContent, "active_slice");
   return { stateFile, session, slice: slice === "" || slice === "none" ? void 0 : slice, tree };
@@ -1235,7 +1255,7 @@ function preCommitRun(cwd, marker) {
     return aborted(unusableStateMessage(stateFile, session), "state-unreadable", session);
   }
   if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
-  if (isThinExecution(state.content)) {
+  if (receiptGovernsCommit(cwd, state.content)) {
     const place = thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd));
     const refusal = thinCommitRefusal(cwd, place);
     if (refusal !== void 0) return aborted(`oso-code: ${refusal}.`, "commit-denied", session);

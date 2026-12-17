@@ -2757,8 +2757,19 @@ function mentionsASubject(text, subjects) {
 }
 
 // core/src/gates/thin-commit-line.ts
-var GIT_OPTIONS_KEEPING_THE_CHECKOUT = /* @__PURE__ */ new Set(["-p", "-P", "--paginate", "--no-pager", "--no-optional-locks", "--no-advice"]);
-var SHORT_FLAGS = /* @__PURE__ */ new Set(["a", "s", "q", "v", "e"]);
+var GIT_OPTIONS_KEEPING_THE_CHECKOUT = /* @__PURE__ */ new Set([
+  "-p",
+  "-P",
+  "--paginate",
+  "--no-pager",
+  "--no-optional-locks",
+  "--no-advice",
+  "--literal-pathspecs",
+  "--glob-pathspecs",
+  "--noglob-pathspecs",
+  "--icase-pathspecs"
+]);
+var SHORT_FLAGS = /* @__PURE__ */ new Set(["a", "s", "q", "v", "e", "i", "o"]);
 var SHORT_FLAGS_TAKING_A_VALUE = /* @__PURE__ */ new Set(["m", "F", "t", "c", "C"]);
 var SHORT_FLAGS_WITH_AN_ATTACHED_VALUE = /* @__PURE__ */ new Set(["S", "u"]);
 var LONG_FLAGS = /* @__PURE__ */ new Set([
@@ -2777,7 +2788,9 @@ var LONG_FLAGS = /* @__PURE__ */ new Set([
   "only",
   "include",
   "status",
-  "no-status"
+  "no-status",
+  "no-post-rewrite",
+  "pathspec-file-nul"
 ]);
 var LONG_FLAGS_TAKING_A_VALUE = /* @__PURE__ */ new Set([
   "message",
@@ -2790,7 +2803,8 @@ var LONG_FLAGS_TAKING_A_VALUE = /* @__PURE__ */ new Set([
   "fixup",
   "squash",
   "reuse-message",
-  "reedit-message"
+  "reedit-message",
+  "pathspec-from-file"
 ]);
 var LONG_FLAGS_WITH_AN_OPTIONAL_ATTACHED_VALUE = /* @__PURE__ */ new Set(["gpg-sign", "untracked-files"]);
 var KEEP_IT_PLAIN = "a thin-execution commit is a plain git commit in the slice's own checkout, so its pre-commit hook runs: no git option before commit, no --no-verify or -n, no abbreviated option and no plumbing verb";
@@ -4087,6 +4101,9 @@ function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
 }
 var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
+function sliceFieldCountOf(sliceText, name) {
+  return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
+}
 function sliceFieldOf(sliceText, name) {
   const lines = [];
   let inside = false;
@@ -4109,12 +4126,14 @@ var GREEN_RECEIPT = "green-receipt";
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
 var WORD = /[\p{L}\p{N}]/u;
+var COMMAND_SEPARATORS = /^[\s;,]*$/u;
 function receiptsFileFor(stateFile) {
   return path12.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
+  if (sliceFieldCountOf(sliceText, "Verify") > 1) return { kind: "missing", reason: "its approved block has more than one Verify line" };
   return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
 }
 function exceptionOf(reason) {
@@ -4131,6 +4150,10 @@ function commandsOf(field) {
   if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
     return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
+  const prose = before.filter((_, index) => index % 2 === 0).find((part) => !COMMAND_SEPARATORS.test(part));
+  if (prose !== void 0) {
+    return { kind: "missing", reason: `its Verify line has text outside backticks before failing-check: (${prose.trim()}); every command goes in backticks, separated by ; or ,` };
+  }
   const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
@@ -4143,6 +4166,12 @@ function approvedSliceOf(cwd, slice) {
   const sliceText = approvedSliceText(held.document, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+}
+function receiptGovernsSlice(cwd, slice) {
+  if (slice === void 0) return true;
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  return approvedSliceText(held.document, slice) !== void 0;
 }
 function workingTreeOf(cwd) {
   const indexPath = gitOutput(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
@@ -4478,6 +4507,11 @@ oso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`
 function isThinExecution(stateContent) {
   return stateValue(stateContent, "mode") === "plan" && stateValue(stateContent, "execution") === "thin";
 }
+function receiptGovernsCommit(cwd, stateContent) {
+  if (!isThinExecution(stateContent)) return false;
+  const slice = stateValue(stateContent, "active_slice");
+  return receiptGovernsSlice(cwd, slice === "" || slice === "none" ? void 0 : slice);
+}
 function thinPlaceOf(stateFile, stateContent, session, tree) {
   const slice = stateValue(stateContent, "active_slice");
   return { stateFile, session, slice: slice === "" || slice === "none" ? void 0 : slice, tree };
@@ -4502,7 +4536,7 @@ function judgeCommit({ envelope }) {
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
-  if (isThinExecution(content)) {
+  if (receiptGovernsCommit(envelope.cwd, content)) {
     const refusal = thinLineRefusals[0] ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
     if (refusal === void 0) return ALLOWED;
     if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);

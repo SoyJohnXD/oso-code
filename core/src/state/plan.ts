@@ -481,6 +481,10 @@ export function sliceTextsOf(document: string): readonly string[] {
 
 const SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk)\s*:/u;
 
+export function sliceFieldCountOf(sliceText: string, name: "Files" | "Verify"): number {
+  return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
+}
+
 export function sliceFieldOf(sliceText: string, name: "Files" | "Verify"): string | undefined {
   const lines: string[] = [];
   let inside = false;

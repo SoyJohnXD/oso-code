@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { approvedSliceText, heldPlanOf, sliceFieldOf } from "../state/plan.ts";
+import { approvedSliceText, heldPlanOf, sliceFieldCountOf, sliceFieldOf } from "../state/plan.ts";
 import { isoTimestamp, readFileIfPresent, runsDirectoryOf, sha256Hex } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
@@ -38,6 +38,7 @@ type ApprovedSlice = Readonly<{ digest: string; verify: ApprovedVerify }> | Read
 const FAILING_CHECK = /failing-check:/iu;
 const VERIFY_EXCEPTION = "Verify-exception:";
 const WORD = /[\p{L}\p{N}]/u;
+const COMMAND_SEPARATORS = /^[\s;,]*$/u;
 
 function receiptsFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "receipts.jsonl");
@@ -46,6 +47,7 @@ function receiptsFileFor(stateFile: string): string {
 export function approvedVerifyOf(sliceText: string): ApprovedVerify {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === undefined) return { kind: "missing", reason: "its approved block has no Verify line" };
+  if (sliceFieldCountOf(sliceText, "Verify") > 1) return { kind: "missing", reason: "its approved block has more than one Verify line" };
   return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
 }
 
@@ -64,6 +66,10 @@ function commandsOf(field: string): ApprovedVerify {
   if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
     return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
+  const prose = before.filter((_, index) => index % 2 === 0).find((part) => !COMMAND_SEPARATORS.test(part));
+  if (prose !== undefined) {
+    return { kind: "missing", reason: `its Verify line has text outside backticks before failing-check: (${prose.trim()}); every command goes in backticks, separated by ; or ,` };
+  }
   const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
@@ -77,6 +83,22 @@ function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
   const sliceText = approvedSliceText(held.document, slice);
   if (sliceText === undefined) return { refusal: `the approved plan has no slice ${slice}` };
   return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
+}
+
+const OSO_PRE_COMMIT = /precommit\.js|git-hooks\/pre-commit/u;
+
+export function preCommitHookRefusal(cwd: string): string | undefined {
+  const hook = gitOutput(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"]);
+  const text = hook === undefined ? undefined : readFileIfPresent(hook, "skip");
+  if (text !== undefined && OSO_PRE_COMMIT.test(text)) return undefined;
+  return "oso's git pre-commit hook does not run in this repository, so a thin commit could record files its receipt never covered; wire it with `git config core.hooksPath <oso plugin>/git-hooks`, or call that pre-commit from the hook you already have, or run this change with /plan's execution";
+}
+
+export function receiptGovernsSlice(cwd: string, slice: string | undefined): boolean {
+  if (slice === undefined) return true;
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
+  return approvedSliceText(held.document, slice) !== undefined;
 }
 
 export function workingTreeOf(cwd: string): string | undefined {

@@ -20,6 +20,7 @@ import {
 import { git, writeFiles } from "../support/wave-repository.ts";
 
 const SESSION = "receipt-session";
+const OSO_GIT_HOOKS = path.join(repositoryRoot, "plugin", "git-hooks");
 const OTHER_SESSION = "other-session";
 
 const OSO_STATE: StateSubject = {
@@ -69,6 +70,7 @@ function withThinSlice<T>(plan: string, use: (project: Project) => T): T {
   return withStateSandbox("workspace", (sandbox) =>
     withHookEnvironment({ HOME: sandbox.home }, () => {
       const repository = sandbox.seedGitRepository("project", { "counter.txt": "0\n" });
+      git(repository, "config", "core.hooksPath", OSO_GIT_HOOKS);
       const digest = sha256Hex(plan);
       runCapturePlan(repository, SESSION, digest, plan);
       runApprovePlan(repository, SESSION, digest);
@@ -302,6 +304,9 @@ describe("a Verify line that does not parse whole is never receipted", () => {
     "`true`; `false; failing-check: red.",
     "Verify-exception: ; failing-check: red.",
     "`true`; Verify-exception: also docs; failing-check: red.",
+    "`true`; false; failing-check: red.",
+    "`true`; npm run typecheck; failing-check: red.",
+    "`true`; failing-check: first.\n  Verify: `false`; failing-check: second.",
   ]) {
     test(verify, () => {
       assert.equal(approvedVerifyOf(planWithVerify(verify)).kind, "missing");
@@ -426,7 +431,6 @@ describe("the thin path keeps the commit in its checkout and its hook", () => {
         "git commit -nm unit",
         "git commit -anm unit",
         "git commit --no-verif -m unit",
-        "git commit --pathspec-from-file=list -m unit",
         "git commit-tree HEAD^{tree} -m unit",
         "git update-ref refs/heads/main HEAD",
       ]) {
@@ -437,6 +441,10 @@ describe("the thin path keeps the commit in its checkout and its hook", () => {
         'git commit -m "document core.hooksPath and --no-verify"',
         "git commit --message=unit --signoff",
         "git commit -a -m unit -- counter.txt",
+        "git commit -i -m unit counter.txt",
+        "git commit --amend --no-edit --no-post-rewrite",
+        "git commit --pathspec-from-file=list --pathspec-file-nul -m unit",
+        "git --literal-pathspecs commit -m unit",
       ]) {
         assert.equal(commit(line), "allow", line);
       }
@@ -465,6 +473,38 @@ describe("the thin path keeps the commit in its checkout and its hook", () => {
       git(repository, "add", "-A");
       git(repository, "commit", "-qm", "unit");
       assert.equal(oso("--session", SESSION, "close-slice", "S1").exit, 0);
+    });
+  });
+});
+
+describe("the thin path runs only where oso's git hook runs", () => {
+  test("verify refuses in a repository whose pre-commit is not oso's, and says how to wire it", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify }) => {
+      writeFiles(repository, { "counter.txt": "1\n" });
+      git(repository, "config", "--unset", "core.hooksPath");
+      const run = verify();
+      assert.notEqual(run.exit, 0);
+      assert.match(run.stderr, /pre-commit hook does not run in this repository/u);
+      git(repository, "config", "core.hooksPath", OSO_GIT_HOOKS);
+      assert.equal(verify().exit, 0);
+    });
+  });
+});
+
+describe("outside an approved slice the thin path keeps the classic green rail", () => {
+  test("the close's own slice commits on its green, never without it, and an unarmed checkout still refuses", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, oso, commit, hook }) => {
+      writeFiles(repository, { "counter.txt": "1\n" });
+      git(repository, "add", "-A");
+      assert.equal(oso("--session", SESSION, "set", "active_slice=debt-sweep", "verify_green=false").exit, 0);
+      assert.equal(commit(), "deny");
+      assert.equal(hook().exit, 1);
+      assert.equal(oso("--session", SESSION, "set", "verify_green=true").exit, 0);
+      assert.equal(commit(), "allow");
+      assert.equal(hook().exit, 0);
+      assert.equal(oso("--session", SESSION, "set", "active_slice=none").exit, 0);
+      assert.equal(commit(), "deny");
+      assert.equal(hook().exit, 1);
     });
   });
 });
