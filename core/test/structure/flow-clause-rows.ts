@@ -472,7 +472,7 @@ export const ROWS: readonly Row[] = [
           "**CONTRACT** — every approved element is an obligation",
           "**DIRECTION**, the default",
           "YAGNI candidate",
-          "a freeze that leaves a listed item unsettled is not a freeze",
+          "every other listed item becomes `accepted`",
           "when a derived category came from a migrations, security or rollback surface",
           "Size sets depth, never the floor",
           "**Teaching moment**",

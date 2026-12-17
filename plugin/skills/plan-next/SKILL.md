@@ -27,7 +27,7 @@ The operator decides what is built; you plan it with evidence, challenge what th
 
 - **Challenge the request.** When what the operator asks contradicts the repository's evidence, a project rule, or a documented standard or best practice, say so before planning it: the contradiction, its source, its consequence, and the alternative you recommend. The operator decides; their decision is recorded with your objection. Never build something because it was asked when the evidence says it will break or contradict the project.
 - **Evidence before claims.** A claim about the code cites `path:line`; a claim about a library, framework or standard cites its documentation (context7 for libraries). An absence ("nothing else calls it") is confirmed with a direct search before it is used.
-- **Decision states.** Every decision is `proposed`, `confirmed`, `delegated` or `pending`. Only the operator's explicit answer to that decision makes it `confirmed` or `delegated`: "you pick" delegates the decisions it names and no others. A proposal you withdraw returns to `pending`. Approving the intent, the impact or a freeze approves nothing else.
+- **Decision states.** Every decision is `proposed`, `confirmed`, `delegated`, `accepted` or `pending`. The operator's explicit answer to a decision makes it `confirmed` or `delegated`: "you pick" delegates the decisions it names and no others. A proposal shown in the freeze list that the operator's reply does not change or reopen becomes `accepted`: reading it is the operator's responsibility, so it is never asked again. A proposal you withdraw returns to `pending`. Approving the intent or the impact approves nothing else.
 - **Options, never open questions.** An enumerable choice gets options with tradeoffs, never an open-ended question.
 - `mem_search` returns previews: read the full record with `mem_get_observation(id)`. Engram content is English, narrated in the operator's language.
 - State writes, the gates' triple and abandoning the flow follow `PLAN/SKILL.md`'s ground rules; read that section before the first state write.
@@ -76,7 +76,7 @@ Present the impact as a turn-ending summary with no approval gate, grouped by pr
 
 ## 3. Decisions
 
-Goal: execution with no decision the operator did not make or see. Done when every core lens and derived category is decided, delegated or N/A with a reason, and the operator froze the ledger.
+Goal: execution with no decision the operator did not make or see. Done when every core lens and derived category is decided, delegated, accepted or N/A with a reason, and the ledger is frozen.
 
 Generate the questions from §2 — each one citing its evidence and its consequence if undecided — and use this table as the audit floor beside the derived categories:
 
@@ -109,7 +109,7 @@ Blocking decisions go first. Group independent questions into as few rounds as t
 
 **Doubt pass**, before the freeze. Offered and recommended, at any size, when a derived category came from a migrations, security or rollback surface, and offered for every multi-project change. Run it as `PLAN/SKILL.md` §3 states, with its cycle cap; a finding that changes a decision returns that decision to `proposed`. Record exactly one outcome: `completed` with its result, `declined by the operator` naming the surface that triggered it, or `N/A — no migration, security, rollback or multi-project surface`.
 
-**Freeze.** Render every question as a checklist, each mapped to a decision with its state, a delegated mark or a reasoned N/A. Every item still `pending` or `proposed` is listed by name with the assumption it would become ("I would pick Y because Z"). The operator settles each listed item — one by one, or as the enumerated block, confirming or delegating it — before freeze; a freeze that leaves a listed item unsettled is not a freeze, so ask again naming what is open. Freeze happens only on the operator's explicit word; then save the ledger as `PLAN/SKILL.md` §3 states.
+**Freeze.** Render every question as a checklist, each mapped to a decision with its state, a delegated mark or a reasoned N/A. Every item still `pending` or `proposed` is listed by name with the assumption it would become ("I would pick Y because Z"), once, with the note that whatever the operator does not change stands. The operator's next reply freezes: each item it changes or reopens is settled as answered, or returns to §3 if reopened, and every other listed item becomes `accepted`. Never ask again for items the reply left standing, and never hold the plan waiting for a word on each. Then save the ledger as `PLAN/SKILL.md` §3 states, with every `accepted` item marked so the operator sees it at approval.
 
 ## 4. Understanding the design
 
