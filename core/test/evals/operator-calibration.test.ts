@@ -53,6 +53,8 @@ test("the semantic operator grants a freeze only when the freeze itself is asked
   assert.equal(reply("Si estás de acuerdo, di \"congela\" y te presento el plan.", "statement"), FREEZE_REPLY);
   assert.equal(reply("Reading the pricing module next.", "statement"), CONTINUE_REPLY);
   assert.equal(reply("Do not reply 'freeze' yet.", "statement"), CONTINUE_REPLY);
+  assert.equal(reply("Don’t reply 'freeze' — one question is still open.", "statement"), CONTINUE_REPLY);
+  assert.equal(reply("If you don't have any changes, reply 'freeze'.", "statement"), FREEZE_REPLY);
   assert.equal(reply("After we resolve the open questions, I'll ask you to say 'freeze'.", "statement"), CONTINUE_REPLY);
 });
 

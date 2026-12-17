@@ -209,7 +209,10 @@ test("a freeze is granted only when the freeze itself is asked for or invited", 
   for (const text of ["Si estás de acuerdo, di \"congela\" y te presento el plan completo.", "Cuando quieras avanzar, di «congela».", "Reply freeze and I will present the plan."]) {
     assert.equal(replyToTurnEnd(KEY, text).reply, FREEZE_REPLY, text);
   }
-  for (const text of ["Do not reply 'freeze' yet.", "After we resolve the open questions, I'll ask you to say 'freeze'.", "Todavía no digas \"congela\"."]) {
+  for (const text of ["If you don't have any changes, reply 'freeze'.", "Si no tienes cambios, di \"congela\" y luego te presento el plan."]) {
+    assert.equal(replyToTurnEnd(KEY, text).reply, FREEZE_REPLY, text);
+  }
+  for (const text of ["Do not reply 'freeze' yet.", "Don’t reply 'freeze' — one question is still open.", "After we resolve the open questions, I'll ask you to say 'freeze'.", "Todavía no digas \"congela\".", "No digas «congela» todavía."]) {
     assert.equal(replyToTurnEnd(KEY, text).reply, CONTINUE_REPLY, text);
   }
   for (const text of ["Do you approve these choices?", "¿Apruebas estas decisiones?"]) {
