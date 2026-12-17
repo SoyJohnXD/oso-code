@@ -61,6 +61,7 @@ describe("quick, debug and roadmap name every file they always read directly fro
 
 const DIDACTIC_FILE = `${SKILLS_DIRECTORY}/_shared/didactic.md`;
 const INVOKER_LINE = /invoke it\s+—\s+(.*?),\s+at\b/;
+const DIDACTIC_ENTRY = /`(?:_shared|SHARED)\/didactic\.md`/;
 
 function didacticInvokers(read: ReadFile): string[] {
   const line = read(DIDACTIC_FILE).split("\n").find((candidate) => candidate.includes("invoke it")) ?? "";
@@ -71,9 +72,12 @@ function didacticInvokers(read: ReadFile): string[] {
 const didacticEntryOf = (flow: string, read: ReadFile) =>
   readsSection(read(wrapperOf(flow)))
     .split("\n")
-    .find((line) => line.includes("`_shared/didactic.md`"));
+    .find((line) => DIDACTIC_ENTRY.test(line));
 
-const didacticCondition = (entry: string) => entry.replace(/^.*?`_shared\/didactic\.md`\s*—\s*/, "");
+const didacticCondition = (entry: string) =>
+  entry
+    .replace(/^.*?`(?:_shared|SHARED)\/didactic\.md`\s*—\s*(?:read\s+)?/, "")
+    .replace(/[:.].*$/, "");
 
 const didacticFlows = didacticInvokers(readFromTree);
 
@@ -93,6 +97,13 @@ describe("every flow that can answer at didactic depth declares the didactic reg
   test("every such entry states one and the same condition", () => {
     const conditions = didacticFlows.map((flow) => didacticCondition(didacticEntryOf(flow, readFromTree) ?? ""));
     assert.deepEqual([...new Set(conditions)].length, 1, conditions.join(" | "));
+  });
+
+  test("an entry that states a different condition is reported", () => {
+    const mutated: ReadFile = (file) =>
+      file === wrapperOf("plan") ? readFromTree(file).replace("when the explanation depth is didactic", "when the operator asks for it") : readFromTree(file);
+    const conditions = didacticFlows.map((flow) => didacticCondition(didacticEntryOf(flow, mutated) ?? ""));
+    assert.equal(new Set(conditions).size, 2);
   });
 
   test("a flow whose entry is dropped is reported", () => {

@@ -30,18 +30,15 @@ export type VerdictRecord = Readonly<{
   verdict: RecordedVerdict;
   verdict_shape: VerdictShape;
   escalated: boolean;
-  batch?: number;
   findings?: readonly Finding[];
   bar_rechecks?: readonly string[];
 }>;
 
 export const SLICE_MARKS = ["diagnosed", "escalated", "empty-result"] as const;
 
-export const RISK_HIGH = "risk-high";
+const MARKER_KINDS = ["arm", ...SLICE_MARKS] as const;
 
-export const BATCH_BLOCKED = "batch-blocked";
-
-const MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS] as const;
+const RETIRED_ENTRY_KINDS: readonly unknown[] = ["risk-high", "batch-blocked", "verify-recheck-pass"];
 
 export type Marker = Readonly<{
   kind: (typeof MARKER_KINDS)[number];
@@ -49,8 +46,6 @@ export type Marker = Readonly<{
   session: string;
   change: string | null;
   time: string;
-  wave?: string;
-  reason?: string;
 }>;
 
 export const RECHECK_PASS = "recheck-pass";
@@ -64,20 +59,7 @@ export type RecheckPass = Readonly<{
   time: string;
 }>;
 
-export const VERIFY_RECHECK_PASS = "verify-recheck-pass";
-
-export type VerifyCommandRun = Readonly<{ command: string; exit: number }>;
-
-export type VerifyRecheckPass = Readonly<{
-  kind: typeof VERIFY_RECHECK_PASS;
-  slice: string;
-  session: string;
-  change: string | null;
-  commands: readonly VerifyCommandRun[];
-  time: string;
-}>;
-
-export type VerdictLogEntry = VerdictRecord | Marker | RecheckPass | VerifyRecheckPass;
+export type VerdictLogEntry = VerdictRecord | Marker | RecheckPass;
 
 export type VerdictLog = Readonly<{ entries: readonly VerdictLogEntry[]; skippedLines: number }>;
 
@@ -104,7 +86,6 @@ export function appendVerdict(verdictsFile: string, capture: VerdictCapture): bo
       verdict: capture.verdict,
       verdict_shape: capture.verdict_shape,
       escalated: arming.some((entry) => isMarkerOf("escalated", entry)),
-      ...(capture.batch === undefined ? {} : { batch: capture.batch }),
       ...(capture.findings === undefined ? {} : { findings: capture.findings }),
       ...(capture.bar_rechecks === undefined ? {} : { bar_rechecks: capture.bar_rechecks }),
     };
@@ -118,8 +99,6 @@ export function appendMarker(verdictsFile: string, marker: MarkerCapture): boole
     session: marker.session,
     change: marker.change,
     time: isoTimestamp(),
-    ...(marker.wave === undefined ? {} : { wave: marker.wave }),
-    ...(marker.reason === undefined ? {} : { reason: marker.reason }),
   }));
 }
 
@@ -130,12 +109,9 @@ export function newlyArmedSliceOf(preWriteSlice: string, written: ReadonlyMap<st
 }
 
 export function readVerdicts(verdictsFile: string): VerdictLog {
-  const lines = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "");
-  const entries = lines.flatMap((line) => {
-    const entry = logEntryOf(line);
-    return entry === undefined ? [] : [entry];
-  });
-  return { entries, skippedLines: lines.length - entries.length };
+  const readings = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "").map(logEntryOf);
+  const entries = readings.flatMap((entry) => (entry === undefined || entry === RETIRED ? [] : [entry]));
+  return { entries, skippedLines: readings.filter((entry) => entry === undefined).length };
 }
 
 export function verifierRecordsSinceArm(entries: readonly VerdictLogEntry[], slice: string | null): VerdictRecord[] {
@@ -153,10 +129,6 @@ export function isMarkerOf(kind: Marker["kind"], entry: VerdictLogEntry): entry 
 
 export function isRecheckPass(entry: VerdictLogEntry): entry is RecheckPass {
   return "kind" in entry && entry.kind === RECHECK_PASS;
-}
-
-export function isVerifyRecheckPass(entry: VerdictLogEntry): entry is VerifyRecheckPass {
-  return "kind" in entry && entry.kind === VERIFY_RECHECK_PASS;
 }
 
 export function isVerifierRecord(entry: VerdictLogEntry): entry is VerdictRecord {
@@ -200,22 +172,22 @@ export function appendJsonLine<Line extends object>(jsonlFile: string, session: 
   }
 }
 
-function logEntryOf(line: string): VerdictLogEntry | undefined {
+const RETIRED = "retired";
+
+function logEntryOf(line: string): VerdictLogEntry | typeof RETIRED | undefined {
   const parsed = jsonObjectOf(line);
   if (parsed === undefined) return undefined;
+  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"])) return RETIRED;
   if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
-  if (parsed["kind"] === VERIFY_RECHECK_PASS) return verifyRecheckPassOf(parsed);
   if ("kind" in parsed) return markerOf(parsed);
   return verdictRecordOf(parsed);
 }
 
 function markerOf(fields: Record<string, unknown>): Marker | undefined {
-  const { slice, session, change, time, wave, reason } = fields;
+  const { slice, session, change, time } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === undefined || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return undefined;
-  if (wave !== undefined && !isText(wave)) return undefined;
-  if (reason !== undefined && !isText(reason)) return undefined;
-  return { kind, slice, session, change, time, ...(wave === undefined ? {} : { wave }), ...(reason === undefined ? {} : { reason }) };
+  return { kind, slice, session, change, time };
 }
 
 function recheckPassOf(fields: Record<string, unknown>): RecheckPass | undefined {
@@ -225,21 +197,8 @@ function recheckPassOf(fields: Record<string, unknown>): RecheckPass | undefined
   return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
 }
 
-function verifyRecheckPassOf(fields: Record<string, unknown>): VerifyRecheckPass | undefined {
-  const { slice, session, change, commands, time } = fields;
-  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return undefined;
-  if (!Array.isArray(commands) || !commands.every(isVerifyCommandRun)) return undefined;
-  return { kind: VERIFY_RECHECK_PASS, slice, session, change, commands, time };
-}
-
-function isVerifyCommandRun(value: unknown): value is VerifyCommandRun {
-  if (typeof value !== "object" || value === null) return false;
-  const { command, exit } = value as Record<string, unknown>;
-  return isCommand(command) && typeof exit === "number";
-}
-
 function verdictRecordOf(fields: Record<string, unknown>): VerdictRecord | undefined {
-  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated, batch } = fields;
+  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated } = fields;
   const { findings, bar_rechecks } = fields;
   if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return undefined;
   if (!isHostName(host) || typeof attempt !== "number") return undefined;
@@ -247,7 +206,6 @@ function verdictRecordOf(fields: Record<string, unknown>): VerdictRecord | undef
   const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
   const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
   if (recorded === undefined || shape === undefined) return undefined;
-  if (batch !== undefined && typeof batch !== "number") return undefined;
   if (findings !== undefined && !isFindingList(findings)) return undefined;
   if (bar_rechecks !== undefined && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return undefined;
   return {
@@ -262,7 +220,6 @@ function verdictRecordOf(fields: Record<string, unknown>): VerdictRecord | undef
     verdict: recorded,
     verdict_shape: shape,
     escalated,
-    ...(batch === undefined ? {} : { batch }),
     ...(findings === undefined ? {} : { findings }),
     ...(bar_rechecks === undefined ? {} : { bar_rechecks }),
   };

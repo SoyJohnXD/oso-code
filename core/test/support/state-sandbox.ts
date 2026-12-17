@@ -54,14 +54,12 @@ export const EVENTS_LOG = `${STATE_ROOT_THESE_TESTS_SPELL}/events.jsonl`;
 export const RUNS_DIR = `${STATE_ROOT_THESE_TESTS_SPELL}/runs`;
 export const REPOSITORY_RUNS_DIR = `${RUNS_DIR}/{repo}`;
 export const REPOSITORY_PLANS_DIR = `${STATE_ROOT_THESE_TESTS_SPELL}/plans/{repo}`;
-const WORKTREES = `${STATE_ROOT_THESE_TESTS_SPELL}/worktrees`;
 const PAST_THE_TTL = new Date("2000-01-01T00:00:00Z");
 export const OWNER_ONLY_FILE = 0o600;
 const OWNER_ONLY_DIRECTORY = 0o700;
 const UNREADABLE = 0o000;
 const SEEDED_COMMIT_FILE = "base.txt";
 const SEEDED_COMMIT_CONTENT = "base\n";
-const WAVE_WORKTREE_INDEX = "1";
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -130,17 +128,13 @@ function datedAt(seeded: Exclude<SeededEntry, string>): Date | undefined {
 export function skipUnlessGitSeedsRepositories(): false | string {
   const probe = spawnSync("git", ["--version"], { encoding: "utf8" });
   if (probe.error === undefined && probe.status === 0) return false;
-  return "git is absent here, so a worktree teardown has no registry to read";
+  return "git is absent here, so no repository can be seeded";
 }
 
 export function makeUnreadable(sandbox: StateSandbox, relativePath: string): string {
   const target = path.join(sandbox.home, sandbox.expand(relativePath));
   chmodSync(target, UNREADABLE);
   return target;
-}
-
-function forwardSlashed(value: string): string {
-  return value.replaceAll("\\", "/");
 }
 
 export function withStateSandbox<T>(workspace: string, use: (sandbox: StateSandbox) => T): T {
@@ -222,10 +216,6 @@ export class StateSandbox {
     return { kind: "file", content: readFileSync(target, "utf8") };
   }
 
-  worktreeTreeOf(sessionId: string): string {
-    return path.join(this.home, ...WORKTREES.split("/"), sessionId);
-  }
-
   seedGitRepository(relativePath: string, committed: Readonly<Record<string, string>> = {}): string {
     const repository = path.join(this.home, relativePath);
     mkdirSync(repository, { recursive: true });
@@ -243,18 +233,6 @@ export class StateSandbox {
     this.git(repository, ["add", "-A"]);
     this.git(repository, ["commit", "-qm", "base"]);
     return repository;
-  }
-
-  seedWaveWorktree(repository: string, sessionId: string): string {
-    const worktree = path.join(this.worktreeTreeOf(sessionId), WAVE_WORKTREE_INDEX);
-    mkdirSync(path.dirname(worktree), { recursive: true });
-    this.git(repository, ["worktree", "add", "-q", "-b", `oso/parallel/${sessionId}`, worktree]);
-    return worktree;
-  }
-
-  worktreesRegisteredFor(repository: string, sessionId: string): number {
-    const listed = this.git(repository, ["worktree", "list", "--porcelain"], { tolerateFailure: true });
-    return listed.split("\n").filter((line) => forwardSlashed(line).includes(`/worktrees/${sessionId}/`)).length;
   }
 
   eventLogLines(): string[] {
@@ -299,12 +277,11 @@ export class StateSandbox {
     };
   }
 
-  private git(repository: string, argv: readonly string[], options: { tolerateFailure?: boolean } = {}): string {
+  private git(repository: string, argv: readonly string[]): string {
     const run = spawnSync("git", ["-C", repository, ...argv], {
       env: this.subjectEnvironment({}),
       encoding: "utf8",
     });
-    if (options.tolerateFailure === true) return run.error === undefined && run.status === 0 ? run.stdout : "";
     if (run.error !== undefined) throw run.error;
     if (run.status !== 0) throw new Error(`git ${argv.join(" ")} in ${repository} exited ${run.status}: ${run.stderr}`);
     return run.stdout;

@@ -7,6 +7,7 @@ import { GATE_BUNDLE, gateRow, type GateId } from "../routes/routes.ts";
 import {
   foreignOwner,
   holdsMode,
+  isInsideGitRepository,
   liveAutoRunWithoutState,
   type LiveAutoRun,
   readFileIfPresent,
@@ -70,11 +71,11 @@ export function readArmedState(stateFile: string): ArmedState {
   return { kind: "readable", content: read.content };
 }
 
-export function sessionStateFor(gate: GateId, envelope: HookEnvelope): SessionState {
+export function sessionStateFor(gate: GateId, envelope: HookEnvelope, cwd: string = envelope.cwd): SessionState {
   const session = hookSessionId(envelope);
   if (session === "") return { kind: "settled", outcome: payloadUnparseable() };
 
-  const stateFile = stateFileFor(envelope.cwd);
+  const stateFile = stateFileFor(cwd);
   const state = readArmedState(stateFile);
   if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
@@ -183,4 +184,23 @@ function isVerifiedOsoCodeRoot(root: string): boolean {
 
 function hooksManifestFingerprinted(manifestFile: string): boolean {
   return readFileIfPresent(manifestFile, "skip")?.includes(HOOKS_MANIFEST_FINGERPRINT) ?? false;
+}
+
+const PATCH_TARGET_MARKER = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+
+export function writeTargetsOf({ toolName, filePath, patchText }: HookEnvelope): string[] {
+  if (toolName === "edit" || toolName === "write") return filePath === "" ? [] : [filePath];
+  if (toolName === "patch") return [...patchText.matchAll(PATCH_TARGET_MARKER)].map((marker) => (marker[1] ?? "").trim());
+  return [];
+}
+
+export function repositoryDirectoryOfFile(cwd: string, file: string): string {
+  if (file === "") return cwd;
+  let directory = path.dirname(path.resolve(cwd, file));
+  while (!existsSync(directory)) {
+    const parent = path.dirname(directory);
+    if (parent === directory) return cwd;
+    directory = parent;
+  }
+  return isInsideGitRepository(directory) ? directory : cwd;
 }

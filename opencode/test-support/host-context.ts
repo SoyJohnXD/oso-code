@@ -1,5 +1,4 @@
 import type { Plugin } from "@opencode/plugin";
-import type { FakeChildSessions } from "./child-sessions.ts";
 import type { OsoTool, OsoToolContext } from "../plugin/oso/tool.ts";
 
 type Callback = (payload: never) => unknown;
@@ -25,7 +24,6 @@ export interface FakeHostOptions {
   parentSessions?: Readonly<Record<string, string>>;
   defaultSessionDirectory?: string;
   refuseAssertions?: Error;
-  children?: FakeChildSessions;
   operatorTurns?: Readonly<Record<string, string>>;
 }
 
@@ -42,7 +40,6 @@ export function fakeHostContext({
   parentSessions = {},
   defaultSessionDirectory,
   refuseAssertions,
-  children,
   operatorTurns = {},
 }: FakeHostOptions): FakeHostContext {
   const hooks = new Map<string, Callback>();
@@ -102,18 +99,11 @@ export function fakeHostContext({
       },
     },
     session: {
-      ...children?.api,
       hook: registerUnder("session"),
       prompt: async (input: { sessionID: string; text: string }) => {
-        if (children?.owns(input.sessionID) === true) {
-          return children.api.prompt(input);
-        }
         prompted.push(input);
       },
       get: async ({ sessionID }: { sessionID: string }) => {
-        if (children?.owns(sessionID) === true) {
-          return children.api.get({ sessionID });
-        }
         lookups.push(sessionID);
         const known = sessionDirectories[sessionID] ?? defaultSessionDirectory;
         if (known === undefined) {
@@ -121,10 +111,7 @@ export function fakeHostContext({
         }
         return { id: sessionID, parentID: parentSessions[sessionID], location: { directory: known } };
       },
-      context: async ({ sessionID }: { sessionID: string }) => {
-        if (children?.owns(sessionID) === true) {
-          return children.api.context({ sessionID });
-        }
+      context: async () => {
         return transcriptOf(operatorTurns);
       },
     },

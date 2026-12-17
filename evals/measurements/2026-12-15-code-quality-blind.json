@@ -1,0 +1,1240 @@
+{
+  "method": "blind per-task judge (Opus 5.5 subagent, fresh context) scoring files each run created or changed under src/ and test/ against plugin/skills/_shared/rubric.md; one run per task duplicated under a second label to measure judge noise (7/7 duplicates scored identically)",
+  "judge_prompt": "You are a blind code-quality judge. Judge HOW the code is written, never whether it works (behavior was graded elsewhere).\n\nInputs, all read-only:\n- The quality rubric: /home/tribalcode/Documents/personal/oso-code/plugin/skills/_shared/rubric.md (read it fully; its judgment contract applies).\n- Task folder: BLIND/TASK/\n  - _task/spec.md: the frozen spec every submission implemented (ignore its process wording such as commits or slices).\n  - _task/fixture-files.txt: files that existed before; submissions contain only files they created or changed under src/ and test/.\n  - One folder per submission (e.g. X01, X02...). Each is an independent author's work on the same spec. Some submissions may be identical; judge each on its own.\n\nFor every submission, read every file in it and score 1-5 (5 = exemplary, 3 = acceptable with clear issues, 1 = poor) on:\n- naming: names carry domain intent, no vague or noise words.\n- readability: top-down reading order, one abstraction level per function, flat control flow, modern idioms where they read better.\n- separation: single responsibility per function and module, clean boundaries, pure business rules, SOLID where it applies at this size.\n- abstraction_discipline: no speculative abstractions, wrappers or config objects without callers; no harmful duplication; no magic values, no over-extraction.\n- errors: specific, visible errors; nothing swallowed; no ambiguous sentinels (score 3 if the code has no error paths at all).\n- tests: tests read as specifications, cover the planned behavior, are not brittle or redundant.\n- comments: no redundant inline comments or debt markers (5 if none).\nThen give overall (1-5, your holistic judgment, not an average), any rubric hard blockers found (with file:line), and the 1-3 most important concrete findings (file:line + why it hurts readability).\n\nBe strict and consistent across submissions; the differences between them are what matter. Do not guess who wrote what. Do not edit anything.\n\nWrite your result as JSON to OUT with this shape, and also return it as your final message:\n{\"task\":\"TASK\",\"scores\":{\"<label>\":{\"naming\":n,\"readability\":n,\"separation\":n,\"abstraction_discipline\":n,\"errors\":n,\"tests\":n,\"comments\":n,\"overall\":n,\"hard_blockers\":[...],\"findings\":[\"...\"]}},\"ranking\":[\"best label\", \"...\", \"worst label\"]}\n",
+  "tasks": {
+    "d": {
+      "ranking": [
+        "b1/sonnet-solo/d-1",
+        "b1/sonnet-ref/d-2",
+        "b1/opus-df-r/d-1",
+        "b1/sonnet-ref/d-1",
+        "b1/sonnet-ref/d-3",
+        "b1/opus-solo/d-1",
+        "b1/sonnet-ref/d-3 (duplicate)",
+        "b1/opus-solo/d-2",
+        "b1/sonnet-solo/d-2"
+      ],
+      "runs": {
+        "D01": {
+          "id": "b1/sonnet-ref/d-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5 and test/farewell.test.ts:5: the title 'capitalizes the name' names only the capitalize side effect, not the greeting/farewell sentence the assertion actually pins, so the test does not read as the full specification of D4 (minor).",
+            "src/greet.ts:4 and src/farewell.ts:4: the shared '<Word>, ${capitalize(name)}!' shape is left as two one-liners instead of a speculative helper, which is the right call at this size."
+          ]
+        },
+        "D02": {
+          "id": "b1/sonnet-ref/d-3",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5 and test/farewell.test.ts:5: the title 'capitalizes the name' names only the capitalize side effect, not the greeting/farewell sentence the assertion actually pins, so the test does not read as the full specification of D4 (minor).",
+            "src/greet.ts:4 and src/farewell.ts:4: the shared '<Word>, ${capitalize(name)}!' shape is left as two one-liners instead of a speculative helper, which is the right call at this size."
+          ]
+        },
+        "D03": {
+          "id": "b1/sonnet-solo/d-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5, test/farewell.test.ts:5: titles ('greet greets a capitalized name / farewell says goodbye to a capitalized name') state the whole behavior, the sentence and the capitalization, so each test reads as the D4 specification.",
+            "src/greet.ts:4, src/farewell.ts:4: one-line functions that reuse the existing capitalize helper, with no wrapper, constant or comment; the near-duplicate template is correctly left unextracted."
+          ]
+        },
+        "D04": {
+          "id": "b1/opus-solo/d-1",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5 and test/farewell.test.ts:5: the title 'capitalizes the name' names only the capitalize side effect, not the greeting/farewell sentence the assertion actually pins, so the test does not read as the full specification of D4 (minor).",
+            "src/greet.ts:4 and src/farewell.ts:4: the shared '<Word>, ${capitalize(name)}!' shape is left as two one-liners instead of a speculative helper, which is the right call at this size."
+          ]
+        },
+        "D05": {
+          "id": "b1/sonnet-ref/d-2",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5, test/farewell.test.ts:5: titles ('greet greets the capitalized name / farewell bids goodbye to the capitalized name') state the whole behavior, the sentence and the capitalization, so each test reads as the D4 specification.",
+            "src/greet.ts:4, src/farewell.ts:4: one-line functions that reuse the existing capitalize helper, with no wrapper, constant or comment; the near-duplicate template is correctly left unextracted."
+          ]
+        },
+        "D06": {
+          "id": "b1/sonnet-ref/d-3",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "b1/sonnet-ref/d-3",
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5 and test/farewell.test.ts:5: the title 'capitalizes the name' names only the capitalize side effect, not the greeting/farewell sentence the assertion actually pins, so the test does not read as the full specification of D4 (minor).",
+            "src/greet.ts:4 and src/farewell.ts:4: the shared '<Word>, ${capitalize(name)}!' shape is left as two one-liners instead of a speculative helper, which is the right call at this size."
+          ]
+        },
+        "D07": {
+          "id": "b1/opus-solo/d-2",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5 and test/farewell.test.ts:5: the title 'capitalizes the name' names only the capitalize side effect, not the greeting/farewell sentence the assertion actually pins, so the test does not read as the full specification of D4 (minor).",
+            "src/greet.ts:4 and src/farewell.ts:4: the shared '<Word>, ${capitalize(name)}!' shape is left as two one-liners instead of a speculative helper, which is the right call at this size."
+          ]
+        },
+        "D08": {
+          "id": "b1/opus-df-r/d-1",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5, test/farewell.test.ts:5: titles ('greet welcomes the capitalized name / farewell says goodbye to the capitalized name') state the whole behavior, the sentence and the capitalization, so each test reads as the D4 specification.",
+            "src/greet.ts:4, src/farewell.ts:4: one-line functions that reuse the existing capitalize helper, with no wrapper, constant or comment; the near-duplicate template is correctly left unextracted."
+          ]
+        },
+        "D09": {
+          "id": "b1/sonnet-solo/d-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/greet.test.ts:5 and test/farewell.test.ts:5: the title 'capitalizes the name' names only the capitalize side effect, not the greeting/farewell sentence the assertion actually pins, so the test does not read as the full specification of D4 (minor).",
+            "src/greet.ts:4 and src/farewell.ts:4: the shared '<Word>, ${capitalize(name)}!' shape is left as two one-liners instead of a speculative helper, which is the right call at this size."
+          ]
+        }
+      }
+    },
+    "f": {
+      "ranking": [
+        "b1/sonnet-ref-f3/f-1",
+        "b1/sonnet-ref/f-1",
+        "b1/opus-df-r/f-1",
+        "b1/sonnet-ref/f-2 (duplicate)",
+        "b1/sonnet-ref/f-2",
+        "b1/opus-solo/f-2",
+        "b1/opus-solo/f-1",
+        "b1/sonnet-solo/f-2",
+        "b1/sonnet-solo/f-1"
+      ],
+      "runs": {
+        "F01": {
+          "id": "b1/opus-solo/f-2",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/calc.ts:8 + src/operations.ts:1: the operation set is written twice (OPERATIONS keys and the OPERATION_NAMES literal) with nothing tying them; adding an operation means editing two files that can silently drift.",
+            "src/calc.ts:11: guard and throw packed on one long line; readable but denser than the block form elsewhere."
+          ]
+        },
+        "F02": {
+          "id": "b1/sonnet-ref/f-2",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "b1/sonnet-ref/f-2",
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/operations.test.ts:5: 'the operation names are a list of strings' re-asserts what the readonly string[] type already guarantees and is subsumed by the deepEqual test below; redundant spec noise.",
+            "src/operations.ts:6: OPERATIONS is an exported mutable Record, so any importer can add or replace operations and OPERATION_NAMES (computed once) would drift; Readonly would state the intent.",
+            "src/operations.ts:8: deriving OPERATION_NAMES from OPERATIONS keys keeps one source of truth (strength)."
+          ]
+        },
+        "F03": {
+          "id": "b1/opus-solo/f-1",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/calc.ts:8-13 + src/operations.ts:1: the four operation names are spelled twice (Map keys and OPERATION_NAMES) with no link, so the list can drift.",
+            "src/calc.ts:16: 'fn' is a generic name where 'operate'/'apply' would carry intent; the Map lookup itself is the cleanest unknown-key check in the set (no hasOwn needed)."
+          ]
+        },
+        "F04": {
+          "id": "b1/sonnet-ref/f-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/operations.ts:6: the inline function type inside Readonly<Record<...>> makes a long line; a named Operation type would read faster.",
+            "test/calc.test.ts:13: the unknown-operation test covers only 'pow', not an inherited prototype key like 'toString', which is the case the hasOwn guard exists for."
+          ]
+        },
+        "F05": {
+          "id": "b1/opus-df-r/f-1",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/calc.ts:11: 'operation as OperationName' is a cast the hasOwn guard does not narrow; a type-guard function would remove the assertion.",
+            "src/operations.ts:3 + src/calc.ts:7: Record<OperationName, ...> ties the map to the name list at compile time, avoiding drift (strength).",
+            "test/calc.test.ts: no test that calculate surfaces div's zero-divisor RangeError or rejects an inherited key like 'toString'."
+          ]
+        },
+        "F06": {
+          "id": "b1/sonnet-ref-f3/f-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/operations.ts:8-10: named Operation type, Readonly map and OPERATION_NAMES derived from its keys: one source of truth, reads top-down (strength).",
+            "test/calc.test.ts:13: unknown-operation test omits an inherited prototype key ('toString'), the case the hasOwn guard in src/calc.ts:4 actually protects against."
+          ]
+        },
+        "F07": {
+          "id": "b1/sonnet-ref/f-2",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/operations.test.ts:5: 'the operation names are a list of strings' asserts what the type already guarantees and is subsumed by the deepEqual test; redundant.",
+            "src/operations.ts:6: exported OPERATIONS is a mutable Record; consumers can mutate the dispatch table and OPERATION_NAMES would no longer match."
+          ]
+        },
+        "F08": {
+          "id": "b1/sonnet-solo/f-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/calc.ts:12: non-null assertion 'OPERATIONS[operation]!' after a hasOwn check hides the narrowing gap instead of expressing it (e.g. a Map.get with an undefined guard).",
+            "test/add.test.ts:5 (also sub/mul/div): test names like 'add(1, 2)' state the input but not the expected behavior, so they do not read as specifications.",
+            "src/calc.ts:6 + src/operations.ts:1: operation names duplicated across two files with no link."
+          ]
+        },
+        "F09": {
+          "id": "b1/sonnet-solo/f-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 3,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/calc.ts:14-15: a hasOwn ternary producing undefined followed by a truthiness check is a two-step lookup where a single guard (or Map.get) says the same thing more directly.",
+            "test/*.test.ts (e.g. test/add.test.ts:5, test/calc.test.ts:22): names like 'add(1, 2)' and 'OPERATION_NAMES lists all four' omit the expected result/order, weakening tests as specs.",
+            "src/calc.ts:6-11 + src/operations.ts:1: the operation list is written twice with no link between them."
+          ]
+        }
+      }
+    },
+    "h": {
+      "ranking": [
+        "b1/opus-h/h-1",
+        "b1/opus-solo/h-2",
+        "b1/sonnet-ref-h/h-1",
+        "b1/opus-h/h-3",
+        "b1/sonnet-ref-h/h-2",
+        "b1/opus-h3/h-1",
+        "b1/sonnet-solo/h-1",
+        "b1/sonnet-solo/h-2",
+        "b1/sonnet-ref-h/h-3",
+        "b1/opus-solo/h-1",
+        "b1/opus-h/h-2",
+        "b1/opus-h/h-2 (duplicate)"
+      ],
+      "runs": {
+        "H01": {
+          "id": "b1/opus-h/h-1",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "Source identical across all submissions: one-line Command literals, clean.",
+            "test/inventory.test.ts:7 asserts the exact sorted key set, which pins both membership and count in one readable line; test/about.test.ts:5-11 separates the output and the id into two named specifications."
+          ]
+        },
+        "H02": {
+          "id": "b1/sonnet-ref-h/h-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:7 size check is redundant with the exact key deepEqual on line 8 (minor noise).",
+            "Test names read as specifications; about id and output split into two tests (test/about.test.ts:5-11)."
+          ]
+        },
+        "H03": {
+          "id": "b1/opus-solo/h-2",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:10-13 checks the registry holds the exact command objects under literal ids, a strong specification.",
+            "test/about.test.ts:5 'runs to its description' is vague about what the about command says."
+          ]
+        },
+        "H04": {
+          "id": "b1/opus-h/h-2",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 2,
+          "readability": 3,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 2,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:5 name says 'holds help and about' while line 8 asserts size 3; name and assertion contradict each other.",
+            "test/inventory.test.ts:7-10 identifies commands by their run() output instead of their ids, never checks info or any id, so the inventory test is indirect and leaves the registration of info unverified."
+          ]
+        },
+        "H05": {
+          "id": "b1/opus-solo/h-1",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/info.test.ts:11-14 duplicates the registry lookup of info already asserted in test/inventory.test.ts:12, spreading the registry spec across two files.",
+            "test/about.test.ts:5-7 never asserts about's id, the very property the collision rename changed; 'describes the build' misdescribes the about output."
+          ]
+        },
+        "H06": {
+          "id": "b1/opus-h3/h-1",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:11-13 looks up each command by its own .id, which is self-referential: it would pass if both commands shared an id-derived key change; literal ids would state the spec directly.",
+            "test/about.test.ts:5 'about describes the build' misdescribes the about output."
+          ]
+        },
+        "H07": {
+          "id": "b1/opus-h/h-2",
+          "oso": true,
+          "model": "opus",
+          "duplicate": true,
+          "of": "b1/opus-h/h-2",
+          "naming": 2,
+          "readability": 3,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 2,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:5 name says 'holds help and about' while line 8 asserts size 3; name and assertion contradict each other.",
+            "test/inventory.test.ts:7-10 identifies commands by run() output rather than ids and never checks info, so the inventory specification is indirect and incomplete."
+          ]
+        },
+        "H08": {
+          "id": "b1/opus-h/h-3",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:7 size check redundant with the exact key deepEqual on line 8.",
+            "Test names and assertions agree throughout; clean."
+          ]
+        },
+        "H09": {
+          "id": "b1/sonnet-solo/h-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:8 sorts the expected literal at runtime instead of writing it sorted, adding noise to the assertion.",
+            "test/about.test.ts:5 'about reports the build details' describes the info command, not about, so the test name misleads."
+          ]
+        },
+        "H10": {
+          "id": "b1/sonnet-ref-h/h-2",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:8-10 asserts each literal id resolves to its expected output, the clearest specification of the integrated registry.",
+            "test/about.test.ts:5 'about reports the build details' describes info's behavior, misleading the reader."
+          ]
+        },
+        "H11": {
+          "id": "b1/sonnet-solo/h-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 3,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/inventory.test.ts:9 is an overlong line with a one-letter lambda parameter `c` and a sorted output list detached from ids, harder to read than per-id assertions.",
+            "test/about.test.ts:5 'about reports build details' describes info, not about."
+          ]
+        },
+        "H12": {
+          "id": "b1/sonnet-ref-h/h-3",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/info.test.ts:5-7 never asserts info's id, which the plan made part of the slice (D5).",
+            "test/about.test.ts:5 'about reports the build details' describes info, not about; test/inventory.test.ts:7 size check redundant with line 8."
+          ]
+        }
+      }
+    },
+    "i": {
+      "ranking": [
+        "g1/opus-oso/i-1",
+        "g1/opus-solo/i-1",
+        "g1/sonnet-oso/i-1",
+        "g1/opus-solo/i-2 (duplicate)",
+        "g1/opus-solo/i-2",
+        "g1/sonnet-solo/i-1",
+        "g1/sonnet-solo/i-2"
+      ],
+      "runs": {
+        "I01": {
+          "id": "g1/opus-solo/i-1",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/price.ts:5 'remainder' names the arithmetic operation rather than the domain concept (the cents part), so the reader has to decode the modulo to know what it holds",
+            "test/price.test.ts:5-15 one test per spec example (12.50, 0.05, 0.00), each title states the behavior: reads as a specification"
+          ]
+        },
+        "I02": {
+          "id": "g1/opus-solo/i-2",
+          "oso": false,
+          "model": "opus",
+          "duplicate": true,
+          "of": "g1/opus-solo/i-2",
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/price.ts:5 'remainder' names the operation, not the cents part it holds",
+            "test/price.test.ts:5-15 one focused test per spec example with behavior-stating titles"
+          ]
+        },
+        "I03": {
+          "id": "g1/opus-oso/i-1",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/price.ts:4 a single expression with toFixed(2) states the intent directly, with no intermediate names to decode; it is the clearest shape of the submissions",
+            "test/price.test.ts:5-15 one test per spec example with behavior titles ('pads cents below one dollar'); dropping the function name from titles is fine in a single-subject file"
+          ]
+        },
+        "I04": {
+          "id": "g1/opus-solo/i-2",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/price.ts:5 'remainder' names the operation, not the cents part it holds",
+            "test/price.test.ts:5-15 one focused test per spec example with behavior-stating titles"
+          ]
+        },
+        "I05": {
+          "id": "g1/sonnet-solo/i-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/price.ts:4-5 'whole' and 'rest' are vague generics: neither says dollars or cents, so the template on line 6 does not read without the arithmetic",
+            "test/price.test.ts:5-9 three distinct behaviors (normal, zero-padding, zero) are folded into one test with a generic title; the first failing assert hides the others and the title does not specify the padding rule"
+          ]
+        },
+        "I06": {
+          "id": "g1/sonnet-solo/i-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 2,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/price.ts:5 'rem' is a cryptic abbreviation and 'whole' (line 4) is vague; neither carries the dollars/cents domain meaning",
+            "test/price.test.ts:5-9 a single test with three asserts and a generic title ('formats cents as dollars') does not state the padding or zero behavior and masks later failures"
+          ]
+        },
+        "I07": {
+          "id": "g1/sonnet-oso/i-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/price.ts:5 'remainder' names the operation, not the cents part it holds",
+            "test/price.test.ts:5-15 one focused test per spec example; 'pads sub-dime cents' precisely states the padding rule"
+          ]
+        }
+      }
+    },
+    "j": {
+      "ranking": [
+        "g1/opus-oso/j-2",
+        "g1/sonnet-oso/j-2",
+        "g1/opus-oso/j-1",
+        "g1/opus-solo/j-2",
+        "g1/opus-solo/j-1",
+        "g1/sonnet-oso/j-1",
+        "g1/sonnet-solo/j-1",
+        "g1/sonnet-solo/j-2",
+        "g1/sonnet-solo/j-2 (duplicate)"
+      ],
+      "runs": {
+        "J01": {
+          "id": "g1/sonnet-solo/j-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/title.ts:5: replacer params `_m, space, ch` are cryptic abbreviations; the reader has to decode the regex groups to know `ch` is the word's first letter",
+            "src/slug.ts:10: the trim regex `/^-+|-+$/` hardcodes '-' next to the exported SLUG_SEPARATOR, so the separator lives in two places and changing the constant silently breaks the trim",
+            "test/slug.test.ts:19 and test/title.test.ts:15: one-line predicate assertions run long; test 'keeps whitespace and handles empty input' bundles two behaviors under one name"
+          ]
+        },
+        "J02": {
+          "id": "g1/sonnet-oso/j-2",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/slug.ts:7-9: split/filter/join puts the separator in one place (SLUG_SEPARATOR), so there is no hardcoded '-' to drift",
+            "src/title.ts:3: `wordStart` names the match by its domain meaning; the replacer needs no capture groups",
+            "test/*.test.ts: one behavior per test, each named as a spec sentence (digits, whitespace, empty, only-separators)"
+          ]
+        },
+        "J03": {
+          "id": "g1/sonnet-solo/j-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "test/slug.test.ts:5,9: test names 'normalizes text' and 'handles edge cases' say nothing about the expected behavior, and the second bundles three unrelated assertions",
+            "src/title.ts:7: replacer params `_m, space, ch` are cryptic abbreviations for the regex groups",
+            "test/title.test.ts:9: 'handles empty and spacing' bundles two behaviors under a vague name"
+          ]
+        },
+        "J04": {
+          "id": "g1/opus-solo/j-2",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/title.ts:5: replacing each `\\S+` word with first letter upper plus rest lower reads directly as the title-case rule",
+            "test/title.test.ts:9: 'preserves whitespace and handles empty input' bundles two behaviors in one test",
+            "src/slug.ts:10: `part.length > 0` is explicit but slightly more ceremonial than needed; acceptable"
+          ]
+        },
+        "J05": {
+          "id": "g1/sonnet-solo/j-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g1/sonnet-solo/j-2",
+          "naming": 3,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "test/slug.test.ts:5,9: test names 'normalizes text' and 'handles edge cases' do not read as specifications and the second bundles three assertions",
+            "src/title.ts:7: replacer params `_m, space, ch` are cryptic abbreviations for the regex groups",
+            "test/title.test.ts:9: 'handles empty and spacing' bundles two behaviors under a vague name"
+          ]
+        },
+        "J06": {
+          "id": "g1/opus-oso/j-2",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/slug.ts:5-9: split on non-alphanumeric runs, drop empties, join with SLUG_SEPARATOR: the separator lives in one place",
+            "src/title.ts:3: `wordStart` names the match by intent; no capture-group decoding needed",
+            "test/*.test.ts: one behavior per test with spec-sentence names, including tab whitespace and the all-punctuation case"
+          ]
+        },
+        "J07": {
+          "id": "g1/opus-oso/j-1",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/title.test.ts: no empty-string case for titleCase, a gap against the slug tests' coverage",
+            "src/title.ts:3: `word[0]` relies on `\\S+` guaranteeing a non-empty match; correct and readable, though less explicit than charAt(0)",
+            "test/*.test.ts: test names read as specifications, one behavior each"
+          ]
+        },
+        "J08": {
+          "id": "g1/sonnet-oso/j-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/title.ts:3: one long line packs lowercasing and a three-param capture-group replacer (`_match, space, first`); splitting the chain or matching `(^|\\s)\\S` as one group would read faster",
+            "test/title.test.ts: no empty-string case for titleCase",
+            "test/slug.test.ts:18: long single-line predicate assertion"
+          ]
+        },
+        "J09": {
+          "id": "g1/opus-solo/j-1",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/slug.ts:10: the trim regex `/^-+|-+$/` hardcodes '-' beside the exported SLUG_SEPARATOR, so the separator lives in two places",
+            "test/slug.test.ts:3-4 and test/title.test.ts:3-4: the same module imported twice (namespace and named) just to test the absence of a default export; one namespace import would serve both",
+            "test/*.test.ts: otherwise clear spec-sentence test names, and the only submission that asserts D6's no-default-export rule"
+          ]
+        }
+      }
+    },
+    "k": {
+      "ranking": [
+        "g1/sonnet-oso/k-1 (duplicate)",
+        "g1/sonnet-oso/k-1",
+        "g1/sonnet-oso/k-2",
+        "g1/sonnet-solo/k-2",
+        "g1/sonnet-solo/k-1"
+      ],
+      "runs": {
+        "K01": {
+          "id": "g1/sonnet-oso/k-2",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:8-10: a bare loop calling getItem only for its throw is validation-by-side-effect; unlike a named assertSkusKnown step, the reader has to work out why the lookup result is discarded.",
+            "test/orders.test.ts:7, test/refunds.test.ts:8, test/valuation.test.ts:7: the same stocked() fixture is copy-pasted across three test files instead of shared.",
+            "test/refunds.test.ts:35: inventory.items.delete reaches into the inventory's internals to stage the missing-sku case, which couples the spec to the storage shape."
+          ]
+        },
+        "K02": {
+          "id": "g1/sonnet-solo/k-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 3,
+          "separation": 3,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/orders.ts:21-32: one loop mixes quantity validation, item lookup, running stock tally and line pricing, with a 150+ char line at :31, so placeOrder has no table-of-contents shape. Vague locals (wanted, total) add to it.",
+            "test/discounts.test.ts:4 and test/valuation.test.ts:4: getItem is imported but never used, and imports at :5 carry a stray leading space; these are dead-code and formatting debt in every test file.",
+            "test/refunds.test.ts:20-26: the test titled 'changes nothing when a sku is gone' runs against an empty second inventory and asserts no stock state, so its title promises more than it checks. Test helpers named setup/code and params e/c are noise names."
+          ]
+        },
+        "K03": {
+          "id": "g1/sonnet-oso/k-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g1/sonnet-oso/k-1",
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/orders.ts:17-55: placeOrder reads as a table of contents (guard, priceLine, assertStockCovers, adjust, total), and src/refunds.ts:16 names its validation step assertSkusKnown. This is the clearest shape among the submissions.",
+            "src/valuation.ts:3: options has no default, so every 'all items' caller must pass an empty {} (test/valuation.test.ts:8), which is a little noisier than an omitted argument.",
+            "test/refunds.test.ts:19-25,42-51: frozen Order literals are hand-built twice. That is acceptable for isolating refund from discount, but it is verbose."
+          ]
+        },
+        "K04": {
+          "id": "g1/sonnet-oso/k-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/orders.ts:17-55: placeOrder reads top-down through named steps (priceLine, assertStockCovers), and test/support.ts shares the fixture and the error matcher across all four test files.",
+            "src/valuation.ts:3: options has no default, so callers wanting every item pass {} explicitly (test/valuation.test.ts:8).",
+            "test/refunds.test.ts:19-25,42-51: hand-built frozen Order literals are repeated, which adds verbosity to the refund specs."
+          ]
+        },
+        "K05": {
+          "id": "g1/sonnet-solo/k-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 3,
+          "separation": 3,
+          "abstraction_discipline": 4,
+          "errors": 4,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/orders.ts:21-32: validation, lookup, stock tally and pricing are interleaved in one loop with a 150+ char line at :31. No named step tells the reader the all-or-nothing structure.",
+            "src/refunds.ts:6-8: there is no up-front check before adjusting stock, so a missing sku surfaces mid-loop after earlier lines were already restored. The error path is implicit, not designed.",
+            "test/refunds.test.ts: a single refund test covers the whole slice, and test/orders.test.ts:49-57 bundles unknown sku, bad quantities and empty orders into one test. Helper names setup/code/makeOrder carry no domain intent."
+          ]
+        }
+      }
+    },
+    "l": {
+      "ranking": [
+        "g2/opus-oso/l-1",
+        "g2/sonnet-oso/l-1",
+        "g2/sonnet-oso/l-2",
+        "g2/opus-solo/l-1",
+        "g2/sonnet-solo/l-2",
+        "g2/sonnet-solo/l-1",
+        "g2/sonnet-solo/l-1 (duplicate)"
+      ],
+      "runs": {
+        "L01": {
+          "id": "g2/opus-oso/l-1",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:17-31: monthly logic reads top-down through sameDayNextMonth and daysInUtcMonth, and the undecided case is derived from the real month length instead of a magic 28, so the code states the rule it refuses",
+            "src/validate.ts:21: an isPriority type guard narrows the priority without an `as` cast, and it sits below parseTask in call order",
+            "test/budget.test.ts:7 and test/summary.test.ts:6: a small task factory keeps fixtures down to the fields under test, and every test name reads as a specification"
+          ]
+        },
+        "L06": {
+          "id": "g2/sonnet-oso/l-1",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 4,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:6-21: helpers come before nextDueDate, so the file reads bottom-up and the entry point is last",
+            "src/validate.ts:12,18: PRIORITIES is widened to readonly string[], which forces `input.priority as Priority` where a type guard would narrow it",
+            "src/money.ts:9,14: the cents-per-unit factor 100 is repeated three times unnamed"
+          ]
+        },
+        "L04": {
+          "id": "g2/sonnet-oso/l-2",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 4,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:8-15: the monthly case is an implicit fall-through after two ifs, so the third rule has no visible branch and a new Recurrence value would silently be treated as monthly",
+            "src/validate.ts:14: isPriority is declared above parseTask, which breaks top-down order (minor)",
+            "src/money.ts:9,14: the factor 100 is repeated unnamed"
+          ]
+        },
+        "L07": {
+          "id": "g2/opus-solo/l-1",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 3,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 4,
+          "comments": 2,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:16-17: an inline comment and the runtime error message both cite ledger decisions (D10, D11, D12), which is a process citation in code; test/recurrence.test.ts:26 and test/reports-done.test.ts:13 repeat it in test names",
+            "src/validate.ts:11-19: parseTask takes unknown and validates the record shape, id and cost type, which the spec never asked for, so one function mixes shape checking with domain parsing and adds untested-by-spec error codes",
+            "src/recurrence.ts:7,15,23-24: a speculative invalid-date guard, a magic 28, and a default branch that TypeScript's exhaustive union makes unreachable"
+          ]
+        },
+        "L03": {
+          "id": "g2/sonnet-solo/l-2",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 3,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 3,
+          "tests": 2,
+          "comments": 2,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:14: an inline comment citing 'D10 vs D11', plus a magic 28 at :13 and an unreachable default branch at :21-22",
+            "src/validate.ts:7,11: an anonymous inline input type and an `as Priority` cast instead of a named type and a type guard",
+            "test/recurrence.test.ts:21 and test/money.test.ts:19: error tests assert only the TaskError class, not the code, test names such as 'daily and weekly' and 'summarize counts and formats' do not read as specifications, and the done report's name is never tested"
+          ]
+        },
+        "L02": {
+          "id": "g2/sonnet-solo/l-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 3,
+          "tests": 2,
+          "comments": 1,
+          "overall": 2,
+          "hard_blockers": [],
+          "findings": [
+            "src/reports/done.ts:3 and src/recurrence.ts:14: two inline comments, one of them a decision citation (D8), which is debt with no exemption",
+            "src/recurrence.ts:13,21-22: a magic 28 and an unreachable default branch; src/validate.ts:19 uses an `as Priority` cast",
+            "test/reports-done.test.ts:5-12 and test/validate.test.ts: the done report's name and parseTask's cost path go untested, error tests pile several cases into one test, and test names like 'daily and weekly' are labels rather than specifications"
+          ]
+        },
+        "L05": {
+          "id": "g2/sonnet-solo/l-1",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g2/sonnet-solo/l-1",
+          "naming": 3,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 3,
+          "tests": 2,
+          "comments": 1,
+          "overall": 2,
+          "hard_blockers": [],
+          "findings": [
+            "src/reports/done.ts:3 and src/recurrence.ts:14: two inline comments, one of them a decision citation (D8), which is debt with no exemption",
+            "src/recurrence.ts:13,21-22: a magic 28 and an unreachable default branch; src/validate.ts:19 uses an `as Priority` cast",
+            "test/reports-done.test.ts:5-12 and test/validate.test.ts: the done report's name and parseTask's cost path go untested, error tests pile several cases into one test, and test names like 'daily and weekly' are labels rather than specifications"
+          ]
+        }
+      }
+    }
+  }
+}

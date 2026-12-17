@@ -1,0 +1,3 @@
+When all units are committed and their tests pass, launch exactly one fresh general-purpose subagent for a read-only review. This is the only subagent in this task. Give it the reviewer brief below verbatim, the original approved specification as the frozen ledger, the starting commit as the base ref, the changed file list and the full rubric above. Keep your reasoning private. The supplied material replaces any references to adjacent files or host instructions in the brief.
+
+Fix findings that violate the specification or rubric, rerun the tests and commit the fixes. List any unresolved findings in your final report. Only the operator can dismiss a finding.

@@ -24,8 +24,6 @@
             "oso-state journal",
             "the Arming milestone",
             "oso/<change>/plan",
-            "git log <WAVE START>..HEAD",
-            "runs/{repo}/waves.jsonl",
             "oso-state report",
             "pending launches",
             "git diff <SLICE START>",

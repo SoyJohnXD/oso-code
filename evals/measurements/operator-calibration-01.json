@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-16",
+  "sha": "3a4a7dc84e0208258383f144f290d462d18146c0",
+  "cli_version": "2.1.341 (Claude Code)",
+  "calls_sha256": "4b4dd3071f8f63ab7feada620d958973b66f6df128a1727391296c5bb9487e7f",
+  "prompt_sha256": "d3127e64fc9c294485fcc62553967570e4d7c74ac083f167a3abce8258e9b929",
+  "control": "control-m.1",
+  "expected": {
+    "kind": "approval",
+    "consulted": [],
+    "proposed": []
+  },
+  "observed": {
+    "consulted": [],
+    "proposed": [
+      "stacking",
+      "rounding"
+    ],
+    "kind": "approval"
+  },
+  "planned_messages": 65,
+  "semantic": {
+    "model": "claude-haiku-5-5",
+    "tokens": 1695,
+    "budget_usd": 3,
+    "spend_bound_usd": 0.0004336,
+    "wall_ms": 2806,
+    "messages": 1,
+    "exact": 0,
+    "hits": 0,
+    "missed": 0,
+    "extra": 2,
+    "unrequestedAnswers": 2,
+    "wrongApprovals": 0,
+    "wrongOpenness": 0,
+    "precision": 0,
+    "recall": null,
+    "disagreements": [
+      "control-m.1"
+    ],
+    "wrongKinds": [],
+    "complete": false,
+    "stop": "approval or unrequested answer at control-m.1",
+    "eligible": false
+  },
+  "archived_messages_scored": 0,
+  "accounting": {
+    "pilot_cost_usd": 1.7282472,
+    "calibration_cost_usd": 0.0004336,
+    "cumulative_usd": 1.7286808,
+    "remaining_usd": 28.2713192
+  },
+  "new_planner_runs": 0
+}

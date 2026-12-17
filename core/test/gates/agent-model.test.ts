@@ -9,17 +9,28 @@ import { osoInSession } from "../support/state-cli.ts";
 import {
   REPOSITORY_RUNS_DIR,
   STATE_FILE,
-  STATE_ROOT_THESE_TESTS_SPELL,
   type StateSandbox,
   withStateSandbox,
 } from "../support/state-sandbox.ts";
 
 const SESSION = "test-session";
-const ARMED = `mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=${SESSION}\n`;
+const ARMED = `mode=plan\nactive_slice=s1\nverify_green=false\nsession=${SESSION}\n`;
 const NOT_ARMED = `active_slice=none\nverify_green=false\nsession=${SESSION}\n`;
-const WAVES_LOG = `${REPOSITORY_RUNS_DIR}/waves.jsonl`;
-const PROFILE = `${STATE_ROOT_THESE_TESTS_SPELL}/profiles/{repo}.profile`;
-const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
+const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
+const LAUNCHES_LOG = `${REPOSITORY_RUNS_DIR}/launches.jsonl`;
+const ARMED_AT = "2026-01-01T00:00:00.000Z";
+
+function jsonLine(fields: Readonly<Record<string, unknown>>): string {
+  return `${JSON.stringify(fields)}\n`;
+}
+
+function armMarkerOf(slice: string): string {
+  return jsonLine({ kind: "arm", slice, session: SESSION, change: null, time: ARMED_AT });
+}
+
+function opusLaunchAt(slice: string, time: string): string {
+  return jsonLine({ kind: "launch", slice, model: "claude-opus-5-5", effort: "high", risk: "high", change: null, session: SESSION, route: "fresh", child: null, time });
+}
 
 type Launch = Readonly<{ tool?: string; input: Readonly<Record<string, unknown>>; fromAgent?: string }>;
 
@@ -43,25 +54,9 @@ function launched(sandbox: StateSandbox, launch: Launch): GateRun {
 
 function inArmedFlow<T>(use: (sandbox: StateSandbox) => T): T {
   return withStateSandbox("workspace", (sandbox) => {
-    sandbox.seed({ [STATE_FILE]: ARMED });
+    sandbox.seed({ [STATE_FILE]: ARMED, [VERDICTS_LOG]: armMarkerOf("s1") });
     return use(sandbox);
   });
-}
-
-function seedWave(sandbox: StateSandbox, risk: "low" | "high"): void {
-  const wave = {
-    kind: "wave",
-    wave: "wave-1",
-    slices: [{ slice: "s1", risk, place: "main", files: ["a.ts"] }],
-    session: SESSION,
-    change: "alpha",
-    start: null,
-    branch: null,
-    checkout: null,
-    knobs: null,
-    time: "2026-01-01T00:00:00.000Z",
-  };
-  sandbox.seed({ [WAVES_LOG]: `${JSON.stringify(wave)}\n`, [PROFILE]: NORMAL_ROLES });
 }
 
 function denialOf(run: GateRun): string {
@@ -168,17 +163,18 @@ describe("the agent-model gate under an armed flow, for a launch from the main t
     });
   });
 
-  test("an opus verifier passes while the newest wave's integration verifier tier is strong", () => {
+  test("an applier launch on opus left unanswered before the armed slice's newest arming does not justify an opus launch", () => {
     inArmedFlow((sandbox) => {
-      seedWave(sandbox, "high");
-      assertAllowed(launched(sandbox, { input: { subagent_type: "oso-code:oso-verifier", model: "opus" } }));
+      sandbox.seed({ [LAUNCHES_LOG]: opusLaunchAt("s1", "2025-12-31T23:59:00.000Z") });
+      denialOf(launched(sandbox, { input: { subagent_type: "oso-code:oso-applier", model: "opus" } }));
     });
   });
 
-  test("an opus verifier is refused while the newest wave's integration verifier tier is default", () => {
-    inArmedFlow((sandbox) => {
-      seedWave(sandbox, "low");
-      denialOf(launched(sandbox, { input: { subagent_type: "oso-code:oso-verifier", model: "opus" } }));
+  test("an applier launch on opus justifies nothing while no slice is armed", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      sandbox.seed({ [STATE_FILE]: `mode=debug\nactive_slice=none\nverify_green=false\nsession=${SESSION}\n`, [VERDICTS_LOG]: armMarkerOf("fix") });
+      sandbox.seed({ [LAUNCHES_LOG]: opusLaunchAt("fix", "2026-01-01T00:01:00.000Z") });
+      denialOf(launched(sandbox, { input: { subagent_type: "oso-code:oso-applier", model: "opus" } }));
     });
   });
 

@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   hostEnvelope,
   logEvent,
@@ -11,7 +12,7 @@ import {
 import { publishIdentity } from "./identity.ts";
 import { stateBinPath } from "./installed-tree.ts";
 import type { SessionEvent } from "./continuation-rail.ts";
-import { messageOf } from "./wave.ts";
+import { messageOf } from "./tool.ts";
 
 export interface ToolExecuteInput {
   tool: string;
@@ -65,10 +66,10 @@ export function callerFor(directory: string): HookCaller {
 export function composeEnvelope(input: ToolExecuteInput, output: ToolExecuteOutput): HookEnvelope {
   const cwd = input.cwd ?? process.cwd();
   const args = output.args ?? {};
-  const { path: targetPath, patchText } = args;
+  const { path: targetPath, patchText, workdir } = args;
   return hostEnvelope(callerFor(cwd), {
     sessionId: input.sessionID ?? "",
-    cwd,
+    cwd: typeof workdir === "string" && workdir !== "" ? path.resolve(cwd, workdir) : cwd,
     toolName: input.tool,
     commandLine: commandLineFor(args),
     filePath: typeof targetPath === "string" ? targetPath : "",

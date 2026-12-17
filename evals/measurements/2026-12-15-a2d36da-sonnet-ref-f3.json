@@ -1,0 +1,105 @@
+{
+  "model": "claude-sonnet-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "a2d36da6c560e3bfd5f52888f3867c476d2eee47",
+  "partial": false,
+  "spent_usd": 1.693788500000001,
+  "summary": {
+    "runs": 1,
+    "passed": 1,
+    "tokens_per_run": 5520322,
+    "opus_share": 0.04884370037917063,
+    "share_by_model": {
+      "claude-sonnet-5-5": 0.9511562996208294,
+      "claude-opus-5-5": 0.04884370037917063
+    },
+    "cost_per_pass": 1.693788500000001,
+    "defects_fixed": null,
+    "tasks": {
+      "f": {
+        "runs": 1,
+        "passed": 1,
+        "tokens_per_run": 5520322,
+        "opus_share": 0.04884370037917063,
+        "share_by_model": {
+          "claude-sonnet-5-5": 0.9511562996208294,
+          "claude-opus-5-5": 0.04884370037917063
+        },
+        "cost_per_pass": 1.693788500000001,
+        "defects_fixed": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "f",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 386894,
+      "turns": 63,
+      "timed_waits": 0,
+      "tokens": 5520322,
+      "agent_tokens": {
+        "main": 4840058,
+        "subagents": 604984
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 5179086,
+        "claude-opus-5-5": 265956
+      },
+      "cost_usd": 1.693788500000001,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 1,
+        "mechanics": 1,
+        "midrun_words": 114,
+        "final_words": 381
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 3,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 4,
+      "defects": null,
+      "check_parts": {
+        "outcome": "pass",
+        "process": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 3,
+        "units": 5,
+        "commit_per_unit": "fail"
+      },
+      "criteria": null
+    }
+  ],
+  "regraded_at": "2026-12-15T15:32:10.807Z"
+}

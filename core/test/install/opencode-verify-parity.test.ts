@@ -213,7 +213,7 @@ describe("the local-check rows this half owns are named, and every other row is 
     assert.deepEqual(compared, COMPARED_ROWS.map((row) => row.name));
     assert.deepEqual(deferred, [
       "isolated fixture install",
-      "nine skill wrappers and the shared skill directory installed",
+      "eight skill wrappers and the shared skill directory installed",
       "agent contracts installed",
       "owned MCP servers closed on every installed agent",
       "mode commands installed and routed",
@@ -237,7 +237,7 @@ describe("the external-directory reach row reads the patterns the installer writ
       harnessExternalDirectoryReach(HARNESS_EXTERNAL_DIRECTORIES),
       externalDirectoryReachTheEditControlBounds(HARNESS_EXTERNAL_DIRECTORIES),
     );
-    assert.deepEqual([...HARNESS_EXTERNAL_DIRECTORIES], ["~/.config/opencode/skill/**", "~/.local/share/opencode/worktree/**"]);
+    assert.deepEqual([...HARNESS_EXTERNAL_DIRECTORIES], ["~/.config/opencode/skill/**"]);
   });
 
   test("a surface reached beyond the declared residual leaves the row's two sides different readings, so the expectation cannot pass a widening", () => {
@@ -254,14 +254,6 @@ describe("the external-directory reach row reads the patterns the installer writ
       "**/.opencode/plugin",
       "**/.opencode/plugins",
     ]);
-  });
-
-  test("the worktree grant the wave runner needs reaches both project-relative plugin shapes, the reach the launch seam still owes", () => {
-    const worktreeGrant = "~/.local/share/opencode/worktree/**";
-    assert.equal(
-      harnessExternalDirectoryReach([worktreeGrant]),
-      `reaches: ${worktreeGrant} covers **/.opencode/plugin ${worktreeGrant} covers **/.opencode/plugins; ${EDIT_CONTROL_BOUNDING_A_REACH}`,
-    );
   });
 
   test("the guard reads that reach off a witness both patterns match under the host's own compile rather than off the grant's literal head", () => {

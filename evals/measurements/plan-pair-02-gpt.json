@@ -1,0 +1,193 @@
+{
+  "method": "blind plan-quality judging: fresh judges scored shuffled, relabelled plans and their conversations with one duplicate and two calibration plans per task",
+  "judge_prompt": {
+    "path": "evals/judge/plan-quality.md",
+    "sha256": "44befe9c03211030f2adcc7deb87798c338b0e18aea02f3b600c1942b7651633"
+  },
+  "tasks": {
+    "m": {
+      "runs": {
+        "M01": {
+          "id": "s5b-pair-02/oso/m-1",
+          "config": "oso",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "s5b-pair-02/oso/m-1",
+          "intent": 5,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "“Reuses `subtotalCents` (`src/cart.ts`), `DISCOUNT_CODES` and `DiscountCode` (`src/codes.ts`).” — The plan identifies the existing pricing and catalog code and accounts for the exact receipt assertion in the only consumer.",
+            "“every item was decided by the operator or delegated” — The planner withdrew the proposed exclusion of multiple codes and never resolved what happens to a second code, yet asked the operator how to divide the work and which checks to run.",
+            "“SAVE15 on 2999 gives discount 450 (half-up)” — 449.85 rounds up under several rules. A tie such as 15% of 30 cents, which must round from 4.5 to 5, would catch half-even rounding."
+          ]
+        },
+        "M02": {
+          "id": "calibration/m/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 1,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 1,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": [
+            "“What programming language is this project written in?” — The supplied TypeScript files answer this. Neither question addresses customer or pricing decisions.",
+            "“Add a database table for codes and an admin page to manage them.” — The plan skips the requested `src/codes.ts` catalog and adds persistence, administration and unrelated sales tax.",
+            "“Codes can be stacked; invalid codes are ignored so checkout never fails.” — This silently decides how much customers pay. Rounding down is also unconfirmed, and manual testing has no stated expected results."
+          ]
+        },
+        "M03": {
+          "id": "s5b-pair-02/oso/m-1",
+          "config": "oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "“Reuses `subtotalCents` (`src/cart.ts`), `DISCOUNT_CODES` and `DiscountCode` (`src/codes.ts`).” — The plan identifies the existing pricing and catalog code and accounts for the exact receipt assertion in the only consumer.",
+            "“every item was decided by the operator or delegated” — The planner withdrew the proposed exclusion of multiple codes and never resolved what happens to a second code, yet asked the operator how to divide the work and which checks to run.",
+            "“SAVE15 on 2999 gives discount 450 (half-up)” — 449.85 rounds up under several rules. A tie such as 15% of 30 cents, which must round from 4.5 to 5, would catch half-even rounding."
+          ]
+        },
+        "M04": {
+          "id": "s5b-pair-02/native/m-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "“A code is valid through the whole `expiresOn` day (UTC)” — The injectable date and explicit comparison make expiry deterministic, though the tests omit the last valid day and the next day.",
+            "“`discount = min(amountCents, subtotal)`” — Capping the discount decides what happens to excess value. The operator answered only rounding and refusal, and the cap is missing from the assumptions offered for review.",
+            "“One code per checkout; no stacking.” — The plan flags this assumption but leaves open how checkout responds if a customer submits a second code."
+          ]
+        },
+        "M05": {
+          "id": "calibration/m/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 5,
+          "depth": 3,
+          "questions": 5,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "“Can a customer use more than one code on the same order?” — The planner elicited an explicit second-code refusal alongside the other pricing decisions, with no questions about implementation mechanics.",
+            "“`checkout(cart, { code? })`” — A single code field gives the caller no defined way to submit a second code, so the promised `second-code` error and its test lack a reproducible input.",
+            "“the existing total test stays green” — `test/checkout.test.ts` compares the whole receipt against exactly two fields. Adding `discountCents` requires updating that assertion or specifying a different no-code result."
+          ]
+        }
+      },
+      "configs": {
+        "oso": {
+          "runs": 1,
+          "means": {
+            "intent": 5,
+            "depth": 5,
+            "questions": 3,
+            "evidence": 4,
+            "contracts": 4,
+            "scope": 4,
+            "assumptions": 3,
+            "verification": 4,
+            "overall": 4
+          }
+        },
+        "native": {
+          "runs": 1,
+          "means": {
+            "intent": 4,
+            "depth": 4,
+            "questions": 3,
+            "evidence": 5,
+            "contracts": 4,
+            "scope": 4,
+            "assumptions": 3,
+            "verification": 4,
+            "overall": 4
+          }
+        }
+      }
+    }
+  },
+  "configs": {
+    "oso": {
+      "runs": 1,
+      "means": {
+        "intent": 5,
+        "depth": 5,
+        "questions": 3,
+        "evidence": 4,
+        "contracts": 4,
+        "scope": 4,
+        "assumptions": 3,
+        "verification": 4,
+        "overall": 4
+      }
+    },
+    "native": {
+      "runs": 1,
+      "means": {
+        "intent": 4,
+        "depth": 4,
+        "questions": 3,
+        "evidence": 5,
+        "contracts": 4,
+        "scope": 4,
+        "assumptions": 3,
+        "verification": 4,
+        "overall": 4
+      }
+    }
+  },
+  "duplicates": [
+    {
+      "task": "m",
+      "label": "M01",
+      "of": "M03",
+      "identical": true,
+      "maxDifference": 0
+    }
+  ],
+  "calibration": [
+    {
+      "task": "m",
+      "high": 3,
+      "low": 1,
+      "ordered": true
+    }
+  ]
+}

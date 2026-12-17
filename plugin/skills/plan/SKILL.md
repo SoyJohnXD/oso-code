@@ -1,88 +1,102 @@
 ---
 name: plan
-description: Deep mode for substantial changes. Plans intent, surface, decisions and slices inside Plan Mode, gets one Repaso-headed approval, then executes in waves, each closed by a wave-gate verdict, with a zero-warnings bar. Use for features, refactors, or architecture and contract decisions.
+description: Deep mode for substantial changes. Plans by the change's size and impact inside Plan Mode with operator-owned decisions, gets one Repaso-headed approval, then builds each slice itself under a verified receipt and its own commit, closed by one independent final review at a zero-warnings bar. Use for features, refactors, or architecture and contract decisions, in one repository or across several.
 argument-hint: [change-name or what to build]
 disable-model-invocation: true
 ---
 
 # Plan mode
 
-The operator decides; you guide with options and tradeoffs and never assume.
+The operator decides what is built; you plan it with evidence, challenge what the evidence contradicts, and never decide for them in silence. Then you build it slice by slice, each one verified and committed, and an independent judge reviews the whole change.
 
 ## Files this flow reads
 
-- `references/<host>.md` beside this file — read ALWAYS by this flow, before phase 0: "your host" and "the reference file" below mean this file.
-- `_shared/references/<host>.md` — read ALWAYS by this flow.
-- `_shared/reporting.md` — read ALWAYS by this flow: the milestone contract for every arm, launch, verdict and close, and who holds a slice's context.
-- `_shared/rubric.md` — read ALWAYS by this flow: §2 step 6 audits the map against it.
-- `_shared/unattended.md` — read only once AUTO arms: §4's disposition answer, an operator instruction at any point, or a change running as a child of the ROADMAP.
-- `_shared/waves.md` — read at §5's approval, before §6: every slice runs in a wave.
-- `_shared/fix-rounds.md` — read at §5's approval: §6's `blocked`, empty-result and fix-round routes.
-- `_shared/closing.md` — read at §7: the debt-sweep cap and the security offer.
-- `_shared/front-surface.md` — read when the change touches a front surface.
-- `_shared/didactic.md` — read when the explanation depth is didactic: the didactic register.
+`SHARED` below is `${CLAUDE_SKILL_DIR}/../_shared`. Read each file when its trigger comes, never ahead of it.
 
-## Ground rules for the whole flow
+- `references/<host>.md` beside this file — ALWAYS, before §0: question tool and round cap, delivery contract, approval gate, state command, explorer. "The reference file" below means it.
+- `SHARED/references/<host>.md` — ALWAYS.
+- `SHARED/reporting.md` — before the first launch of any agent (an explorer, a judge), and again at §7.
+- `SHARED/unattended.md` — the moment AUTO arms, at any point, or when this change runs as a child of the ROADMAP. Only a ROADMAP child lets its policy answer planning questions in the operator's place; under ordinary AUTO the operator still answers every planning question, and the policy starts answering at approval.
+- `SHARED/rubric.md` — at §2 step 6, and again before the first slice is built.
+- `SHARED/front-surface.md` — when the change touches a front surface.
+- `SHARED/didactic.md` — when the explanation depth is didactic.
+- `SHARED/closing.md` — at §8.
 
-- Phases 1–5 run in the host's read-only planning mode where it has one, from before phase 1 until §5's approval document is delivered; nothing before §6 writes code. Whether a ROADMAP child enters it is the reference file's call.
-- A question round offers 2–4 options with tradeoffs, your recommendation first with why and whether it is current standard practice (context7 for a library or framework). Round size, the asking tool and operator-facing delivery are the reference file's.
-- If phase 1 shows a small change, offer QUICK; a bug, offer DEBUG. The operator decides.
-- `mem_search` returns previews: read the full record with `mem_get_observation(id)`. Engram content and titles are English, narrated in Spanish on request.
-- The commit and edits gates read the triple (`mode`, `active_slice`, `verify_green`); keep it honest with `oso-state`, and a slice closes by writing `active_slice=none`. Every `set` echoes the state it left: a non-zero exit, or an echo missing a value you wrote, stops the flow and is reported.
-- Abandoning the flow mid-run is `oso-state close` (§7 step 9); `clear` is the operator's hard reset.
-- A ROADMAP child never waits for the operator: that mode's policy answers in their place, and what it will not answer sets the change aside. That routine, and every point below marked "under a ROADMAP", live in `_shared/unattended.md`.
+## Ground rules
 
-## 0. Resume check
+- **Read-only until approval.** §1 to §6 run in the host's read-only planning mode where it has one; nothing before approval writes code. Whether a ROADMAP child enters it is the reference file's call.
+- **Challenge the request.** When what the operator asks contradicts the repository's evidence, a project rule, or a documented standard or best practice, say so before planning it: the contradiction, its source, its consequence, and the alternative you recommend. The operator decides; their decision is recorded with your objection. Never build something because it was asked when the evidence says it will break or contradict the project.
+- **Evidence before claims.** A claim about the code cites `path:line`; a claim about a library, framework or standard cites its documentation (context7 for libraries). An absence ("nothing else calls it") is confirmed with a direct search before it is used.
+- **Decision states.** Every decision is `proposed`, `confirmed`, `delegated`, `accepted` or `pending`. The operator's explicit answer to a decision makes it `confirmed` or `delegated`: "you pick" delegates the decisions it names and no others. A proposal shown in the freeze list that the operator's reply does not change or reopen becomes `accepted`: reading it is the operator's responsibility, so it is never asked again. A proposal you withdraw returns to `pending`. Approving the intent or the impact approves nothing else.
+- **Options, never open questions.** An enumerable choice gets options with tradeoffs, never an open-ended question.
+- **How you talk to the operator.** Concise, solid and well explained: each message opens with what the operator must know or decide, then why in a sentence or two with its evidence, and nothing else. Say each thing once; after the first presentation, show only what changed since the operator last read it — except the freeze checklist, §4's design and the approval document, which are always shown whole. Every question stands alone in plain words — what is decided, the options, your recommendation and the consequence of leaving it open. Everything the operator reads — prose, questions, options, recaps, the approval document — is in the operator's language; only the slice fields execution parses keep their fixed English labels.
+- `mem_search` returns previews: read the full record with `mem_get_observation(id)`. Engram content is English, narrated in the operator's language.
+- **The state triple.** The commit and edits gates read `mode`, `active_slice` and `verify_green`; keep them honest with `oso-state`. Every `set` echoes the state it left: a non-zero exit, or an echo missing a value you wrote, stops the flow and is reported. The state belongs to one repository: every `oso-state` call for a slice runs from that slice's repository (§5's `Repo`).
+- **Abandoning** the flow mid-run is `oso-state close` in every repository it armed; `clear` is the operator's hard reset.
+- A ROADMAP child never waits for the operator: that mode's policy answers in their place, and what it will not answer sets the change aside. That routine, and every point below marked "under a ROADMAP", live in `SHARED/unattended.md`.
+
+## 0. Resume
 
 Goal: continue a change where it stopped, since re-planning re-asks answered questions. Done when the recorded position is reported and resumed.
 
-Read `mem_search(query: "oso/index")` in full (else `mem_search(query: "oso/{change}/plan")`), self-healing each `executing` row against its `oso/{change}/plan` or `/summary` observation before trusting it — a `mem_update` merge, never an overwrite or a whole-index scan. Fetch `{change}`'s ledger and plan, report the position, and ask nothing the ledger answers. Resuming into execution first re-arms `oso-state set mode=plan active_slice=<current> verify_green=false`, reading its echo, and reports standing and orphan worktrees per `_shared/waves.md`.
+Read `mem_search(query: "oso/index")` in full (else `mem_search(query: "oso/{change}/plan")`), self-healing each `executing` row against its `oso/{change}/plan` or `/summary` observation before trusting it — a `mem_update` merge, never an overwrite or a whole-index scan. Fetch `{change}`'s ledger and plan, report the position, and ask nothing the ledger answers.
+
+A resume into execution checks the approved plan first, in every repository the plan touches: the sha256 of the file `git rev-parse --path-format=absolute --git-path oso-approved-plan.md` names must equal the plan record's digest. A missing file or another digest stops the resume: tell the operator which repository and what differs. Where no plan is held any more, `oso-state restore-plan <digest>` (with `--root <planning repository>` outside it) restores the granted approval with its amendments; where it refuses, publish again through the reference file's **Publishing the plan**. Then re-arm: `oso-state set mode=plan active_slice=<current> verify_green=false execution=thin`, and the resumed slice runs `oso-state verify` again before its commit.
 
 Read `oso/preferences` (one record per project; `mem_search` filters by cwd), self-heal a retired field or a legacy `scope: personal` copy with `mem_update`, and apply it silently:
 
 - **Behavior** — asked at the first plan in this project as one round of two questions: **explanation depth** (concise/standard/didactic) and **adaptive teaching** (auto-detect/always/off).
 - **Viewports** — asked once, at the first front-surface plan: the operator's own viewports as width × height, included in every states × viewports matrix.
-- **Ceiling** — never asked here; `_shared/unattended.md` asks it at the first AUTO or ROADMAP arming.
+- **Ceiling** — never asked here; `SHARED/unattended.md` asks it at the first AUTO or ROADMAP arming.
 - **Model profile** — never asked: `model_profile` (`normal`, `strong`, or a `custom` tier per role) sets the launches below and changes only on the operator's request or `oso profile set`.
 
 Save once: `mem_save(title: "oso/preferences — this project's operator record", topic_key: "oso/preferences", type: "preference", capture_prompt: false, content: the values + date)`; later updates are `mem_update` merges.
 
-## 1. Intent
+## 1. Intent and size
 
-Goal: what the operator wants, one level above code — no stack, file names or how; every later phase derives from it. Done when the operator approves it.
+Goal: what the operator wants, one level above code, and how much planning it needs. Done when the operator approves the intent and the size.
 
-Show it at the operator's explanation depth (`_shared/didactic.md` for the didactic register):
+When the request is clear and nothing in it is challenged, do not spend a turn on it alone: present the intent and size, §2's impact summary and §3's first round of decisions together in one plain-text message that ends the turn, as the reference file's delivery contract requires — the decisions written in it as numbered questions, each with its options and your recommendation, never as a question-tool call in the same turn. The operator's reply approves the intent and size unless it changes them, and answers the decisions it names; later rounds use the question tool. Present the intent alone first only when the request is unclear, a challenge applies, or a mock is needed.
 
-- **Intent** — two or three sentences.
-- **In-scope / Out-of-scope** — explicit lists.
-- **Visible outcome** — what exists when this is done that does not today.
+Show, at the operator's explanation depth, **Intent** (two or three sentences), **In-scope / Out-of-scope**, and **Visible outcome**. Apply the challenge rule to the request itself here, before any mapping. A bug rather than a change: offer DEBUG; the operator decides.
 
-**Teaching moment**, before iterating, as your global rules define it, by preference: **always** adds a note each round (nothing rather than filler), **auto-detect** fires on its triggers, **off** stays silent.
+**Teaching moment**, before iterating, as your global rules define it, by the adaptive-teaching preference: **always** adds a note each round (nothing rather than filler), **auto-detect** fires on its triggers, **off** stays silent.
 
-Iterate until the operator approves the intent.
+Propose the **size** from the request and a first look at the repository, with the evidence for it:
 
-**Front surface — the mock.** When the change touches a front surface, read the existing components and design system, build a mock of every state it shows (where it lives is the reference file's), and iterate it to approval. That approval is the only one: the direction is never re-approved as intent. Only approved elements enter the ledger as scope items, placeholders excluded. At approval the operator marks fidelity in the ledger: **CONTRACT** — every approved element is an obligation, a deviation needs a ledger amendment; **DIRECTION**, the default — elements are intent the implementation may refine, deviations reported in the slice and the visual gate, never violations.
+| Size | When | Phases that run |
+|---|---|---|
+| small | one module, no contract or data change, diff describable in a sentence | offer QUICK; if the operator keeps planning: §2, §3, §5, §6 |
+| normal | several files in one project, at most one contract | §2, §3, §4 for the flows that change, §5, §6 |
+| complex | contracts, data, security, payments, migrations or a front surface | everything |
+| multi-project | the change crosses repositories or deployables | everything, with §2 step 4 |
 
-## 2. Surface mapping
+Size sets depth, never the floor: §2 steps 5–6, the freeze checklist and the doubt-pass trigger run at every size. The operator can raise or lower the size at any phase; a surface found later that belongs to a larger size raises it, said in one line.
 
-Goal: map what the intent and its mock touch, from evidence, since a missed surface becomes an assumption in execution. Done when every surface, core lens and derived category is questioned or marked N/A.
+**Front surface — the mock.** When the change touches a front surface, read `SHARED/front-surface.md`, the existing components and the design system, build a mock of every state it shows (where it lives is the reference file's), and iterate it to approval. That approval is the only one: the direction is never re-approved as intent. Only approved elements enter the ledger as scope items, placeholders excluded, each as `confirmed`. At approval the operator marks fidelity in the ledger: **CONTRACT** — every approved element is an obligation, a deviation needs a ledger amendment; **DIRECTION**, the default — elements are intent the implementation may refine, deviations reported in the slice and the visual gate, never violations.
 
-1. Zero explorers only when a prior code map covers the terrain (a mock alone never counts); one for a known area; two or three in parallel for several uncertain areas — your host's explorer, focused by the intent on modules, contracts, consumers, shared state, jobs, data flows. Locating runs on the light or default tier, judging absence or design on strong; the Launching milestone states the count and why. Before using a light explorer's absence claim, confirm it with a direct search.
-2. Derive the surface list from that evidence.
-3. Audit the map against the INVARIANT CORE (§3: Contracts, Architecture, Errors, Verification, Reuse): each lens covered by a surface, N/A with a reason, or revealing a missed surface. Derive further categories, each citing evidence: infra → rollback, cost, observability; front surfaces (`_shared/front-surface.md`'s trigger) → accessibility, responsive, state, and that file's absence policy; data-touching → data model, migrations, source of truth; auth/payments → security; user-facing → UX behavior.
-4. Generate the question battery from the map; each question cites its code evidence and its consequence if undecided.
-5. Blocking decisions go first, feeding §3 at the reference file's per-round cap.
-6. Audit the map against the four rules outside the rubric's judgment contract — the three Hard blockers and the inline-comment debt class. A repo convention in tension with one is a battery question with its consequence, answered by the operator and recorded, never softened as the project's convention.
+## 2. Impact analysis
 
-If exploration surfaces nothing clear, the INVARIANT CORE generates the questions, waiving only the evidence citation.
+Goal: every place the change reaches, found from evidence, because a reach nobody found becomes a defect or an inconsistency in execution. Done when every reached element is listed with its evidence, every lens and derived category is covered or N/A with a reason, and the absence of more is confirmed.
 
-## 3. Decision rounds
+1. **Dependencies in the code.** From each element the change touches — function, type, endpoint, table, event, config key, style token — search its references directly and follow them to their consumers, transitively while the consumer's behavior can change. Note the tests that cover each consumer and the ones that do not.
+2. **Traceability outside the code.** Documentation, configuration, schemas, fixtures, migrations, generated outputs, feature flags and operational runbooks that describe or depend on what changes.
+3. **Consistency.** The conventions the project already follows for what you will add — the closest existing example of the same kind, cited, is the pattern to keep unless the operator decides otherwise.
+4. **Across projects** (multi-project size). First inventory every contract that crosses a project boundary: HTTP or RPC APIs, shared packages and their versions, database schemas, events and queues, files exchanged. Then, per contract, find its consumers in each repository the operator names, and ask for any repository you cannot see. Record per project what changes, who consumes it, and how compatibility is verified; a breaking change to a contract with live consumers proposes expand–migrate–contract.
+5. **Audit floor.** Audit the impact against the INVARIANT CORE — Contracts, Architecture, Errors, Verification, Reuse (§3's table): each lens covered by a reached element, N/A with a reason, or revealing a missed one. Derive further categories, each citing evidence: infra → rollback, cost, observability; front surfaces (`SHARED/front-surface.md`'s trigger) → accessibility, responsive, state, and that file's absence policy; data-touching → data model, migrations, source of truth; auth/payments → security; user-facing → UX behavior.
+6. **Harness rules.** Read `SHARED/rubric.md` and audit the impact against the four rules outside its judgment contract — the three Hard blockers and the inline-comment debt class. A repository convention in tension with one becomes a §3 question with its consequence, never softened as the project's convention.
 
-Goal: execution with zero assumptions, since whoever guesses decides for the operator. Done when every core lens and derived category is decided or N/A with a reason, and the ledger is frozen.
+Explorers, your host's explorer focused by the intent on modules, contracts, consumers, shared state, jobs and data flows: zero only when a prior code map covers the terrain (a mock alone never counts), one for a known area, two or three in parallel for several uncertain areas. Locating runs on the light or default tier, judging absence or design on strong; state the count and why. Your own direct searches run beside them. Confirm a light explorer's absence claim with a direct search before using it. If exploration surfaces nothing clear, the INVARIANT CORE generates §3's questions, waiving only the evidence citation.
 
-Before the first round, present the surface map as a turn-ending message, with no approval gate, as a plain summary: what the change touches, grouped by area, a few lines each, and each N/A in one line with its reason. The evidence — paths, lines, explorer output — stays in the map and the ledger; a file reaches the screen only when a question rests on a fact in it, named in one phrase, and the rest only on request.
+Present the impact as a turn-ending summary with no approval gate, grouped by project and area, a few lines each: what is reached and why it matters, each N/A in one line with its reason. Paths, lines, search commands and explorer output stay in the ledger; one reaches the screen only when a question rests on it, and the rest on request.
 
-The battery generates the questions; this table is an audit floor, and derived categories (§2 step 3) — Data, UX behavior, Security among others — run through the same rounds:
+## 3. Decisions
+
+Goal: execution with no decision the operator did not make or see. Done when every core lens and derived category is decided, delegated, accepted or N/A with a reason, and the ledger is frozen.
+
+**Boundary cases first.** Before proposing any contract — a signature, a type, an endpoint, an error shape, a data model — list the boundary inputs the request and §2 imply: empty, missing or malformed input, repeated input, more than one where one is expected, quantities above one, simultaneous failures and which one wins, precision and rounding limits, date, time-zone and expiry edges, limits and timeouts, and the order in which validations run. Each becomes a behavior rule or a question below. A contract option that cannot express every listed case is not viable.
+
+Generate the questions from §2 and the boundary cases — each one citing its evidence and its consequence if undecided — and use this table as the audit floor beside the derived categories:
 
 | Category | Covers |
 |---|---|
@@ -92,118 +106,140 @@ The battery generates the questions; this table is an audit floor, and derived c
 | Verification | What proves each part works, and this project's zero-warnings bar |
 | Reuse | Existing code and primitives the change must use instead of recreating |
 
-**Verification** records the exact lint/type/test/build/run commands this project has (the rest N/A), and settles:
+Sort each question:
 
-- **Base ref** — what the close's two judges (§7) diff against; `none` when nothing is committed yet, which forces width 1 (§4).
-- **Per-slice commits** — on by default: a slice commits when it goes green. A branch policy that can't take one commit per slice turns them off, which also forces width 1.
-- **Isolation recipe** — each worktree's own local, disposable port, database and env; a `.env` is copied in only when it points at local resources. Without one, or with shared remote resources, verifications serialize.
-- **Worktrees** — from evidence, whether a worktree builds and tests on its own dependency install (never a symlink of the main checkout's); unknown is measured at the first wave.
-- A front-surface change adds the pinned design detector as `_shared/front-surface.md`'s PLAN wiring records it.
+1. **The repository answers it.** Record the answer with its `path:line`; do not ask. Show these answers to the operator in one compact list they can correct. Only a line that states the answer counts: a rule you infer from a type, a default, the code's shape or a feature that is missing is not an answer. A question with no such line is sorted below, and a rule in category 3 is asked.
+2. **The repository's answer clashes with a harness rule** (§2 step 6). Ask it, with the clash and its consequence.
+3. **The operator's, always** — business rules and money, public contracts and signatures, the data model, errors a user or a consumer sees, any new dependency (runtime or development), architecture patterns and where a layer's logic lives, scope, and UI and UX. A choice that touches any of these is the operator's even when it looks reversible. Put each one with:
+   - 2–3 options that are each genuinely viable, your recommendation first with why and whether it is current standard practice, each option with its tradeoff. An option you would never pick is not an option.
+   - When only one option is viable, no options: state it, argue why the others fail with evidence, and ask the operator to confirm it.
+   - The consequence of leaving it undecided.
+4. **A reversible engineering choice is recommended, not asked** — only what no category in 3 covers. It changes nothing outside the code: no caller or consumer breaks, no stored data changes, nothing the user or an integrator sees changes, and it can be redone later without cost to anyone else — which file inside the same module and layer holds internal logic, internal names and private types, whether a helper gets its own file, how tests are split across files, the order of internal steps that leave the result unchanged. Decide it yourself with a one-line reason and list it in the plan as `proposed`, marked as your engineering recommendation, so the operator can change any of them while reading; one the reply leaves standing becomes `accepted` at freeze. When in doubt whether a choice is reversible, it is not: ask it.
 
-The rounds keep these rules:
+Business decisions and blocking decisions go first. Group independent questions into as few rounds as the reference file's cap allows; ask a follow-up only when an answer opens a new question. The operator can confirm an enumerated block of your proposals at once or change any of them.
 
-- Enumerable choices get options with tradeoffs, never open-ended questions.
-- The ledger records each decision with its rationale and rejected alternatives; one the operator delegates ("you pick") is recorded as delegated.
-- Before freeze, every ledger entry cites the in-scope item or Visible-outcome element it serves; one serving only a future need is a YAGNI candidate for the operator to cut or keep.
-- Freeze is a reconciliation gate. Before accepting "frozen", render the battery as a checklist — each question mapped to a decision, a delegated mark or a reasoned N/A — and state each open item as an explicit assumption ("If you freeze now, I will assume X → I'd pick Y because Z"); the operator answers it or freezes over it, recorded as delegated.
-- **Doubt pass** — offered and recommended when a derived category came from a migrations, security or rollback surface; on decline, record `Doubt pass: N/A — no migration, security, or rollback surface` in §5. On acceptance, invoke the doubt-pass judge with only the intent, surface map and bare decisions — never the rationale, so it judges the decisions rather than their defense. `Doubt Pass: clean` lets freeze proceed; `Doubt Pass: findings` reach the operator grouped as `_shared/reporting.md` states, the ones the recorded rationale answers counted as resolved, and only a decision they leave goes to a question round; `Doubt Pass: blocked` — resolve what it names missing and invoke it again fresh. Re-run only after major ledger changes, at most 3 cycles; two or more cycles with zero findings is doubt theater — name it and stop.
+**Rules that decide behavior** — a rounding, a limit, a priority, a state transition — each carry one input, its expected result, and a check that fails on the plausible mistake (for half-up rounding to cents, 15 % of 30 cents is 4.5 and must become 5; an example that rounds the same way under every rule proves nothing).
 
-On freeze, save the ledger once: `mem_save(title: "oso/{change}/ledger — {human description}", topic_key: "oso/{change}/ledger", type: "architecture", capture_prompt: false, content: intent + surface map + scope + every ledger entry)`.
+**Verification** is proposed from the repository, not asked, per repository the change touches:
 
-## 4. Slicing
+- **Check commands** — the exact lint, type, test, build and run commands it has; the rest N/A.
+- **Base ref** — what the final review diffs against: the commit the change starts from. A repository with nothing committed yet has no base: execution needs one, so its first commit is the operator's, asked here.
+- **Per-slice commits** — every slice commits when its receipt is green; this flow has no other mode. A branch policy that wants a single commit is met by squashing at merge, recorded here.
+- A front-surface change adds the pinned design detector as `SHARED/front-surface.md`'s PLAN wiring records it.
 
-Goal: vertical slices, each delivering observable progress in one focused apply/verify batch — never a one-line task, never half the project — because a slice is judged and committed alone. Done when every slice has its five fields, the waves are cut, and the disposition is recorded.
+Ask only where the repository has no answer.
 
-Each slice states:
+**Ledger entries** each carry the decision, its state, its rationale, its evidence and the options rejected.
 
-- **Goal** — the observable progress it delivers.
-- **Files** — expected touch points.
-- **Verify** — which project checks plus what observable behavior proves it, and at least one automated check that fails without the slice; a front-surface slice adds its states × viewports matrix. When none is sensible (docs, config), `Verify-exception: <reason>` instead.
-- **Depends-on** — the slices that must land first, by number, or nothing.
-- **Risk** — `low` or `high`, proposed from the surface map's evidence and changeable at approval. High: auth or payments security surfaces, data model and migrations, rollback or infra, many-consumer contracts (expand-contract), irreversible actions per the roadmap irreversibility bar; doubt is high. A slice revealing such a surface while applied becomes high.
+**Scope check.** Before freeze, every ledger entry cites the in-scope item or Visible-outcome element it serves; one serving only a future need is a YAGNI candidate for the operator to cut or keep.
 
-**The dependency graph** is derived from the cut: one edge per dependency read off the surface map, filling each slice's `Depends-on`. Its sources are a contract and its consumers, shared state two slices both write, a data flow from one into the other, and verification-bar coupling — two slices that cannot pass this project's bar apart. File overlap is a secondary check for physical conflicts only.
+**Doubt pass**, before the freeze. Offered and recommended, at any size, when a derived category came from a migrations, security or rollback surface, and offered for every multi-project change. On acceptance, invoke the doubt-pass judge with only the intent, the impact and the bare decisions — never the rationale, so it judges the decisions rather than their defense. `Doubt Pass: clean` lets freeze proceed; `Doubt Pass: findings` reach the operator grouped as `SHARED/reporting.md` states, the ones the recorded rationale answers counted as resolved, and a finding that changes a decision returns it to `proposed`; `Doubt Pass: blocked` — resolve what it names missing and invoke it again fresh. Re-run only after major ledger changes, at most 3 cycles; two or more cycles with zero findings is doubt theater — name it and stop. Record exactly one outcome: `completed` with its result, `declined by the operator` naming the surface that triggered it, or `N/A — no migration, security, rollback or multi-project surface`.
 
-Low-risk work is split finer only when that raises a wave's width to 2 or more, each slice keeping its own failing check, no contract split across slices, the one-line-task floor standing. A horizontal cut made for parallelism ("all the types") is individually unverifiable, so not a slice.
+**Freeze.** Render every question as a checklist, each mapped to a decision with its state, a delegated mark or a reasoned N/A. Every item still `pending` or `proposed` is listed by name with the assumption it would become ("I would pick Y because Z"), once, with the note that whatever the operator does not change stands. The operator's next reply freezes: each item it changes or reopens is settled as answered, or returns to §3 if reopened, and every other listed item becomes `accepted`. Never ask again for items the reply left standing, and never hold the plan waiting for a word on each. An `accepted` item that the sort puts in the operator's categories (3) is never mixed with the rest: the approval document lists those first, apart, under **Decided by me without your answer**, each with what it fixes and the consequence the operator would notice; reversible engineering choices (4) stay with the other accepted items.
 
-**Design-foundation slice.** When the change touches a front surface and the project has no `PRODUCT.md`/`DESIGN.md`, the first slice is design-foundation — wave 0, run by the orchestrator — as `_shared/front-surface.md`'s PLAN wiring states.
+On freeze, save the ledger once: `mem_save(title: "oso/{change}/ledger — {human description}", topic_key: "oso/{change}/ledger", type: "architecture", capture_prompt: false, content: intent + impact + scope + every ledger entry with its state)`.
 
-**Expand-contract slicing.** When the surface map shows a contract, signature or schema change with many consumers, offer the template EXPAND, MIGRATE, CONTRACT. EXPAND adds the new form beside the old so every check stays green; MIGRATE moves consumers in batched, independently verifiable slices; CONTRACT deletes the old form, its Verify including a pre-delete completeness check, run before the delete lands, proving zero remaining consumers.
+## 4. Understanding the design
 
-**Waves** are adaptive, cut from the graph and planned-file overlap: a set of slices with no edge between any two, starting once the wave before has landed. CONTRACT never shares a wave with a MIGRATE slice. A wave's width is how many slices it holds, within the profile's concurrency cap; a base ref of `none`, or per-slice commits off, forces width 1. Each member is placed in the shared main checkout by default, a worktree only by exception (`_shared/waves.md`). Present the slices in wave order, each with its five fields and placement, and the widest wave's width.
+Goal: the operator can see that what will be built is what they decided. Done when they confirm it, before the slices are cut. Skipped for a small change.
 
-**The execution disposition** is its own question: run §6 and §7 NORMAL, with the operator at every decision point — the default and the recommendation — or under AUTO; an operator who already said auto has answered it. An AUTO answer arms it: read `_shared/unattended.md` now.
+Draw only what the change has, in Mermaid, each diagram followed by two or three lines naming the decisions it shows:
 
-Record the waves with their placements, and the disposition with its date, in the ledger.
+- a sequence diagram per flow that crosses components or services — the request, each call, each failure branch the decisions settled;
+- a flowchart or state diagram for logic with branches or states;
+- a context view of the projects and contracts for a multi-project change;
+- a table of the behavior rules with their input, expected result and the mistake each check catches.
 
-## 5. Repaso de cambios (change recap) — heads the approval document
+A diagram that disagrees with a decision is a finding: fix the plan or reopen the decision, never the diagram alone.
 
-Goal: one document the whole change is approved from, the only gate between planning and code. Done when the operator approves it.
+## 5. Slices
 
-The repaso heads the plan document your host's approval gate receives, followed by the full plan detail — context, the frozen ledger, every slice with its five fields under its wave, and the verification bar.
+Goal: vertical slices, each delivering observable progress you can verify and commit alone — never a one-line task, never half the project. Done when every slice has its fields, its dependencies, and the disposition is recorded.
 
-The detail opens with a compact **Planning disposition**: Phase 1 intent approved; Phase 2 surface map completed; Phase 3 ledger frozen plus the doubt-pass outcome or explicit N/A reason; Phase 4 slicing completed with slice count, wave count, widest width, placements, and any width forced to 1 with the reason; Phase 5 approval document ready. It is observability: it asks no confirmation and replaces neither slices nor decisions.
+Execution reads each slice mechanically, so write it in exactly this form — the header, the fields, `Files` paths in backticks, and `Verify` as its commands in backticks followed by `failing-check:`:
 
-The repaso is short, in the operator's language and depth, in three sections:
+```text
+- **S1 — Quotes retry after a rate limit.**
+  Goal: a quote answered with 429 is retried once after its Retry-After.
+  Files: `src/rates/client.ts`, `src/rates/`.
+  Verify: `npm test`; `npm run typecheck`; failing-check: a quote with 429 retries after Retry-After.
+  Depends-on: nothing.
+  Risk: low.
+```
+
+- **Verify** carries the slice's checks and at least one automated check that fails without the slice; a front-surface slice adds its states × viewports matrix. When no check is sensible, the field still opens with `Verify:` and states the exception and its reason: `Verify: Verify-exception: prose only, no automated check over a changelog entry is sensible.` A Verify line never mixes commands with an exception.
+- **Risk** is `low` or `high`, from the impact's evidence and changeable at approval. High: auth or payments security surfaces, data model and migrations, rollback or infra, many-consumer contracts, irreversible actions; doubt is high. A slice revealing such a surface while built becomes high, and a high slice gets the strong tier when you delegate part of it.
+- **Repo**, for a multi-project change only: a sixth field, `Repo: <path>`, the slice's repository as a path from the planning repository (`.` is the planning repository itself). Each slice lives in exactly one repository; `Files` and the `Verify` commands are that repository's. A change in one repository leaves the field out.
+
+**The dependency graph** fills each slice's `Depends-on`: one edge per dependency read off the impact — a contract and its consumers, shared state two slices both write, a data flow from one into the other, and two slices that cannot pass the bar apart. Across repositories, the slice that provides a contract precedes the slices that consume it.
+
+**Design-foundation slice.** When the change touches a front surface and the project has no `PRODUCT.md`/`DESIGN.md`, the first slice is design-foundation, as `SHARED/front-surface.md`'s PLAN wiring states.
+
+**Expand-contract slicing.** When the impact shows a contract, signature or schema change with many consumers, offer the template EXPAND, MIGRATE, CONTRACT. EXPAND adds the new form beside the old so every check stays green; MIGRATE moves consumers in independently verifiable slices; CONTRACT deletes the old form, its Verify including a pre-delete completeness check, run before the delete lands, proving zero remaining consumers.
+
+**Readiness**, per repository the plan touches, before the plan is presented: run `oso-state ready` from that repository. It refuses on uncommitted or untracked work, because each slice commits everything it finds, and on oso's git hook not running there, because a commit could then record files no receipt covered. Each refusal names its fix line: bring it to the operator — commit or stash their work, never discard it; wire the hook — and run it again once they have. A plan never starts on a repository it cannot commit in.
+
+**The execution disposition** is its own question: run §7 and §8 NORMAL, with the operator at every decision point — the default and the recommendation — or under AUTO; an operator who already said auto has answered it. An AUTO answer arms it: read `SHARED/unattended.md` now.
+
+Record the slices and the disposition with its date in the ledger.
+
+## 6. Approval
+
+**Coherence pass**, yours, before the document is shown — no agent. Read the whole plan once as the operator will and make it agree with itself: the recap, every decision and its state, the contracts, the scope and out-of-scope lists, the diagrams, the behavior rules and the slices say the same thing; every number is recomputed (retry budgets, timeouts, totals, counts); every assumption about a vendor, library or standard cites its documentation or is marked unverified; every boundary case listed in §3 is covered by a rule and a slice's check; every answer listed as the repository's cites a line that states it, and one that does not goes back to §3; every decision's owner matches the conversation — what the operator said is theirs, what you proposed or objected to is yours, and a recap never puts your words in their mouth; and a decision whose wording changed after the operator saw it is never carried as accepted: an operator-owned one returns to §3 for the operator's answer, and to §4 when it changes what a diagram shows, before approval. Fix each disagreement before presenting.
+
+**The approval document** heads with the **Repaso de cambios**, short, in the operator's language and depth, in three sections:
 
 1. **Qué se va a realizar** — the change in plain terms, one level above code.
 2. **Decisiones acordadas que lo moldean** — the frozen decisions that shaped this design, and why they matter.
 3. **Cómo va a funcionar** — how the pieces connect once the change is live.
 
-No confirmation loop and no question round: there is exactly one approval gate, named by the reference file — hand it the plan. A material change after presentation invalidates approval: re-present the complete plan and pass the gate again.
+Then the full detail: the ledger with every decision's state (**Decided by me without your answer** first), the impact summary, §4's diagrams, the slices with their fields, and the verification bar. The detail opens with a compact **Planning disposition**: the size; intent approved; impact analysed; ledger frozen with the doubt-pass outcome; design confirmed or skipped for size; slicing completed with the slice count and the repositories; readiness passed; approval document ready. It asks no confirmation and replaces neither slices nor decisions.
 
-Approval starts execution: cross the reference file's execution boundary, then
+No confirmation loop and no question round: there is exactly one approval gate, named by the reference file — hand it the document. A material change after presentation invalidates approval: re-present the complete plan and pass the gate again.
 
-- save the plan: `mem_save(title: "oso/{change}/plan — {human description}", topic_key: "oso/{change}/plan", type: "architecture", capture_prompt: false, content: slices with [ ] marks, grouped into their waves, + current position)`.
-- update the index: create `oso/index` if missing, else `mem_update` (merge, never overwrite other rows) the row `{change} — {human description} — status: executing`. The rich title `oso/index — {project}: {n} changes, active: {change}` stays current on every upsert; a `NEXT:` line at the top names the active change, slice position and what follows. Status vocabulary is exactly `planning/executing/done/roadmap`; the detail column cites literal topic keys (`oso/{change}/plan`, `oso/{change}/summary`) and names explicit pendings.
-- initialize runtime state, no slice armed: `oso-state set mode=plan active_slice=none verify_green=false`. Under AUTO, the marker and the run's own branch join this write per `_shared/unattended.md`. Read the echo for the three keys before §6.
+**On approval**, cross the reference file's execution boundary, then:
 
-## 6. Execution — one wave at a time
+1. **Publish the plan**, in every repository the plan touches, since every receipt reads it: write the approved document, byte for byte, to the file `git rev-parse --path-format=absolute --git-path oso-approved-plan.md` names, then publish it as the reference file's **Publishing the plan** states. A slice's `Repo` resolves against the planning repository; verify and commit refuse it anywhere else. A ROADMAP child publishes as `roadmap/SKILL.md` §4 states.
+2. **Save the plan**: `mem_save(title: "oso/{change}/plan — {human description}", topic_key: "oso/{change}/plan", type: "architecture", capture_prompt: false, content: the plan digest + the repositories + slices with [ ] marks + current position)`.
+3. **Update the index**: create `oso/index` if missing, else `mem_update` (merge, never overwrite other rows) the row `{change} — {human description} — status: executing`. The rich title `oso/index — {project}: {n} changes, active: {change}` stays current on every upsert; a `NEXT:` line at the top names the active change, slice position and what follows. Status vocabulary is exactly `planning/executing/done/roadmap`; the detail column cites literal topic keys (`oso/{change}/plan`, `oso/{change}/summary`) and names explicit pendings.
+4. **Initialize the state**, in every repository the plan touches, no slice armed: `oso-state set mode=plan active_slice=none verify_green=false execution=thin`, reading the echo. Under AUTO, the marker and the run's own branch join this write per `SHARED/unattended.md`.
 
-Goal: every slice landed green and committed under the bar. Done when every wave has closed through its integration gate, each slice `[x]` or escalated `[!]`.
+A plan amended later goes back to the operator through the reference file's amendment lane and is published again the same way; before republishing, copy `oso-state report`'s thin execution section into the ledger (`mem_update`), since the report shows only the plan held now.
 
-Every slice runs in a wave, even alone, under `_shared/waves.md`'s wave loop, which places, writes, verifies and integrates it. Two waves are never in flight at once. Never arm wave N+1 while wave N is red.
+## 7. Execution — slice by slice
 
-**Coordinates**, each launch naming the one it carries: CHANGE BASE is §3's base ref, fixed for the change; SLICE START is its wave's WAVE START.
+Goal: every slice built to the rubric and the ledger, its own checks green, and committed under a receipt. Done when every slice is `[x]` or escalated `[!]`.
 
-**Who writes, risk first.** `_shared/waves.md` decides it: you write what needs your context; separable work, a broad and unread area included, goes to a fresh applier as a piece or a slice on the tier its slice's risk routes to, never a fork, by the threshold defined at `_shared/reporting.md`. Your own writing runs on your own model, never auto-upgraded, registered as `oso-state applier-launch <slice> <model> <effort> <risk> inline`.
+You build in this conversation, holding the ledger, the impact map and the rubric. For each slice, in `Depends-on` order, every command run from the slice's repository:
 
-Act only on a report you have read, never writing `verify_green=true` over an unread verdict, and keep working while a launch runs. With no own work and no unread report, end your turn: the report re-invokes you. Record each report once read with `oso-state applier-done <slice> <child> <done|blocked|empty>`.
+1. **Arm** — `oso-state set mode=plan active_slice=S<n> verify_green=false`, reading the echo.
+2. **Build** — the slice's goal within its `Files`, to the rubric and the ledger decisions it rests on. A decision the code shows was wrong or missing stops the slice: bring it to the operator as a §3 question, never settle it yourself. Delegate only where it pays: an explorer for an unread area; for a large slice whose parts are separable, the `oso-applier` agent in the slice's repository with the slice, its ledger decisions verbatim and the rubric path, its report read before step 3.
+3. **Verify** — `oso-state verify` runs the slice's approved Verify commands and records a receipt bound to the files as they are. On a red check, fix and verify again; after two fixes that leave the same check red, stop and bring the operator the diagnosis — the check, what you tried, what you think is wrong. Under AUTO or a ROADMAP, `SHARED/unattended.md` routes it. When verify refuses because oso's git hook does not run in this repository, report its fix line to the operator; never work around it.
+4. **Commit** — `git add -A && git commit -m "<conventional commit>"`, no option before `commit`, never `--no-verify`, no AI credit or `Co-Authored-By` trailer, never push. A refusal that files changed after the receipt means verify again on the final files. A warning about files outside the plan lets the commit stand; the final review judges each file.
+5. **Close the slice** — `oso-state close-slice S<n>`, mark it `[x]` in the plan record (`mem_update`), and report it in one line.
 
-For each member:
+Any edit to an approved slice after its receipt needs a fresh `oso-state verify` before its commit. Edits during §8 are not slices: they run the checks §8 names and commit on its green write. A material change to the plan goes back to the operator through the reference file's amendment lane.
 
-1. **Activate** — `oso-state set mode=plan active_slice=wave-<n> verify_green=false`, reading the echo before any member's work starts.
-2. **Apply** — when delegating, launch the `oso-applier` agent on the tier its slice's risk routes to through the profile, with the slice (goal, files, verify criteria), the DECISION BLOCK, the project conventions, the rubric path (`_shared/rubric.md`), and the two coordinates that place the work — the WORKTREE PATH (the main checkout for a shared member) and SLICE START. Register each applier launch before it runs with `oso-state applier-launch <slice> <model> <effort> <risk>`, `<risk>` the slice's risk or `none`. The DECISION BLOCK is every relevant ledger decision, copied from the ledger by id, verbatim and whole. The slice's Verify line travels as §4 wrote it: `red:` and `green:` exercise its failing check, or carry `red: exception — <its reason>` for a `Verify-exception`.
-   - A front-surface slice adds the payload and pin resolution `_shared/front-surface.md`'s PLAN wiring names.
-   - On `blocked`: `_shared/fix-rounds.md`'s route, never answering for the operator; append any surface or category the answers reveal, with its questions. Under a ROADMAP the policy answers.
-3. **Judge** — `_shared/waves.md`'s "Judge each slice" decides it: a low-risk slice commits on its applier proof and `oso-state recheck <slice> --verify ...`; a high-risk slice gets a fresh solo verifier, the `oso-verifier` agent given the criteria, the zero-warnings commands, the rubric path, step 2's DECISION BLOCK, `applier_proof` and coordinates, never called independent when batched. Every wave closes through its integration gate. `applier_proof` carries exactly the author's `proof:`, `scan:` and `decisions_used:` blocks, verbatim.
-   - On `blocked`, or an empty, cut or malformed result: `_shared/fix-rounds.md`'s route for it.
-   - On `fail`: run `_shared/fix-rounds.md` — at most two fix rounds, then its diagnosis and escalation, the ledger as its record. An escalated slice is also marked `[!]` in the plan; a remainder returns to §6 as its own slice. §3's doubt-pass reconciliation also stands outside its no-overrule rule. Under a ROADMAP, ESCALATE sets the change aside.
-4. Only on the verifier's `pass`, a `recheck-pass` or a verify-recheck pass, commit the slice through `_shared/waves.md`'s green window (conventional-commit message, no AI attribution or `Co-Authored-By` trailer), never push, and report it; the wave's close marks it `[x]`.
-   - Only the Verification row turning per-slice commits off, or a base ref of `none`, skips this commit.
+**Stop-the-line.** Breakage the slice did not cause — a pre-existing failure, a check that was green turning red for reasons outside the slice — is never fixed in passing: name it, stop the slice, and offer DEBUG; a decline is recorded in the ledger and the slice continues.
 
-## 7. Close — when the operator says they are happy
+**Compaction.** The plan record, `oso-state show`, `oso-state report` and `git log <base ref>..HEAD` hold the position; a file read before a compaction counts as unread. A long change compacts best between slices.
 
-Goal: the change free of open debt, conformant to its ledger, recorded and committed — judged fresh, since the author is the wrong judge of its own change. Done when `oso-state close` has run.
+## 8. Close
 
-Under a ROADMAP nobody is there to say it, so its machine entry condition stands in. Under AUTO the close owes the operator one final report, sequenced with its disarm per `_shared/unattended.md`.
+Goal: the change judged fresh, every finding fixed or in the operator's hands, recorded and committed — judged by someone else, since the author is the wrong judge of its own change. Done when `oso-state close` has run in every repository the plan touched.
 
-First run `_shared/waves.md`'s teardown.
+Under a ROADMAP nobody is there to say the work is done, so the machine entry condition stands in: the last slice is green, committed and marked `[x]`. Under AUTO the close owes the operator one final report, sequenced with its disarm per `SHARED/unattended.md`. Steps 1 to 4 run per repository the plan touched.
 
-1. Activate the sweep as a slice: `oso-state set mode=plan active_slice=debt-sweep verify_green=false`, reading the echo.
-2. **Judge (subagent)** — invoke the debt-sweep judge in its own fresh, isolated context with CHANGE BASE (left out when the Verification row says `none`) and the frozen ledger as bare decisions and scope, never the rationale or rejected alternatives. Never sweep your own change in this conversation. It returns two independent verdicts: `Debt Sweep: clean` or `Debt Sweep: findings` on one axis; `Conformance: clean`, `Conformance: findings`, or `Conformance: skipped — no ledger provided` on the other — the last never a pass. `Debt Sweep: blocked` is a whole-report token: resolve what it names missing and invoke again fresh.
-3. **Fix** — findings route by axis, never through a shared path:
-   - **Debt findings** → when delegating, launch the `oso-applier` agent as a debt-cleanup assignment with the findings verbatim (`file:line`, severity, the readability win), the change-surface file list and the rubric path. Read its report finding by finding: `fixed` closes one; anything else stays open for the next round.
-   - **Conformance findings** → operator triage, one at a time, each with two readings: the code diverged (fix by §6's threshold, the `oso-applier` agent as judge findings when over it), or the decision changed (amend the ledger — a dated entry appended, never edited, via `mem_update`). Under a ROADMAP, the policy never amends.
-   - **`Unimplemented`** returns to §6 as its own slice with its own failing check, through the normal apply → verify loop, never fixed here.
-
-   Re-invoke the debt-sweep judge to confirm, restating CHANGE BASE, the ledger as it now stands (amendments included), and every finding raised so far with its disposition (`fixed`, `operator-dismissed`, `accepted-residual`) — bare, never the reasoning. Loop judge → fix under the exit bar.
-
-   **Exit bar** — no `blocker` and no `structural` finding open on the debt axis, and `Conformance: clean` on the other, the residual recorded in the ledger, with the cap and the ROADMAP pick as `_shared/closing.md`'s debt-sweep cap states them.
-4. **Design audit (subagent, front surface only, optional)** — offered after the sweep meets its exit bar and before `verify_green`; record the operator's choice in the ledger. When accepted, run as `_shared/front-surface.md`'s PLAN wiring states.
-5. Update the change's `oso/index` row to `status: done` (`mem_update`), keeping the title and `NEXT:` line current.
-6. Save a session summary to engram (`"oso/{change}/summary — {human description}"`) — decisions and outcomes only, never phase artifacts.
-7. **Green, last** — once the sweep meets its exit bar on both axes, and the design audit, if it ran, meets its own or the operator accepted its residual: `oso-state set mode=plan active_slice=none verify_green=true`. Nothing edits code after this write: a path that must — an accepted security fix, a late correction — re-arms the state as its own slice, lands the edit by §6's threshold, re-runs the zero-warnings bar, then repeats this step. A named residual is no such edit and never resets this flag.
-8. A commit is part of the flow, never asked for: what this close landed is committed here as in §6, after step 7's green. Push and PR wait for the operator to ask; under an unattended run they are the finish instead, per `_shared/unattended.md`. A PR body carries the frozen decision ledger and the slice summary.
-   - Before this commit, and before any push or PR — if the ledger recorded an auth, payments or data-model derived category, run `_shared/closing.md`'s security offer, passing CHANGE BASE.
-9. **Close the state, last** — after step 8's commit, the push and PR an unattended run finishes with, and the AUTO disarm: run `oso-state close`, this flow's last state write. It releases this session's triple and leaves a chain's `roadmap`, `auto` and `auto_change` standing.
+1. **The full bar, once** — arm `oso-state set mode=plan active_slice=close verify_green=false`, run every check command of the Verification row, fix what is red, and run them again until all are green at zero warnings. Commit those fixes once the bar is green: `oso-state set verify_green=true`, then commit as §7 step 4.
+2. **What execution recorded** — `oso-state report` lists each Verify-exception and each file committed outside the plan; add the copies the ledger kept from before each amendment. Both go to the final reviewer with the change, and to the operator's final report.
+3. **The final review** — never yours, at any size: invoke the debt-sweep judge in its own fresh context with the repository, its base ref, and the frozen ledger as bare decisions and scope, never the rationale or rejected alternatives. For a multi-project change it also receives every other repository with its base ref, read-only, so its conformance axis checks each cross-repository contract against both sides. Reviewing the change yourself in this conversation does not count. It returns two verdicts: `Debt Sweep: clean` or `Debt Sweep: findings`, and `Conformance: clean`, `Conformance: findings`, or `Conformance: skipped — no ledger provided` — the last never a pass. `Debt Sweep: blocked` is a whole-report token: resolve what it names missing and invoke it again fresh. `oso-state close` does not run until that judge has returned its two verdicts, and the operator's final report quotes them.
+4. **Fix** — you fix findings yourself, or through the `oso-applier` agent where the fix is large and separable. You never dismiss a finding: each one is fixed, or recorded in the ledger as `pending-operator` with its evidence.
+   - **A conformance finding** is the operator's triage, one at a time, with two readings: the code diverged (fix it), or the decision changed (amend the ledger — a dated entry appended, never edited, via `mem_update`). Under a ROADMAP the policy never amends.
+   - **`Unimplemented`** returns to §7 as its own slice with its own failing check.
+   - After any fix, run the Verification row's checks again, then invoke the judge again with every finding raised so far and its bare disposition (`fixed`, `operator-dismissed`, `accepted-residual`). The loop's exit bar and its cap are `SHARED/closing.md`'s debt-sweep cap.
+   - A `pending-operator` finding is neither clean nor dismissed: the exit bar is met when every other finding is closed, and the pending ones are listed first in the operator's final report. Under AUTO, an open `blocker` or `structural` finding, or an open conformance gap, parks the run as `SHARED/unattended.md` states and no PR opens; a `pending-operator` `nit` goes to the final report.
+5. **Design audit** (front surface only, optional) — offered after the review meets its exit bar; record the operator's choice in the ledger. When accepted, run as `SHARED/front-surface.md`'s PLAN wiring states.
+6. **Records** — update the change's `oso/index` row to `status: done` (`mem_update`), keeping the title and `NEXT:` line current, and save a session summary to engram (`"oso/{change}/summary — {human description}"`) — decisions and outcomes only, never phase artifacts.
+7. **Green, last** — once the review meets its exit bar, and the design audit, if it ran, meets its own or the operator accepted its residual: `oso-state set mode=plan active_slice=close verify_green=true` in each repository. Nothing edits code after this write: a path that must — an accepted security fix, a late correction — re-arms `verify_green=false`, lands the edit, re-runs the bar, then repeats this step. A named residual is no such edit and never resets this flag.
+8. **Commit** what the close landed, as §7 step 4, after step 7's green. Push and PR wait for the operator to ask; under an unattended run they are the finish instead, per `SHARED/unattended.md`, one branch and one PR per repository. A PR body carries the frozen decision ledger and the slice summary. Before this commit, and before any push or PR, if the ledger recorded an auth, payments or data-model derived category, run `SHARED/closing.md`'s security offer, passing the base ref.
+9. **Close the state, last** — after step 8, the push and PR an unattended run finishes with, and the AUTO disarm: run `oso-state close` in every repository the plan touched, this flow's last state writes. It releases this session's triple and leaves a chain's `roadmap`, `auto` and `auto_change` standing.

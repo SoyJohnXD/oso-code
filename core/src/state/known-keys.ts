@@ -1,4 +1,4 @@
-const GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "green_slice"] as const;
+const GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"] as const;
 
 export const SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"] as const;
 
@@ -8,6 +8,7 @@ const ENUM_VALUES: Readonly<Record<string, readonly string[]>> = {
   mode: ["plan", "quick", "debug"],
   verify_green: ["true", "false"],
   auto: ["running", "parked", "done"],
+  execution: ["thin"],
 };
 
 const settableKeys: ReadonlySet<string> = new Set(SETTABLE_STATE_KEYS);

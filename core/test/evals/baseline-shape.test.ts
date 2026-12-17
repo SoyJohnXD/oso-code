@@ -47,8 +47,10 @@ test("the newest committed baseline is a complete two-run measurement of every e
     ...INVERTED_TASKS.filter((task) => baseline.runs.some((run) => run.task === task)),
   ];
   assert.ok(measuredTasks.length > 0, `no execution task existed at ${baseline.sha}`);
-  assert.equal(baseline.runs.length, measuredTasks.length * RUNS_PER_TASK);
-  for (const task of measuredTasks) {
+  const recordedTasks = [...new Set(baseline.runs.map((run) => run.task))];
+  for (const task of measuredTasks) assert.ok(recordedTasks.includes(task), `task ${task} existed at ${baseline.sha} and was not measured`);
+  assert.equal(baseline.runs.length, recordedTasks.length * RUNS_PER_TASK);
+  for (const task of recordedTasks) {
     assert.equal(baseline.runs.filter((run) => run.task === task).length, RUNS_PER_TASK, `task ${task}`);
   }
   for (const run of baseline.runs) assert.ok((OUTCOMES as readonly string[]).includes(run.outcome), `${run.task}-${run.run}: ${run.outcome}`);

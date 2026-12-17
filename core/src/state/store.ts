@@ -91,21 +91,12 @@ export function repositoryIdFor(stateFile: string): string {
 export function journalFileFor(cwd: string): string {
   const stateFile = stateFileFor(cwd);
   const autoChange = readValue(stateFile, "auto_change") ?? "";
-  const change = slugOrUndefined(autoChange) ?? newestWaveChange(stateFile) ?? "run";
+  const change = slugOrUndefined(autoChange) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
 }
 
 function slugOrUndefined(candidate: unknown): string | undefined {
   return typeof candidate === "string" && CHANGE_SLUG_PATTERN.test(candidate) ? candidate : undefined;
-}
-
-function newestWaveChange(stateFile: string): string | undefined {
-  const newest = readJsonLines(wavesFileFor(stateFile), "skip").filter((record) => record["kind"] === "wave").at(-1);
-  return slugOrUndefined(newest?.["change"]);
-}
-
-export function wavesFileFor(stateFile: string): string {
-  return path.join(runsDirectoryOf(stateFile), "waves.jsonl");
 }
 
 const LIVE_AUTO_VALUES = ["running", "parked"];
@@ -118,6 +109,28 @@ export function isLiveAuto(content: string): boolean {
 
 export function isLiveAutoValue(auto: string): boolean {
   return LIVE_AUTO_VALUES.includes(auto);
+}
+
+// the repository of the session's running run, which a parked one never masks
+export function runningRunRepositoryOf(sessionId: string): string | undefined {
+  for (const stateFile of stateFilesOfSession(sessionId)) {
+    const read = readStateFile(stateFile);
+    if (read.kind !== "ok" || stateValue(read.content, "auto") !== "running") continue;
+    const repository = stateValue(read.content, "repo_path");
+    if (repository !== "" && isDirectory(repository)) return repository;
+  }
+  return undefined;
+}
+
+export function stateFilesOfSession(sessionId: string): readonly string[] {
+  if (sessionId === "") return [];
+  return entriesOfDirectory(stateRootDirectory())
+    .filter((name) => name.endsWith(".state"))
+    .map((name) => path.join(stateRootDirectory(), name))
+    .filter((stateFile) => {
+      const read = readStateFile(stateFile);
+      return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+    });
 }
 
 function liveAutoMarkerOf(stateFile: string): string {
@@ -290,6 +303,8 @@ export function jsonObjectOf(text: string): Record<string, unknown> | undefined 
   }
 }
 
+const RETIRED_STATE_KEYS: readonly string[] = ["green_slice"];
+
 export function writeStatePairs(
   stateFile: string,
   pairs: readonly string[],
@@ -300,7 +315,7 @@ export function writeStatePairs(
   const read = readStateFile(stateFile);
   if (read.kind === "unreadable") throw new StateFileUnreadableError(stateFile, read.cause);
   const existing = read.kind === "ok" ? read.content : "";
-  const staleKeys = pairsRewriteGreen(pairs) ? [...removedKeys, "green_slice"] : removedKeys;
+  const staleKeys = [...removedKeys, ...RETIRED_STATE_KEYS];
   let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
   for (const pair of [...pairs, ...runClockPairs(existing, pairs, ownerSession), `session=${ownerSession}`]) {
     const [key, value] = splitPair(pair);
@@ -334,11 +349,6 @@ export function runClockLine(content: string, thisSessionStarted?: string): stri
   return `The clock: run started ${recorded("run_started")}, session started ${sessionStarted}, now ${isoTimestamp()}.`;
 }
 
-function pairsRewriteGreen(pairs: readonly string[]): boolean {
-  const keys = pairs.map((pair) => splitPair(pair)[0]);
-  return keys.includes("verify_green") && !keys.includes("green_slice");
-}
-
 export function writeStateValues(cwd: string, sessionId: string, pairs: readonly string[]): void {
   const stateFile = stateFileFor(cwd);
   mkdirSync(stateRootDirectory(), { recursive: true });
@@ -357,7 +367,7 @@ export function clearStateFile(stateFile: string): void {
 }
 
 export function removeStateKeys(stateFile: string, content: string, keys: readonly string[]): void {
-  const kept = parseStateLines(content).filter((line) => !keys.includes(line.key));
+  const kept = parseStateLines(content).filter((line) => !keys.includes(line.key) && !RETIRED_STATE_KEYS.includes(line.key));
   if (kept.every((line) => line.key === "session")) {
     clearStateFile(stateFile);
     return;
@@ -528,15 +538,49 @@ function homeDirectory(): string {
   return homeDirectoryFrom(process.platform, process.env);
 }
 
+export function gitTopLevelOf(directory: string): string | undefined {
+  try {
+    const top = execFileSync("git", ["-C", directory, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return top === "" ? undefined : realpathSync(top);
+  } catch {
+    return undefined;
+  }
+}
+
+export function isInsideGitRepository(directory: string): boolean {
+  return gitCommonDirectory(directory) !== "";
+}
+
+// one hook or CLI call asks the same directories again; each git spawn costs tens of milliseconds on Windows
+const commonDirectoryOf = new Map<string, string>();
+
 function gitCommonDirectory(cwd: string): string {
+  const known = commonDirectoryOf.get(cwd);
+  if (known !== undefined) return known;
+  const found = spawnedGitCommonDirectory(cwd);
+  // only a repository is remembered: a long-lived host must still see a directory that becomes one later
+  if (found !== "") commonDirectoryOf.set(cwd, found);
+  return found;
+}
+
+function spawnedGitCommonDirectory(cwd: string): string {
   try {
     const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return output.replace(/\n+$/, "");
+    return canonicalPathOf(output.replace(/\n+$/, ""));
   } catch {
     return "";
+  }
+}
+
+// one repository has one identity, whether it was reached through a short 8.3 name, a long one or a symlink
+function canonicalPathOf(target: string): string {
+  try {
+    return realpathSync.native(target);
+  } catch {
+    return target;
   }
 }
 

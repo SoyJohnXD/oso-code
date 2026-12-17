@@ -147,46 +147,7 @@ describe("the receipt stands aside where no slice is armed", () => {
   });
 });
 
-describe("the receipt guards the green that closes a wave, never a slice's window inside it", () => {
-  const WAVE_STATE = `mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=${SESSION}\n`;
-
-  function seedWaveWithANewestFail(sandbox: StateSandbox): void {
-    sandbox.seed({
-      [STATE_FILE]: WAVE_STATE,
-      [VERDICTS_LOG]: [
-        armMarker("wave-1", "2026-09-01T10:00:00Z"),
-        verifierRecord("wave-1", "2026-09-01T10:05:00Z", "pass"),
-        verifierRecord("wave-1", "2026-09-01T10:06:00Z", "fail"),
-      ]
-        .map((line) => `${line}\n`)
-        .join(""),
-    });
-  }
-
-  test("a window that keeps the wave armed is allowed over the wave's newest fail and logged unreceipted", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedWaveWithANewestFail(sandbox);
-      const allowed = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "mode=plan", "active_slice=wave-1", "verify_green=true"]);
-      assert.equal(allowed.exit, 0, allowed.stderr);
-      assert.match(stateContent(sandbox), /^verify_green=true$/m);
-      const unreceipted = sandbox.eventLogLines().filter((line) => line.includes(UNRECEIPTED_EVENT));
-      assert.equal(unreceipted.length, 1);
-      assert.match(unreceipted[0] ?? "", /"command":"wave-1"/);
-    });
-  });
-
-  for (const pairs of [["mode=plan", "active_slice=none", "verify_green=true"], ["verify_green=true"]]) {
-    test(`a green written as ${pairs.join(" ")} over the wave's newest fail is refused`, () => {
-      withStateSandbox("workspace", (sandbox) => {
-        seedWaveWithANewestFail(sandbox);
-        const refused = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...pairs]);
-        assert.equal(refused.exit, 1);
-        assert.ok(refused.stderr.startsWith("oso-state: set refused: "), refused.stderr);
-        assert.equal(stateContent(sandbox), WAVE_STATE);
-      });
-    });
-  }
-
+describe("a slice named again is never taken for anything but itself", () => {
   test("a sequential slice that names itself again is refused over its own newest fail, never taken for a window", () => {
     withStateSandbox("workspace", (sandbox) => {
       seedArmedSlice(sandbox, [armMarker("1", "2026-09-01T10:00:00Z"), verifierRecord("1", "2026-09-01T10:05:00Z", "fail")]);
@@ -215,118 +176,27 @@ describe("oso-state report counts the greens the receipt logged unreceipted", ()
   });
 });
 
-describe("a named wave window is receipted per slice", () => {
-  const WAVE_STATE = `mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=${SESSION}\n`;
-  const WAVES_LOG = `${REPOSITORY_RUNS_DIR}/waves.jsonl`;
-  const WAVE_RECORD = JSON.stringify({
-    kind: "wave",
-    wave: "wave-1",
-    slices: [{ slice: "s1", risk: "low" }, { slice: "s2", risk: "low" }],
-    session: SESSION,
-    change: "alpha",
-    time: "2026-09-01T09:59:00Z",
-  });
-  const NAMED_WINDOW = ["mode=plan", "active_slice=wave-1", "verify_green=true", "green_slice=s1"];
+describe("a state file written before waves were retired still reads and drops its retired key", () => {
+  const OLD_STATE = `mode=plan\nactive_slice=wave-1\nverify_green=true\ngreen_slice=s1\nsession=${SESSION}\n`;
 
-  function seedWave(sandbox: StateSandbox, verdictLines: readonly string[]): void {
-    sandbox.seed({
-      [STATE_FILE]: WAVE_STATE,
-      [WAVES_LOG]: `${WAVE_RECORD}\n`,
-      [VERDICTS_LOG]: verdictLines.map((line) => `${line}\n`).join(""),
-    });
-  }
-
-  function riskHighMarker(slice: string, time: string): string {
-    return JSON.stringify({ kind: "risk-high", slice, session: SESSION, change: "alpha", time });
-  }
-
-  test("a slice with no valid pass is refused and the state is unchanged", () => {
+  test("show and get read it, and the next set rewrites it without green_slice", () => {
     withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [armMarker("s1", "2026-09-01T10:00:00Z"), verifierRecord("s1", "2026-09-01T10:05:00Z", "fail")]);
-      const refused = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]);
-      assert.equal(refused.exit, 1);
-      assert.ok(refused.stderr.startsWith("oso-state: set refused: "), refused.stderr);
-      assert.equal(stateContent(sandbox), WAVE_STATE);
+      sandbox.seed({ [STATE_FILE]: OLD_STATE });
+      const shown = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "show"]);
+      assert.deepEqual(shown, { exit: 0, stdout: OLD_STATE, stderr: "" });
+      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "get", "active_slice"]).stdout, "wave-1\n");
+      const set = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "active_slice=none", "verify_green=false"]);
+      assert.equal(set.exit, 0, set.stderr);
+      assert.equal(stateContent(sandbox), `mode=plan\nactive_slice=none\nverify_green=false\nsession=${SESSION}\n`);
     });
   });
 
-  test("a slice with no record at all is refused", () => {
+  test("close drops green_slice beside the flow keys, so a file left with only its session is removed", () => {
     withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [armMarker("s1", "2026-09-01T10:00:00Z")]);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]).exit, 1);
-    });
-  });
-
-  test("a slice after its pass is receipted, names the window and logs no unreceipted event", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [armMarker("s1", "2026-09-01T10:00:00Z"), verifierRecord("s1", "2026-09-01T10:05:00Z", "pass")]);
-      const allowed = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]);
-      assert.equal(allowed.exit, 0, allowed.stderr);
-      assert.match(stateContent(sandbox), /^green_slice=s1$/m);
-      assert.ok(!sandbox.eventLogLines().some((line) => line.includes(UNRECEIPTED_EVENT)));
-    });
-  });
-
-  test("a pass followed by a newer risk-high marker is refused", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [
-        armMarker("s1", "2026-09-01T10:00:00Z"),
-        verifierRecord("s1", "2026-09-01T10:05:00Z", "pass"),
-        riskHighMarker("s1", "2026-09-01T10:06:00Z"),
-      ]);
-      const refused = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]);
-      assert.equal(refused.exit, 1);
-      assert.match(refused.stderr, /risk-high/);
-    });
-  });
-
-  test("a risk-high marker older than the pass does not refuse", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [
-        armMarker("s1", "2026-09-01T10:00:00Z"),
-        riskHighMarker("s1", "2026-09-01T10:01:00Z"),
-        verifierRecord("s1", "2026-09-01T10:05:00Z", "pass"),
-      ]);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]).exit, 0);
-    });
-  });
-
-  test("a slice outside the started wave is refused", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [armMarker("s9", "2026-09-01T10:00:00Z"), verifierRecord("s9", "2026-09-01T10:05:00Z", "pass")]);
-      const refused = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "mode=plan", "active_slice=wave-1", "verify_green=true", "green_slice=s9"]);
-      assert.equal(refused.exit, 1);
-      assert.match(refused.stderr, /not in the started wave-1/);
-    });
-  });
-
-  test("a second slice's window is refused while the first is open, and opens once the first closes", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [
-        armMarker("s1", "2026-09-01T10:00:00Z"),
-        armMarker("s2", "2026-09-01T10:00:00Z"),
-        verifierRecord("s1", "2026-09-01T10:05:00Z", "pass"),
-        verifierRecord("s2", "2026-09-01T10:06:00Z", "pass"),
-      ]);
-      const secondWindow = ["mode=plan", "active_slice=wave-1", "verify_green=true", "green_slice=s2"];
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]).exit, 0);
-      const refused = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...secondWindow]);
-      assert.equal(refused.exit, 1);
-      assert.match(refused.stderr, /the green window of slice s1 is open/);
-      assert.match(stateContent(sandbox), /^green_slice=s1$/m);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]).exit, 0);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "verify_green=false"]).exit, 0);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...secondWindow]).exit, 0);
-      assert.match(stateContent(sandbox), /^green_slice=s2$/m);
-    });
-  });
-
-  test("the next verify_green=false clears the name", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedWave(sandbox, [armMarker("s1", "2026-09-01T10:00:00Z"), verifierRecord("s1", "2026-09-01T10:05:00Z", "pass")]);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...NAMED_WINDOW]).exit, 0);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "verify_green=false"]).exit, 0);
-      assert.doesNotMatch(stateContent(sandbox), /green_slice/);
+      sandbox.seed({ [STATE_FILE]: OLD_STATE });
+      const closed = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "close"]);
+      assert.equal(closed.exit, 0, closed.stderr);
+      assert.deepEqual(sandbox.read(STATE_FILE), { kind: "absent" });
     });
   });
 });

@@ -10,7 +10,6 @@ permission:
   todowrite: deny
   webfetch: deny
   websearch: deny
-  oso_wave: deny
   oso_plan_approve: deny
   oso_plan_cancel: deny
   context7_*: deny

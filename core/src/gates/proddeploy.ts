@@ -14,7 +14,7 @@ import {
 import { lexShellCommands, type LexRecord } from "../shell/lexer.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import { toolNamesFor } from "../routes/routes.ts";
-import { denyPatternsFileFor, liveAutoRunWithoutState, readFileIfPresent, stateFileFor } from "../state/store.ts";
+import { denyPatternsFileFor, liveAutoRunWithoutState, readFileIfPresent, stateFileFor, stateFilesOfSession } from "../state/store.ts";
 import {
   allowedWithResidueCounted,
   denied,
@@ -63,19 +63,24 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
 
-  const stateFile = stateFileFor(envelope.cwd);
-  const runMarker = runMarkerOf(stateFile, session);
-  if (runMarker === "unmarked") return ALLOWED;
-  const boundary = { runMarker, stateFile, session };
+  const boundaries = productionBoundariesOf(stateFileFor(envelope.cwd), session);
+  const [boundary] = boundaries;
+  if (boundary === undefined) return ALLOWED;
 
   if (envelope.toolName.includes("deploy")) {
     return denyProductionBoundary(boundary, mcpDeployStaysWithTheOperator(session), envelope.toolName);
   }
   if (!SHELL_TOOL_NAMES.includes(envelope.toolName)) return ALLOWED;
-  return judgeAgainstDenyPatterns(boundary, envelope.commandLine);
+  for (const each of boundaries) {
+    const denial = denialByDenyPatterns(each, envelope.commandLine);
+    if (denial !== undefined) return denial;
+  }
+  // only a push reads the marker, and the strictest one any run carries is the one that answers
+  const strictest = boundaries.find((each) => each.runMarker === "armed") ?? boundaries.find((each) => each.runMarker === "orphaned") ?? boundary;
+  return judgeCommandLine(strictest, envelope.commandLine);
 }
 
-function judgeAgainstDenyPatterns(boundary: ProductionBoundary, command: string): GateOutcome {
+function denialByDenyPatterns(boundary: ProductionBoundary, command: string): GateOutcome | undefined {
   const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command);
   switch (reading.kind) {
     case "aPatternBites":
@@ -83,7 +88,7 @@ function judgeAgainstDenyPatterns(boundary: ProductionBoundary, command: string)
     case "aPatternIsUnreadable":
       return denyUnreadableDenyPattern(boundary, reading.pattern);
     case "noPatternBites":
-      return judgeCommandLine(boundary, command);
+      return undefined;
   }
 }
 
@@ -273,6 +278,16 @@ function pushesOnlyRunBranchRefspecs(pushArguments: readonly string[]): boolean 
 
 function isRunBranchRefspec(refspec: string): boolean {
   return RUN_BRANCH_REF.test(refspec) || RUN_BRANCH_REFSPEC.test(refspec);
+}
+
+// every live run the session armed answers for its own deny patterns, wherever the session stands
+function productionBoundariesOf(here: string, session: string): readonly ProductionBoundary[] {
+  const runMarker = runMarkerOf(here, session);
+  const own: readonly ProductionBoundary[] = runMarker === "unmarked" ? [] : [{ runMarker, stateFile: here, session }];
+  const live = stateFilesOfSession(session)
+    .filter((stateFile) => stateFile !== here && runMarkerOf(stateFile, session) === "armed")
+    .map((stateFile): ProductionBoundary => ({ runMarker: "armed", stateFile, session }));
+  return [...own, ...live];
 }
 
 function runMarkerOf(stateFile: string, session: string): RunMarker {

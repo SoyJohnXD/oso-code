@@ -1,0 +1,28 @@
+{
+  "base_commit": "308b3702dc0d6c43daca134cb9ff0e87107ca83d",
+  "methodology_commit": "anthropics/skills@c82f95bc9d46711013adb11f692bcd915f559ce0",
+  "date": "2026-12-15",
+  "targets": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5 (optional)"],
+  "prose_words": {
+    "plan_always_read": 7540,
+    "plan_read_at_approval": 4330,
+    "plan_skill": 4100,
+    "waves_md": 3493,
+    "fix_rounds_md": 837,
+    "rubric_md": 1226,
+    "output_style": 938,
+    "all_skills": 33978,
+    "agents": 5222,
+    "plan_flow_word_cap_headroom": 4
+  },
+  "never_count": {"plan/SKILL.md": 35, "_shared/waves.md": 30, "agents/oso-verifier.md": 21, "agents/oso-applier.md": 17},
+  "caps_boosters_MUST_NEVER_ALWAYS_CRITICAL_IMPORTANT": {"plan/SKILL.md": 4, "debt-sweep/SKILL.md": 3, "quick/SKILL.md": 4, "debug/SKILL.md": 4, "note": "almost all are 'read ALWAYS' routing text"},
+  "gates": {"pretooluse": ["commit", "edits", "unknown", "proddeploy", "wakeup", "agentmodel"], "sessionstart": ["statebin", "stale", "version", "reanchor"], "sessionend": ["teardown"], "stop": ["autocontinue"], "subagent": ["subagentstart", "subagentstop"]},
+  "review_layers_per_slice_default_path": ["applier self_check", "scripted recheck (low) or solo verifier (high)", "integration gate script", "integration verifier (every wave)", "debt-sweep at close", "triage on unexplained red", "security pass on offer"],
+  "model_pins": {"doubt-pass": "opus", "debt-sweep": "opus", "security-pass": "opus", "triage": "opus", "oso-applier": "sonnet", "oso-verifier": "sonnet", "oso-explorer": "sonnet"},
+  "effort_default": "none passed unless profile pins one",
+  "caps": {"fix_rounds": 2, "debt_sweep_rounds": 3, "doubt_pass_cycles": 3, "autocontinue_pushes_without_progress": 3, "concurrency_cap": 4, "watch_silence_min": 60, "watch_long_running_min": 180},
+  "receipt": {"non_wave_green_without_verifier": "admitted, logged unreceipted", "wave_recheck_commands": "caller-supplied", "bound_to_file_state": false},
+  "findings": {"F1": "high", "F2": "high", "F3": "medium", "F4": "medium", "F5": "medium", "F6": "medium", "F7": "medium-measure", "F8": "medium-measure", "F9": "medium-measure", "F10": "low-flag", "F11": "low-flag", "F12": "low-flag", "F13": "low-flag", "F14": "low-flag", "F15": "low-recorded-divergence"},
+  "file_sha256_prefix": {"plugin/skills/plan/SKILL.md": "be7a2c066dff9707", "plugin/skills/_shared/waves.md": "68d52c1d415ac461", "plugin/hooks/hooks.json": "00d73ebe8f21d4c8", "core/src/gates/commit.ts": "a3589d049bcf5c96", "core/src/verdict/receipt.ts": "b28c0722f309f839"}
+}

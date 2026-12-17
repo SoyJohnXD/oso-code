@@ -1,16 +1,8 @@
 import path from "node:path";
 import { isoTimestamp, readJsonLines, runsDirectoryOf } from "../state/store.ts";
 import { isSliceId } from "./grammar.ts";
-import {
-  appendJsonLine,
-  armingsOf,
-  isMarkerOf,
-  isRecheckPass,
-  isVerifierRecord,
-  isVerifyRecheckPass,
-  type VerdictLogEntry,
-} from "./record.ts";
-import { knobRecord, type ProfileKnobs, type WaveRecord } from "./wave.ts";
+import { knobRecord, type ProfileKnobs } from "../install/knobs.ts";
+import { appendJsonLine, armingsOf, isMarkerOf, type VerdictLogEntry } from "./record.ts";
 
 export const LAUNCH_RISKS = ["low", "high", "none"] as const;
 
@@ -20,7 +12,7 @@ export const LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default
 
 export type LaunchEffort = (typeof LAUNCH_EFFORTS)[number];
 
-export const LAUNCH_ROUTES = ["inline", "fresh", "continued", "piece"] as const;
+export const LAUNCH_ROUTES = ["inline", "fresh", "continued"] as const;
 
 export type LaunchRoute = (typeof LAUNCH_ROUTES)[number];
 
@@ -35,7 +27,6 @@ type LaunchFields = Readonly<{
   model: string;
   effort: LaunchEffort;
   risk: LaunchRisk;
-  files: readonly string[];
   change: string | null;
   session: string | null;
 }>;
@@ -101,7 +92,7 @@ export function readLaunchLog(launchesFile: string): LaunchLog {
 }
 
 function launchOf(fields: Record<string, unknown>): LaunchRecord | undefined {
-  const { kind, slice, model, effort, risk, change, session, route, child, time, files } = fields;
+  const { kind, slice, model, effort, risk, change, session, route, child, time } = fields;
   if (kind !== "launch" || typeof slice !== "string" || typeof model !== "string" || typeof time !== "string") return undefined;
   if (change !== null && typeof change !== "string") return undefined;
   const knownEffort = LAUNCH_EFFORTS.find((value) => value === effort);
@@ -112,8 +103,7 @@ function launchOf(fields: Record<string, unknown>): LaunchRecord | undefined {
   );
   if (knownEffort === undefined || knownRisk === undefined || launchPath === undefined) return undefined;
   const recordedSession = typeof session === "string" ? session : null;
-  const recordedFiles = Array.isArray(files) && files.every((file) => typeof file === "string") ? (files as string[]) : [];
-  return { kind, slice, model, effort: knownEffort, risk: knownRisk, files: recordedFiles, change, session: recordedSession, ...launchPath, time };
+  return { kind, slice, model, effort: knownEffort, risk: knownRisk, change, session: recordedSession, ...launchPath, time };
 }
 
 function applierDoneOf(fields: Record<string, unknown>): ApplierDoneRecord | undefined {
@@ -149,43 +139,24 @@ export function isEscalatedSinceArming(entries: readonly VerdictLogEntry[], slic
 
 export function fixLaunchRefusal(log: LaunchLog, entries: readonly VerdictLogEntry[], slice: string): string | undefined {
   if (isEscalatedSinceArming(entries, slice)) return undefined;
-  const buildAndFixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice).filter(({ route }) => route !== "piece");
+  const buildAndFixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice);
   const fixLaunches = buildAndFixLaunches.length - BUILD_LAUNCHES;
   if (fixLaunches < FIX_LAUNCH_CAP) return undefined;
   return `slice ${slice} already has ${FIX_LAUNCH_CAP} fix launches — a further fix launch needs the slice escalated: record oso-state mark escalated ${slice} only when the operator grants more rounds, and under AUTO park the run`;
 }
 
 export function hasBlockedStreak(log: LaunchLog, armedAt: string | null, slice: string): boolean {
-  const pieceChildren = new Set(
-    log.flatMap((entry) => (entry.kind === "launch" && entry.slice === slice && entry.route === "piece" && entry.child !== null ? [entry.child] : [])),
-  );
   const reports = log.filter(
     (entry): entry is ApplierDoneRecord =>
-      entry.kind === "applier-done" &&
-      entry.slice === slice &&
-      !pieceChildren.has(entry.child) &&
-      (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt)),
+      entry.kind === "applier-done" && entry.slice === slice && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt)),
   );
   const newest = reports.slice(-BLOCKED_STREAK_TO_ESCALATE);
   return newest.length === BLOCKED_STREAK_TO_ESCALATE && newest.every((report) => report.outcome === "blocked");
 }
 
-export type IntegrationVerifierTier = "default" | "strong";
-
-export function launchesOfWave(log: LaunchLog, wave: WaveRecord): LaunchRecord[] {
-  const members = wave.slices.map(({ slice }) => slice);
-  return log.filter((entry): entry is LaunchRecord => entry.kind === "launch" && members.includes(entry.slice) && Date.parse(entry.time) >= Date.parse(wave.time));
-}
-
-export function pieceLaunchRefusal(entries: readonly VerdictLogEntry[], slice: string, sinceTime: number): string | undefined {
-  const judged = entries.some(
-    (entry) =>
-      entry.slice === slice &&
-      (isVerifierRecord(entry) || isRecheckPass(entry) || isVerifyRecheckPass(entry)) &&
-      Date.parse(entry.time) >= sinceTime,
-  );
-  if (!judged) return undefined;
-  return `slice ${slice} already has a verdict since its wave start, and after a verdict a launch is a fix — launch it fresh or continued, never as a piece`;
+export function launchWindowStartOf(entries: readonly VerdictLogEntry[], activeSlice: string | null): number {
+  const armedAt = activeSlice === null ? null : newestArmTimeOf(entries, activeSlice);
+  return armedAt === null ? Number.POSITIVE_INFINITY : Date.parse(armedAt);
 }
 
 export function openLaunches(log: LaunchLog, sinceTime: number): LaunchRecord[] {
@@ -201,11 +172,6 @@ export function openLaunches(log: LaunchLog, sinceTime: number): LaunchRecord[] 
   return open;
 }
 
-export function overlapCandidates(log: LaunchLog, sinceTime: number): LaunchRecord[] {
-  const inline = log.filter((entry): entry is LaunchRecord => entry.kind === "launch" && entry.route === "inline" && Date.parse(entry.time) >= sinceTime);
-  return [...openLaunches(log, sinceTime), ...inline];
-}
-
 function launchClosedBy(open: readonly LaunchRecord[], read: ApplierDoneRecord): LaunchRecord | undefined {
   const readable = open.filter(
     (launch) =>
@@ -213,15 +179,4 @@ function launchClosedBy(open: readonly LaunchRecord[], read: ApplierDoneRecord):
   );
   const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
   return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
-}
-
-export function fileOverlapWarnings(open: readonly LaunchRecord[], wave: WaveRecord, files: readonly string[]): string[] {
-  const members = wave.slices.map(({ slice }) => slice);
-  return open
-    .filter((launch) => members.includes(launch.slice))
-    .flatMap((launch) =>
-      files
-        .filter((file) => launch.files.includes(file))
-        .map((file) => `${file} is also named by the open ${launch.route} launch of ${launch.slice}${launch.child === null ? "" : ` (${launch.child})`}`),
-    );
 }

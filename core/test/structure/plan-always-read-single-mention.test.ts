@@ -5,15 +5,14 @@ import { readTrackedText } from "../support/tracked-files.ts";
 const SKILLS = "plugin/skills";
 const PLAN = `${SKILLS}/plan/SKILL.md`;
 const SHARED_HOST_FILE = `${SKILLS}/_shared/references/claude.md`;
-const WAVES = `${SKILLS}/_shared/waves.md`;
 const PLAN_HOST_FILE = `${SKILLS}/plan/references/claude.md`;
 const PLAN_FILES = [
   PLAN,
   PLAN_HOST_FILE,
   SHARED_HOST_FILE,
   `${SKILLS}/_shared/reporting.md`,
-  WAVES,
-  `${SKILLS}/_shared/fix-rounds.md`,
+  `${SKILLS}/_shared/unattended.md`,
+  `${SKILLS}/_shared/didactic.md`,
   `${SKILLS}/_shared/closing.md`,
   `${SKILLS}/_shared/front-surface.md`,
 ];
@@ -37,18 +36,14 @@ describe("plan's always-read prose and its shared files say each thing once", ()
     assert.doesNotMatch(plan, /refuses, changing nothing, when another session owns the gates/);
   });
 
-  test("the all-green barrier names the case where per-slice commits are off", () => {
-    assert.match(textOf(WAVES), /\*\*The all-green barrier\.\*\*[^\n]*green and committed, unless the Verification row turns per-slice commits off/);
+  test("plan builds its slices itself and names no wave loop or fix-rounds file", () => {
+    const plan = textOf(PLAN);
+    assert.match(plan, /You build in this conversation, holding the ledger, the impact map and the rubric/);
+    assert.doesNotMatch(plan, /waves\.md|fix-rounds\.md|\bwave\b/);
   });
 
-  test("plan §6 states who writes through the wave loop's own wording", () => {
-    const paragraph = textOf(PLAN).split("\n").find((line) => line.startsWith("**Who writes, risk first.**")) ?? "";
-    assert.match(paragraph, /`_shared\/waves\.md`/);
-    assert.doesNotMatch(paragraph, /unless its area is broad and unread/);
-  });
-
-  test("an applier's blocked report is completed by the usual threshold", () => {
-    assert.match(textOf(WAVES), /A `blocked` report[^\n]*the threshold completes the slice/);
+  test("an applier's blocked report is completed inline or by a fresh applier, as the reporting guidance says", () => {
+    assert.match(textOf(`${SKILLS}/_shared/fix-rounds.md`), /An applier's `blocked`[^\n]*the slice is completed — inline or by a fresh applier, as `_shared\/reporting\.md` guides/);
   });
 
   test("the shared host file acknowledges that progress milestones ride the stream while children are in flight", () => {
@@ -65,11 +60,6 @@ describe("plan's always-read prose and its shared files say each thing once", ()
   test("the plan host file states that a live AUTO with its state gone denies production deploys and commits, and leaves edits free", () => {
     const marker = textOf(PLAN_HOST_FILE).split("## What the unattended marker arms on this host")[1]?.split("\n## ")[0] ?? "";
     assert.match(marker, /state gone under a live-AUTO marker[^\n]*denies production deploys and commits until[^\n]*edits stay free/i);
-  });
-
-  test("arming a wave names its change in the wave record", () => {
-    const arming = textOf(WAVES).split("\n").find((line) => line.startsWith("**Arm the wave.**")) ?? "";
-    assert.match(arming, /`oso-state wave start wave-<n> --change <change> /);
   });
 
   test("the plan read-set carries no emphasis capitals where plain words say it", () => {

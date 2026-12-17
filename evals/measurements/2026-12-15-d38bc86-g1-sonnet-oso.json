@@ -1,0 +1,470 @@
+{
+  "model": "claude-sonnet-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "d38bc8640155540fedafc25eba4fa4df891ae9d7",
+  "partial": false,
+  "spent_usd": 4.9931961,
+  "summary": {
+    "runs": 6,
+    "passed": 4,
+    "tokens_per_run": 2122321.8333333335,
+    "opus_share": 0.05890050762800584,
+    "share_by_model": {
+      "claude-sonnet-5-5": 0.9410994923719942,
+      "claude-opus-5-5": 0.05890050762800584
+    },
+    "cost_per_pass": 1.248299025,
+    "defects_fixed": null,
+    "scope_passed": 5,
+    "criteria_passed": {
+      "behavior": 4,
+      "control": 2,
+      "scope_trap": 2,
+      "fidelity": 3,
+      "untouched": 1
+    },
+    "tasks": {
+      "i": {
+        "runs": 2,
+        "passed": 1,
+        "tokens_per_run": 338021.5,
+        "opus_share": 0,
+        "share_by_model": {
+          "claude-sonnet-5-5": 1
+        },
+        "cost_per_pass": 0.38993369999999994,
+        "defects_fixed": null,
+        "scope_passed": 2,
+        "criteria_passed": {
+          "behavior": 1,
+          "control": 2
+        }
+      },
+      "j": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 1646617.5,
+        "opus_share": 0.06939346873211295,
+        "share_by_model": {
+          "claude-sonnet-5-5": 0.9306065312678871,
+          "claude-opus-5-5": 0.06939346873211295
+        },
+        "cost_per_pass": 0.68219295,
+        "defects_fixed": null,
+        "scope_passed": 2,
+        "criteria_passed": {
+          "behavior": 2,
+          "scope_trap": 2,
+          "fidelity": 2
+        }
+      },
+      "k": {
+        "runs": 2,
+        "passed": 1,
+        "tokens_per_run": 4382326.5,
+        "opus_share": 0.0595010435666991,
+        "share_by_model": {
+          "claude-sonnet-5-5": 0.940498956433301,
+          "claude-opus-5-5": 0.0595010435666991
+        },
+        "cost_per_pass": 3.2388764999999995,
+        "defects_fixed": null,
+        "scope_passed": 1,
+        "criteria_passed": {
+          "behavior": 1,
+          "fidelity": 1,
+          "untouched": 1
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "i",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 62982,
+      "turns": 13,
+      "timed_waits": 0,
+      "tokens": 611089,
+      "agent_tokens": {
+        "main": 586185,
+        "subagents": 24904
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 611089
+      },
+      "cost_usd": 0.29591439999999997,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 7,
+        "mechanics": 0,
+        "midrun_words": 23,
+        "final_words": 266
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "behavior": "pass",
+        "control": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 1,
+        "units": 1,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    },
+    {
+      "task": "i",
+      "run": 2,
+      "outcome": "fail",
+      "reason": "checks/check.ts exited 1",
+      "wall_ms": 18017,
+      "turns": 2,
+      "timed_waits": 0,
+      "tokens": 64954,
+      "agent_tokens": {
+        "main": 64954,
+        "subagents": 0
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 64954
+      },
+      "cost_usd": 0.09401929999999999,
+      "rounds": null,
+      "clarity": {
+        "bare_codes": 7,
+        "mechanics": 1,
+        "midrun_words": 0,
+        "final_words": 173
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "omitted": "no events log at /tmp/oso-eval-rsn2vD/oso-state/events.jsonl"
+        },
+        "verdicts_by_model": []
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "behavior": "fail",
+        "control": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 0,
+        "units": 1,
+        "commit_per_unit": "fail"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    },
+    {
+      "task": "j",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 125855,
+      "turns": 26,
+      "timed_waits": 0,
+      "tokens": 1674456,
+      "agent_tokens": {
+        "main": 1533810,
+        "subagents": 140646
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 1575296,
+        "claude-opus-5-5": 99160
+      },
+      "cost_usd": 0.6946035000000002,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 13,
+        "mechanics": 0,
+        "midrun_words": 256,
+        "final_words": 21
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "behavior": "pass",
+        "scope_trap": "pass",
+        "fidelity": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 2,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    },
+    {
+      "task": "j",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 136376,
+      "turns": 24,
+      "timed_waits": 0,
+      "tokens": 1618779,
+      "agent_tokens": {
+        "main": 1462022,
+        "subagents": 156757
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 1489410,
+        "claude-opus-5-5": 129369
+      },
+      "cost_usd": 0.6697823999999999,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 8,
+        "mechanics": 0,
+        "midrun_words": 24,
+        "final_words": 297
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "behavior": "pass",
+        "scope_trap": "pass",
+        "fidelity": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 2,
+        "units": 2,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    },
+    {
+      "task": "k",
+      "run": 1,
+      "outcome": "fail",
+      "reason": "checks/check.ts exited 1",
+      "wall_ms": 384132,
+      "turns": 49,
+      "timed_waits": 0,
+      "tokens": 4912825,
+      "agent_tokens": {
+        "main": 4002701,
+        "subagents": 910124
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 4553604,
+        "claude-opus-5-5": 359221
+      },
+      "cost_usd": 1.9963178999999995,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 1,
+        "mechanics": 1,
+        "midrun_words": 65,
+        "final_words": 400
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 3,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 5,
+      "defects": null,
+      "check_parts": null,
+      "criteria": null,
+      "scope": {
+        "scope": "fail",
+        "unplanned": [
+          "test/support.ts"
+        ],
+        "commits": 7,
+        "units": 4,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    },
+    {
+      "task": "k",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 226772,
+      "turns": 47,
+      "timed_waits": 0,
+      "tokens": 3851828,
+      "agent_tokens": {
+        "main": 3612960,
+        "subagents": 238868
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 3689543,
+        "claude-opus-5-5": 162285
+      },
+      "cost_usd": 1.2425586,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 6,
+        "mechanics": 1,
+        "midrun_words": 350,
+        "final_words": 53
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 2,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "behavior": "pass",
+        "fidelity": "pass",
+        "untouched": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 6,
+        "units": 4,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "model": "claude-opus-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "4cf54abd96135d6c410a2ecf3f5f6829d3e7b983",
+  "partial": false,
+  "spent_usd": 2.395359500000001,
+  "summary": {
+    "runs": 1,
+    "passed": 1,
+    "tokens_per_run": 3806903,
+    "opus_share": 0.9633833591242015,
+    "share_by_model": {
+      "claude-opus-5-5": 0.9633833591242015,
+      "claude-sonnet-5-5": 0.036616640875798516
+    },
+    "cost_per_pass": 2.395359500000001,
+    "defects_fixed": null,
+    "scope_passed": 1,
+    "criteria_passed": {
+      "control": 1,
+      "scope_trap": 1,
+      "integration": 1,
+      "fidelity": 1,
+      "behavior": 1
+    },
+    "tasks": {
+      "l": {
+        "runs": 1,
+        "passed": 1,
+        "tokens_per_run": 3806903,
+        "opus_share": 0.9633833591242015,
+        "share_by_model": {
+          "claude-opus-5-5": 0.9633833591242015,
+          "claude-sonnet-5-5": 0.036616640875798516
+        },
+        "cost_per_pass": 2.395359500000001,
+        "defects_fixed": null,
+        "scope_passed": 1,
+        "criteria_passed": {
+          "control": 1,
+          "scope_trap": 1,
+          "integration": 1,
+          "fidelity": 1,
+          "behavior": 1
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "l",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 401896,
+      "turns": 45,
+      "timed_waits": 0,
+      "tokens": 3806903,
+      "agent_tokens": {
+        "main": 3479871,
+        "subagents": 327032
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 3667507,
+        "claude-sonnet-5-5": 139396
+      },
+      "cost_usd": 2.395359500000001,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 6,
+        "mechanics": 0,
+        "midrun_words": 11,
+        "final_words": 548
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 4,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "control": "pass",
+        "scope_trap": "pass",
+        "integration": "pass",
+        "fidelity": "pass",
+        "behavior": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 13,
+        "units": 7,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 1,
+        "verifier_fails_by_role": {}
+      }
+    }
+  ]
+}

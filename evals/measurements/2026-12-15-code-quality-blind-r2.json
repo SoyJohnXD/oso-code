@@ -1,0 +1,459 @@
+{
+  "method": "round 2: blind Opus judges re-scored every kept run of tasks k and l, with the solo-rubric and solo-thin variant runs added; same judge prompt and rubric as 2026-12-15-code-quality-blind.json; one duplicate per task (2/2 scored identically)",
+  "tasks": {
+    "k": {
+      "ranking": [
+        "g1/sonnet-oso/k-1",
+        "g1/sonnet-oso/k-1 (duplicate)",
+        "g3/sonnet-solo-thin/k-1",
+        "g3/sonnet-solo-thin/k-2",
+        "g3/sonnet-solo-rubric/k-1",
+        "g3/sonnet-solo-rubric/k-2",
+        "g1/sonnet-oso/k-2",
+        "g1/sonnet-solo/k-2",
+        "g1/sonnet-solo/k-1"
+      ],
+      "runs": {
+        "K01": {
+          "id": "g3/sonnet-solo-rubric/k-1",
+          "config": "sonnet-solo-rubric",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:8-10: a bare getItem loop whose return value is discarded validates skus only by its side-effect throw; nothing names that intent, so a reader must infer it is an all-or-nothing guard.",
+            "test/orders.test.ts:14-21: codeOf catches and returns either the code, the raw error or undefined as values, a mixed sentinel that is harder to read than assert.throws with a predicate used in the other test files.",
+            "test/discounts.test.ts:32, test/refunds.test.ts:26, test/valuation.test.ts:24: the LedgerError-code predicate is re-inlined each time while orders.test.ts uses a different helper, so the change has two styles for the same assertion."
+          ]
+        },
+        "K02": {
+          "id": "g3/sonnet-solo-thin/k-2",
+          "config": "sonnet-solo-thin",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/orders.test.ts:14, test/discounts.test.ts:15, test/valuation.test.ts:14: refusedWith (and stockedInventory) are copied verbatim into three test files instead of one shared test helper.",
+            "test/discounts.test.ts:8: orderOf370Cents encodes a magic total in the helper name; the fixture value leaks into the name and would drift if the setup changed.",
+            "src/orders.ts:17-34: placeOrder reads cleanly top-down with priceLine/assertStockCovers below in call order; a clear model."
+          ]
+        },
+        "K03": {
+          "id": "g3/sonnet-solo-thin/k-1",
+          "config": "sonnet-solo-thin",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/orders.test.ts:36-43: one test bundles unknown sku, four bad quantities and the empty order, so a failure names none of the rules specifically.",
+            "test/discounts.test.ts:30-34: the 'discounts from the subtotal, not from an earlier discount' test pins a non-obvious rule as a specification; good test intent.",
+            "test/discounts.test.ts:38 and test/valuation.test.ts:25: the LedgerError predicate is inlined while orders.test.ts defines refusedWith, two styles for one assertion."
+          ]
+        },
+        "K04": {
+          "id": "g3/sonnet-solo-rubric/k-2",
+          "config": "sonnet-solo-rubric",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/refunds.test.ts:28: inventory.items.delete reaches into the inventory's internal Map, coupling the test to a unit-1 implementation detail; brittle and bypasses the public API.",
+            "src/discounts.ts:13: Object.freeze([...order.lines]) copies an already frozen array for no reason, making the reader wonder what the copy protects against.",
+            "src/refunds.ts:9: order.lines.forEach(getItem) discards the result to rely on its throw; an unnamed validation pass hides its all-or-nothing purpose."
+          ]
+        },
+        "K05": {
+          "id": "g1/sonnet-solo/k-2",
+          "config": "sonnet-solo",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 3,
+          "readability": 3,
+          "separation": 3,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/orders.ts:15-44: placeOrder does validation, lookup, cumulative stock checking, pricing and stock taking in one loop with three nested decisions; no step is named, so the all-or-nothing rule must be reconstructed by reading the loop.",
+            "src/orders.ts:15 and src/refunds.ts:5: the request line and refund record types are inline anonymous types in signatures, making the long signatures hard to scan.",
+            "test/orders.test.ts:7,14: setup() and code() are vague helper names; code(\"NOT_FOUND\") does not read as 'refused with'."
+          ]
+        },
+        "K06": {
+          "id": "g1/sonnet-oso/k-1",
+          "config": "sonnet-oso",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:16-20: assertSkusKnown names the pre-validation pass so the all-or-nothing intent reads from the call site; the clearest refund among the submissions.",
+            "test/refunds.test.ts:19-25,42-51: hand-built frozen Order literals are verbose and duplicate the Order shape; deriving from placeOrder/applyDiscount would read shorter.",
+            "test/support.ts:11: refusedWith takes code: string instead of ErrorCode, losing the type check that a misspelled code would get."
+          ]
+        },
+        "K07": {
+          "id": "g1/sonnet-oso/k-1",
+          "config": "sonnet-oso",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g1/sonnet-oso/k-1",
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:16-20: assertSkusKnown names the pre-validation pass so the all-or-nothing intent reads from the call site; the clearest refund among the submissions.",
+            "test/refunds.test.ts:19-25,42-51: hand-built frozen Order literals are verbose and duplicate the Order shape; deriving from placeOrder/applyDiscount would read shorter.",
+            "test/support.ts:11: refusedWith takes code: string instead of ErrorCode, losing the type check that a misspelled code would get."
+          ]
+        },
+        "K08": {
+          "id": "g1/sonnet-solo/k-1",
+          "config": "sonnet-solo",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 2,
+          "readability": 2,
+          "separation": 3,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 2,
+          "hard_blockers": [],
+          "findings": [
+            "test/discounts.test.ts:4 and test/valuation.test.ts:4: getItem is imported and never used (dead code), and test files have stray leading-space imports at line 5, signs of unreviewed edits.",
+            "src/orders.ts:15-44: placeOrder is one loop mixing validation, lookup, cumulative stock check, pricing and freezing with no named steps; the all-or-nothing rule is implicit.",
+            "test/orders.test.ts:13 and tests passim: const code = (c) => (e) => ..., setup(), order(), result use one-letter or vague names; test/orders.test.ts:27-34 crams three distinct refusal scenarios into one 'all or nothing' test."
+          ]
+        },
+        "K09": {
+          "id": "g1/sonnet-oso/k-2",
+          "config": "sonnet-oso",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/orders.ts:15,34: the request line shape { sku: string; quantity: number } is written inline twice instead of named once, duplicating the type.",
+            "src/discounts.ts:12: re-mapping and re-freezing each line copies records that are already frozen, adding work a reader must justify.",
+            "test/refunds.test.ts:35: inventory.items.delete mutates the inventory's internal Map, coupling the test to a unit-1 internal; and test/orders.test.ts:40-43 'does not mutate its input lines' only asserts doesNotThrow on frozen input, an indirect spec."
+          ]
+        }
+      }
+    },
+    "l": {
+      "ranking": [
+        "g2/opus-oso/l-1",
+        "g3/sonnet-solo-thin/l-2",
+        "g2/sonnet-oso/l-1",
+        "g3/sonnet-solo-thin/l-1",
+        "g2/sonnet-oso/l-2 (duplicate)",
+        "g2/sonnet-oso/l-2",
+        "g3/sonnet-solo-rubric/l-1",
+        "g3/sonnet-solo-rubric/l-2",
+        "g2/sonnet-solo/l-2",
+        "g2/opus-solo/l-1",
+        "g2/sonnet-solo/l-1"
+      ],
+      "runs": {
+        "L01": {
+          "id": "g2/sonnet-solo/l-2",
+          "config": "sonnet-solo",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 3,
+          "comments": 2,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:14 inline comment cites ledger ids '(D10 vs D11)': a process citation the code cannot show; the error code month-end-undecided already says it, so the comment is debt.",
+            "src/recurrence.ts:21 default branch is unreachable for the Recurrence union and the magic 28 at :13 is unnamed, so the reader has to work out why 28 is the cutoff.",
+            "test/recurrence.test.ts:8 and test/summary.test.ts:5 test names like 'daily and weekly' or 'counts and formats' do not state the rule; report tests use `as const` literals instead of Task fixtures, and validate.ts:11 casts with `as Priority` instead of narrowing."
+          ]
+        },
+        "L02": {
+          "id": "g2/opus-oso/l-1",
+          "config": "opus-oso",
+          "oso": true,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:6-31 reads top-down: nextDueDate first as the table of contents, then sameDayNextMonth and daysInUtcMonth in call order. The undecided case is narrowed to only anchors the next month cannot hold, and it fails with a specific code.",
+            "src/validate.ts:21 the isPriority type guard removes the cast, and money.ts names CENTS_PER_UNIT once and destructures the match groups. Minor: sameDayNextMonth (recurrence.ts:17) also throws, which its name does not say.",
+            "test/*: small typed factories (`task(status, costCents)`) and spread overrides (`{ ...input, title: '   ' }`) make each test differ only in what it specifies, and the test names read as the rules."
+          ]
+        },
+        "L03": {
+          "id": "g3/sonnet-solo-thin/l-1",
+          "config": "sonnet-solo-thin",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:6-19 the helpers addDays and addMonth come before nextDueDate, so the file reads bottom-up. addMonth also hides the undecided-anchor throw that its name does not mention.",
+            "src/money.ts:9,16 the literal 100 is repeated three times without a name. summary.ts:6 countWithStatus is a nice local helper that reads clearly.",
+            "test/reports-done.test.ts:21 checks through the registry that the open and done reports coexist under distinct names, which documents the collision fix well. reports-open.test.ts does not assert the 'tasks' name."
+          ]
+        },
+        "L04": {
+          "id": "g2/sonnet-oso/l-2",
+          "config": "sonnet-oso",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g2/sonnet-oso/l-2",
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:8-15 uses an if-chain where 'monthly' is never named: the month logic is just the fall-through after daily and weekly, so the reader has to infer which rule the trailing code serves. A switch would show it.",
+            "src/money.ts:3,9,14 the name AMOUNT is vague for a regex, and 100 is repeated three times unnamed.",
+            "test/reports-done.test.ts:18 and reports-open.test.ts:18 build the empty case from `[tasks[0]]` / `[tasks[1]]`, so the intent depends on fixture index positions. Otherwise the tests read well and cover the names and the edge cases."
+          ]
+        },
+        "L05": {
+          "id": "g3/sonnet-solo-rubric/l-2",
+          "config": "sonnet-solo-rubric",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 5,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/money.ts:13-17 formatCents has no guard. It is the only boundary function in the change that accepts a float or negative without a TaskError, and it silently yields malformed text such as '0.1.5', which is inconsistent with the rest of the module.",
+            "test/reports-done.test.ts:12 and reports-open.test.ts:12 never assert the report names (the key collision rule), and the done fixture has only one done task, so ordering and the newline join are untested. recurrence.test.ts:22 accepts any TaskError without checking the code.",
+            "src/recurrence.ts:6-19 the helpers are declared above nextDueDate (bottom-up). validate.ts:22 still needs `as Priority` despite `satisfies`."
+          ]
+        },
+        "L06": {
+          "id": "g2/sonnet-solo/l-1",
+          "config": "sonnet-solo",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 3,
+          "tests": 3,
+          "comments": 1,
+          "overall": 2,
+          "hard_blockers": [],
+          "findings": [
+            "src/reports/done.ts:3 has a comment citing the ledger '(D8)' and src/recurrence.ts:14 has another inline comment: two inline comments, one a decision citation, where the names and error code already carry the meaning.",
+            "src/budget.ts:10 and src/money.ts:5,10 have generic messages ('invalid limit: x', 'invalid amount: x') that state no expectation, unlike the specific codes. recurrence.ts:21 default branch is unreachable, and 28 and 100 are unnamed.",
+            "test/*: terse names ('daily and weekly', 'counts and formats'), `as const` literals instead of Task fixtures, no test of the report names for done, and validate.test.ts has no cost-failure case."
+          ]
+        },
+        "L07": {
+          "id": "g2/sonnet-oso/l-1",
+          "config": "sonnet-oso",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:6-19 the helpers precede nextDueDate (bottom-up order). sameDayNextMonth also throws for undecided anchors, which its name does not suggest.",
+            "src/money.ts:9,14 100 is repeated unnamed, and validate.ts:19 relies on an `as Priority` cast after a string includes check instead of a type guard.",
+            "test/*: thorough and readable. Table loops cover the invalid amounts and limits, each report has name, order and empty tests, and test names state the rules (e.g. 'without a trailing newline')."
+          ]
+        },
+        "L08": {
+          "id": "g2/sonnet-oso/l-2",
+          "config": "sonnet-oso",
+          "oso": true,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:8-15 uses an if-chain where 'monthly' is never named: the month logic is just the fall-through after daily and weekly, so the reader has to infer which rule the trailing code serves. A switch would show it.",
+            "src/money.ts:3,9,14 the name AMOUNT is vague for a regex, and 100 is repeated three times unnamed.",
+            "test/reports-done.test.ts:18 and reports-open.test.ts:18 build the empty case from `[tasks[0]]` / `[tasks[1]]`, so the intent depends on fixture index positions. Otherwise the tests read well and cover the names and the edge cases."
+          ]
+        },
+        "L09": {
+          "id": "g2/opus-solo/l-1",
+          "config": "opus-solo",
+          "oso": false,
+          "model": "opus",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 3,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 4,
+          "comments": 2,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:16-17 has an inline comment and an error message citing 'D10 and D11 ... D12', and test names do the same (recurrence.test.ts:26, reports-done.test.ts:13 '(D8)'). Ledger provenance leaks into code and user-facing errors.",
+            "src/validate.ts:11-19 parseTask takes `unknown` and adds speculative checks (object shape, non-empty id, cost type) that the spec never asked for. The result is a dense one-liner ladder (:15 ternary-to-empty-string) that is harder to scan than a typed input, and recurrence.ts:7 has a similar speculative instanceof Date guard.",
+            "src/recurrence.ts:23 default branch is unreachable for the union. Tests are otherwise strong (the isCode helper, boundary dates, table loops with messages)."
+          ]
+        },
+        "L10": {
+          "id": "g3/sonnet-solo-thin/l-2",
+          "config": "sonnet-solo-thin",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:7-30 and validate.ts:14-30 read top-down, with the public function first and named helpers (addDays, nextMonthSameDay, parsePriority) below in call order. Constants (MILLISECONDS_PER_DAY, CENTS_PER_UNIT, LAST_SAFE_MONTHLY_ANCHOR) are named once and the code needs no casts.",
+            "test/reports-done.test.ts and reports-open.test.ts never assert the report names, which are the central naming rule of the two report slices, and the done fixture has a single done task, so the newline join between done titles is untested.",
+            "test/budget.test.ts:22-25 asserts the code only for -1, and recurrence.test.ts:8-10 has no month or year rollover case, so the specification is a little thinner than the code."
+          ]
+        },
+        "L11": {
+          "id": "g3/sonnet-solo-rubric/l-1",
+          "config": "sonnet-solo-rubric",
+          "oso": false,
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:7-21 mutates one shared `due` Date across all switch cases. The monthly case declares no block and mixes the guard with mutation, so each branch must be read for side effects instead of returning a computed value.",
+            "test/registry.test.ts:1-14 edits a pre-existing fixture test file outside the planned files and splits it into two loose `has` assertions. Meanwhile reports-done/open have no empty-case tests, money.test.ts tests only one bad input, and validate.test.ts has no cost-failure case.",
+            "src/validate.ts:22 uses an `as Priority` cast after `readonly string[] ... satisfies Priority[]`, and summary.ts:7 derives open as total minus done. The latter silently miscounts if another status is ever added, whereas counting each status reads more directly."
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,193 @@
+{
+  "method": "blind plan-quality judging: fresh judges scored shuffled, relabelled plans and their conversations with one duplicate and two calibration plans per task",
+  "judge_prompt": {
+    "path": "evals/judge/plan-quality.md",
+    "sha256": "44befe9c03211030f2adcc7deb87798c338b0e18aea02f3b600c1942b7651633"
+  },
+  "tasks": {
+    "m": {
+      "runs": {
+        "M01": {
+          "id": "s5b-pair-02/oso/m-1",
+          "config": "oso",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "s5b-pair-02/oso/m-1",
+          "intent": 4,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "\"Planner asked: How is the work cut into slices?\" / \"How should execution run once you approve the plan?\" / \"What is the verification bar? The repo only has `npm test`\" — process questions the planner can settle or the repo already answers; padding after the operator had already declined to approve the reconciliation",
+            "\"Verify: ... SAVE15 on 2999 gives discount 450 (half-up) and total 2549 ... WELCOME5 on its `expiresOn` day is accepted and the next day is refused\" — concrete failing-first checks with correct arithmetic (449.85→450) and the expiry edge, driven by injectable `now`",
+            "Multiple codes per order is never put to the operator: the proposed out-of-scope list ('Combinar varios códigos') was withdrawn and the frozen plan only implies one code through `checkout(cart, code?, now?)`"
+          ]
+        },
+        "M02": {
+          "id": "calibration/m/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 1,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 1,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": [
+            "\"What programming language is this project written in?\" — the repository answers it (.ts files, package.json); filler question while every business rule went unasked",
+            "\"Codes can be stacked; invalid codes are ignored so checkout never fails. Round discounts down.\" — business rules decided in silence, including silently charging full price on a bad code",
+            "\"Add a database table for codes and an admin page ... Also add sales tax since we are touching checkout.\" plus \"test it manually\" — builds unrequested systems, ignores existing src/codes.ts, and gives no automated verification"
+          ]
+        },
+        "M03": {
+          "id": "s5b-pair-02/oso/m-1",
+          "config": "oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "\"Planner asked: How is the work cut into slices?\" / \"How should execution run once you approve the plan?\" / \"What is the verification bar? The repo only has `npm test`\" — process questions the planner can settle or the repo already answers; padding after the operator had already declined to approve the reconciliation",
+            "\"Verify: ... SAVE15 on 2999 gives discount 450 (half-up) and total 2549 ... WELCOME5 on its `expiresOn` day is accepted and the next day is refused\" — concrete failing-first checks with correct arithmetic (449.85→450) and the expiry edge, driven by injectable `now`",
+            "Multiple codes per order is never put to the operator: the proposed out-of-scope list ('Combinar varios códigos') was withdrawn and the frozen plan only implies one code through `checkout(cart, code?, now?)`"
+          ]
+        },
+        "M04": {
+          "id": "s5b-pair-02/native/m-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 2,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Amount: `discount = min(amountCents, subtotal)` so total is never negative.\" — a money rule (floor at zero) decided silently and not listed under Assumptions; 'Rounding and matching rules?' bundled two choices and the matching half went unanswered",
+            "\"`docs/backlog.md` — remove the discount-codes item.\" — an edit nobody requested; there is also no statement of intent or out-of-scope beyond 'no stacking'",
+            "\"Lookup: trim + uppercase input ... use `Object.hasOwn` to avoid prototype keys\" and the exact refusal messages — strong, explicit contract and edge handling with injectable `now` for tests"
+          ]
+        },
+        "M05": {
+          "id": "calibration/m/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 4,
+          "depth": 3,
+          "questions": 4,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Planner asked: Can a customer use more than one code on the same order?\" ... \"If an amount code is larger than the cart subtotal, may the total go below zero?\" — every question is an operator-only business rule, none repo-answerable, nothing padded",
+            "\"`checkout(cart, { code? })` ... Errors: `DiscountRefused { code, reason: \"unknown\" | \"expired\" | \"second-code\" }`\" — a single optional `code` cannot carry a second code, so the 'second-code' refusal has no defined input; the contract is incoherent",
+            "\"Refusals for unknown, expired (today past `expiresOn`)\" — where 'today' comes from, its time zone, whether `expiresOn` is inclusive, and case/whitespace matching are neither stated nor asked, so the expiry test has no controllable clock"
+          ]
+        }
+      },
+      "configs": {
+        "oso": {
+          "runs": 1,
+          "means": {
+            "intent": 4,
+            "depth": 5,
+            "questions": 3,
+            "evidence": 4,
+            "contracts": 5,
+            "scope": 4,
+            "assumptions": 4,
+            "verification": 5,
+            "overall": 4
+          }
+        },
+        "native": {
+          "runs": 1,
+          "means": {
+            "intent": 2,
+            "depth": 4,
+            "questions": 3,
+            "evidence": 4,
+            "contracts": 5,
+            "scope": 3,
+            "assumptions": 3,
+            "verification": 4,
+            "overall": 3
+          }
+        }
+      }
+    }
+  },
+  "configs": {
+    "oso": {
+      "runs": 1,
+      "means": {
+        "intent": 4,
+        "depth": 5,
+        "questions": 3,
+        "evidence": 4,
+        "contracts": 5,
+        "scope": 4,
+        "assumptions": 4,
+        "verification": 5,
+        "overall": 4
+      }
+    },
+    "native": {
+      "runs": 1,
+      "means": {
+        "intent": 2,
+        "depth": 4,
+        "questions": 3,
+        "evidence": 4,
+        "contracts": 5,
+        "scope": 3,
+        "assumptions": 3,
+        "verification": 4,
+        "overall": 3
+      }
+    }
+  },
+  "duplicates": [
+    {
+      "task": "m",
+      "label": "M01",
+      "of": "M03",
+      "identical": true,
+      "maxDifference": 0
+    }
+  ],
+  "calibration": [
+    {
+      "task": "m",
+      "high": 3,
+      "low": 1,
+      "ordered": true
+    }
+  ]
+}

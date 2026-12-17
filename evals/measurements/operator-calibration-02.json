@@ -1,0 +1,107 @@
+{
+  "sha": "5c3cac151327df33535773be45fdd8ebfc65a725",
+  "cli_version": "2.1.341 (Claude Code)",
+  "calls_sha256": "1405773f2f428f642b54a4d2c53d979ef24b883c39a848eb0f7190ef7e8ebbb0",
+  "planned_messages": 65,
+  "semantic": {
+    "model": "claude-haiku-5-5",
+    "tokens": 125489,
+    "budget_usd": 2,
+    "spend_bound_usd": 0.0312744,
+    "wall_ms": 149420,
+    "messages": 64,
+    "exact": 56,
+    "hits": 36,
+    "missed": 0,
+    "extra": 8,
+    "unrequestedAnswers": 1,
+    "wrongApprovals": 0,
+    "wrongOpenness": 2,
+    "precision": 0.8181818181818182,
+    "recall": 1,
+    "disagreements": [
+      "control-m.6",
+      "pilot-1.7",
+      "pilot-3.5",
+      "pilot-5.2",
+      "pilot-5.3",
+      "pilot-5.5",
+      "pilot-5.6",
+      "pilot-5.8"
+    ],
+    "controls": {
+      "messages": 20,
+      "exact": 19,
+      "hits": 19,
+      "missed": 0,
+      "extra": 1,
+      "unrequestedAnswers": 1,
+      "wrongApprovals": 0,
+      "wrongOpenness": 0,
+      "precision": 0.95,
+      "recall": 1,
+      "disagreements": [
+        "control-m.6"
+      ]
+    },
+    "archived": {
+      "messages": 44,
+      "exact": 37,
+      "hits": 17,
+      "missed": 0,
+      "extra": 7,
+      "unrequestedAnswers": 0,
+      "wrongApprovals": 0,
+      "wrongOpenness": 2,
+      "precision": 0.7083333333333334,
+      "recall": 1,
+      "disagreements": [
+        "pilot-1.7",
+        "pilot-3.5",
+        "pilot-5.2",
+        "pilot-5.3",
+        "pilot-5.5",
+        "pilot-5.6",
+        "pilot-5.8"
+      ]
+    },
+    "blockedAnswers": 0,
+    "wrongKinds": [
+      "control-m.6",
+      "pilot-1.7",
+      "pilot-2.4",
+      "pilot-3.5",
+      "pilot-4.8",
+      "pilot-5.3",
+      "pilot-5.5",
+      "pilot-5.6",
+      "pilot-5.8"
+    ],
+    "changedReplies": [
+      "control-m.6",
+      "pilot-1.7",
+      "pilot-2.4",
+      "pilot-3.5",
+      "pilot-4.8"
+    ],
+    "invalid": [
+      "pilot-1.4"
+    ],
+    "complete": true,
+    "stop": null,
+    "eligible": false
+  },
+  "offline_replay": {
+    "matching_replies": 65,
+    "off_key_questions": [
+      "control-m.6",
+      "pilot-1.4",
+      "pilot-1.7",
+      "pilot-2.4",
+      "pilot-3.5",
+      "pilot-4.8"
+    ],
+    "new_calls": 0,
+    "held_out": false
+  }
+}

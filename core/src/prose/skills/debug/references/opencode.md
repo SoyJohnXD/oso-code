@@ -6,11 +6,11 @@ Operator-facing content the operator must answer or approve — the triage repor
 
 ## Making a launch wait
 
-The child's own final message is the `subagent` tool's result, and that returned message is the whole of the handoff. Read it before any step that depends on it. A fix applier, where the threshold sends a fix to one, is the launch that does not block: it goes through `oso_wave`, and its report arrives later as a message in this session. A launch that errors, times out or returns an empty verdict BLOCKS this flow and never falls through.
+The child's own final message is the `subagent` tool's result, and that returned message is the whole of the handoff. Read it before any step that depends on it. A fix applier, where the threshold sends a fix to one, goes through the `subagent` tool like every other launch, on the `oso-applier` variant its tier names. A launch that errors, times out or returns an empty verdict BLOCKS this flow and never falls through.
 
 ## Fix continuation binding
 
-A round-1 fix continuation is a new `oso_wave` call whose child names the applier's recorded session in `session`, which continues that same child. One that fails goes fresh with the reason, as `../_shared/references/opencode.md`'s **Native agent files, no card** section states.
+This host's `subagent` tool cannot continue a child that already returned, so round 1 goes to a fresh applier on the same tier with the verifier's findings verbatim, registered as a fresh launch — the route `continue_fixes: off` names.
 
 ## Shared-file paths
 

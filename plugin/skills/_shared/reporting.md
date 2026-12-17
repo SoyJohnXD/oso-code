@@ -6,9 +6,9 @@ What the orchestrator tells the operator while `/plan`, `/quick`, `/debug` and `
 
 Report each of these as it happens, so the operator can follow the run without waiting for a summary:
 
-- **Arming** — the slice by its number and Goal (what it delivers, never how), or the wave and its slices, each naming who writes it — you or the subagent that implements — and why.
-- **Launching** — the slice handed off, who takes it (the subagent that implements, the slice's reviewer, or a judge named by its function), and the model it runs on. Its effort only when the model profile pins one for that role; its tree only when that is a worktree. A batch reviewer names its slices.
-- **Reading a verdict** — pass, fail or blocked, plus the one fact that decided it: the failing check, the blocking question, the conflicting file. A batch reports one verdict per slice.
+- **Arming** — the slice by its number and Goal (what it delivers, never how), naming who writes it — you or the subagent that implements — and why.
+- **Launching** — the slice handed off, who takes it (the subagent that implements, the slice's reviewer, or a judge named by its function), and the model it runs on. Its effort only when the model profile pins one for that role.
+- **Reading a verdict** — pass, fail or blocked, plus the one fact that decided it: the failing check, the blocking question, the conflicting file.
 - **A judge's outcome** — what it concluded and how many findings of each kind. The findings reach the operator grouped: how many, the ones you resolve yourself (one line each), and the ones that need them, each a question that stands on its own.
 - **Closing** — what shipped, its commit (or "no commit" and why, per the ledger's Verification row), what runs next, and any slice escalated or detail a judge left pending.
 - **A child's disposition** — ROADMAP only: the child, the word it ended on — CLOSED or SET ASIDE, with the reason — and what the chain starts next (`roadmap/SKILL.md` §5).
@@ -17,8 +17,8 @@ Report each of these as it happens, so the operator can follow the run without w
 
 A milestone is short plain text with no header of its own, never a restatement of the tool call behind it or a paraphrase of a judge's full report. Two reports are exempt, and only these two:
 
-- **The named residual.** A judge's loop may end with its lowest tier of findings open: the debt sweep's `nit` residual (`plan/SKILL.md` §7, `debug/SKILL.md` §5) or the design audit's P2/P3 residual (`_shared/front-surface.md`), each in its mode's own record. At the close it reaches the operator whole — every finding kept, none merged, each in plain words with its file. While the loop runs, its rounds are reported as counts.
-- **An absent-operator run's final report** — one report over everything the operator missed, in three parts: what got done; what was decided for them, and why; what needs their hand — deferred questions, pendings, escalated slices, named residuals. Two runs produce one: ROADMAP's §5 over its whole queue, and a plan run under its own AUTO disposition (`plan/SKILL.md` §7), at whichever end it reached — the close or the park.
+- **The named residual.** A judge's loop may end with its lowest tier of findings open: the debt sweep's `nit` residual (`plan/SKILL.md` §8, `debug/SKILL.md` §5) or the design audit's P2/P3 residual (`_shared/front-surface.md`), each in its mode's own record. At the close it reaches the operator whole — every finding kept, none merged, each in plain words with its file. While the loop runs, its rounds are reported as counts.
+- **An absent-operator run's final report** — one report over everything the operator missed, in three parts: what got done; what was decided for them, and why; what needs their hand — deferred questions, pendings, escalated slices, named residuals. Two runs produce one: ROADMAP's §5 over its whole queue, and a plan run under its own AUTO disposition (`plan/SKILL.md` §8), at whichever end it reached — the close or the park.
 
 ## Who writes the work
 

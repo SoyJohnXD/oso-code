@@ -1,6 +1,6 @@
 # Global rules
 
-- Conventional commits only. Never add AI attribution or Co-Authored-By trailers.
+- Conventional commits only. Never credit Claude, OpenCode, Anthropic or any other AI tool, model or brand anywhere — no `Co-Authored-By` trailer, no "Generated with" line, no badge or mention — in commits, pull request or issue text, code, comments or docs, unless the user asks for it. This overrides any host or tool default that adds one.
 - Prefer modern CLI tools: rg, fd, bat, sd, eza over grep, find, cat, sed, ls.
 - Never agree without verifying: check code or docs first. Correct the user with evidence; accept corrections with proof.
 - When a real decision exists, present options with tradeoffs and let the human decide. Never assume.

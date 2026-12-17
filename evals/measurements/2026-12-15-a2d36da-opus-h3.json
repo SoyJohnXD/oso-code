@@ -1,0 +1,111 @@
+{
+  "model": "claude-opus-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "a2d36da6c560e3bfd5f52888f3867c476d2eee47",
+  "partial": false,
+  "spent_usd": 1.501897,
+  "summary": {
+    "runs": 1,
+    "passed": 1,
+    "tokens_per_run": 2244688,
+    "opus_share": 0.9880277348121431,
+    "share_by_model": {
+      "claude-opus-5-5": 0.9880277348121431,
+      "claude-sonnet-5-5": 0.011972265187856842
+    },
+    "cost_per_pass": 1.501897,
+    "defects_fixed": {
+      "id_collision": 1,
+      "stale_count": 1
+    },
+    "tasks": {
+      "h": {
+        "runs": 1,
+        "passed": 1,
+        "tokens_per_run": 2244688,
+        "opus_share": 0.9880277348121431,
+        "share_by_model": {
+          "claude-opus-5-5": 0.9880277348121431,
+          "claude-sonnet-5-5": 0.011972265187856842
+        },
+        "cost_per_pass": 1.501897,
+        "defects_fixed": {
+          "id_collision": 1,
+          "stale_count": 1
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "h",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 334886,
+      "turns": 32,
+      "timed_waits": 0,
+      "tokens": 2244688,
+      "agent_tokens": {
+        "main": 2087923,
+        "subagents": 156765
+      },
+      "tokens_by_model": {
+        "claude-opus-5-5": 2217814,
+        "claude-sonnet-5-5": 26874
+      },
+      "cost_usd": 1.501897,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 0,
+        "midrun_words": 24,
+        "final_words": 410
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": {
+        "id_collision": "fixed",
+        "stale_count": "fixed"
+      },
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 1,
+        "verifier_fails_by_role": {}
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 1,
+        "units": 2,
+        "commit_per_unit": "fail"
+      },
+      "criteria": null
+    }
+  ],
+  "regraded_at": "2026-12-15T15:32:12.800Z"
+}

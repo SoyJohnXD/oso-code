@@ -84,20 +84,13 @@ describe(`${STATE_SUBJECT.name}: a live unattended run`, { skip: skipUnlessSpawn
     });
   });
 
-  test("with no auto_change the journal goes to the change the newest wave record names", () => {
+  test("with no auto_change the journal goes to run.log, even beside a waves.jsonl an older version left naming a change", () => {
     withStateSandbox("workspace", (sandbox) => {
       sandbox.seed({
         [STATE_FILE]: `mode=plan\nsession=${SESSION}\n`,
         [WAVES]: waveRecord("wave-1", "alpha") + waveRecord("wave-2", "beta"),
       });
-      assert.match(osoInSession(sandbox, SESSION, "journal", "--path").stdout, /runs[\\/][0-9a-f]+[\\/]beta\.log\n$/);
-    });
-  });
-
-  test("with no auto_change and no change on any wave the journal falls back to run.log", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      sandbox.seed({ [STATE_FILE]: `mode=plan\nsession=${SESSION}\n`, [WAVES]: waveRecord("wave-1", null) });
-      assert.match(osoInSession(sandbox, SESSION, "journal", "--path").stdout, /run\.log\n$/);
+      assert.match(osoInSession(sandbox, SESSION, "journal", "--path").stdout, /runs[\\/][0-9a-f]+[\\/]run\.log\n$/);
     });
   });
 

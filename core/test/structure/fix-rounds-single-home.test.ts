@@ -5,12 +5,11 @@ import { skillSources, textOf } from "../support/skill-sources.ts";
 const FIX_ROUNDS = "plugin/skills/_shared/fix-rounds.md";
 const DEBUG = "plugin/skills/debug/SKILL.md";
 const PLAN = "plugin/skills/plan/SKILL.md";
-const WAVES = "plugin/skills/_shared/waves.md";
 const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 
 const FIX_LOOP_CLAUSES = ["one tier up", "fresh delta verifier", "`oso-state mark empty-result`", "dated `Operator ruling` amendment", "fifth fix launch", "Two consecutive `blocked` reports"];
 
-describe("the fix loop lives in one shared file that plan and debug both read", () => {
+describe("the fix loop lives in one shared file that debug reads", () => {
   test("every fix-loop clause is stated in _shared/fix-rounds.md and in no other skill source", () => {
     const misplaced = FIX_LOOP_CLAUSES.flatMap((clause) =>
       skillSources()
@@ -21,19 +20,19 @@ describe("the fix loop lives in one shared file that plan and debug both read", 
     assert.deepEqual({ misplaced, missing }, { misplaced: [], missing: [] });
   });
 
-  test("plan, debug and the wave loop each name _shared/fix-rounds.md", () => {
-    assert.deepEqual(
-      [PLAN, DEBUG, WAVES].filter((file) => !textOf(file).includes("`_shared/fix-rounds.md`")),
-      [],
-    );
+  test("debug names _shared/fix-rounds.md and plan, which fixes its own slices, does not", () => {
+    assert.match(textOf(DEBUG), /`_shared\/fix-rounds\.md`/);
+    assert.doesNotMatch(textOf(PLAN), /fix-rounds\.md/);
+    assert.match(textOf(FIX_ROUNDS), /The loop DEBUG runs when a verifier fails its `fix` slice/);
   });
 
   test("debug no longer restricts re-verification to a fresh verifier", () => {
     assert.doesNotMatch(textOf(DEBUG), /every re-verification is a FRESH verifier/);
   });
 
-  test("inside a wave a marker names the member slice", () => {
-    assert.match(textOf(FIX_ROUNDS), /Inside a wave, always pass the member: `oso-state mark diagnosed <slice>`/);
+  test("a marker writes against the armed slice", () => {
+    assert.match(textOf(FIX_ROUNDS), /`oso-state mark <diagnosed\|escalated\|empty-result>` writes against the armed slice/);
+    assert.doesNotMatch(textOf(FIX_ROUNDS), /wave/i);
   });
 
   test("the residual accepts only nit findings and the verifier tags every finding with its tier", () => {
@@ -43,17 +42,16 @@ describe("the fix loop lives in one shared file that plan and debug both read", 
 });
 
 describe("the fix-rounds routes are loaded before the launches that need them", () => {
-  test("plan reads _shared/fix-rounds.md at approval and debug before its first launch", () => {
-    assert.match(textOf(PLAN), /`_shared\/fix-rounds\.md` — read at §5's approval/);
+  test("debug reads _shared/fix-rounds.md before its first launch", () => {
     assert.match(textOf(DEBUG), /`_shared\/fix-rounds\.md` — read before §4's first launch/);
   });
 
-  test("plan and debug each route a verifier blocked and an empty result to it", () => {
-    assert.match(textOf(PLAN), /On `blocked`, or an empty, cut or malformed result: `_shared\/fix-rounds\.md`'s route for it/);
+  test("debug routes a verifier blocked and an empty result to it", () => {
     assert.match(textOf(DEBUG), /Verifier `blocked`, or an empty, cut or malformed result → `_shared\/fix-rounds\.md`'s route for it/);
   });
 
-  test("the verifier's delta shape admits the tokenless debug form", () => {
-    assert.match(textOf(VERIFIER_BODY), /without one \(a \/debug fix\), as the one-slice shape with no `slice:` line/);
+  test("the verifier takes a debug fix with no ledger against HEAD and re-verifies it in the delta shape", () => {
+    assert.match(textOf(VERIFIER_BODY), /A debug fix carries no ledger, and its ref is `HEAD`/);
+    assert.match(textOf(VERIFIER_BODY), /a re-verification carrying `previous_findings` takes the DELTA shape/);
   });
 });

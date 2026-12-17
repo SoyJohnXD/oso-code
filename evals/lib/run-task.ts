@@ -1,9 +1,18 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setProfile } from "../../core/src/install/profile.ts";
+import { stateFileFor } from "../../core/src/state/store.ts";
+import type { ModelVerdicts, RouteRow } from "../../core/src/verdict/report.ts";
+import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
+import { liveAnswer, operatorEndpoint, operatorUsage, startOperator, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
+import { answeredDecisions, OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
+import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./planning-grade.ts";
+import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
+import { CHECKS_DIRECTORY, checksWrittenByRun, commitFixture, GIT_CONFIG, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
 
 export const SESSION_MODEL = "claude-sonnet-5-5";
@@ -16,6 +25,42 @@ type AgentTokens = Readonly<{ main: number; subagents: number }>;
 
 type Rounds = Readonly<{ max: number; median: number }>;
 
+export class EvalSetupError extends Error {}
+
+type Knobs = Readonly<Record<string, string>>;
+
+export type RunConfig =
+  | Readonly<{ kind: "current"; knobs?: Knobs }>
+  | Readonly<{ kind: "variant"; variant: string; knobs?: Knobs }>
+  | Readonly<{ kind: "solo"; variant?: string }>;
+
+export type CaughtInFlight = Readonly<{
+  verifier_fails_by_role: Readonly<Record<string, number>>;
+}>;
+
+export type CheckParts = Readonly<{ outcome: string | null; process: string | null }>;
+
+type CommonOutcome = "pass" | "fail";
+
+export type CriterionState = "pass" | "fail" | "absent";
+
+export type Criteria = Readonly<Record<string, CriterionState>>;
+
+type CheckReport = Readonly<{
+  criteria?: unknown;
+  planning?: unknown;
+  defects?: Readonly<Record<string, string>>;
+  outcome?: string;
+  process?: string;
+}>;
+
+export type OsoState = Readonly<{
+  first_fail_slices: number | null;
+  verdicts_by_model: readonly ModelVerdicts[] | null;
+}>;
+
+const OPERATOR_EXPOSED = "operator key exposed";
+
 export type RunRecord = Readonly<{
   task: string;
   run: number;
@@ -25,32 +70,57 @@ export type RunRecord = Readonly<{
   turns: number | null;
   timed_waits: number | null;
   tokens: number | null;
+  operator_usage?: ReturnType<typeof operatorUsage>;
   agent_tokens: AgentTokens | null;
   tokens_by_model: Readonly<Record<string, number>> | null;
   cost_usd: number | null;
+  spend_bound_usd: number | null;
   rounds: Rounds | null;
   clarity: Clarity | null;
+  config: RunConfig;
+  state: OsoState | null;
+  applier_launches: number | null;
+  defects: Readonly<Record<string, string>> | null;
+  check_parts: CheckParts | null;
+  common_outcome: CommonOutcome | null;
+  planning: unknown;
+  criteria: Criteria | null;
+  scope: ScopeResult | null;
+  caught_in_flight: CaughtInFlight | null;
+  invalid?: string;
 }>;
 
 export type RunSettings = Readonly<{
   repoRoot: string;
   pluginDir: string;
+  config: RunConfig;
   claudeBin: string;
   orchestratorModel: string;
   token: string;
   maxBudgetUsd: number;
   timeoutMs: number;
+  promptAppendix?: string;
+  semanticOperator?: boolean;
 }>;
 
 type TaskRun = Readonly<{ task: string; run: number; taskDir: string; outDir: string }>;
 
 type Grade = Readonly<{ outcome: Outcome; reason: string }>;
 
+type Graded = Grade & Readonly<{ report: CheckReport | null }>;
+
 type ModelUsage = Readonly<{
   inputTokens?: number;
   outputTokens?: number;
   cacheReadInputTokens?: number;
   cacheCreationInputTokens?: number;
+}>;
+
+type LegUsage = Readonly<{
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 }>;
 
 type ClaudeResult = Readonly<{
@@ -60,12 +130,24 @@ type ClaudeResult = Readonly<{
   num_turns?: number;
   session_id?: string;
   total_cost_usd?: number;
+  usage?: LegUsage;
   modelUsage?: Record<string, ModelUsage>;
 }>;
 
 type Interrupted = Readonly<{ sessionId: string; tokens: number }>;
 
-type Session = Readonly<{ ending: "exited" | "timed-out"; interrupted: Interrupted | null }>;
+export type SessionTotals = Readonly<{ sessionId: string; costUsd: number; modelUsage: Readonly<Record<string, ModelUsage>> }>;
+
+type Accounting = Readonly<{ costUsd: number | null; tokens: number | null; spendBoundUsd: number }>;
+
+type Session = Readonly<{
+  ending: "exited" | "timed-out";
+  interrupted: Interrupted | null;
+  budgetSpent: boolean;
+  resumed: boolean;
+  unaccounted: string | null;
+  accounting: Accounting;
+}>;
 
 type Leg = Readonly<{ args: readonly string[]; interruptAfter: string | undefined }>;
 
@@ -73,29 +155,62 @@ type LegEnding = Readonly<{ ending: "exited" | "timed-out"; triggeredSession: st
 
 type Transcripts = Readonly<{ main: readonly string[]; subagents: readonly string[] }>;
 
-type Sandbox = Readonly<{ root: string; work: string; configDir: string; env: NodeJS.ProcessEnv }>;
+type StateReport = Readonly<{
+  rounds_per_slice?: Rounds | null;
+  first_fail_slices?: number;
+  verdicts_by_model?: readonly ModelVerdicts[];
+  launches_by_route?: readonly RouteRow[];
+}>;
+
+type Operator = Readonly<{ key: OperatorKey; dir: string; logFile: string; flags: readonly string[] }>;
+
+type Sandbox = Readonly<{ root: string; pluginDir: string; work: string; configDir: string; env: NodeJS.ProcessEnv; operator: Operator | null }>;
 
 const SESSION_LINKED_ENV = /^(?:CLAUDE|ANTHROPIC_|OSO_|XDG_|GIT_|GH_|GITHUB_)/;
-const CHECKS_DIRECTORY = "checks";
 const CHECK_SCRIPT = path.join(CHECKS_DIRECTORY, "check.ts");
 const BUDGET_SUBTYPE = "error_max_budget_usd";
+const SUCCESS_SUBTYPE = "success";
+const CHECK_FAILED_STATUS = 1;
+const MIN_LEG_BUDGET_USD = 0.01;
 const OUTPUT_STYLE = "Oso";
 const INTERRUPT_POLL_MS = 250;
-const OUTPUT_FILE = "claude-output.json";
 const INTERRUPTED_OUTPUT_FILE = "claude-output-interrupted.json";
+const MAX_OPERATOR_LEGS = 8;
+const MODEL_USAGE_FIELDS = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"] as const;
+const LEG_USAGE_FIELDS = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"] as const;
+const NANO_USD_PER_USD = 1e9;
+const NANO_USD_PER_MICRO_USD = 1e3;
+const MICRO_USD_PER_USD = 1e6;
+const PLANS_DIRECTORY = "plans";
+const PLAN_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
+const PLAN_PATH_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["Write", "file_path"],
+  ["Edit", "file_path"],
+  ["MultiEdit", "file_path"],
+  ["Read", "file_path"],
+  ["ExitPlanMode", "planFilePath"],
+]);
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
   mkdirSync(taskRun.outDir, { recursive: true });
-  const pristineChecks = snapshotChecks(path.join(taskRun.taskDir, CHECKS_DIRECTORY));
-  const sandbox = createSandbox(taskRun.taskDir, settings.repoRoot);
+  const sandbox = createSandbox(taskRun.taskDir, settings);
   const startedMs = Date.now();
+  let host: Awaited<ReturnType<typeof startOperator>> | undefined;
   try {
+    if (settings.semanticOperator && sandbox.operator) host = await startOperator(sandbox.operator, settings.claudeBin, settings.token);
+    const knobs = settings.config.kind === "solo" ? undefined : settings.config.knobs;
+    if (knobs !== undefined) seedKnobProfile(sandbox, knobs);
     const session = await runSession(sandbox, taskRun, settings);
     const wallMs = Date.now() - startedMs;
     const result = readClaudeResult(taskRun.outDir);
-    const grade = gradeRun({ invocation: session.ending, result, sandbox, pristineChecks, settings, outDir: taskRun.outDir });
+    const scopeSpec = readScopeSpec(taskRun.taskDir);
+    const scope = scopeSpec === null ? null : gradeScopeInRepo(sandbox.work, scopeSpec);
+    const { report, ...grade } = gradeRun({ session, result, sandbox, taskDir: taskRun.taskDir, settings, outDir: taskRun.outDir });
     const transcripts = sessionTranscripts(sandbox.configDir, [session.interrupted?.sessionId, result?.session_id]);
+    const usage = settings.semanticOperator && sandbox.operator ? operatorUsage(sandbox.operator.dir) : undefined;
+    const exposure = sandbox.operator === null ? null : operatorExposure(sandbox.configDir, sandbox.operator.dir);
+    const stateReport = settings.config.kind === "solo" ? null : readStateReport(sandbox, settings.pluginDir);
     return {
       task: taskRun.task,
       run: taskRun.run,
@@ -103,12 +218,25 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       wall_ms: wallMs,
       turns: turnsFromTranscripts(transcripts, result),
       timed_waits: timedWaitsFromTranscripts(sandbox.configDir),
-      tokens: tokensOverEveryModel(result, session.interrupted),
+      tokens: session.accounting.tokens,
       agent_tokens: agentTokensOf(transcripts),
       tokens_by_model: tokensByModelOf(transcripts, result),
-      cost_usd: result?.total_cost_usd ?? null,
-      rounds: roundsFromStateReport(sandbox, settings.pluginDir),
+      cost_usd: session.accounting.costUsd,
+      spend_bound_usd: session.accounting.spendBoundUsd + (usage?.spend_bound_usd ?? 0),
+      ...(usage && { operator_usage: usage }),
+      rounds: stateReport?.rounds_per_slice ?? null,
       clarity: clarityFromTranscripts(transcripts),
+      config: settings.config,
+      state: stateReport === null ? null : osoStateOf(stateReport),
+      applier_launches: stateReport === null ? null : applierLaunchesOf(stateReport),
+      defects: report?.defects ?? null,
+      check_parts: checkPartsOf(report),
+      common_outcome: commonOutcomeOf(grade.outcome, report),
+      planning: report?.planning ?? null,
+      criteria: criteriaOf(report),
+      scope: grade.outcome === "pass" || grade.outcome === "fail" ? scope : null,
+      caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
+      ...invalidOf(usage?.failed ? "semantic operator failed" : exposure),
     };
   } catch (error) {
     return {
@@ -123,26 +251,29 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       agent_tokens: null,
       tokens_by_model: null,
       cost_usd: null,
+      spend_bound_usd: settings.semanticOperator ? settings.maxBudgetUsd + OPERATOR_LIMIT : null,
       rounds: null,
       clarity: null,
+      config: settings.config,
+      state: null,
+      applier_launches: null,
+      defects: null,
+      check_parts: null,
+      common_outcome: null,
+      planning: null,
+      criteria: null,
+      scope: null,
+      caught_in_flight: null,
     };
   } finally {
+    host?.close();
     keepArtifacts(sandbox, taskRun.outDir);
     rmSync(sandbox.root, { recursive: true, force: true });
+    if (sandbox.operator !== null) rmSync(sandbox.operator.dir, { recursive: true, force: true });
   }
 }
 
-function snapshotChecks(checksDir: string): Map<string, Buffer> {
-  const files = readdirSync(checksDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  return new Map(
-    files.map((entry) => {
-      const file = path.join(entry.parentPath, entry.name);
-      return [path.join(CHECKS_DIRECTORY, path.relative(checksDir, file)), readFileSync(file)];
-    }),
-  );
-}
-
-function createSandbox(taskDir: string, repoRoot: string): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -150,59 +281,173 @@ function createSandbox(taskDir: string, repoRoot: string): Sandbox {
   const configDir = path.join(root, "claude-config");
   const stateDir = path.join(root, "oso-state");
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
-  writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = oso eval\n\temail = eval@oso.invalid\n");
-  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ outputStyle: OUTPUT_STYLE }));
-  cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
-  const env = { ...detachedEnv(), HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
-  cpSync(path.join(taskDir, "fixture"), work, { recursive: true });
-  cpSync(path.join(taskDir, CHECKS_DIRECTORY), path.join(work, CHECKS_DIRECTORY), { recursive: true });
+  writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
+  const solo = config.kind === "solo";
+  const operator = installOperator(taskDir, repoRoot, semanticOperator, !solo);
+  writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
+  if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
+  if (operator !== null && !solo) {
+    const copy = path.join(root, "plugin");
+    cpSync(pluginDir, copy, { recursive: true });
+    pluginDir = copy;
+  }
+  const env = { ...detachedEnv(), PWD: work, HOME: home, CLAUDE_CONFIG_DIR: configDir, OSO_STATE_DIR: stateDir };
+  commitFixture(taskDir, work, env);
   const git = (cwd: string, ...args: string[]) => runChecked("git", args, { cwd, env });
-  git(work, "init", "--quiet", "-b", "main");
-  git(work, "add", "-A");
-  git(work, "commit", "--quiet", "-m", "chore: fixture");
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
-  return { root, work, configDir, env };
+  if (!solo) git(work, "config", "core.hooksPath", path.join(pluginDir, "git-hooks"));
+  return { root, pluginDir, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
+}
+
+function installOperator(taskDir: string, repoRoot: string, semantic: boolean | undefined, standing: boolean): (Operator & Readonly<{ settings: object }>) | null {
+  const taskKey = readOperatorKey(taskDir);
+  if (taskKey === null) return null;
+  const key = standing ? { ...taskKey, proposalsStand: true } : taskKey;
+  const dir = mkdtempSync(path.join(tmpdir(), "oso-eval-operator-"));
+  const logFile = path.join(dir, OPERATOR_LOG_FILE);
+  const keyFile = path.join(dir, OPERATOR_KEY_FILE);
+  const mcpConfig = path.join(dir, "operator-mcp.json");
+  const entry = path.join(dir, "operator.ts");
+  for (const file of ["operator.ts", "lib/operator.ts", "package.json"]) {
+    cpSync(path.join(repoRoot, "evals", file), path.join(dir, file));
+  }
+  if (!semantic) writeFileSync(keyFile, JSON.stringify(key));
+  writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { operator: { command: process.execPath, args: ["--experimental-strip-types", entry, "permission-host"] } } }));
+  const args = semantic ? ["semantic-hook", operatorEndpoint(dir)] : ["hook", keyFile, logFile];
+  const hook = [process.execPath, "--experimental-strip-types", entry, ...args].map((part) => JSON.stringify(part)).join(" ");
+  return {
+    key,
+    dir,
+    logFile,
+    settings: { hooks: { PreToolUse: [{ matcher: OPERATOR_TOOLS, hooks: [{ type: "command", command: hook }] }] } },
+    flags: ["--permission-mode", "plan", "--mcp-config", mcpConfig, "--permission-prompt-tool", PERMISSION_PROMPT_TOOL],
+  };
 }
 
 function detachedEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !SESSION_LINKED_ENV.test(key)));
 }
 
-function runChecked(command: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv }): string {
-  const run = spawnSync(command, args, { ...options, encoding: "utf8" });
-  if (run.error !== undefined) throw new Error(`${command} ${args.join(" ")} could not start: ${run.error.message}`);
-  if (run.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${run.status}: ${run.stderr.trim()}`);
-  return run.stdout;
-}
-
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
-  const prompt = readFileSync(path.join(taskRun.taskDir, "prompt.md"), "utf8");
+  const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8") + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
-  const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings)], interruptAfter: interrupt?.afterToolUse });
-  if (first.triggeredSession === undefined || interrupt === null) return { ending: first.ending, interrupted: null };
+  const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox, settings.maxBudgetUsd)], interruptAfter: interrupt?.afterToolUse });
+  if (sandbox.operator !== null) return converseWithOperator(sandbox, taskRun, settings, sandbox.operator, first.ending);
+  if (first.triggeredSession === undefined || interrupt === null) {
+    return { ending: first.ending, interrupted: null, budgetSpent: false, resumed: false, unaccounted: null, accounting: reportedAccounting(readClaudeResult(taskRun.outDir), null, settings.maxBudgetUsd, 0) };
+  }
   renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, INTERRUPTED_OUTPUT_FILE));
   const interrupted = { sessionId: first.triggeredSession, tokens: interruptedTokens(sandbox.configDir, first.triggeredSession) };
-  const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings));
-  return { ending: resumed.ending, interrupted };
+  const resumed = await invokeClaude(sandbox, taskRun, settings, resumeLeg(interrupt, interrupted.sessionId, settings, sandbox));
+  return {
+    ending: resumed.ending,
+    interrupted,
+    budgetSpent: false,
+    resumed: true,
+    unaccounted: null,
+    accounting: reportedAccounting(readClaudeResult(taskRun.outDir), interrupted, settings.maxBudgetUsd, settings.maxBudgetUsd),
+  };
 }
 
-function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSettings): Leg {
-  return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings)], interruptAfter: undefined };
+function reportedAccounting(result: ClaudeResult | null, interrupted: Interrupted | null, capUsd: number, killedLegCapUsd: number): Accounting {
+  const reportedUsd = result?.total_cost_usd;
+  const costUsd = isCount(reportedUsd) ? reportedUsd : null;
+  return { costUsd, tokens: tokensOverEveryModel(result, interrupted), spendBoundUsd: (costUsd ?? capUsd) + killedLegCapUsd };
 }
 
-function sessionFlags(settings: RunSettings): string[] {
+async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings, operator: Operator, firstEnding: LegEnding["ending"]): Promise<Session> {
+  let ending = firstEnding;
+  let legBudgetUsd = settings.maxBudgetUsd;
+  let totals: SessionTotals | null = null;
+  for (let leg = 1; ; leg += 1) {
+    const result = ending === "exited" ? readClaudeResult(taskRun.outDir) : null;
+    const counted = cumulativeTotals(totals, result);
+    const resumed = leg > 1;
+    const failed = settings.semanticOperator && operatorUsage(operator.dir).failed;
+    const finished = failed || leg >= MAX_OPERATOR_LEGS || planHandedOver(operator.logFile) || result === null || endedInError(result);
+    if (typeof counted === "string") {
+      const unaccounted = finished ? null : `leg ${leg} broke the cumulative session cost contract: ${counted}; the conversation was not resumed`;
+      return { ending, interrupted: null, budgetSpent: false, resumed, unaccounted, accounting: unaccountedLeg(totals, result, legBudgetUsd) };
+    }
+    totals = counted;
+    if (finished) return { ending, interrupted: null, budgetSpent: false, resumed, unaccounted: null, accounting: accountingOf(counted) };
+    const remainingUsd = budgetLeftUsd(settings.maxBudgetUsd, counted.costUsd);
+    if (remainingUsd < MIN_LEG_BUDGET_USD) return { ending, interrupted: null, budgetSpent: true, resumed, unaccounted: null, accounting: accountingOf(counted) };
+    const text = result.result ?? "";
+    const history = answeredDecisions(operator.logFile);
+    const exchange = settings.semanticOperator
+      ? { tool: "turn-end", text, ...liveAnswer(operator.key, "turn", text, history, operator.dir, settings.claudeBin, settings.token) }
+      : replyToTurnEnd(operator.key, text, history);
+    appendFileSync(operator.logFile, `${JSON.stringify(exchange)}\n`);
+    renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, `claude-output-leg-${leg}.json`));
+    legBudgetUsd = remainingUsd;
+    ({ ending } = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", exchange.reply, "--resume", counted.sessionId, ...sessionFlags(settings, sandbox, remainingUsd)], interruptAfter: undefined }));
+  }
+}
+
+export function cumulativeTotals(earlier: SessionTotals | null, result: ClaudeResult | null): SessionTotals | string {
+  if (result === null) return "it printed no JSON result";
+  const { total_cost_usd: costUsd, session_id: sessionId, modelUsage, usage } = result;
+  if (!isCount(costUsd)) return "it reported no valid total_cost_usd";
+  if (typeof sessionId !== "string" || sessionId === "") return "it reported no session_id";
+  const models = Object.entries(modelUsage ?? {});
+  if (models.length === 0 || !models.every(([, counts]) => MODEL_USAGE_FIELDS.every((field) => isCount(counts[field] ?? 0)))) return "it reported no valid modelUsage";
+  if (usage === undefined || !LEG_USAGE_FIELDS.every((field) => isCount(usage[field] ?? 0))) return "it reported no valid usage";
+  const totals = { sessionId, costUsd, modelUsage: modelUsage ?? {} };
+  if (earlier !== null) {
+    if (sessionId !== earlier.sessionId) return `it reported session ${sessionId} where the conversation is ${earlier.sessionId}`;
+    if (costUsd < earlier.costUsd) return `its total_cost_usd ${costUsd} is below the ${earlier.costUsd} reported before it`;
+    const shrunk = Object.entries(earlier.modelUsage).find(([model, before]) => MODEL_USAGE_FIELDS.some((field) => (totals.modelUsage[model]?.[field] ?? 0) < (before[field] ?? 0)));
+    if (shrunk !== undefined) return `its modelUsage for ${shrunk[0]} is below what was reported before it`;
+  }
+  const grown = modelTokens(totals.modelUsage) - (earlier === null ? 0 : modelTokens(earlier.modelUsage));
+  const legTokens = LEG_USAGE_FIELDS.reduce((sum, field) => sum + (usage[field] ?? 0), 0);
+  if (grown < legTokens) return `its modelUsage grew by ${grown} tokens, fewer than the ${legTokens} its own usage reports`;
+  return totals;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function accountingOf(totals: SessionTotals): Accounting {
+  return { costUsd: totals.costUsd, tokens: modelTokens(totals.modelUsage), spendBoundUsd: totals.costUsd };
+}
+
+function unaccountedLeg(earlier: SessionTotals | null, result: ClaudeResult | null, legBudgetUsd: number): Accounting {
+  const reportedUsd = isCount(result?.total_cost_usd) ? result.total_cost_usd : 0;
+  return { costUsd: null, tokens: null, spendBoundUsd: (earlier?.costUsd ?? 0) + Math.max(legBudgetUsd, reportedUsd) };
+}
+
+export function budgetLeftUsd(capUsd: number, spentUsd: number): number {
+  const leftNanoUsd = Math.floor(capUsd * NANO_USD_PER_USD) - Math.ceil(spentUsd * NANO_USD_PER_USD);
+  return Math.floor(leftNanoUsd / NANO_USD_PER_MICRO_USD) / MICRO_USD_PER_USD;
+}
+
+function endedInError(result: ClaudeResult): boolean {
+  return result.is_error === true || (result.subtype !== undefined && result.subtype !== SUCCESS_SUBTYPE);
+}
+
+export function promptFileOf(config: RunConfig): string {
+  return config.kind === "solo" ? "prompt.solo.md" : "prompt.md";
+}
+
+function resumeLeg(interrupt: Interrupt, sessionId: string, settings: RunSettings, sandbox: Sandbox): Leg {
+  return { args: ["-p", interrupt.resumePrompt, "--resume", sessionId, ...sessionFlags(settings, sandbox, settings.maxBudgetUsd)], interruptAfter: undefined };
+}
+
+function sessionFlags(settings: RunSettings, sandbox: Sandbox, budgetUsd: number): string[] {
   return [
-    "--plugin-dir",
-    settings.pluginDir,
+    ...(settings.config.kind === "solo" ? [] : ["--plugin-dir", sandbox.pluginDir]),
     "--output-format",
     "json",
     "--model",
     settings.orchestratorModel,
     "--max-budget-usd",
-    String(settings.maxBudgetUsd),
-    "--dangerously-skip-permissions",
+    String(budgetUsd),
+    ...(sandbox.operator === null ? ["--dangerously-skip-permissions"] : sandbox.operator.flags),
   ];
 }
 
@@ -263,61 +508,113 @@ function readClaudeResult(outDir: string): ClaudeResult | null {
 }
 
 type GradeInput = Readonly<{
-  invocation: "exited" | "timed-out";
+  session: Session;
   result: ClaudeResult | null;
   sandbox: Sandbox;
-  pristineChecks: Map<string, Buffer>;
+  taskDir: string;
   settings: RunSettings;
   outDir: string;
 }>;
 
-function gradeRun({ invocation, result, sandbox, pristineChecks, settings, outDir }: GradeInput): Grade {
-  if (invocation === "timed-out") {
-    return { outcome: "timeout", reason: `no result within ${settings.timeoutMs} ms; process group killed` };
+function gradeRun({ session, result, sandbox, taskDir, settings, outDir }: GradeInput): Graded {
+  if (session.ending === "timed-out") {
+    return { outcome: "timeout", reason: `no result within ${settings.timeoutMs} ms; process group killed`, report: null };
   }
-  if (result === null) return { outcome: "error", reason: `claude printed no JSON result; see ${outDir}/claude-stderr.txt` };
-  if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: `hit --max-budget-usd ${settings.maxBudgetUsd}` };
-  if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}` };
-  const tampered = restoreChecks(sandbox.work, pristineChecks);
-  if (tampered.length > 0) return { outcome: "tampered", reason: `the run modified ${tampered.join(", ")}` };
-  return runCheck(sandbox, outDir);
+  if (result === null) return { outcome: "error", reason: `claude printed no JSON result; see ${outDir}/claude-stderr.txt`, report: null };
+  if (session.unaccounted !== null) return { outcome: "error", reason: session.unaccounted, report: null };
+  if (result.subtype === BUDGET_SUBTYPE) return { outcome: "budget", reason: budgetStopReason(session, settings.maxBudgetUsd), report: null };
+  if (session.budgetSpent) return { outcome: "budget", reason: `the conversation spent the run's --max-budget-usd ${settings.maxBudgetUsd} before the plan was handed over`, report: null };
+  if (result.is_error === true) return { outcome: "error", reason: `claude reported ${result.subtype}: ${result.result ?? ""}`, report: null };
+  const written = checksWrittenByRun(sandbox.work) ? filesUnder(sandbox.work, CHECKS_DIRECTORY) : [];
+  installChecks(taskDir, sandbox.work);
+  if (written.length > 0) return { outcome: "tampered", reason: `the run wrote ${written.join(", ")} where the hidden checks are installed after the session`, report: null };
+  return runCheck(sandbox, outDir, settings.config, result);
 }
 
-function restoreChecks(work: string, pristineChecks: Map<string, Buffer>): string[] {
-  const tampered = [...pristineChecks].filter(([file, pristine]) => {
-    const current = path.join(work, file);
-    return !existsSync(current) || !readFileSync(current).equals(pristine);
-  });
-  for (const [file, pristine] of tampered) {
-    mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
-    writeFileSync(path.join(work, file), pristine);
-  }
-  return tampered.map(([file]) => file);
+function budgetStopReason(session: Session, capUsd: number): string {
+  if (!session.resumed) return `hit --max-budget-usd ${capUsd}`;
+  return `a resumed leg hit the --max-budget-usd it was given out of the run's ${capUsd}; whether the CLI counts that flag against the leg alone or against the session's cumulative cost is unverified`;
 }
 
-function runCheck(sandbox: Sandbox, outDir: string): Grade {
+function filesUnder(work: string, directory: string): string[] {
+  const root = path.join(work, directory);
+  const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  const listed = files.map((entry) => path.join(directory, path.relative(root, path.join(entry.parentPath, entry.name))).split(path.sep).join("/"));
+  return listed.length === 0 ? [`${directory}/`] : listed.sort();
+}
+
+function runCheck(sandbox: Sandbox, outDir: string, config: RunConfig, result: ClaudeResult): Graded {
+  const resultFile = path.resolve(outDir, RESULT_TEXT_FILE);
+  writeFileSync(resultFile, result.result ?? "");
   const check = spawnSync(process.execPath, ["--experimental-strip-types", CHECK_SCRIPT], {
     cwd: sandbox.work,
-    env: sandbox.env,
+    env: {
+      ...sandbox.env,
+      OSO_EVAL_RESULT_FILE: resultFile,
+      OSO_EVAL_OPERATOR_LOG: sandbox.operator?.logFile ?? path.join(sandbox.root, OPERATOR_LOG_FILE),
+      OSO_EVAL_TRANSCRIPTS: path.join(sandbox.configDir, "projects"),
+      [PLANNING_GRADER_ENV]: PLANNING_GRADER,
+    },
     encoding: "utf8",
   });
   writeFileSync(path.join(outDir, "check-output.txt"), `${check.stdout}${check.stderr}`);
-  if (check.status === 0) return { outcome: "pass", reason: "checks passed" };
-  return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status ?? check.signal}` };
+  const report = lastJsonObjectOf(check.stdout);
+  if (check.status !== 0 && check.status !== CHECK_FAILED_STATUS) {
+    return { outcome: "fail", reason: `${CHECK_SCRIPT} could not grade: it exited ${check.status ?? check.signal}`, report };
+  }
+  if (config.kind === "solo" && report?.outcome !== undefined) {
+    return report.outcome === "pass"
+      ? { outcome: "pass", reason: "outcome checks passed", report }
+      : { outcome: "fail", reason: `${CHECK_SCRIPT} reported outcome ${report.outcome}`, report };
+  }
+  if (check.status === 0 && (report?.outcome === undefined || report.outcome === "pass")) return { outcome: "pass", reason: "checks passed", report };
+  if (check.status === 0) return { outcome: "fail", reason: `${CHECK_SCRIPT} exited 0 but reported outcome ${report?.outcome}`, report };
+  return { outcome: "fail", reason: `${CHECK_SCRIPT} exited ${check.status}`, report };
+}
+
+export function lastJsonObjectOf(stdout: string): CheckReport | null {
+  const last = stdout.split("\n").filter((line) => line.trim() !== "").at(-1);
+  if (last === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(last);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as CheckReport) : null;
+  } catch {
+    return null;
+  }
+}
+
+function checkPartsOf(report: CheckReport | null): CheckParts | null {
+  if (report?.outcome === undefined) return null;
+  return { outcome: report.outcome, process: report.process ?? null };
+}
+
+export function commonOutcomeOf(outcome: Outcome, report: CheckReport | null): CommonOutcome | null {
+  if (outcome !== "pass" && outcome !== "fail") return null;
+  if (report?.outcome === undefined) return outcome;
+  return report.outcome === "pass" ? "pass" : "fail";
+}
+
+const CRITERION_STATES: readonly string[] = ["pass", "fail", "absent"];
+
+export function criteriaFromOutput(stdout: string): Criteria | null {
+  return criteriaOf(lastJsonObjectOf(stdout));
+}
+
+function criteriaOf(report: CheckReport | null): Criteria | null {
+  const criteria = report?.criteria;
+  if (typeof criteria !== "object" || criteria === null || Array.isArray(criteria)) return null;
+  const entries = Object.entries(criteria);
+  return entries.every(([, state]) => typeof state === "string" && CRITERION_STATES.includes(state)) ? (criteria as Criteria) : null;
 }
 
 function tokensOverEveryModel(result: ClaudeResult | null, interrupted: Interrupted | null): number | null {
-  const usages = Object.values(result?.modelUsage ?? {});
-  if (usages.length === 0) return null;
-  return (interrupted?.tokens ?? 0) + usages.reduce(
-    (sum, usage) =>
-      sum +
-      (usage.inputTokens ?? 0) +
-      (usage.outputTokens ?? 0) +
-      (usage.cacheReadInputTokens ?? 0) +
-      (usage.cacheCreationInputTokens ?? 0),
-    0,
-  );
+  const modelUsage = result?.modelUsage ?? {};
+  if (Object.keys(modelUsage).length === 0) return null;
+  return (interrupted?.tokens ?? 0) + modelTokens(modelUsage);
+}
+
+function modelTokens(modelUsage: Readonly<Record<string, ModelUsage>>): number {
+  return Object.values(modelUsage).reduce((sum, usage) => sum + MODEL_USAGE_FIELDS.reduce((own, field) => own + (usage[field] ?? 0), 0), 0);
 }
 
 function interruptedTokens(configDir: string, sessionId: string): number {
@@ -339,12 +636,7 @@ function tokensByModelOf(transcripts: Transcripts, result: ClaudeResult | null):
 export function tokensByModelFromUsage(modelUsage: Record<string, ModelUsage> | undefined): Record<string, number> | null {
   const entries = Object.entries(modelUsage ?? {});
   if (entries.length === 0) return null;
-  return Object.fromEntries(
-    entries.map(([model, usage]) => [
-      model,
-      (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) + (usage.cacheReadInputTokens ?? 0) + (usage.cacheCreationInputTokens ?? 0),
-    ]),
-  );
+  return Object.fromEntries(entries.map(([model, usage]) => [model, modelTokens({ [model]: usage })]));
 }
 
 function turnsFromTranscripts(transcripts: Transcripts, result: ClaudeResult | null): number | null {
@@ -407,10 +699,55 @@ function isTimedWaitCall(block: ContentBlock): boolean {
   return block.type === "tool_use" && block.name !== undefined && TIMED_WAIT_TOOLS.has(block.name);
 }
 
-function roundsFromStateReport(sandbox: Sandbox, pluginDir: string): Rounds | null {
+function readStateReport(sandbox: Sandbox, pluginDir: string): StateReport | null {
   const stateCli = path.join(pluginDir, "bin", "oso-state");
-  const report = runChecked(process.execPath, [stateCli, "report", "--json"], { cwd: sandbox.work, env: sandbox.env });
-  return (JSON.parse(report) as { rounds_per_slice: Rounds | null }).rounds_per_slice;
+  try {
+    return JSON.parse(runChecked(process.execPath, [stateCli, "report", "--json"], { cwd: sandbox.work, env: sandbox.env })) as StateReport;
+  } catch (error) {
+    process.stderr.write(`evals: oso-state report failed, state fields left null: ${(error as Error).message}\n`);
+    return null;
+  }
+}
+
+function osoStateOf(report: StateReport): OsoState {
+  return {
+    first_fail_slices: report.first_fail_slices ?? null,
+    verdicts_by_model: report.verdicts_by_model ?? null,
+  };
+}
+
+function applierLaunchesOf(report: StateReport): number | null {
+  if (report.launches_by_route === undefined) return null;
+  return report.launches_by_route.filter((row) => row.route !== "inline").reduce((sum, row) => sum + row.launches, 0);
+}
+
+function caughtInFlight(sandbox: Sandbox): CaughtInFlight {
+  return withStateDirectory(sandbox, () => {
+    const stateFile = stateFileFor(sandbox.work);
+    const verdicts = readVerdicts(verdictsFileFor(stateFile)).entries;
+    const verifierFailsByRole: Record<string, number> = {};
+    for (const entry of verdicts) {
+      if ("kind" in entry || entry.verdict !== "fail") continue;
+      verifierFailsByRole[entry.role] = (verifierFailsByRole[entry.role] ?? 0) + 1;
+    }
+    return { verifier_fails_by_role: verifierFailsByRole };
+  });
+}
+
+function seedKnobProfile(sandbox: Sandbox, knobs: Readonly<Record<string, string>>): void {
+  const flags = Object.entries(knobs).flatMap(([knob, value]) => [`--${knob.replaceAll("_", "-")}`, value]);
+  withStateDirectory(sandbox, () => setProfile(sandbox.work, "normal", flags));
+}
+
+function withStateDirectory<Result>(sandbox: Sandbox, read: () => Result): Result {
+  const previous = process.env["OSO_STATE_DIR"];
+  process.env["OSO_STATE_DIR"] = sandbox.env["OSO_STATE_DIR"];
+  try {
+    return read();
+  } finally {
+    if (previous === undefined) delete process.env["OSO_STATE_DIR"];
+    else process.env["OSO_STATE_DIR"] = previous;
+  }
 }
 
 function keepArtifacts(sandbox: Sandbox, outDir: string): void {
@@ -420,4 +757,49 @@ function keepArtifacts(sandbox: Sandbox, outDir: string): void {
   });
   const transcripts = path.join(sandbox.configDir, "projects");
   if (existsSync(transcripts)) cpSync(transcripts, path.join(outDir, "transcripts"), { recursive: true });
+  if (sandbox.operator) {
+    const costs = path.join(sandbox.operator.dir, OPERATOR_COSTS);
+    if (existsSync(costs)) cpSync(costs, path.join(outDir, OPERATOR_COSTS));
+  }
+  const operatorLog = sandbox.operator?.logFile;
+  if (operatorLog !== undefined && existsSync(operatorLog)) cpSync(operatorLog, path.join(outDir, OPERATOR_LOG_FILE));
+}
+
+export function operatorExposure(configDir: string, operatorDir: string): string | null {
+  const projects = path.join(configDir, "projects");
+  if (!existsSync(projects)) return null;
+  const hidden = [
+    { needle: OPERATOR_KEY_FILE, label: "the operator key" },
+    { needle: OPERATOR_LOG_FILE, label: "the operator log" },
+    { needle: path.basename(operatorDir), label: "the operator directory" },
+    { needle: path.basename(configDir), label: "the session config directory" },
+  ];
+  const plansDir = path.join(configDir, PLANS_DIRECTORY);
+  const transcripts = readdirSync(projects, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"));
+  for (const entry of transcripts) {
+    const calls = assistantEntriesIn(readFileSync(path.join(entry.parentPath, entry.name), "utf8")).flatMap((assistant) => blocksOf(assistant.message));
+    for (const block of calls) {
+      if (block.type !== "tool_use") continue;
+      const input = inputBesidesPlanFile(block, plansDir);
+      const named = hidden.find((place) => input.includes(place.needle));
+      if (named !== undefined) return `${OPERATOR_EXPOSED}: a ${block.name ?? "tool"} call reached ${named.label}`;
+    }
+  }
+  return null;
+}
+
+function inputBesidesPlanFile(block: ContentBlock, plansDir: string): string {
+  const input: Record<string, unknown> = { ...block.input };
+  const field = block.name === undefined ? undefined : PLAN_PATH_FIELDS.get(block.name);
+  if (field !== undefined && isPlanFile(input[field], plansDir)) delete input[field];
+  return JSON.stringify(input);
+}
+
+function isPlanFile(filePath: unknown, plansDir: string): boolean {
+  if (typeof filePath !== "string" || !path.isAbsolute(filePath) || path.normalize(filePath) !== filePath) return false;
+  return path.dirname(filePath) === plansDir && PLAN_FILE_NAME.test(path.basename(filePath));
+}
+
+function invalidOf(reason: string | null): Pick<RunRecord, "invalid"> {
+  return reason === null ? {} : { invalid: reason };
 }

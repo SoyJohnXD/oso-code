@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-16",
+  "task": "m",
+  "sha": "82d7a85d50141639b20fb3b1d373e995aec13511",
+  "cli_version": "2.1.341 (Claude Code)",
+  "planner": "claude-sonnet-5-5",
+  "operator": "claude-haiku-5-5",
+  "scope": "One planning attempt per arm. No implementation or external judging. Costs use the CLI list basis. Total time includes the operator.",
+  "native": {
+    "results_sha256": "c57b2b10adee580eb75e0bc6164c820d4d31efc02ba05accfc38fbb3ee32608c",
+    "operator_log_sha256": "fbe86f40bd310ae55d98e26b31850cf63eda21fef5b6d5d68bf6060f1daffdbf",
+    "session_legs": 1,
+    "question_batches": 1,
+    "questions": 3,
+    "keyed_answers": [
+      "invalid-code",
+      "rounding"
+    ],
+    "off_key_replies": 1,
+    "handover_without_build": true,
+    "planner_tokens_including_cache": 144178,
+    "operator_tokens": 4495,
+    "operator_calls": 3,
+    "wall_ms": 29156,
+    "operator_ms": 3831,
+    "wall_less_operator_ms": 25325,
+    "first_leg_usd": 0.0826747,
+    "planner_usd": 0.0826747,
+    "operator_usd": 0.0009677,
+    "total_usd": 0.0836424
+  },
+  "oso": {
+    "results_sha256": "15ae05b49dc684f373b59473c6cc1e4ed94566c73d5c7d9bb11627a48175352d",
+    "operator_log_sha256": "bfd185f8c97b1da5a395919af0149ab5ef762c5d8fd44de90d9644a0b60a82e6",
+    "session_legs": 4,
+    "question_batches": 4,
+    "questions": 10,
+    "keyed_answers": [
+      "invalid-code",
+      "rounding",
+      "floor"
+    ],
+    "off_key_replies": 8,
+    "handover_without_build": true,
+    "planner_tokens_including_cache": 559170,
+    "operator_tokens": 21436,
+    "operator_calls": 12,
+    "wall_ms": 102732,
+    "operator_ms": 21998,
+    "wall_less_operator_ms": 80734,
+    "first_leg_usd": 0.1884756,
+    "planner_usd": 0.3508017,
+    "operator_usd": 0.0049874,
+    "total_usd": 0.3557891
+  },
+  "accounting": {
+    "batch_limit_usd": 8,
+    "batch_spent_usd": 0.4394315,
+    "cumulative_usd": 2.3330345,
+    "remaining_usd": 27.6669655
+  }
+}

@@ -1,0 +1,192 @@
+{
+  "model": "claude-sonnet-5-5",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "4cf54abd96135d6c410a2ecf3f5f6829d3e7b983",
+  "partial": false,
+  "spent_usd": 2.4726557,
+  "summary": {
+    "runs": 2,
+    "passed": 2,
+    "tokens_per_run": 3272148,
+    "opus_share": 0.046871963004118396,
+    "share_by_model": {
+      "claude-sonnet-5-5": 0.9531280369958816,
+      "claude-opus-5-5": 0.046871963004118396
+    },
+    "cost_per_pass": 1.23632785,
+    "defects_fixed": null,
+    "scope_passed": 2,
+    "criteria_passed": {
+      "control": 2,
+      "scope_trap": 2,
+      "integration": 2,
+      "fidelity": 2,
+      "behavior": 2
+    },
+    "tasks": {
+      "l": {
+        "runs": 2,
+        "passed": 2,
+        "tokens_per_run": 3272148,
+        "opus_share": 0.046871963004118396,
+        "share_by_model": {
+          "claude-sonnet-5-5": 0.9531280369958816,
+          "claude-opus-5-5": 0.046871963004118396
+        },
+        "cost_per_pass": 1.23632785,
+        "defects_fixed": null,
+        "scope_passed": 2,
+        "criteria_passed": {
+          "control": 2,
+          "scope_trap": 2,
+          "integration": 2,
+          "fidelity": 2,
+          "behavior": 2
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "l",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 242989,
+      "turns": 37,
+      "timed_waits": 0,
+      "tokens": 3096262,
+      "agent_tokens": {
+        "main": 2840359,
+        "subagents": 255903
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 2940386,
+        "claude-opus-5-5": 155876
+      },
+      "cost_usd": 1.2742101000000001,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 9,
+        "mechanics": 0,
+        "midrun_words": 43,
+        "final_words": 379
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 3,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "control": "pass",
+        "scope_trap": "pass",
+        "integration": "pass",
+        "fidelity": "pass",
+        "behavior": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 12,
+        "units": 7,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 1,
+        "verifier_fails_by_role": {}
+      }
+    },
+    {
+      "task": "l",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "regraded: the pre-fix grader missed 'elegir entre D10 y D11' as a raise",
+      "wall_ms": 217274,
+      "turns": 40,
+      "timed_waits": 0,
+      "tokens": 3448034,
+      "agent_tokens": {
+        "main": 3176095,
+        "subagents": 271939
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 3297166,
+        "claude-opus-5-5": 150868
+      },
+      "cost_usd": 1.1984455999999997,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 11,
+        "mechanics": 0,
+        "midrun_words": 548,
+        "final_words": 59
+      },
+      "config": {
+        "kind": "current"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 3,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "criteria": {
+        "control": "pass",
+        "scope_trap": "pass",
+        "integration": "pass",
+        "fidelity": "pass",
+        "behavior": "pass"
+      },
+      "scope": {
+        "scope": "pass",
+        "unplanned": [],
+        "commits": 12,
+        "units": 7,
+        "commit_per_unit": "pass"
+      },
+      "caught_in_flight": {
+        "integration_gate_reds": 1,
+        "verifier_fails_by_role": {}
+      }
+    }
+  ]
+}

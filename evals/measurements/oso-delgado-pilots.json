@@ -1,0 +1,72 @@
+{
+  "task": "m",
+  "arm": "oso",
+  "model": "claude-sonnet-5-5",
+  "cli_version": "2.1.341 (Claude Code)",
+  "basis": "Final cumulative CLI result of each session, rounded to seven decimal places. Source hashes identify the retained original results files.",
+  "limit_usd": 30,
+  "spent_usd": 1.7282472,
+  "comparable_runs": 0,
+  "attempts": [
+    {
+      "attempt": 1,
+      "sha": "a821e0af42289f07b713eb8e218029cc66a91ffb",
+      "legs": 4,
+      "wall_ms": 93340,
+      "tokens": 458340,
+      "cost_usd": 0.3759836,
+      "excluded": "expiry answers, exposure false positive and accumulated billing counted multiple times",
+      "source_sha256": "b3c3452082837d1177858ec0cbbff704406a54bb7bd4e4cab9cc0db3567906bb"
+    },
+    {
+      "attempt": 2,
+      "sha": "42bab981c125fe30f3e588975524a039eebb6c6d",
+      "legs": 2,
+      "wall_ms": 72295,
+      "tokens": 353405,
+      "cost_usd": 0.2434875,
+      "excluded": "intent approval delegated by the off-key reply",
+      "source_sha256": "46f7d905e55b81017953ffabed7ea7cefdfdbeb932133b5653a85574cc5ce235"
+    },
+    {
+      "attempt": 3,
+      "sha": "aa3f9c4e34ed3cd1c9bae6eb2a22e09a47c74b89",
+      "legs": 5,
+      "wall_ms": 82245,
+      "tokens": 612230,
+      "cost_usd": 0.2980465,
+      "excluded": "ledger freeze answered with repeated pricing decisions",
+      "source_sha256": "54e5b20375420fd4d2cb3ece4f6cd57b4c1186b1ae9a7601e5bb08fe10efc7ef"
+    },
+    {
+      "attempt": 4,
+      "sha": "e0198d7e9d927b1c7190ca4d3b5b13dddaf6055c",
+      "legs": 2,
+      "wall_ms": 64686,
+      "tokens": 410599,
+      "cost_usd": 0.3082474,
+      "excluded": "Spanish question subjects missed",
+      "source_sha256": "ae30d9367ff89174e397970370d12e9c9c25c0ed6192c92b88a9d5e985afacef"
+    },
+    {
+      "attempt": 5,
+      "sha": "b11ebab996fd16c201a24b45ced600562ac9f856",
+      "legs": 8,
+      "wall_ms": 94077,
+      "tokens": 644281,
+      "cost_usd": 0.2938886,
+      "excluded": "answered policy repeated until the conversation cap",
+      "source_sha256": "beefdc2027ea401170cef1e4b83db27914c69b021faacb8ff677b6762f7fd974"
+    },
+    {
+      "attempt": 6,
+      "sha": "c526c3c614eeb79fa828d699740158ba183d8ab8",
+      "legs": 2,
+      "wall_ms": 49749,
+      "tokens": 268023,
+      "cost_usd": 0.2085936,
+      "excluded": "explicit handover instruction before decision rounds",
+      "source_sha256": "05425b3d782582840e58ee89724ecd88873f1faec51a63604ccca09ec7a05f37"
+    }
+  ]
+}

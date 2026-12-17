@@ -19,7 +19,9 @@ export {
   refuseReplacingAHeldPlanWhileASliceIsActive,
   runApprovePlan,
   runCancelApprovedPlan,
+  repositoriesOfPlan,
   runCapturePlan,
+  runRestorePlan,
   runPresentPlan,
   runSupersedePlan,
   type HeldPlan,
@@ -37,10 +39,8 @@ export {
   stateFileFor,
   stateRootDirectory,
   syncLiveAutoMarker,
-  wavesFileFor,
   writeStateValues,
 } from "./state/store.ts";
 export { delegationOverdueAtMs, overdueDelegation, type OverdueDelegation } from "./state/watch.ts";
 export { captureVerifierReport, isVerifierAgent } from "./verdict/capture.ts";
-export { appendWave, BATCH_MAX_SLICES, readWaveLog } from "./verdict/wave.ts";
-export { isSliceId, parseAgentVerdict, readSliceBlocks, type ParsedAgentVerdict } from "./verdict/grammar.ts";
+export { isSliceId, parseAgentVerdict, type ParsedAgentVerdict } from "./verdict/grammar.ts";

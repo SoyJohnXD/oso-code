@@ -22,7 +22,7 @@ Evals: `node --experimental-strip-types evals/run.ts <tasks> --orchestrator-mode
 - `core/src/`: the TypeScript source of everything generated.
   - `gates/`: the hook gates.
   - `state/`: the `oso-state` CLI.
-  - `verdict/`: launches, verdicts, waves and usage records.
+  - `verdict/`: launches, verdicts, receipts and usage records.
   - `install/`: the installer and model profiles.
   - `hosts/`: hook envelopes.
   - `prose/`: agent bodies, OpenCode deltas and shared prose.
@@ -31,7 +31,7 @@ Evals: `node --experimental-strip-types evals/run.ts <tasks> --orchestrator-mode
   - `dist/`, `agents/`, `bin/` and `hooks/hooks.json`: generated.
 - `opencode/`: the OpenCode adapter. `dist/`, `agents/` and `skills/` are generated.
 - `bootstrap/`: the installers (`install.sh`, the generated `oso.js`).
-- `evals/`: the eval runner, its tasks `a` to `h`, and the committed measurements.
+- `evals/`: the eval runner, its tasks `a` to `l`, and the committed measurements.
 - `docs/blueprint.md`: how the harness works. It is the design reference and must agree with the skills and gates.
 - `CONTRIBUTING.md`: how tests are written and how the repository grows.
 - `CHANGELOG.md`: what each release shipped.

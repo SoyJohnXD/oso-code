@@ -1,17 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { OPERATOR_LIMIT } from "./lib/live-operator.ts";
+import { readToken } from "./lib/eval-token.ts";
 import type { Clarity } from "./lib/clarity.ts";
+import { readInterrupt } from "./lib/interrupt.ts";
+import { OPERATOR_KEY_FILE } from "./lib/operator.ts";
 import { summarizeRuns, type MeasurementSummary, type SummarizedRun } from "./lib/summary.ts";
-import { runTask, SESSION_MODEL, type RunRecord, type RunSettings } from "./lib/run-task.ts";
+import { EvalSetupError, promptFileOf, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type RunSettings } from "./lib/run-task.ts";
+import { renderTable } from "./lib/table.ts";
+import { assembleVariant, soloAppendix } from "./lib/variant.ts";
+import { KNOB_NAMES, KNOB_VOCABULARIES } from "../core/src/install/knobs.ts";
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CHECKOUT_ROOT = path.dirname(EVALS_DIR);
 const MEASURED_REPO_ROOT = process.env["OSO_EVAL_REPO_ROOT"] ?? CHECKOUT_ROOT;
 const TASKS_DIR = path.join(EVALS_DIR, "tasks");
+const VARIANTS_DIR = path.join(EVALS_DIR, "variants");
+const VARIANT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const BASELINES_DIR = path.join(MEASURED_REPO_ROOT, "evals", "baselines");
 const SMOKE_TASK = "smoke";
 const SPEND_CEILING_USD = 80;
@@ -24,6 +32,7 @@ const CLARITY_COLUMNS: readonly Readonly<{ label: string; field: keyof Clarity }
 
 type Measurement = Readonly<{
   model: string;
+  config: RunConfig;
   cli_version: string;
   sha: string;
   partial: boolean;
@@ -33,8 +42,6 @@ type Measurement = Readonly<{
 }>;
 
 type ComparedRun = Readonly<Partial<Omit<SummarizedRun, "task">> & { task: string; clarity?: Clarity | null }>;
-
-class EvalSetupError extends Error {}
 
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -48,24 +55,43 @@ async function main(): Promise<void> {
       baseline: { type: "boolean", default: false },
       compare: { type: "string" },
       "plugin-dir": { type: "string" },
+      solo: { type: "boolean", default: false },
+      "semantic-operator": { type: "boolean", default: false },
+      variant: { type: "string" },
+      knob: { type: "string", multiple: true },
     },
   });
+  const config = runConfigFrom(values.solo, values.variant, values.knob ?? []);
+  const promptAppendix = config.kind === "solo" && config.variant !== undefined ? soloAppendix(CHECKOUT_ROOT, path.join(VARIANTS_DIR, config.variant)) : undefined;
   const comparison = values.compare === undefined ? undefined : readComparison(values.compare);
   if (values.baseline) refuseDirtyTree();
   const tasks = positionals.length > 0 ? positionals : defaultTasks(values.baseline);
   const missingTask = tasks.find((task) => !existsSync(path.join(TASKS_DIR, task, "prompt.md")));
   if (missingTask !== undefined) throw new EvalSetupError(`no eval task named ${missingTask} under ${TASKS_DIR}`);
+  const withoutPrompt = tasks.find((task) => !existsSync(path.join(TASKS_DIR, task, promptFileOf(config))));
+  if (withoutPrompt !== undefined) {
+    throw new EvalSetupError(`eval task ${withoutPrompt} has no ${promptFileOf(config)} under ${TASKS_DIR}; no run was launched`);
+  }
+  const semanticOperator = values["semantic-operator"];
+  if (semanticOperator && (tasks.length !== 1 || !["m", "n", "o"].includes(tasks[0]!) || values.runs !== "1" || values.baseline)) {
+    throw new EvalSetupError("--semantic-operator is limited to one planning task (m, n or o) with --runs 1");
+  }
   const claudeBin = process.env["OSO_EVAL_CLAUDE_BIN"] ?? "claude";
+  const basePluginDir = pluginDirectory(values["plugin-dir"]);
   const settings: RunSettings = {
     repoRoot: CHECKOUT_ROOT,
-    pluginDir: pluginDirectory(values["plugin-dir"]),
+    semanticOperator,
+    pluginDir: basePluginDir,
+    config,
     claudeBin,
     orchestratorModel: modelToken(values["orchestrator-model"]),
     token: readToken(),
+    ...(promptAppendix !== undefined && { promptAppendix }),
     maxBudgetUsd: positiveNumber("--max-budget-usd", values["max-budget-usd"]),
     timeoutMs: positiveNumber("--timeout-ms", values["timeout-ms"]),
   };
-  const measurement = await measure(tasks, positiveNumber("--runs", values.runs), settings, values.out);
+  const runs = positiveNumber("--runs", values.runs);
+  const measurement = await measureConfigured(tasks, runs, settings, values.out);
   writeMeasurement(path.join(values.out, "results.json"), measurement);
   if (values.baseline) {
     const baselineFile = path.join(BASELINES_DIR, `${new Date().toISOString().slice(0, 10)}-${measurement.sha.slice(0, 7)}.json`);
@@ -75,6 +101,42 @@ async function main(): Promise<void> {
   }
   process.stdout.write(summaryTable(measurement));
   if (comparison !== undefined) process.stdout.write(`\n${comparisonTable(measurement.runs, comparison)}\n`);
+}
+
+function runConfigFrom(solo: boolean, variant: string | undefined, rawKnobs: readonly string[]): RunConfig {
+  const knobs = rawKnobs.length === 0 ? undefined : knobsFrom(rawKnobs);
+  if (solo && knobs !== undefined) throw new EvalSetupError("--solo runs without the plugin and excludes --knob; no run was launched");
+  if (variant !== undefined && !VARIANT_NAME.test(variant)) throw new EvalSetupError(`--variant ${variant} is not a variant name; no run was launched`);
+  if (solo) return { kind: "solo", ...(variant !== undefined && { variant }) };
+  if (variant === undefined) return { kind: "current", ...(knobs && { knobs }) };
+  return { kind: "variant", variant, ...(knobs && { knobs }) };
+}
+
+function knobsFrom(raw: readonly string[]): Record<string, string> {
+  const knobs: Record<string, string> = {};
+  for (const assignment of raw) {
+    const [name = "", value = ""] = assignment.split(/=(.*)/s);
+    const knob = KNOB_NAMES.find((candidate) => candidate === name);
+    if (knob === undefined) throw new EvalSetupError(`--knob ${assignment} names no knob; the knobs are ${KNOB_NAMES.join(", ")}; no run was launched`);
+    const vocabulary = KNOB_VOCABULARIES[knob].map(String);
+    if (!vocabulary.includes(value)) {
+      throw new EvalSetupError(`--knob ${assignment} is not a value of ${knob}; the values are ${vocabulary.join(", ")}; no run was launched`);
+    }
+    if (knob in knobs) throw new EvalSetupError(`--knob ${knob} was given twice; no run was launched`);
+    knobs[knob] = value;
+  }
+  return knobs;
+}
+
+async function measureConfigured(tasks: readonly string[], runsPerTask: number, settings: RunSettings, outDir: string): Promise<Measurement> {
+  const { config } = settings;
+  if (config.kind !== "variant") return measure(tasks, runsPerTask, settings, outDir);
+  const assembled = assembleVariant(settings.pluginDir, path.join(VARIANTS_DIR, config.variant));
+  try {
+    return await measure(tasks, runsPerTask, { ...settings, pluginDir: assembled }, outDir);
+  } finally {
+    rmSync(assembled, { recursive: true, force: true });
+  }
 }
 
 function pluginDirectory(raw: string | undefined): string {
@@ -107,25 +169,11 @@ function refuseDirtyTree(): void {
 
 function defaultTasks(baseline: boolean): string[] {
   const all = readdirSync(TASKS_DIR);
-  return baseline ? all.filter((task) => task !== SMOKE_TASK) : all;
+  return baseline ? all.filter((task) => task !== SMOKE_TASK && !existsSync(path.join(TASKS_DIR, task, OPERATOR_KEY_FILE))) : all;
 }
 
 function writeMeasurement(file: string, measurement: Measurement): void {
   writeFileSync(file, `${JSON.stringify(measurement, null, 2)}\n`);
-}
-
-function readToken(): string {
-  const tokenFile = process.env["OSO_EVAL_TOKEN_FILE"] ?? path.join(homedir(), ".config", "oso-code", "eval-token");
-  if (process.platform !== "win32" && existsSync(tokenFile) && (statSync(tokenFile).mode & 0o077) !== 0) {
-    throw new EvalSetupError(`eval token file ${tokenFile} is readable by group or others: run \`chmod 600 ${tokenFile}\`; no run was launched or counted`);
-  }
-  const token = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : "";
-  if (token === "") {
-    throw new EvalSetupError(
-      `eval token file ${tokenFile} is missing or empty: create it (mode 600) from \`claude setup-token\` or point OSO_EVAL_TOKEN_FILE at one; no run was launched or counted`,
-    );
-  }
-  return token;
 }
 
 function modelToken(raw: string): string {
@@ -146,19 +194,21 @@ async function measure(tasks: readonly string[], runsPerTask: number, settings: 
   let partial = false;
   measuring: for (const task of tasks) {
     for (let run = 1; run <= runsPerTask; run += 1) {
-      if (spentUsd + settings.maxBudgetUsd > SPEND_CEILING_USD) {
+      const runCapUsd = settings.maxBudgetUsd * (readInterrupt(path.join(TASKS_DIR, task)) === null ? 1 : 2) + (settings.semanticOperator ? OPERATOR_LIMIT : 0);
+      if (spentUsd + runCapUsd > SPEND_CEILING_USD) {
         partial = true;
         process.stderr.write(`spend ceiling ${SPEND_CEILING_USD} USD would be exceeded; measurement aborted as partial\n`);
         break measuring;
       }
       const taskRun = { task, run, taskDir: path.join(TASKS_DIR, task), outDir: path.join(outDir, `${task}-${run}`) };
       const record = await runTask(taskRun, settings);
-      spentUsd += record.cost_usd ?? settings.maxBudgetUsd;
+      spentUsd += record.spend_bound_usd ?? runCapUsd;
       runs.push(record);
     }
   }
   return {
     model: settings.orchestratorModel,
+    config: settings.config,
     cli_version: commandOutput(settings.claudeBin, ["--version"]),
     sha: commandOutput("git", ["-C", MEASURED_REPO_ROOT, "rev-parse", "HEAD"]),
     partial,
@@ -234,11 +284,6 @@ function meanClarity(records: readonly ComparedRun[], task: string, field: keyof
   const values = records.flatMap((record) => (record.task === task && record.clarity ? [record.clarity[field]] : []));
   if (values.length === 0) return "—";
   return (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1);
-}
-
-function renderTable(header: readonly string[], rows: readonly (readonly string[])[]): string {
-  const widths = header.map((_, column) => Math.max(...[header, ...rows].map((row) => row[column]!.length)));
-  return [header, ...rows].map((row) => row.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()).join("\n");
 }
 
 main().catch((error: unknown) => {

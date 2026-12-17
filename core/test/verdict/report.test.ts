@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { readVerdictShape } from "../../src/verdict/grammar.ts";
+import { type LaunchLog, launchWindowStartOf } from "../../src/verdict/launch.ts";
 import {
   type Marker,
   readVerdicts,
@@ -10,7 +11,6 @@ import {
 } from "../../src/verdict/record.ts";
 import {
   type GreensRead,
-  integrationRedsIn,
   type LaunchesRead,
   renderReportTable,
   unreceiptedGreensIn,
@@ -19,7 +19,7 @@ import {
 } from "../../src/verdict/report.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
-const NO_LAUNCHES: LaunchesRead = { log: [], wave: null, integrationVerifierTier: null };
+const NO_LAUNCHES: LaunchesRead = { log: [], windowStart: Number.POSITIVE_INFINITY };
 
 const FIXTURE = path.join(repositoryRoot, "core", "test", "fixtures", "verdicts", "report.jsonl");
 
@@ -37,7 +37,7 @@ const EVENTS = [
 
 describe("the verdict report reads the records after each arm marker of their slice", () => {
   const log = readVerdicts(FIXTURE);
-  const metrics = verdictMetrics(log, { kind: "read", greens: unreceiptedGreensIn(EVENTS), integrationReds: [] }, null, NO_LAUNCHES);
+  const metrics = verdictMetrics(log, { kind: "read", greens: unreceiptedGreensIn(EVENTS) }, null, NO_LAUNCHES);
 
   test("two of four armings opened on a fail, so the first-fail rate is 50.0 %", () => {
     assert.equal(metrics.slices, 4);
@@ -187,97 +187,6 @@ describe("the report counts the armed slice's rounds since its arming and since 
   });
 });
 
-function waveOf(wave: string, slices: readonly string[], batch: number | undefined, minute: number): VerdictLogEntry[] {
-  const time = (offset: number) => `2026-09-03T10:${String(minute + offset).padStart(2, "0")}:00Z`;
-  return slices.flatMap((slice) => [
-    { kind: "arm", slice, session: "ses-w", change: "gamma", time: time(0), wave } satisfies Marker,
-    {
-      ...verifiedBy("gamma", time(1), "pass"),
-      session: "ses-w",
-      slice,
-      ...(batch === undefined ? {} : { batch }),
-    },
-  ]);
-}
-
-describe("the report splits batched from solo armings, counts escapes and recommends past 20 batched slices", () => {
-  const notRead: GreensRead = { kind: "omitted", reason: "not read" };
-  const redAt = (minute: number) =>
-    integrationRedsIn(
-      JSON.stringify({ ts: `2026-09-03T10:${String(minute).padStart(2, "0")}:00Z`, event: "integration-red", command: "check", session: "ses-w" }),
-    );
-
-  function batchedWaves(count: number): VerdictLogEntry[] {
-    return Array.from({ length: count }, (_, index) =>
-      waveOf(`wave-${index}`, [`b${index}a`, `b${index}b`], 2, index * 2),
-    ).flat();
-  }
-
-  test("a first record with batch 2 or more is batched, anything else is solo, and each class has its own rates", () => {
-    const entries = [
-      ...waveOf("wave-1", ["1", "2"], 2, 0),
-      ...waveOf("wave-2", ["3"], undefined, 10),
-      { ...verifiedBy("gamma", "2026-09-03T10:40:00Z", "fail"), session: "ses-w", slice: "3" },
-    ];
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, notRead, null, NO_LAUNCHES);
-    assert.equal(metrics.batched.slices, 2);
-    assert.equal(metrics.batched.first_fail_rate_percent, 0);
-    assert.equal(metrics.solo.slices, 1);
-    assert.deepEqual(metrics.solo.rounds_per_slice, { max: 2, median: 2 });
-    assert.match(renderReportTable(metrics), /^batched slices\s+0\.0 % first-fail \(0 of 2\), rounds max 1, median 1$/m);
-    assert.match(renderReportTable(metrics), /^solo slices\s+0\.0 % first-fail \(0 of 1\), rounds max 2, median 2$/m);
-  });
-
-  test("a wave with an integration red counts once, with the batched slices that passed in it", () => {
-    const entries = [...waveOf("wave-1", ["1", "2"], 2, 0), ...waveOf("wave-2", ["3", "4"], 2, 20)];
-    const greens: GreensRead = { kind: "read", greens: [], integrationReds: redAt(10) };
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, greens, null, NO_LAUNCHES);
-    assert.deepEqual(metrics.escapes, { waves: 1, batched_slices: 2 });
-    assert.match(
-      renderReportTable(metrics),
-      /^escapes\s+1 waves with an integration red held 2 batched-passed slices \(conformance-finding escapes are not recorded\)$/m,
-    );
-  });
-
-  test("below 20 batched slices the recommendation says the sample is too small", () => {
-    const metrics = verdictMetrics({ entries: batchedWaves(9), skippedLines: 0 }, { kind: "read", greens: [], integrationReds: [] }, null, NO_LAUNCHES);
-    assert.equal(metrics.recommendation, "none — sample too small: 18 of 20 batched slices needed");
-  });
-
-  test("20 batched slices with no escape and no worse first-fail rate keep batching", () => {
-    const metrics = verdictMetrics({ entries: batchedWaves(10), skippedLines: 0 }, { kind: "read", greens: [], integrationReds: [] }, null, NO_LAUNCHES);
-    assert.match(metrics.recommendation, /^keep — /);
-  });
-
-  test("a rare batched escape above solo lowers the batch to 2", () => {
-    const entries = [...batchedWaves(10), ...waveOf("solo-wave", ["s"], undefined, 50)];
-    const greens: GreensRead = { kind: "read", greens: [], integrationReds: redAt(1) };
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, greens, null, NO_LAUNCHES);
-    assert.equal(metrics.batched.escape_rate_percent, 10);
-    assert.match(metrics.recommendation, /^lower batch to 2 — /);
-  });
-
-  test("a batched escape rate above 10 % reverts", () => {
-    const greens: GreensRead = {
-      kind: "read",
-      greens: [],
-      integrationReds: [1, 3, 5].flatMap(redAt),
-    };
-    const metrics = verdictMetrics({ entries: batchedWaves(10), skippedLines: 0 }, greens, null, NO_LAUNCHES);
-    assert.match(metrics.recommendation, /^revert — /);
-  });
-
-  test("the armed slice's wave lists each of its slices with its own rounds", () => {
-    const entries = waveOf("wave-1", ["1", "2"], 2, 0);
-    const metrics = verdictMetrics({ entries, skippedLines: 0 }, notRead, "1", NO_LAUNCHES);
-    assert.deepEqual(
-      metrics.wave_slices.map((member) => [member.slice, member.rounds]),
-      [["1", 1], ["2", 1]],
-    );
-    assert.match(renderReportTable(metrics), /^wave slice\s+2: 1 round, no diagnosis yet; verdicts pass$/m);
-  });
-});
-
 describe("a report's verdict shape", () => {
   test("a report with no verdict line is malformed and records verdict none", () => {
     assert.deepEqual(readVerdictShape("status: done\nall criteria hold\n"), { verdict: "none", verdict_shape: "malformed" });
@@ -295,15 +204,36 @@ describe("a report's verdict shape", () => {
   });
 });
 
-describe("the report carries the tier an integration verifier launches on", () => {
-  test("the table and the json carry it, and a run with no wave started says so", () => {
-    const empty = { entries: [], skippedLines: 0 };
-    const omitted = { kind: "omitted", reason: "none" } as const;
-    const strong = verdictMetrics(empty, omitted, null, { log: [], wave: null, integrationVerifierTier: "strong" });
-    assert.match(renderReportTable(strong), /^integration verifier tier\s+strong$/m);
-    assert.equal(JSON.parse(JSON.stringify(strong)).integration_verifier_tier, "strong");
-    const none = verdictMetrics(empty, omitted, null, NO_LAUNCHES);
-    assert.match(renderReportTable(none), /^integration verifier tier\s+no wave started$/m);
-    assert.equal(none.integration_verifier_tier, null);
+describe("the report's pending launches open at the armed slice's newest arming", () => {
+  const notRead: GreensRead = { kind: "omitted", reason: "not read" };
+  const entries: VerdictLogEntry[] = [
+    armedBy("alpha", "2026-09-01T10:00:00Z"),
+    armedBy("alpha", "2026-09-01T11:00:00Z"),
+  ];
+
+  function launchAt(time: string, child: string): LaunchLog[number] {
+    return { kind: "launch", slice: "1", model: "sonnet", effort: "default", risk: "low", change: "alpha", session: "ses-alpha", route: "fresh", child, time };
+  }
+
+  const log: LaunchLog = [
+    launchAt("2026-09-01T09:30:00Z", "before-any-arming"),
+    launchAt("2026-09-01T10:30:00Z", "before-the-newest-arming"),
+    launchAt("2026-09-01T11:10:00Z", "answered"),
+    { kind: "applier-done", slice: "1", child: "answered", outcome: "done", change: "alpha", session: "ses-alpha", time: "2026-09-01T11:20:00Z" },
+    launchAt("2026-09-01T11:30:00Z", "unanswered"),
+  ];
+
+  function pendingChildren(armedSlice: string | null): readonly (string | null)[] {
+    const metrics = verdictMetrics({ entries, skippedLines: 0 }, notRead, armedSlice, { log, windowStart: launchWindowStartOf(entries, armedSlice) });
+    return metrics.pending_launches.map((launch) => launch.child);
+  }
+
+  test("only the unanswered launch since the newest arming is pending; an older unanswered launch stays closed", () => {
+    assert.deepEqual(pendingChildren("1"), ["unanswered"]);
+  });
+
+  test("with no armed slice, or an armed slice never armed in the log, no launch is pending", () => {
+    assert.deepEqual(pendingChildren(null), []);
+    assert.deepEqual(pendingChildren("2"), []);
   });
 });

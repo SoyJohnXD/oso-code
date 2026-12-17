@@ -1,0 +1,95 @@
+{
+  "model": "claude-sonnet-5-5",
+  "config": {
+    "kind": "variant",
+    "variant": "exec-trim"
+  },
+  "cli_version": "2.1.341 (Claude Code)",
+  "sha": "a2d36da6c560e3bfd5f52888f3867c476d2eee47",
+  "partial": false,
+  "spent_usd": 0.8356809,
+  "summary": {
+    "runs": 1,
+    "passed": 1,
+    "tokens_per_run": 1917662,
+    "opus_share": 0.1305845347094535,
+    "share_by_model": {
+      "claude-sonnet-5-5": 0.8694154652905465,
+      "claude-opus-5-5": 0.1305845347094535
+    },
+    "cost_per_pass": 0.8356809,
+    "defects_fixed": null,
+    "tasks": {
+      "a": {
+        "runs": 1,
+        "passed": 1,
+        "tokens_per_run": 1917662,
+        "opus_share": 0.1305845347094535,
+        "share_by_model": {
+          "claude-sonnet-5-5": 0.8694154652905465,
+          "claude-opus-5-5": 0.1305845347094535
+        },
+        "cost_per_pass": 0.8356809,
+        "defects_fixed": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "a",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 171782,
+      "turns": 29,
+      "timed_waits": 0,
+      "tokens": 1917662,
+      "agent_tokens": {
+        "main": 1638629,
+        "subagents": 279033
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-5": 1667245,
+        "claude-opus-5-5": 250417
+      },
+      "cost_usd": 0.8356809,
+      "rounds": {
+        "max": 1,
+        "median": 1
+      },
+      "clarity": {
+        "bare_codes": 5,
+        "mechanics": 1,
+        "midrun_words": 31,
+        "final_words": 275
+      },
+      "config": {
+        "kind": "variant",
+        "variant": "exec-trim"
+      },
+      "state": {
+        "first_fail_slices": 0,
+        "escapes": {
+          "waves": 0,
+          "batched_slices": 0
+        },
+        "verdicts_by_model": [
+          {
+            "model": "sonnet",
+            "pass": 1,
+            "fail": 0,
+            "blocked": 0,
+            "none": 0
+          }
+        ]
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "caught_in_flight": {
+        "integration_gate_reds": 0,
+        "verifier_fails_by_role": {}
+      }
+    }
+  ]
+}

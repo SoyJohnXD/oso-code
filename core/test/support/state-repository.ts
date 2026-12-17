@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox } from "./state-sandbox.ts";
 
-export type Repository = Readonly<{ directory: string; stateFile: string; verdictsFile: string; wavesFile: string }>;
+export type Repository = Readonly<{ directory: string; stateFile: string; verdictsFile: string }>;
 
 export function repositoryIn(sandbox: StateSandbox): Repository {
   const directory = sandbox.seedGitRepository("project");
@@ -14,6 +14,5 @@ export function repositoryIn(sandbox: StateSandbox): Repository {
     directory,
     stateFile: `${STATE_ROOT_THESE_TESTS_SPELL}/${key}.state`,
     verdictsFile: `${STATE_ROOT_THESE_TESTS_SPELL}/runs/${key}/verdicts.jsonl`,
-    wavesFile: `${STATE_ROOT_THESE_TESTS_SPELL}/runs/${key}/waves.jsonl`,
   };
 }

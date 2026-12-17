@@ -208,6 +208,80 @@ test("a folder holding several repositories and no git of its own approves a pla
   }
 });
 
+test("one grant publishes the approved plan into every repository its slices name, a retry repairs a repository that lost it, and a cancel reaches them all", async () => {
+  const base = mkdtempSync(join(tmpdir(), "oso-approval-repos-"));
+  const parent = join(base, "workspace");
+  mkdirSync(parent);
+  for (const name of ["alpha", "beta"]) {
+    mkdirSync(join(parent, name));
+    git(join(parent, name), "init", "-b", "main");
+  }
+  const plan = [
+    "# Repaso de cambios",
+    "",
+    "- **S1 — alpha.**",
+    "  Files: `a.txt`.",
+    "  Verify: `true`; failing-check: a holds.",
+    "  Depends-on: nothing.",
+    "  Repo: alpha",
+    "- **S2 — beta.**",
+    "  Files: `b.txt`.",
+    "  Verify: `true`; failing-check: b holds.",
+    "  Depends-on: nothing.",
+    "  Repo: beta",
+    "",
+  ].join("\n");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const result = await planApprovalTool(toolHostFor(parent, granted)).execute({ plan }, CALL);
+      assert.match(String(result.content), /published into .*alpha.*beta/u);
+      for (const name of ["alpha", "beta"]) {
+        const stateFile = stateFileFor(join(parent, name));
+        assert.equal(readValue(stateFile, "plan_approval"), "approved", name);
+        assert.equal(readValue(stateFile, "plan_approval_digest"), sha256Hex(plan), name);
+        assert.equal(readValue(stateFile, "plan_approval_session"), deriveRootId(parent), name);
+      }
+      rmSync(stateFileFor(join(parent, "beta")), { force: true });
+      const retried = await planApprovalTool(toolHostFor(parent, granted)).execute({ plan }, CALL);
+      assert.match(String(retried.content), /published into .*beta, which lacked it/u);
+      assert.equal(readValue(stateFileFor(join(parent, "beta")), "plan_approval"), "approved");
+      const cancelled = await planCancelTool(toolHostFor(parent, granted)).execute({}, CALL);
+      assert.match(String(cancelled.content), /same abandonment was recorded in .*alpha.*beta/u);
+      for (const name of ["alpha", "beta"]) {
+        assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval"), "cancelled", name);
+      }
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("a superseding plan that drops a repository abandons the old approval there before it supersedes", async () => {
+  const base = mkdtempSync(join(tmpdir(), "oso-approval-drop-"));
+  const parent = join(base, "workspace");
+  mkdirSync(parent);
+  for (const name of ["alpha", "beta"]) {
+    mkdirSync(join(parent, name));
+    git(join(parent, name), "init", "-b", "main");
+  }
+  const slice = (id: string, repo: string) =>
+    [`- **${id} — ${repo}.**`, `  Files: \`${repo}.txt\`.`, `  Verify: \`true\`; failing-check: ${repo} holds.`, "  Depends-on: nothing.", `  Repo: ${repo}`];
+  const both = ["# Repaso de cambios", "", ...slice("S1", "alpha"), ...slice("S2", "beta"), ""].join("\n");
+  const alphaOnly = ["# Repaso de cambios", "", ...slice("S1", "alpha"), ""].join("\n");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const host = toolHostFor(parent, granted);
+      await planApprovalTool(host).execute({ plan: both }, CALL);
+      await planApprovalTool(host).execute({ plan: alphaOnly }, CALL);
+      await planApprovalTool(host).execute({ plan: alphaOnly }, LATER_CALL);
+      assert.equal(readValue(stateFileFor(join(parent, "alpha")), "plan_approval_digest"), sha256Hex(alphaOnly));
+      assert.equal(readValue(stateFileFor(join(parent, "beta")), "plan_approval"), "cancelled");
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("the approved plan is one the state command can amend in place", async () => {
   await withApprovalFixture(granted, async (fixture, call) => {
     await planApprovalTool(fixture.host).execute({ plan: PLAN_DOCUMENT }, call);
@@ -655,7 +729,7 @@ test("an active slice refuses the first step with the state's own message and wr
   });
 });
 
-for (const activeSlice of ["2", "wave-1", "debt-sweep"]) {
+for (const activeSlice of ["2", "close", "debt-sweep"]) {
   for (const { name, spoil, refusedBy } of [UNREADABLE_HELD_SNAPSHOT, UNCOMPUTABLE_DELTA]) {
     test(`${name} while ${activeSlice} is active is refused before any capture or prompt`, async () => {
       await withApprovalFixture(granted, async (fixture, call) => {
