@@ -53,6 +53,12 @@ var GatesOwnedElsewhereError = class extends Error {
     this.name = "GatesOwnedElsewhereError";
   }
 };
+var FolderNeverArmedError = class extends Error {
+  constructor(directory) {
+    super(`${directory} is no git repository and is never armed; run it for each repository with --repo <path>`);
+    this.name = "FolderNeverArmedError";
+  }
+};
 var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
 var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
@@ -98,9 +104,12 @@ function isLiveAutoValue(auto) {
 }
 function stateFilesOfSession(sessionId) {
   if (sessionId === "") return [];
+  return stateFilesWhere((content) => stateValue(content, "session") === sessionId);
+}
+function stateFilesWhere(holds) {
   return entriesOfDirectory(stateRootDirectory()).filter((name) => name.endsWith(".state")).map((name) => path.join(stateRootDirectory(), name)).filter((stateFile) => {
     const read = readStateFile(stateFile);
-    return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+    return read.kind === "ok" && holds(read.content);
   });
 }
 function liveAutoMarkerOf(stateFile) {
@@ -177,6 +186,9 @@ function foreignGateOwner(stateFile, sessionId) {
 function refuseGateWritesByAForeignSession(stateFile, sessionId) {
   const owner = foreignGateOwner(stateFile, sessionId);
   if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
+}
+function refuseArmingOutsideARepository(directory) {
+  if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
 }
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
@@ -359,6 +371,9 @@ function gitTopLevelOf(directory) {
   } catch {
     return void 0;
   }
+}
+function isInsideGitRepository(directory) {
+  return gitCommonDirectory(directory) !== "";
 }
 var commonDirectoryOf = /* @__PURE__ */ new Map();
 function gitCommonDirectory(cwd) {
@@ -1857,11 +1872,14 @@ function refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, verb) {
 }
 function runCapturePlan(cwd, sessionId, digest, document, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
+  refuseArmingOutsideARepository(cwd);
   const stateFile = stateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
   refuseASliceNamingNoCheck("capture-plan", document);
+  const planRoot = planRootOf(cwd, root);
+  refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     writePresentedSnapshot(paths, document);
@@ -1884,10 +1902,10 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
         `plan_current_digest=${sha256Hex(document)}`,
-        ...planRootPairOf(cwd, root)
+        ...planRootPairOf(planRoot)
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...planRootPairOf(cwd, root).length === 0 ? ["plan_root"] : []]
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...planRoot === void 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -1926,6 +1944,7 @@ function runApprovePlan(cwd, sessionId, digest) {
   if (!isValidPlanDigest(digest)) {
     throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
   }
+  refuseArmingOutsideARepository(cwd);
   const stateFile = stateFileFor(cwd);
   mkdirSync3(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -2004,6 +2023,7 @@ function runCancelPlan(cwd, sessionId, digest) {
 }
 function runAmendPlan(cwd, sessionId, sliceId, document) {
   if (!isNameToken(sliceId)) throw new PlanFailure("amend-plan requires a safe slice id");
+  refuseArmingOutsideARepository(cwd);
   const stateFile = stateFileFor(cwd);
   mkdirSync3(stateRootDirectory(), { recursive: true });
   if (document.length === 0) throw new PlanFailure("amend-plan requires a non-empty document on stdin");
@@ -2062,7 +2082,11 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
   if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
   if (sha256Hex(document) !== digest) throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
   refuseASliceNamingNoCheck("child-plan", document);
+  refuseArmingOutsideARepository(cwd);
   const planning = from === void 0 ? cwd : path6.resolve(cwd, from);
+  if (!isInsideGitRepository(planning)) {
+    throw new PlanFailure(`child-plan is refused: ${planning} is no git repository, so it holds no roadmap; publish the roadmap into each repository with --root`);
+  }
   const roadmapState = stateFileFor(planning);
   const roadmap = readValue(roadmapState, "roadmap") ?? "none";
   if (readValue(roadmapState, "plan_approval") !== "approved" || roadmap === "none") {
@@ -2075,6 +2099,8 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
   if (!isValidPlanDigest(roadmapDigest)) throw new PlanFailure("the approved roadmap has no valid digest");
   const roadmapSnapshot = privatePlanText(planPaths(roadmapState, roadmapDigest).approvedFile, "the approved roadmap");
   if (sha256Hex(roadmapSnapshot) !== roadmapDigest) throw new PlanFailure("the approved roadmap no longer hashes to its digest");
+  const planRoot = readValue(roadmapState, "plan_root") ?? planRootOf(planning);
+  refuseASliceOutsideItsRepository("child-plan", document, planRoot);
   const stateFile = stateFileFor(cwd);
   return withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
@@ -2099,7 +2125,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
         "plan_revision=0",
         `plan_current_digest=${digest}`,
         `plan_child_digest=${digest}`,
-        ...childPlanRootPairOf(roadmapState, planning),
+        ...planRootPairOf(planRoot),
         `roadmap=${roadmap}`
       ],
       sessionId,
@@ -2109,32 +2135,60 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
     return 0;
   });
 }
-function childPlanRootPairOf(roadmapState, planning) {
-  const root = readValue(roadmapState, "plan_root");
-  if (root !== void 0) return [`plan_root=${root}`];
-  return gitTopLevelOf(planning) === void 0 && isDirectory(planning) ? planRootPairOf(planning, ".") : planRootPairOf(planning);
-}
-function planRootPairOf(cwd, root) {
+function planRootOf(cwd, root) {
   const named = root === void 0 ? cwd : path6.resolve(cwd, root);
   const top = gitTopLevelOf(named);
-  if (top !== void 0) return [`plan_root=${top}`];
-  if (root === void 0) return [];
+  if (top !== void 0) return top;
+  if (root === void 0) return void 0;
   if (!isDirectory(named)) throw new PlanFailure(`the planning root ${named} is no directory`);
-  return [`plan_root=${realpathSync3(named)}`];
+  return realpathSync3(named);
+}
+function planRootPairOf(planRoot) {
+  return planRoot === void 0 ? [] : [`plan_root=${planRoot}`];
 }
 function sliceRepositoryOf(root, sliceText, here) {
-  const named = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
   if (root === void 0) {
-    return named === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named}, but the plan records no planning root; publish it again` };
+    const named2 = repoFieldOf(sliceText) || ".";
+    return named2 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named2}, but the plan records no planning root; publish it again` };
   }
-  const target = gitTopLevelOf(path6.resolve(root, named));
-  if (target === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${root}` };
-  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
+  const named = namedRepositoryOf(root, sliceText);
+  if (named.kind === "unresolved") return named;
+  return named.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named.repository };
+}
+function namedRepositoryOf(root, sliceText) {
+  const field = repoFieldOf(sliceText);
+  const planning = gitTopLevelOf(root);
+  if (planning === void 0) {
+    if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
+    if (leavesTheFolder(root, field)) return { kind: "unresolved", reason: `its Repo ${field} leaves the planning folder ${root}` };
+  }
+  const base = planning ?? root;
+  const named = field || ".";
+  const repository = gitTopLevelOf(path6.resolve(base, named));
+  if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${base}` };
+  return { kind: "resolved", repository };
+}
+function repoFieldOf(sliceText) {
+  return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
+}
+function leavesTheFolder(folder, named) {
+  if (path6.isAbsolute(named)) return true;
+  const relative = path6.relative(folder, path6.resolve(folder, named));
+  return relative === ".." || relative.startsWith(`..${path6.sep}`) || path6.isAbsolute(relative);
+}
+function refuseASliceOutsideItsRepository(verb, document, planRoot) {
+  if (planRoot === void 0 || isInsideGitRepository(planRoot)) return;
+  for (const { label, text } of sliceBlocksIn(document)) {
+    const named = namedRepositoryOf(planRoot, text);
+    if (named.kind === "unresolved") throw new PlanFailure(`${verb} is refused: slice ${label}: ${named.reason}`);
+  }
 }
 function runRestorePlan(cwd, sessionId, digest, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
+  refuseArmingOutsideARepository(cwd);
   const stateFile = stateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
+  const planRoot = planRootOf(cwd, root);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const approval = readValue(stateFile, "plan_approval");
@@ -2147,6 +2201,7 @@ function runRestorePlan(cwd, sessionId, digest, root) {
     }
     const snapshot = privatePlanText(paths.approvedFile, "the approved snapshot");
     if (sha256Hex(snapshot) !== digest) throw new PlanFailure("restore-plan is refused: the approved snapshot no longer hashes to its digest");
+    refuseASliceOutsideItsRepository("restore-plan", snapshot, planRoot);
     const current = operationalPlanToRestore(paths, snapshot);
     ensurePlanDirectory(paths);
     const currentDigest = writeOperationalPlan(paths, current, ".restored.");
@@ -2164,7 +2219,7 @@ function runRestorePlan(cwd, sessionId, digest, root) {
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
         `plan_current_digest=${currentDigest}`,
-        ...planRootPairOf(cwd, root)
+        ...planRootPairOf(planRoot)
       ],
       sessionId,
       [...PRESENTED_PLAN_KEYS, "plan_child_digest"]
@@ -2729,7 +2784,13 @@ function setPairRejection(pairs) {
   return pairs.map(pairRejection).find((reason) => reason !== void 0);
 }
 function pairsTouchAGateKey(pairs) {
-  return pairs.some((pair) => gateKeys.has(pair.slice(0, pair.indexOf("="))));
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)));
+}
+function pairsArm(pairs) {
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)) || keyOf(pair) === "auto");
+}
+function keyOf(pair) {
+  return pair.slice(0, pair.indexOf("="));
 }
 function pairRejection(pair) {
   const eq = pair.indexOf("=");
@@ -2917,6 +2978,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> ready
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
+       oso-state --session <id> --repo <path> <any verb above>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -2931,6 +2993,12 @@ before failing-check: in the approved plan) under thin execution
 receipt bound to the plan digest and the exact files; any later change makes
 the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible.
+
+--repo runs the verb in the git repository <path> names, as if started there.
+A folder that is no git repository is never armed: there, set of mode,
+active_slice, verify_green, execution or auto, capture-plan, approve-plan,
+amend-plan, child-plan, restore-plan, verify and close-slice are refused; run
+them for each repository with --repo <path>.
 
 env-report appends an env-report milestone to the run journal and logs an
 env-report event with the text, for an environment problem the run cannot fix
@@ -2988,7 +3056,7 @@ function main(argv) {
 function verbOf(argv) {
   const first = argv[0];
   if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
-  return argv[2] ?? "";
+  return (argv[2] === REPO_FLAG ? argv[4] : argv[2]) ?? "";
 }
 function report(error, verb) {
   if (error instanceof UsageError) {
@@ -3000,7 +3068,7 @@ function report(error, verb) {
 `);
     return 1;
   }
-  if (error instanceof GatesOwnedElsewhereError) {
+  if (error instanceof GatesOwnedElsewhereError || error instanceof FolderNeverArmedError) {
     process.stderr.write(`oso-state: ${verb} refused: ${error.message}
 `);
     return 1;
@@ -3050,8 +3118,9 @@ function dispatch(argv) {
   if (first !== "--session") throw new UsageError();
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
-  const action = argv[2] ?? "";
-  const remaining = argv.slice(3);
+  const verbAt = argv[2] === REPO_FLAG ? enterRepository(argv[3], argv[4]) : 2;
+  const action = argv[verbAt] ?? "";
+  const remaining = argv.slice(verbAt + 1);
   switch (action) {
     case "set":
       return runSet(sessionId, remaining);
@@ -3111,6 +3180,14 @@ function dispatch(argv) {
       throw new UsageError();
   }
 }
+var REPO_FLAG = "--repo";
+function enterRepository(named, verb) {
+  if (named === void 0 || named === "") throw new UsageError();
+  const repository = path13.resolve(named);
+  if (!isInsideGitRepository(repository)) throw new RefusedError(verb ?? REPO_FLAG, `${REPO_FLAG} ${named} is no git repository`);
+  process.chdir(repository);
+  return 4;
+}
 function dispatchScan(remaining) {
   const [subject, ref, ...rest] = remaining;
   if (rest.length > 0 || ref === void 0 || ref === "") throw new UsageError();
@@ -3126,6 +3203,7 @@ function runSet(sessionId, pairs) {
   if (pairs.length < 1) throw new UsageError();
   const rejection = setPairRejection(pairs);
   if (rejection !== void 0) throw new RefusedError("set", rejection);
+  if (pairsArm(pairs)) refuseArmingOutsideARepository(process.cwd());
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -3173,6 +3251,7 @@ function runMark(sessionId, remaining) {
 }
 function runVerify(sessionId, remaining) {
   if (remaining.length > 0) throw new UsageError();
+  refuseArmingOutsideARepository(process.cwd());
   const stateFile = stateFileFor(process.cwd());
   if (readValue(stateFile, "mode") !== "plan" || readValue(stateFile, "execution") !== "thin") {
     throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
@@ -3380,6 +3459,7 @@ function runClose(sessionId) {
 function runCloseSlice(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0];
+  refuseArmingOutsideARepository(process.cwd());
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {

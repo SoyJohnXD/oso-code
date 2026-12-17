@@ -55,7 +55,8 @@ const MARK_LINE =
   "       oso-state --session <id> verify\n" +
   "       oso-state --session <id> ready\n" +
   "       oso-state --session <id> env-report [--park] <text>\n" +
-  "       oso-state --session <id> strong-launch <model> <reason>\n";
+  "       oso-state --session <id> strong-launch <model> <reason>\n" +
+  "       oso-state --session <id> --repo <path> <any verb above>\n";
 const REPORT_PARAGRAPH =
   "\nreport reads this repository's slice records and prints the armed slice, the\n" +
   "escalated slices, launches by route, tokens by model and by role, the\n" +
@@ -71,6 +72,11 @@ const ENV_REPORT_PARAGRAPH =
   "receipt bound to the plan digest and the exact files; any later change makes\n" +
   "the commit refuse until verify runs again. A Verify-exception slice is\n" +
   "receipted without commands and stays visible.\n" +
+  "\n--repo runs the verb in the git repository <path> names, as if started there.\n" +
+  "A folder that is no git repository is never armed: there, set of mode,\n" +
+  "active_slice, verify_green, execution or auto, capture-plan, approve-plan,\n" +
+  "amend-plan, child-plan, restore-plan, verify and close-slice are refused; run\n" +
+  "them for each repository with --repo <path>.\n" +
   "\nenv-report appends an env-report milestone to the run journal and logs an\n" +
   "env-report event with the text, for an environment problem the run cannot fix\n" +
   "(a missing hook script, a failed teardown, a lost state file); --park also\n" +

@@ -574,9 +574,12 @@ function runningRunRepositoryOf(sessionId) {
 }
 function stateFilesOfSession(sessionId) {
   if (sessionId === "") return [];
+  return stateFilesWhere((content) => stateValue(content, "session") === sessionId);
+}
+function stateFilesWhere(holds) {
   return entriesOfDirectory(stateRootDirectory()).filter((name) => name.endsWith(".state")).map((name) => path.join(stateRootDirectory(), name)).filter((stateFile) => {
     const read = readStateFile(stateFile);
-    return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+    return read.kind === "ok" && holds(read.content);
   });
 }
 function liveAutoMarkerOf(stateFile) {
@@ -3661,13 +3664,34 @@ function heldPlanOf(cwd) {
   };
 }
 function sliceRepositoryOf(root, sliceText, here) {
-  const named2 = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
   if (root === void 0) {
-    return named2 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named2}, but the plan records no planning root; publish it again` };
+    const named3 = repoFieldOf(sliceText) || ".";
+    return named3 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named3}, but the plan records no planning root; publish it again` };
   }
-  const target = gitTopLevelOf(path13.resolve(root, named2));
-  if (target === void 0) return { kind: "unresolved", reason: `its Repo ${named2} is no git repository under ${root}` };
-  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
+  const named2 = namedRepositoryOf(root, sliceText);
+  if (named2.kind === "unresolved") return named2;
+  return named2.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named2.repository };
+}
+function namedRepositoryOf(root, sliceText) {
+  const field = repoFieldOf(sliceText);
+  const planning = gitTopLevelOf(root);
+  if (planning === void 0) {
+    if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
+    if (leavesTheFolder(root, field)) return { kind: "unresolved", reason: `its Repo ${field} leaves the planning folder ${root}` };
+  }
+  const base = planning ?? root;
+  const named2 = field || ".";
+  const repository = gitTopLevelOf(path13.resolve(base, named2));
+  if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named2} is no git repository under ${base}` };
+  return { kind: "resolved", repository };
+}
+function repoFieldOf(sliceText) {
+  return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
+}
+function leavesTheFolder(folder, named2) {
+  if (path13.isAbsolute(named2)) return true;
+  const relative = path13.relative(folder, path13.resolve(folder, named2));
+  return relative === ".." || relative.startsWith(`..${path13.sep}`) || path13.isAbsolute(relative);
 }
 function privatePlanText(file, label) {
   if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);

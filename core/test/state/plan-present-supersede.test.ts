@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import {
@@ -91,9 +91,10 @@ function replacePresentedSnapshot(sandbox: StateSandbox, digest: string, substit
   writeFileSync(path.join(plansDirectoryOf(sandbox), `presented-${digest}.md`), substitute, { mode: 0o600 });
 }
 
-function heldAs(approval: "pending" | "approved", document: string): HeldPlan {
+function heldAs(sandbox: StateSandbox, approval: "pending" | "approved", document: string): HeldPlan {
   const digest = sha256Hex(document);
-  return { kind: "held", approval, digest, document, current: document, currentDigest: digest, identity: digest, root: undefined };
+  const root = realpathSync.native(sandbox.cwd);
+  return { kind: "held", approval, digest, document, current: document, currentDigest: digest, identity: digest, root };
 }
 
 describe(
@@ -108,7 +109,7 @@ describe(
           plans: { ...before.plans, [`presented-${NEXT_DIGEST}.md`]: NEXT },
           events: before.events + 1,
         });
-        assert.deepEqual(heldPlanOf(sandbox.cwd), heldAs("approved", HELD));
+        assert.deepEqual(heldPlanOf(sandbox.cwd), heldAs(sandbox, "approved", HELD));
         assert.deepEqual(presentedPlanOf(sandbox.cwd), { digest: NEXT_DIGEST, base: HELD_DIGEST, turn: "msg_1" });
       });
     });
@@ -241,6 +242,7 @@ describe(
         assert.equal(
           after.state.replace(/^(session_started|run_started)=.*\n/gm, ""),
           [
+            `plan_root=${realpathSync.native(sandbox.cwd)}`,
             "auto=running",
             "mode=plan",
             "active_slice=none",
@@ -265,7 +267,7 @@ describe(
       holding("pending", (sandbox) => {
         present(sandbox, NEXT_DIGEST, NEXT, "msg_1");
         runSupersedePlan(sandbox.cwd, OWNER, NEXT_DIGEST);
-        assert.deepEqual(heldPlanOf(sandbox.cwd), heldAs("approved", NEXT));
+        assert.deepEqual(heldPlanOf(sandbox.cwd), heldAs(sandbox, "approved", NEXT));
         assert.equal(observed(sandbox).plans[`presented-${HELD_DIGEST}.md`], HELD);
       });
     });
@@ -360,7 +362,7 @@ describe("core/src/state/plan.ts: the held plan is read from the snapshot its st
 
   test("a pending plan is held as its presented snapshot", () => {
     holding("pending", (sandbox) => {
-      assert.deepEqual(heldPlanOf(sandbox.cwd), heldAs("pending", HELD));
+      assert.deepEqual(heldPlanOf(sandbox.cwd), heldAs(sandbox, "pending", HELD));
     });
   });
 

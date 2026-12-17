@@ -59,6 +59,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> ready
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
+       oso-state --session <id> --repo <path> <any verb above>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -73,6 +74,12 @@ before failing-check: in the approved plan) under thin execution
 receipt bound to the plan digest and the exact files; any later change makes
 the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible.
+
+--repo runs the verb in the git repository <path> names, as if started there.
+A folder that is no git repository is never armed: there, set of mode,
+active_slice, verify_green, execution or auto, capture-plan, approve-plan,
+amend-plan, child-plan, restore-plan, verify and close-slice are refused; run
+them for each repository with --repo <path>.
 
 env-report appends an env-report milestone to the run journal and logs an
 env-report event with the text, for an environment problem the run cannot fix
@@ -134,7 +141,7 @@ export function main(argv: readonly string[]): number {
 function verbOf(argv: readonly string[]): string {
   const first = argv[0];
   if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
-  return argv[2] ?? "";
+  return (argv[2] === REPO_FLAG ? argv[4] : argv[2]) ?? "";
 }
 
 function report(error: unknown, verb: string): number {
@@ -146,7 +153,7 @@ function report(error: unknown, verb: string): number {
     process.stderr.write(`oso-state: ${error.verb} refused: ${error.message}\n`);
     return 1;
   }
-  if (error instanceof store.GatesOwnedElsewhereError) {
+  if (error instanceof store.GatesOwnedElsewhereError || error instanceof store.FolderNeverArmedError) {
     process.stderr.write(`oso-state: ${verb} refused: ${error.message}\n`);
     return 1;
   }
@@ -190,8 +197,9 @@ function dispatch(argv: readonly string[]): number {
 
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
-  const action = argv[2] ?? "";
-  const remaining = argv.slice(3);
+  const verbAt = argv[2] === REPO_FLAG ? enterRepository(argv[3], argv[4]) : 2;
+  const action = argv[verbAt] ?? "";
+  const remaining = argv.slice(verbAt + 1);
 
   switch (action) {
     case "set":
@@ -253,6 +261,16 @@ function dispatch(argv: readonly string[]): number {
   }
 }
 
+const REPO_FLAG = "--repo";
+
+function enterRepository(named: string | undefined, verb: string | undefined): number {
+  if (named === undefined || named === "") throw new UsageError();
+  const repository = path.resolve(named);
+  if (!store.isInsideGitRepository(repository)) throw new RefusedError(verb ?? REPO_FLAG, `${REPO_FLAG} ${named} is no git repository`);
+  process.chdir(repository);
+  return 4;
+}
+
 function dispatchScan(remaining: readonly string[]): number {
   const [subject, ref, ...rest] = remaining;
   if (rest.length > 0 || ref === undefined || ref === "") throw new UsageError();
@@ -270,6 +288,7 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
   if (pairs.length < 1) throw new UsageError();
   const rejection = knownKeys.setPairRejection(pairs);
   if (rejection !== undefined) throw new RefusedError("set", rejection);
+  if (knownKeys.pairsArm(pairs)) store.refuseArmingOutsideARepository(process.cwd());
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
@@ -322,6 +341,7 @@ function runMark(sessionId: string, remaining: readonly string[]): number {
 
 function runVerify(sessionId: string, remaining: readonly string[]): number {
   if (remaining.length > 0) throw new UsageError();
+  store.refuseArmingOutsideARepository(process.cwd());
   const stateFile = store.stateFileFor(process.cwd());
   if (store.readValue(stateFile, "mode") !== "plan" || store.readValue(stateFile, "execution") !== "thin") {
     throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
@@ -536,6 +556,7 @@ function runClose(sessionId: string): number {
 function runCloseSlice(sessionId: string, remaining: readonly string[]): number {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0] as string;
+  store.refuseArmingOutsideARepository(process.cwd());
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {

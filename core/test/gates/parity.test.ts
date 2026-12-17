@@ -60,5 +60,5 @@ function mismatchesOf(fixture: GateFixture): string[] {
   return withStateSandbox(fixture.cwd, (sandbox) => {
     sandbox.seed(fixture.state_before);
     return expectationMismatches(fixture.expect, observeGate(sandbox, fixture), (text) => sandbox.expand(text));
-  });
+  }, "folder");
 }

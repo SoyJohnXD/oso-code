@@ -55,6 +55,13 @@ export class GatesOwnedElsewhereError extends Error {
   }
 }
 
+export class FolderNeverArmedError extends Error {
+  constructor(directory: string) {
+    super(`${directory} is no git repository and is never armed; run it for each repository with --repo <path>`);
+    this.name = "FolderNeverArmedError";
+  }
+}
+
 export const CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
 const MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
@@ -124,12 +131,16 @@ export function runningRunRepositoryOf(sessionId: string): string | undefined {
 
 export function stateFilesOfSession(sessionId: string): readonly string[] {
   if (sessionId === "") return [];
+  return stateFilesWhere((content) => stateValue(content, "session") === sessionId);
+}
+
+export function stateFilesWhere(holds: (content: string) => boolean): readonly string[] {
   return entriesOfDirectory(stateRootDirectory())
     .filter((name) => name.endsWith(".state"))
     .map((name) => path.join(stateRootDirectory(), name))
     .filter((stateFile) => {
       const read = readStateFile(stateFile);
-      return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+      return read.kind === "ok" && holds(read.content);
     });
 }
 
@@ -256,6 +267,10 @@ export function foreignGateOwner(stateFile: string, sessionId: string): string |
 export function refuseGateWritesByAForeignSession(stateFile: string, sessionId: string): void {
   const owner = foreignGateOwner(stateFile, sessionId);
   if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
+}
+
+export function refuseArmingOutsideARepository(directory: string): void {
+  if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
 }
 
 export function readValue(stateFile: string, key: string): string | undefined {

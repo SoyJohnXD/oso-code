@@ -21,7 +21,15 @@ export function setPairRejection(pairs: readonly string[]): string | undefined {
 }
 
 export function pairsTouchAGateKey(pairs: readonly string[]): boolean {
-  return pairs.some((pair) => gateKeys.has(pair.slice(0, pair.indexOf("="))));
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)));
+}
+
+export function pairsArm(pairs: readonly string[]): boolean {
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)) || keyOf(pair) === "auto");
+}
+
+function keyOf(pair: string): string {
+  return pair.slice(0, pair.indexOf("="));
 }
 
 function pairRejection(pair: string): string | undefined {

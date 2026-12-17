@@ -1,18 +1,21 @@
 import {
   GatesOwnedElsewhereError,
   heldPlanOf,
+  isInsideGitRepository,
   PlanApprovalError,
   planDeltaDigestOf,
   PlanDeltaError,
   planDeltaOf,
   planDeltaSummaryOf,
   PlanFailure,
+  plannedFromFolderOf,
   presentedPlanOf,
   refuseReplacingAHeldPlanWhileASliceIsActive,
   repositoriesOfPlan,
   renderPlanDelta,
   runApprovePlan,
   runCancelApprovedPlan,
+  runCancelPlan,
   runCapturePlan,
   runPresentPlan,
   runSupersedePlan,
@@ -79,22 +82,29 @@ type PlanPresentation = Readonly<{
   owner: string;
   digest: string;
   plan: string;
+  targets: readonly string[];
 }>;
 
 type HeldDocument = Extract<HeldPlan, { kind: "held" }>;
 
+type HeldReading =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "unreadable"; cause: string }>
+  | Readonly<{ kind: "held"; anchor: string; plan: HeldDocument; previous: readonly string[] }>;
+
 async function approveOnOperatorGrant(host: ToolHost, plan: string, call: OsoToolContext): Promise<ToolResult> {
   const directory = await host.directoryOf(call.sessionID);
-  const presentation = { host, call, directory, owner: deriveRootId(directory), digest: sha256Hex(plan), plan };
-  const held = heldPlanReadingOf(directory);
+  const owner = deriveRootId(directory);
+  const presentation = { host, call, directory, owner, digest: sha256Hex(plan), plan, targets: repositoriesToHold(directory, plan) };
+  const held = heldPlanReadingOf(directory, owner);
   if (held.kind === "unreadable") return approveTheWholePlan(presentation, held.cause);
   if (held.kind === "none") return approveTheWholePlan(presentation);
-  if (held.digest === presentation.digest) {
-    return held.approval === "approved" ? alreadyApproved(presentation, otherRepositoriesOf(directory, plan)) : approveTheWholePlan(presentation);
+  if (held.plan.digest === presentation.digest) {
+    return held.plan.approval === "approved" ? alreadyApproved(presentation) : approveTheWholePlan(presentation);
   }
   const operatorTurn = await operatorTurnOf(host, call);
-  const presented = presentedPlanOf(directory);
-  if (presented?.digest !== presentation.digest || presented.base !== held.digest) {
+  const presented = presentedPlanOf(held.anchor);
+  if (presented?.digest !== presentation.digest || presented.base !== held.plan.digest) {
     return presentTheDelta(presentation, held, operatorTurn);
   }
   if (presented.turn === operatorTurn) {
@@ -105,13 +115,41 @@ async function approveOnOperatorGrant(host: ToolHost, plan: string, call: OsoToo
   return supersedeOnOperatorGrant(presentation, held);
 }
 
-function heldPlanReadingOf(directory: string): HeldPlan | Readonly<{ kind: "unreadable"; cause: string }> {
+function repositoriesToHold(directory: string, plan: string): readonly string[] {
+  let named: readonly string[];
   try {
-    return heldPlanOf(directory);
+    named = repositoriesOfPlan(plan, directory);
+  } catch (err) {
+    if (!(err instanceof PlanFailure)) throw err;
+    throw new Error(`${PLAN_APPROVAL_TOOL_ID} raised no prompt: ${err.message}`);
+  }
+  if (isInsideGitRepository(directory)) return [directory, ...named];
+  if (named.length === 0) {
+    throw new Error(`${PLAN_APPROVAL_TOOL_ID} raised no prompt: the plan names no repository. ${directory} is no git`
+      + " repository and is never armed, so a plan approved from it names each repository it changes on its slices' Repo.");
+  }
+  return named;
+}
+
+function heldPlanReadingOf(directory: string, owner: string): HeldReading {
+  try {
+    if (isInsideGitRepository(directory)) return heldIn(directory, (held) => previousRepositoriesOf(directory, held));
+    const folder = plannedFromFolderOf(directory, owner);
+    if (folder.kind === "none") return folder;
+    if (folder.kind === "disagreeing") {
+      throw new Error(`${PLAN_APPROVAL_TOOL_ID} cannot tell which plan ${directory} holds: the repositories planned from it`
+        + ` hold different plans (${folder.digests.join(", ")}). Abandon the stale one in its repository first.`);
+    }
+    return heldIn(folder.anchor, () => folder.repositories);
   } catch (err) {
     if (!(err instanceof PlanFailure)) throw err;
     return { kind: "unreadable", cause: err.message };
   }
+}
+
+function heldIn(anchor: string, previousOf: (held: HeldDocument) => readonly string[]): HeldReading {
+  const held = heldPlanOf(anchor);
+  return held.kind === "none" ? held : { kind: "held", anchor, plan: held, previous: previousOf(held) };
 }
 
 async function operatorTurnOf(host: ToolHost, call: OsoToolContext): Promise<string> {
@@ -128,16 +166,17 @@ async function operatorTurnOf(host: ToolHost, call: OsoToolContext): Promise<str
 }
 
 async function approveTheWholePlan(presentation: PlanPresentation, unavailableDelta?: string): Promise<ToolResult> {
-  const { host, call, directory, owner, digest, plan } = presentation;
-  refuseReplacingAHeldPlanWhileASliceIsActive(directory, PLAN_APPROVAL_TOOL_ID);
-  const others = otherRepositoriesOf(directory, plan);
-  runCapturePlan(directory, owner, digest, plan);
-  await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, { digest, characters: plan.length, ...(others.length > 0 ? { repositories: others } : {}) });
-  promoteThePresentedPlan(directory, owner, digest);
+  const { host, call, directory, owner, digest, plan, targets } = presentation;
+  refuseReplacingWhereItLands(targets);
+  const [home = directory, ...others] = targets;
+  const elsewhere = targets.filter((one) => one !== directory);
+  runCapturePlan(home, owner, digest, plan, directory);
+  await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, { digest, characters: plan.length, ...(elsewhere.length > 0 ? { repositories: elsewhere } : {}) });
+  promoteThePresentedPlan(home, owner, digest);
   publishInto(others, directory, owner, digest, plan);
   const granted = `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}.`
     + ` Execution may begin against that exact document, and the operational plan is amendable under ${owner}.`
-    + publishedNote(others);
+    + publishedNote(elsewhere);
   const metadata = { digest, owner, session: call.sessionID };
   if (unavailableDelta === undefined) return { content: granted, metadata };
   return {
@@ -147,8 +186,8 @@ async function approveTheWholePlan(presentation: PlanPresentation, unavailableDe
   };
 }
 
-function alreadyApproved({ call, directory, owner, digest, plan }: PlanPresentation, others: readonly string[]): ToolResult {
-  const missing = others.filter((repository) => !holdsApproved(repository, digest));
+function alreadyApproved({ call, directory, owner, digest, plan, targets }: PlanPresentation): ToolResult {
+  const missing = targets.filter((repository) => !holdsApproved(repository, digest));
   publishInto(missing, directory, owner, digest, plan);
   const repaired = missing.length === 0
     ? " approved plan, so nothing changed."
@@ -161,11 +200,11 @@ function alreadyApproved({ call, directory, owner, digest, plan }: PlanPresentat
 
 async function presentTheDelta(
   presentation: PlanPresentation,
-  held: HeldDocument,
+  { anchor, plan: held }: Extract<HeldReading, { kind: "held" }>,
   operatorTurn: string,
 ): Promise<ToolResult> {
   const delta = deltaAgainst(held, presentation.plan);
-  recordThePresentation(presentation, operatorTurn);
+  recordThePresentation(presentation, anchor, operatorTurn);
   const metadata = { step: "delta", digest: presentation.digest, base: held.digest, ...deltaMetadataOf(delta) };
   const callAgain = `Then, once the operator's next message opens a LATER turn, call ${PLAN_APPROVAL_TOOL_ID} again`
     + ` with the identical plan bytes. This call changed no plan state, and the held plan whose digest is`
@@ -187,10 +226,12 @@ async function presentTheDelta(
   };
 }
 
-async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: HeldDocument): Promise<ToolResult> {
-  const { host, call, directory, owner, digest, plan } = presentation;
-  refuseReplacingAHeldPlanWhileASliceIsActive(directory, PLAN_APPROVAL_TOOL_ID);
-  const others = otherRepositoriesOf(directory, plan);
+async function supersedeOnOperatorGrant(
+  presentation: PlanPresentation,
+  { anchor, plan: held, previous }: Extract<HeldReading, { kind: "held" }>,
+): Promise<ToolResult> {
+  const { host, call, directory, owner, digest, plan, targets } = presentation;
+  refuseReplacingWhereItLands(targets);
   const delta = deltaAgainst(held, plan);
   const summary = delta.kind === "computed" ? { summary: delta.summary } : {};
   await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, {
@@ -200,9 +241,10 @@ async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: He
     ...deltaMetadataOf(delta),
     ...summary,
   });
-  // the dropped repositories are abandoned first: once the held plan is superseded, a retry no longer knows them
-  abandonIn(previousRepositoriesOf(directory, held).filter((repository) => !others.includes(repository)), owner, held.digest);
-  supersedeTheHeldPlan(directory, owner, digest);
+  abandonIn(previous.filter((repository) => !targets.includes(repository)), owner, held.digest);
+  if (targets.includes(anchor)) supersedeTheHeldPlan(anchor, owner, digest);
+  else if (held.approval === "pending") withdrawThePendingPlan(anchor, owner, held.digest);
+  const others = targets.filter((repository) => repository !== anchor);
   publishInto(others, directory, owner, digest, plan);
   const through = delta.kind === "computed"
     ? `through the delta whose digest is ${delta.digest}`
@@ -211,7 +253,7 @@ async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: He
     content: `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}, over`
       + ` the base plan whose digest is ${held.digest}, ${through}. The new document superseded the previous plan,`
       + " whose snapshot stays on disk as history, and the operational plan is amendable under"
-      + ` ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others)}`,
+      + ` ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others.filter((one) => one !== directory))}`,
     metadata: { digest, owner, session: call.sessionID, base: held.digest, ...deltaMetadataOf(delta) },
   };
 }
@@ -242,21 +284,24 @@ function deltaMetadataOf(delta: DeltaReading): Readonly<{ deltaDigest: string } 
 async function cancelOnOperatorGrant(host: ToolHost, call: OsoToolContext): Promise<ToolResult> {
   const directory = await host.directoryOf(call.sessionID);
   const owner = deriveRootId(directory);
-  const approved = approvedPlanFor(directory, owner);
+  const held = heldPlanReadingOf(directory, owner);
+  if (held.kind === "unreadable") throw new Error(`${PLAN_CANCEL_TOOL_ID} cannot read the held plan: ${held.cause}`);
+  const anchor = held.kind === "held" ? held.anchor : directory;
+  const approved = approvedPlanFor(anchor, owner);
   if (approved.kind !== "approved") {
     throw new Error(`${PLAN_CANCEL_TOOL_ID} has no approved plan to abandon: ${approved.detail}`);
   }
-  const held = heldPlanOf(directory);
-  const others = held.kind === "held" ? previousRepositoriesOf(directory, held) : [];
-  await askOperator(host, call, PLAN_CANCEL_TOOL_ID, approved.digest, { digest: approved.digest, ...(others.length > 0 ? { repositories: others } : {}) });
-  // siblings first: once this repository reads cancelled, a retry of a cut-short cancel could no longer reach them
+  const others = held.kind === "held" ? held.previous.filter((repository) => repository !== anchor) : [];
+  const elsewhere = anchor === directory ? others : [anchor, ...others];
+  await askOperator(host, call, PLAN_CANCEL_TOOL_ID, approved.digest, { digest: approved.digest, ...(elsewhere.length > 0 ? { repositories: elsewhere } : {}) });
   const abandoned = abandonIn(others, owner, approved.digest);
-  abandonTheApprovedPlan(directory, owner, approved.digest);
+  abandonTheApprovedPlan(anchor, owner, approved.digest);
+  const reached = anchor === directory ? abandoned : [anchor, ...abandoned];
   return {
     content: `The operator granted ${PLAN_CANCEL_TOOL_ID} for the approved plan whose digest is ${approved.digest}.`
       + " Its state now reads plan_approval=cancelled beside the disarmed triple, so no slice is armed, no commit"
       + " passes the green gate and no amendment lands; the approved document itself is untouched."
-      + (abandoned.length === 0 ? "" : ` The same abandonment was recorded in ${abandoned.join(", ")}.`),
+      + (reached.length === 0 ? "" : ` The same abandonment was recorded in ${reached.join(", ")}.`),
     metadata: { digest: approved.digest, session: call.sessionID },
   };
 }
@@ -287,9 +332,9 @@ function promoteThePresentedPlan(directory: string, owner: string, digest: strin
   }
 }
 
-function recordThePresentation({ directory, owner, digest, plan }: PlanPresentation, operatorTurn: string): void {
+function recordThePresentation({ owner, digest, plan }: PlanPresentation, anchor: string, operatorTurn: string): void {
   try {
-    runPresentPlan(directory, owner, digest, plan, operatorTurn);
+    runPresentPlan(anchor, owner, digest, plan, operatorTurn);
   } catch (err) {
     if (!(err instanceof PlanFailure) && !(err instanceof GatesOwnedElsewhereError)) throw err;
     throw new Error(`${PLAN_APPROVAL_TOOL_ID} did not present the changed plan: ${err.message}`);
@@ -314,15 +359,17 @@ function abandonTheApprovedPlan(directory: string, owner: string, digest: string
   }
 }
 
-function otherRepositoriesOf(directory: string, plan: string): readonly string[] {
+function withdrawThePendingPlan(repository: string, owner: string, digest: string): void {
   try {
-    const others = repositoriesOfPlan(plan, directory);
-    for (const repository of others) refuseReplacingAHeldPlanWhileASliceIsActive(repository, PLAN_APPROVAL_TOOL_ID);
-    return others;
+    runCancelPlan(repository, owner, digest);
   } catch (err) {
-    if (!(err instanceof PlanFailure)) throw err;
-    throw new Error(`${PLAN_APPROVAL_TOOL_ID} raised no prompt: ${err.message}`);
+    if (!(err instanceof PlanApprovalError)) throw err;
+    throw new Error(`${PLAN_APPROVAL_TOOL_ID} could not withdraw the pending plan from ${repository}: ${err.message}`);
   }
+}
+
+function refuseReplacingWhereItLands(targets: readonly string[]): void {
+  for (const repository of targets) refuseReplacingAHeldPlanWhileASliceIsActive(repository, PLAN_APPROVAL_TOOL_ID);
 }
 
 function holdsApproved(repository: string, digest: string): boolean {
