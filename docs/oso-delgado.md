@@ -71,6 +71,7 @@ Planning intent, in the operator's words: plans equal or better, fluid and dynam
 | S13 standards baseline | reviewed independently | [Baseline metrics](../evals/measurements/oso-delgado-s13.json) at `308b3702` · no paid evaluation runs |
 | Checkpoint (D9, D21) and S14 | pending | operator |
 | S5b planning | [first completed pair](../evals/measurements/operator-pair-02.json) on m, Sonnet | 3 of 18 usable plans, one unpaired on n, [first blind review complete](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) |
+| S5b planning, three arms (native, `/plan`, `plan-next`) | one run per arm on m, n and o, Sonnet | [oso-next-01](../evals/measurements/oso-next-01.md): plan-next raised 14 of 14 hidden decisions, native 9, `/plan` 7; plan-next remeasured after the operator's changes at USD 0.93 for the three tasks, against `/plan`'s 0.83 and native's 0.28 |
 | S5c reviewer trials | pending | 12 trials |
 | S6 green receipt (A1) | built under A7, thin path only | `78488b6c`, review fixes `fb2c78c6`, `ff8ced03`, `bbffb533`; [details below](#a7-build-2026-12-16) |
 | S9 scope warning (A2) | built under A7, approved by independent review | `c3404607`, fixes `fb2c78c6` |
