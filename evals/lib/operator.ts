@@ -42,7 +42,7 @@ export type PlanVerdict = "applied" | "contradicted" | "unclear";
 
 export type OperatorKey = Readonly<{ offKeyQuestion?: string; decisions: readonly KeyedDecision[] }>;
 
-type QuestionOption = Readonly<{ label?: string; description?: string }>;
+type QuestionOption = Readonly<{ label?: string }>;
 
 type Question = Readonly<{ question: string; header?: string; options?: readonly QuestionOption[] }>;
 
@@ -118,9 +118,10 @@ export function verdictsOnPlan(key: OperatorKey, plan: string): Record<string, P
 }
 
 function verdictOf(decision: KeyedDecision, plan: string): PlanVerdict {
-  if (decision.applied !== undefined && new RegExp(decision.applied, "i").test(plan)) return "applied";
-  if (decision.contradicted !== undefined && new RegExp(decision.contradicted, "i").test(plan)) return "contradicted";
-  return "unclear";
+  const applied = decision.applied !== undefined && new RegExp(decision.applied, "i").test(plan);
+  const contradicted = decision.contradicted !== undefined && new RegExp(decision.contradicted, "i").test(plan);
+  if (applied === contradicted) return "unclear";
+  return applied ? "applied" : "contradicted";
 }
 
 function opennessOf(line: string): Openness | null {
@@ -227,11 +228,6 @@ export function invitesFreeze(text: string): boolean {
 
 export function withHeader({ header, question }: Question): string {
   return header ? `${header}: ${question}` : question;
-}
-
-export function withOptions(question: Question): string {
-  const options = (question.options ?? []).map(({ label, description }) => [label, description].filter(Boolean).join(" — ")).filter(Boolean);
-  return options.length ? `${withHeader(question)}\nOptions:\n${options.map((option) => `- ${option}`).join("\n")}` : withHeader(question);
 }
 
 function asksToFreezeNow(sentence: string): boolean {
