@@ -63,17 +63,22 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
 
-  const boundary = productionBoundaryOf(stateFileFor(envelope.cwd), session);
-  if (boundary.runMarker === "unmarked") return ALLOWED;
+  const boundaries = productionBoundariesOf(stateFileFor(envelope.cwd), session);
+  const [boundary] = boundaries;
+  if (boundary === undefined) return ALLOWED;
 
   if (envelope.toolName.includes("deploy")) {
     return denyProductionBoundary(boundary, mcpDeployStaysWithTheOperator(session), envelope.toolName);
   }
   if (!SHELL_TOOL_NAMES.includes(envelope.toolName)) return ALLOWED;
-  return judgeAgainstDenyPatterns(boundary, envelope.commandLine);
+  for (const each of boundaries) {
+    const denial = denialByDenyPatterns(each, envelope.commandLine);
+    if (denial !== undefined) return denial;
+  }
+  return judgeCommandLine(boundary, envelope.commandLine);
 }
 
-function judgeAgainstDenyPatterns(boundary: ProductionBoundary, command: string): GateOutcome {
+function denialByDenyPatterns(boundary: ProductionBoundary, command: string): GateOutcome | undefined {
   const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command);
   switch (reading.kind) {
     case "aPatternBites":
@@ -81,7 +86,7 @@ function judgeAgainstDenyPatterns(boundary: ProductionBoundary, command: string)
     case "aPatternIsUnreadable":
       return denyUnreadableDenyPattern(boundary, reading.pattern);
     case "noPatternBites":
-      return judgeCommandLine(boundary, command);
+      return undefined;
   }
 }
 
@@ -273,11 +278,14 @@ function isRunBranchRefspec(refspec: string): boolean {
   return RUN_BRANCH_REF.test(refspec) || RUN_BRANCH_REFSPEC.test(refspec);
 }
 
-function productionBoundaryOf(here: string, session: string): ProductionBoundary {
+// every live run the session armed answers for its own deny patterns, wherever the session stands
+function productionBoundariesOf(here: string, session: string): readonly ProductionBoundary[] {
   const runMarker = runMarkerOf(here, session);
-  if (runMarker !== "unmarked") return { runMarker, stateFile: here, session };
-  const live = stateFilesOfSession(session).find((stateFile) => runMarkerOf(stateFile, session) === "armed");
-  return live === undefined ? { runMarker, stateFile: here, session } : { runMarker: "armed", stateFile: live, session };
+  const own: readonly ProductionBoundary[] = runMarker === "unmarked" ? [] : [{ runMarker, stateFile: here, session }];
+  const live = stateFilesOfSession(session)
+    .filter((stateFile) => stateFile !== here && runMarkerOf(stateFile, session) === "armed")
+    .map((stateFile): ProductionBoundary => ({ runMarker: "armed", stateFile, session }));
+  return [...own, ...live];
 }
 
 function runMarkerOf(stateFile: string, session: string): RunMarker {

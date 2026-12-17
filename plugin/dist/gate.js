@@ -4328,15 +4328,20 @@ var PROD_DEPLOY_GATE = {
 function judgeProductionBoundary({ envelope }) {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
-  const boundary = productionBoundaryOf(stateFileFor(envelope.cwd), session);
-  if (boundary.runMarker === "unmarked") return ALLOWED;
+  const boundaries = productionBoundariesOf(stateFileFor(envelope.cwd), session);
+  const [boundary] = boundaries;
+  if (boundary === void 0) return ALLOWED;
   if (envelope.toolName.includes("deploy")) {
     return denyProductionBoundary(boundary, mcpDeployStaysWithTheOperator(session), envelope.toolName);
   }
   if (!SHELL_TOOL_NAMES.includes(envelope.toolName)) return ALLOWED;
-  return judgeAgainstDenyPatterns(boundary, envelope.commandLine);
+  for (const each of boundaries) {
+    const denial = denialByDenyPatterns(each, envelope.commandLine);
+    if (denial !== void 0) return denial;
+  }
+  return judgeCommandLine(boundary, envelope.commandLine);
 }
-function judgeAgainstDenyPatterns(boundary, command) {
+function denialByDenyPatterns(boundary, command) {
   const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command);
   switch (reading.kind) {
     case "aPatternBites":
@@ -4344,7 +4349,7 @@ function judgeAgainstDenyPatterns(boundary, command) {
     case "aPatternIsUnreadable":
       return denyUnreadableDenyPattern(boundary, reading.pattern);
     case "noPatternBites":
-      return judgeCommandLine(boundary, command);
+      return void 0;
   }
 }
 function judgeCommandLine(boundary, command) {
@@ -4482,11 +4487,11 @@ function pushesOnlyRunBranchRefspecs(pushArguments) {
 function isRunBranchRefspec(refspec) {
   return RUN_BRANCH_REF.test(refspec) || RUN_BRANCH_REFSPEC.test(refspec);
 }
-function productionBoundaryOf(here, session) {
+function productionBoundariesOf(here, session) {
   const runMarker = runMarkerOf(here, session);
-  if (runMarker !== "unmarked") return { runMarker, stateFile: here, session };
-  const live = stateFilesOfSession(session).find((stateFile) => runMarkerOf(stateFile, session) === "armed");
-  return live === void 0 ? { runMarker, stateFile: here, session } : { runMarker: "armed", stateFile: live, session };
+  const own = runMarker === "unmarked" ? [] : [{ runMarker, stateFile: here, session }];
+  const live = stateFilesOfSession(session).filter((stateFile) => stateFile !== here && runMarkerOf(stateFile, session) === "armed").map((stateFile) => ({ runMarker: "armed", stateFile, session }));
+  return [...own, ...live];
 }
 function runMarkerOf(stateFile, session) {
   const state = readArmedState(stateFile);

@@ -256,6 +256,32 @@ test("one grant publishes the approved plan into every repository its slices nam
   }
 });
 
+test("a superseding plan that drops a repository abandons the old approval there before it supersedes", async () => {
+  const base = mkdtempSync(join(tmpdir(), "oso-approval-drop-"));
+  const parent = join(base, "workspace");
+  mkdirSync(parent);
+  for (const name of ["alpha", "beta"]) {
+    mkdirSync(join(parent, name));
+    git(join(parent, name), "init", "-b", "main");
+  }
+  const slice = (id: string, repo: string) =>
+    [`- **${id} — ${repo}.**`, `  Files: \`${repo}.txt\`.`, `  Verify: \`true\`; failing-check: ${repo} holds.`, "  Depends-on: nothing.", `  Repo: ${repo}`];
+  const both = ["# Repaso de cambios", "", ...slice("S1", "alpha"), ...slice("S2", "beta"), ""].join("\n");
+  const alphaOnly = ["# Repaso de cambios", "", ...slice("S1", "alpha"), ""].join("\n");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const host = toolHostFor(parent, granted);
+      await planApprovalTool(host).execute({ plan: both }, CALL);
+      await planApprovalTool(host).execute({ plan: alphaOnly }, CALL);
+      await planApprovalTool(host).execute({ plan: alphaOnly }, LATER_CALL);
+      assert.equal(readValue(stateFileFor(join(parent, "alpha")), "plan_approval_digest"), sha256Hex(alphaOnly));
+      assert.equal(readValue(stateFileFor(join(parent, "beta")), "plan_approval"), "cancelled");
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("the approved plan is one the state command can amend in place", async () => {
   await withApprovalFixture(granted, async (fixture, call) => {
     await planApprovalTool(fixture.host).execute({ plan: PLAN_DOCUMENT }, call);

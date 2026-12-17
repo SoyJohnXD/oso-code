@@ -382,4 +382,20 @@ describe("the production boundary follows a live run into its own repository", (
       assert.equal(pretoolVerdict(front, "Bash", { command: "git status" }), "allow");
     });
   });
+
+  test("every repository running unattended answers for its own deny patterns, not only the first one found", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const running = `mode=plan\nactive_slice=S1\nauto=running\nauto_change=demo\nsession=${SESSION}\n`;
+      const backId = sha256Hex(repositoryIdentityFor(back));
+      sandbox.seed({
+        [stateFileOf(front)]: running,
+        [stateFileOf(back)]: running,
+        [`${STATE_ROOT_THESE_TESTS_SPELL}/deploy-deny/${backId}.patterns`]: "release-[[:alnum:]]+\n",
+      });
+      const parent = path.dirname(front);
+      assert.equal(pretoolVerdict(parent, "Bash", { command: "make release-prod" }), "deny");
+      assert.equal(pretoolVerdict(front, "Bash", { command: "make release-prod" }), "deny");
+      assert.equal(pretoolVerdict(front, "Bash", { command: "npm test" }), "allow");
+    });
+  });
 });

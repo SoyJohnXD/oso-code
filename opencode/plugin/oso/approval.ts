@@ -200,9 +200,10 @@ async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: He
     ...deltaMetadataOf(delta),
     ...summary,
   });
+  // the dropped repositories are abandoned first: once the held plan is superseded, a retry no longer knows them
+  abandonIn(previousRepositoriesOf(directory, held).filter((repository) => !others.includes(repository)), owner, held.digest);
   supersedeTheHeldPlan(directory, owner, digest);
   publishInto(others, directory, owner, digest, plan);
-  abandonIn(previousRepositoriesOf(directory, held).filter((repository) => !others.includes(repository)), owner, held.digest);
   const through = delta.kind === "computed"
     ? `through the delta whose digest is ${delta.digest}`
     : `with no delta digest, because the delta could not be computed: ${delta.cause}`;
