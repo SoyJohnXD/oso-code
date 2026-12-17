@@ -129,10 +129,10 @@ describe("the receipt stands aside where no slice is armed", () => {
   test("a green written over active_slice=none is never refused and logs no unreceipted event", () => {
     withStateSandbox("workspace", (sandbox) => {
       sandbox.seed({
-        [STATE_FILE]: `mode=quick\nactive_slice=none\nverify_green=false\nsession=${SESSION}\n`,
+        [STATE_FILE]: `mode=plan\nactive_slice=none\nverify_green=false\nsession=${SESSION}\n`,
         [VERDICTS_LOG]: `${verifierRecord("none", "2026-09-01T10:05:00Z", "fail")}\n`,
       });
-      const allowed = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "mode=quick", "active_slice=none", "verify_green=true"]);
+      const allowed = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "mode=plan", "active_slice=none", "verify_green=true"]);
       assert.equal(allowed.exit, 0, allowed.stderr);
       assert.ok(!sandbox.eventLogLines().some((line) => line.includes(UNRECEIPTED_EVENT)));
     });

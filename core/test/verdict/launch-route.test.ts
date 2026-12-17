@@ -204,7 +204,7 @@ describe("oso-state report attributes launches by route and lists the unread one
       const anHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
       const olderLaunch = { kind: "launch", slice: "s0", model: "opus", effort: "high", risk: "high", change: "alpha", session: SESSION, route: "fresh", child: "agent-0", time: anHourAgo };
       sandbox.seed({ [LAUNCHES_LOG]: `${JSON.stringify(olderLaunch)}\n` });
-      assert.equal(oso(sandbox, "set", "mode=debug", "active_slice=s1", "verify_green=false", "auto_change=alpha").exit, 0);
+      assert.equal(oso(sandbox, "set", "mode=plan", "active_slice=s1", "verify_green=false", "auto_change=alpha").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s1", "haiku", "low", "low", "fresh", "agent-1").exit, 0);
 
       const metrics = reportJson(sandbox);
@@ -217,7 +217,7 @@ describe("oso-state report attributes launches by route and lists the unread one
 
   test("with no slice armed no launch reads as pending", () => {
     withStateSandbox("workspace", (sandbox) => {
-      assert.equal(oso(sandbox, "set", "mode=debug", "active_slice=s1", "verify_green=false").exit, 0);
+      assert.equal(oso(sandbox, "set", "mode=plan", "active_slice=s1", "verify_green=false").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s1", "haiku", "low", "low", "fresh", "agent-1").exit, 0);
       assert.equal((reportJson(sandbox)["pending_launches"] as unknown[]).length, 1);
       assert.equal(oso(sandbox, "set", "active_slice=none").exit, 0);
@@ -230,7 +230,7 @@ describe("oso-state report attributes launches by route and lists the unread one
       const aDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const legacyLaunch = { kind: "launch", slice: "s5", model: "opus", effort: "high", risk: "high", change: "old", session: SESSION, time: aDayAgo };
       sandbox.seed({ [LAUNCHES_LOG]: `${JSON.stringify(legacyLaunch)}\n` });
-      assert.equal(oso(sandbox, "set", "mode=debug", "active_slice=s5", "verify_green=false", "auto_change=alpha").exit, 0);
+      assert.equal(oso(sandbox, "set", "mode=plan", "active_slice=s5", "verify_green=false", "auto_change=alpha").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s5", "haiku", "low", "low", "fresh", "agent-9").exit, 0);
       assert.equal(oso(sandbox, "applier-done", "s5", "agent-9", "done").exit, 0);
 

@@ -1,5 +1,5 @@
 {
-  "name": "set rejects a mode that is not plan, quick or debug",
+  "name": "set rejects a mode that is not plan",
   "env": {},
   "state_before": {
     ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=3\nverify_green=false\nsession=test-session\n"
@@ -15,7 +15,7 @@
   "expect": {
     "exit": 1,
     "stdout": "",
-    "stderr": "oso-state: set refused: mode=planning is not one of plan, quick, debug\n",
+    "stderr": "oso-state: set refused: mode=planning is not one of plan\n",
     "state_after": {
       ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=3\nverify_green=false\nsession=test-session\n"
     },

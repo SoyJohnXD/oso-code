@@ -3025,7 +3025,7 @@ var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait"];
 var ENUM_VALUES = {
-  mode: ["plan", "quick", "debug"],
+  mode: ["plan"],
   verify_green: ["true", "false"],
   auto: ["running", "parked", "done"],
   execution: ["thin"]

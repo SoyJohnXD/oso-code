@@ -20,6 +20,27 @@
       }
     },
     {
+      "name": "stale gate: another session's leftover debug-mode state is named with the clear that drops it, never a resume",
+      "argv": [],
+      "env": {},
+      "state_before": {
+        ".local/state/oso-code/{repo}.state": "mode=debug\nactive_slice=fix\nverify_green=false\nsession=other-session\n"
+      },
+      "cwd": "workspace",
+      "stdin": "{\"session_id\":\"test-session\",\"cwd\":\"{cwd}\"}",
+      "expect": {
+        "exit": 0,
+        "stdout": {
+          "contains": [
+            "\"hookEventName\":\"SessionStart\"",
+            "armed by the retired debug mode, which nothing resumes any more",
+            "clear drops it"
+          ]
+        },
+        "stderr": ""
+      }
+    },
+    {
       "name": "stale gate: SessionStart still names another session's file whose unattended run is running, though it holds no mode",
       "argv": [],
       "env": {},

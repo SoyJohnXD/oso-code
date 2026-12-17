@@ -684,16 +684,20 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   return void 0;
 }
 
+// core/src/state/known-keys.ts
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
+var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
+var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait"];
+var settableKeys = new Set(SETTABLE_STATE_KEYS);
+var gateKeys = new Set(GATE_STATE_KEYS);
+
 // core/src/gates/commit.ts
-var REMEDY_BY_MODE = {
-  plan: "Resume plan mode's apply \u2192 verify loop until the verifier returns pass",
-  quick: "Finish quick mode's close step \u2014 run the project's checks to zero warnings",
-  debug: "Finish debug mode's close step \u2014 run the quality-pass judge to zero warnings"
-};
-var REMEDY_FOR_ANY_MODE = "Finish the active mode's checks to zero warnings \u2014 plan mode's apply \u2192 verify loop, or quick/debug mode's close step";
+var PLAN_REMEDY = "oso-code: the session verify is not green. Arm the slice and run oso-state verify until its receipt is green, then retry the commit.";
 function untilGreenMessage(stateContent) {
-  const remedy = REMEDY_BY_MODE[stateValue(stateContent, "mode")] ?? REMEDY_FOR_ANY_MODE;
-  return `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
+  const mode = stateValue(stateContent, "mode");
+  if (!RETIRED_MODES.has(mode)) return PLAN_REMEDY;
+  return `oso-code: this repository's state was armed by the retired ${mode} mode, which nothing finishes any more; run oso-state close to release it, then retry the commit.`;
 }
 function isThinExecution(stateContent) {
   return stateValue(stateContent, "mode") === "plan" && stateValue(stateContent, "execution") === "thin";

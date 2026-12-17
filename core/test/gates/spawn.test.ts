@@ -53,7 +53,7 @@ describe(
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
           permissionDecisionReason:
-            "oso-code: the session verify is not green. Resume plan mode's apply → verify loop until the verifier returns pass, then retry the commit.",
+            "oso-code: the session verify is not green. Arm the slice and run oso-state verify until its receipt is green, then retry the commit.",
         },
       });
     });

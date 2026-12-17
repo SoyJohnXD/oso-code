@@ -9,17 +9,17 @@
     "--session",
     "test-session",
     "set",
-    "mode=quick",
+    "mode=plan",
     "active_slice=none",
     "verify_green=false"
   ],
   "stdin": "",
   "expect": {
     "exit": 0,
-    "stdout": "roadmap=harness-friction\nmode=quick\nactive_slice=none\nverify_green=false\nsession=test-session\n",
+    "stdout": "roadmap=harness-friction\nmode=plan\nactive_slice=none\nverify_green=false\nsession=test-session\n",
     "stderr": "",
     "state_after": {
-      ".local/state/oso-code/{repo}.state": "roadmap=harness-friction\nmode=quick\nactive_slice=none\nverify_green=false\nsession=test-session\n"
+      ".local/state/oso-code/{repo}.state": "roadmap=harness-friction\nmode=plan\nactive_slice=none\nverify_green=false\nsession=test-session\n"
     }
   }
 }

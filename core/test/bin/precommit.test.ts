@@ -79,7 +79,7 @@ describe("the git pre-commit hook's own boundary", { skip: skipUnlessSpawnable(P
     assert.equal(run.stdout, "");
     assert.equal(
       run.stderr,
-      "oso-code: the session verify is not green. Resume plan mode's apply → verify loop until the verifier returns pass, then retry the commit.\n",
+      "oso-code: the session verify is not green. Arm the slice and run oso-state verify until its receipt is green, then retry the commit.\n",
     );
   });
 

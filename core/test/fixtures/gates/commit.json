@@ -4496,7 +4496,7 @@
       }
     },
     {
-      "name": "commit gate: the deny in debug mode names that mode's own path to green",
+      "name": "commit gate: a leftover debug-mode state is denied with the close that releases it",
       "argv": [],
       "env": {},
       "state_before": {
@@ -4509,15 +4509,14 @@
         "stdout": {
           "contains": [
             "\"permissionDecision\":\"deny\"",
-            "the session verify is not green",
-            "debug mode's close step"
+            "the retired debug mode, which nothing finishes any more; run oso-state close"
           ]
         },
         "stderr": ""
       }
     },
     {
-      "name": "commit gate: the deny in plan mode names that mode's own path to green",
+      "name": "commit gate: the deny in plan mode names its path to green",
       "argv": [],
       "env": {},
       "state_before": {
@@ -4531,14 +4530,14 @@
           "contains": [
             "\"permissionDecision\":\"deny\"",
             "the session verify is not green",
-            "apply → verify loop"
+            "run oso-state verify until its receipt is green"
           ]
         },
         "stderr": ""
       }
     },
     {
-      "name": "commit gate: the deny in quick mode names that mode's own path to green",
+      "name": "commit gate: a leftover quick-mode state is denied with the close that releases it",
       "argv": [],
       "env": {},
       "state_before": {
@@ -4551,8 +4550,7 @@
         "stdout": {
           "contains": [
             "\"permissionDecision\":\"deny\"",
-            "the session verify is not green",
-            "quick mode's close step"
+            "the retired quick mode, which nothing finishes any more; run oso-state close"
           ]
         },
         "stderr": ""
