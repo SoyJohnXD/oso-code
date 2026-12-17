@@ -551,15 +551,36 @@ export function isInsideGitRepository(directory: string): boolean {
   return gitCommonDirectory(directory) !== "";
 }
 
+// one hook or CLI call asks the same directories again; each git spawn costs tens of milliseconds on Windows
+const commonDirectoryOf = new Map<string, string>();
+
 function gitCommonDirectory(cwd: string): string {
+  const known = commonDirectoryOf.get(cwd);
+  if (known !== undefined) return known;
+  const found = spawnedGitCommonDirectory(cwd);
+  // only a repository is remembered: a long-lived host must still see a directory that becomes one later
+  if (found !== "") commonDirectoryOf.set(cwd, found);
+  return found;
+}
+
+function spawnedGitCommonDirectory(cwd: string): string {
   try {
     const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return output.replace(/\n+$/, "");
+    return canonicalPathOf(output.replace(/\n+$/, ""));
   } catch {
     return "";
+  }
+}
+
+// one repository has one identity, whether it was reached through a short 8.3 name, a long one or a symlink
+function canonicalPathOf(target: string): string {
+  try {
+    return realpathSync.native(target);
+  } catch {
+    return target;
   }
 }
 

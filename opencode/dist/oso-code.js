@@ -724,15 +724,30 @@ function gitTopLevelOf(directory) {
 function isInsideGitRepository(directory) {
   return gitCommonDirectory(directory) !== "";
 }
+var commonDirectoryOf = /* @__PURE__ */ new Map();
 function gitCommonDirectory(cwd) {
+  const known = commonDirectoryOf.get(cwd);
+  if (known !== void 0) return known;
+  const found = spawnedGitCommonDirectory(cwd);
+  if (found !== "") commonDirectoryOf.set(cwd, found);
+  return found;
+}
+function spawnedGitCommonDirectory(cwd) {
   try {
     const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return output.replace(/\n+$/, "");
+    return canonicalPathOf(output.replace(/\n+$/, ""));
   } catch {
     return "";
+  }
+}
+function canonicalPathOf(target) {
+  try {
+    return realpathSync.native(target);
+  } catch {
+    return target;
   }
 }
 function causeOf(error) {
@@ -4357,11 +4372,12 @@ function judgeCommitAt(envelope, directory, callRefusals) {
 }
 function commitDestinationsIn(commandLine, cwd) {
   const destinations = /* @__PURE__ */ new Map();
+  const here = physicalPathOf(cwd);
   lineVerdict(commandLine, (command, soFar) => {
     if (isGatedGitCall(command)) {
       const refusal = thinCommitLineRefusal(command);
       for (const named of commitDirectoriesOf(command, cwd)) {
-        const isRepository = existsSync5(named) && isInsideGitRepository(named);
+        const isRepository = named === here || existsSync5(named) && isInsideGitRepository(named);
         const directory = isRepository ? named : cwd;
         const destination = destinations.get(directory) ?? { refusals: [] };
         if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named}, which is none`);

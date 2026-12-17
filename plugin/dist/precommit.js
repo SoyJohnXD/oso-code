@@ -275,15 +275,30 @@ function gitTopLevelOf(directory) {
     return void 0;
   }
 }
+var commonDirectoryOf = /* @__PURE__ */ new Map();
 function gitCommonDirectory(cwd) {
+  const known = commonDirectoryOf.get(cwd);
+  if (known !== void 0) return known;
+  const found = spawnedGitCommonDirectory(cwd);
+  if (found !== "") commonDirectoryOf.set(cwd, found);
+  return found;
+}
+function spawnedGitCommonDirectory(cwd) {
   try {
     const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return output.replace(/\n+$/, "");
+    return canonicalPathOf(output.replace(/\n+$/, ""));
   } catch {
     return "";
+  }
+}
+function canonicalPathOf(target) {
+  try {
+    return realpathSync.native(target);
+  } catch {
+    return target;
   }
 }
 function causeOf(error) {

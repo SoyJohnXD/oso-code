@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
-import { commitDirectoriesOf, thinCommitLineRefusal } from "./thin-commit-line.ts";
+import { commitDirectoriesOf, physicalPathOf, thinCommitLineRefusal } from "./thin-commit-line.ts";
 import { gitVerb, isFedByXargs, isGitCall, isResidueCall, type LexedCommand } from "../shell/lexed-command.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import {
@@ -105,11 +105,13 @@ type Destination = { refusals: string[] };
 
 function commitDestinationsIn(commandLine: string, cwd: string): Map<string, Destination> {
   const destinations = new Map<string, Destination>();
+  const here = physicalPathOf(cwd);
   lineVerdict<CommitJudgement>(commandLine, (command, soFar) => {
     if (isGatedGitCall(command)) {
       const refusal = thinCommitLineRefusal(command);
       for (const named of commitDirectoriesOf(command, cwd)) {
-        const isRepository = existsSync(named) && isInsideGitRepository(named);
+        // the session's own directory is judged as it always was; only a directory the line names must be a repository
+        const isRepository = named === here || (existsSync(named) && isInsideGitRepository(named));
         const directory = isRepository ? named : cwd;
         const destination = destinations.get(directory) ?? { refusals: [] };
         if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named}, which is none`);

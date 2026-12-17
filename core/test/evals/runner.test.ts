@@ -1289,7 +1289,7 @@ function exposureOf(calls: readonly Record<string, unknown>[]): string | null {
   return operatorExposure(configDir, operatorDir);
 }
 
-const PLAN_FILE = "$CONFIG/plans/discount-codes-checkout-should-wise-papert.md";
+const PLAN_FILE = path.join("$CONFIG", "plans", "discount-codes-checkout-should-wise-papert.md");
 
 test("writing, editing, reading and handing over the session's own plan file in the config directory's plans folder exposes nothing", () => {
   assert.equal(

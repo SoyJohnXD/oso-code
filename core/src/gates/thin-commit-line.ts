@@ -57,7 +57,7 @@ export function commitDirectoriesOf(command: LexedCommand, cwd: string): readonl
 }
 
 // git changes into each -C directory through the filesystem, so a symlink is followed before any later .. applies
-function physicalPathOf(target: string): string {
+export function physicalPathOf(target: string): string {
   try {
     return realpathSync(target);
   } catch {

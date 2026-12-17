@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { EvalSetupError } from "../../../evals/lib/run-task.ts";
 import { assembleVariant, overlayFiles, soloAppendix } from "../../../evals/lib/variant.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
+import { posixRelativeTo } from "../support/repository-paths.ts";
 
 function tree(files: Readonly<Record<string, string>>): string {
   const root = mkdtempSync(path.join(tmpdir(), "oso-variant-test-"));
@@ -21,7 +22,7 @@ function contentsOf(root: string): Record<string, string> {
   return Object.fromEntries(
     files.map((entry) => {
       const file = path.join(entry.parentPath, entry.name);
-      return [file.slice(root.length + 1), readFileSync(file, "utf8")];
+      return [posixRelativeTo(root, file), readFileSync(file, "utf8")];
     }),
   );
 }
