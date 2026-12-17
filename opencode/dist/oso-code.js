@@ -2337,8 +2337,8 @@ function optionsBeforeTheVerb(tokens) {
   return tokens[0] === "-C" && tokens[1] !== void 0 ? tokens.slice(2) : tokens;
 }
 var REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
-var REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
-var SPELLED_BY_AN_EXPANSION = /[$`]/;
+var ASSIGNED_REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
+var EXPANDED_IN_AN_ASSIGNMENT = /[$`]/;
 function commitDirectoriesOf(command, cwd, assignments = []) {
   const { at } = gitVerbAt(command);
   const options = command.tokens.slice(1, at);
@@ -2355,8 +2355,8 @@ function commitDirectoriesOf(command, cwd, assignments = []) {
     if (option === void 0) continue;
     named.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
-  named.push(...assignments.filter((assignment) => REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
-  return [directory, ...named.map((value) => SPELLED_BY_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path11.resolve(directory, value)))];
+  named.push(...assignments.filter((assignment) => ASSIGNED_REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
+  return [directory, ...named.map((value) => EXPANDED_IN_AN_ASSIGNMENT.test(value) ? void 0 : physicalPathOf(path11.resolve(directory, value)))];
 }
 function physicalPathOf(target) {
   try {
@@ -3594,8 +3594,8 @@ import path12 from "node:path";
 var DIRECTORY_CHANGING_WORDS = /* @__PURE__ */ new Set(["cd", "pushd"]);
 var DIRECTORY_STACK_WORDS = /* @__PURE__ */ new Set(["popd"]);
 var EXPORTING_WORDS = /* @__PURE__ */ new Set(["export", "declare", "typeset", "local", "readonly"]);
-var REPOSITORY_VARIABLE2 = /^GIT_(DIR|WORK_TREE)(=|$)/;
-var SPELLED_BY_AN_EXPANSION2 = /[$`*?[{]/;
+var REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)(=|$)/;
+var SPELLED_BY_AN_EXPANSION = /[$`*?[{]/;
 var RELATIVE_TO_HERE = /^\.\.?([\\/]|$)/;
 var CD_LOGICAL = "L";
 var CD_PHYSICAL = "P";
@@ -3706,7 +3706,7 @@ function directoryChangeOf(tokens) {
   const word = basenameOf(commandWord);
   if (DIRECTORY_CHANGING_WORDS.has(word)) return cdChangeOf(operands);
   if (DIRECTORY_STACK_WORDS.has(word)) return "unresolvable";
-  if (EXPORTING_WORDS.has(word) && operands.some((operand) => REPOSITORY_VARIABLE2.test(operand))) return "unresolvable";
+  if (EXPORTING_WORDS.has(word) && operands.some((operand) => REPOSITORY_VARIABLE.test(operand))) return "unresolvable";
   return void 0;
 }
 function cdChangeOf(words) {
@@ -3730,7 +3730,7 @@ function cdChangeOf(words) {
   return { operand, physical };
 }
 function resolvedTarget(from, target, { physical, cdPath }) {
-  if (target === "" || target.startsWith("~") || SPELLED_BY_AN_EXPANSION2.test(target)) return void 0;
+  if (target === "" || target.startsWith("~") || SPELLED_BY_AN_EXPANSION.test(target)) return void 0;
   if (path12.isAbsolute(target)) return physical ? realPathOf(target) : existingDirectory(path12.resolve(target));
   if (from === void 0 || cdPath !== void 0 && !RELATIVE_TO_HERE.test(target)) return void 0;
   return physical ? realPathOf(`${from}${path12.sep}${target}`) : existingDirectory(path12.resolve(from, target));
@@ -4495,6 +4495,11 @@ function judgeCommitAt(envelope, directory, callRefusals) {
   });
 }
 var UNRESOLVED_DIRECTORY_REFUSAL = "a thin-execution commit names its repository plainly; this line reaches git through a directory it cannot resolve without running it (an expansion, a cd hanging on a pipe, || or a background job, or CDPATH), so name it with git -C <the slice's repository>";
+function refusalsReaching(named, isRepository) {
+  if (named === void 0) return [UNRESOLVED_DIRECTORY_REFUSAL];
+  if (!isRepository) return [`a thin-execution commit runs in a git repository; it refused ${named}, which is none`];
+  return [];
+}
 function commitDestinationsIn(commandLine, cwd) {
   const destinations = /* @__PURE__ */ new Map();
   const here = physicalPathOf(cwd);
@@ -4506,8 +4511,7 @@ function commitDestinationsIn(commandLine, cwd) {
       const isRepository = named !== void 0 && (named === here || existsSync5(named) && isInsideGitRepository(named));
       const judgedAt = isRepository ? named : cwd;
       const destination = destinations.get(judgedAt) ?? { refusals: [] };
-      if (named === void 0) destination.refusals.push(UNRESOLVED_DIRECTORY_REFUSAL);
-      else if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named}, which is none`);
+      destination.refusals.push(...refusalsReaching(named, isRepository));
       if (refusal !== void 0) destination.refusals.push(refusal);
       destinations.set(judgedAt, destination);
     }
@@ -5217,9 +5221,9 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear`;
   const leftByAnother = `oso-code: this repository's own runtime state (${path15.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
-  const retiredMode = stateValue(content, "mode");
-  if (RETIRED_MODES.has(retiredMode)) {
-    return `${leftByAnother} \u2014 it was armed by the retired ${retiredMode} mode, which nothing resumes any more, so ${clearCommand} drops it.`;
+  const mode = stateValue(content, "mode");
+  if (RETIRED_MODES.has(mode)) {
+    return `${leftByAnother} \u2014 it was armed by the retired ${mode} mode, which nothing resumes any more, so ${clearCommand} drops it.`;
   }
   const roadmapValue = stateValue(content, "roadmap");
   const roadmapInFlight = roadmapValue === ROADMAP_DISARMED_SENTINEL ? "" : roadmapValue;
@@ -6494,7 +6498,7 @@ async function supersedeOnOperatorGrant(presentation, { anchor, plan: held, prev
   publishInto(others, directory, owner, digest, plan);
   const through = delta.kind === "computed" ? `through the delta whose digest is ${delta.digest}` : `with no delta digest, because the delta could not be computed: ${delta.cause}`;
   return {
-    content: `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}, over the base plan whose digest is ${held.digest}, ${through}. The new document superseded the previous plan, whose snapshot stays on disk as history, and the operational plan is amendable under ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others.filter((one) => one !== directory))}`,
+    content: `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}, over the base plan whose digest is ${held.digest}, ${through}. The new document superseded the previous plan, whose snapshot stays on disk as history, and the operational plan is amendable under ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others)}`,
     metadata: { digest, owner, session: call.sessionID, base: held.digest, ...deltaMetadataOf(delta) }
   };
 }

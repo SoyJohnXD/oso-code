@@ -3059,7 +3059,7 @@ function main(argv) {
 function verbOf(argv) {
   const first = argv[0];
   if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
-  return (argv[2] === REPO_FLAG ? argv[4] : argv[2]) ?? "";
+  return argv[verbIndexOf(argv)] ?? "";
 }
 function report(error, verb) {
   if (error instanceof UsageError) {
@@ -3121,7 +3121,8 @@ function dispatch(argv) {
   if (first !== "--session") throw new UsageError();
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
-  const verbAt = argv[2] === REPO_FLAG ? enterRepository(argv[3], argv[4]) : 2;
+  if (argv[2] === REPO_FLAG) enterRepository(argv[3], argv[4]);
+  const verbAt = verbIndexOf(argv);
   const action = argv[verbAt] ?? "";
   const remaining = argv.slice(verbAt + 1);
   switch (action) {
@@ -3184,12 +3185,14 @@ function dispatch(argv) {
   }
 }
 var REPO_FLAG = "--repo";
+function verbIndexOf(argv) {
+  return argv[2] === REPO_FLAG ? 4 : 2;
+}
 function enterRepository(named, verb) {
   if (named === void 0 || named === "") throw new UsageError();
   const repository = path13.resolve(named);
   if (!isInsideGitRepository(repository)) throw new RefusedError(verb ?? REPO_FLAG, `${REPO_FLAG} ${named} is no git repository`);
   process.chdir(repository);
-  return 4;
 }
 function dispatchScan(remaining) {
   const [subject, ref, ...rest] = remaining;

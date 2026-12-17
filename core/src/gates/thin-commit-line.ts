@@ -35,8 +35,8 @@ function optionsBeforeTheVerb(tokens: readonly string[]): readonly string[] {
 }
 
 const REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
-const REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
-const SPELLED_BY_AN_EXPANSION = /[$`]/;
+const ASSIGNED_REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
+const EXPANDED_IN_AN_ASSIGNMENT = /[$`]/;
 
 /**
  * The directories a git call reaches: its starting directory moved by every -C, then each
@@ -59,8 +59,8 @@ export function commitDirectoriesOf(command: LexedCommand, cwd: string, assignme
     if (option === undefined) continue;
     named.push(token === option ? (options[(position += 1)] ?? "") : token.slice(option.length + 1));
   }
-  named.push(...assignments.filter((assignment) => REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
-  return [directory, ...named.map((value) => (SPELLED_BY_AN_EXPANSION.test(value) ? undefined : physicalPathOf(path.resolve(directory, value))))];
+  named.push(...assignments.filter((assignment) => ASSIGNED_REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
+  return [directory, ...named.map((value) => (EXPANDED_IN_AN_ASSIGNMENT.test(value) ? undefined : physicalPathOf(path.resolve(directory, value))))];
 }
 
 /** Where a path leads through the filesystem, as git's -C reads it: each symlink is followed before a later `..` applies. */

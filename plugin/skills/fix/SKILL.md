@@ -41,6 +41,6 @@ Breakage the change did not cause is never fixed in passing: name it and let the
    - before a commit, no base ref: the judge reviews the uncommitted changes;
    - before a push, the base ref is `git merge-base HEAD @{upstream}`, or the merge base with the default branch when the branch has no upstream, so the judge sees everything the branch adds;
    - across several repositories, one review per repository, each with its own base.
-3. **On acceptance**, invoke the judge and bring its findings to the operator grouped: the ones you fix, one line each, and the ones that need their decision. Fix each accepted finding with the smallest behavior-preserving edit, then run the checks of step 1 again to zero warnings. Invoke the judge again only when the operator asks, with every earlier finding and its bare disposition; three rounds is the cap.
+3. **On acceptance**, invoke the judge and bring its findings to the operator grouped: the ones you fix, one line each, and the ones that need their decision. Fix each accepted finding with the smallest behavior-preserving edit, then run the checks of step 1 again to zero warnings. Invoke the judge again only when the operator asks, with every earlier finding and its bare disposition.
 4. **Security.** When the change touched auth, payments or a data model, also offer the security-pass judge, with the same base ref as step 2.
 5. Commit or push only when the operator asks, as a conventional commit.

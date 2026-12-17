@@ -253,7 +253,7 @@ async function supersedeOnOperatorGrant(
     content: `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}, over`
       + ` the base plan whose digest is ${held.digest}, ${through}. The new document superseded the previous plan,`
       + " whose snapshot stays on disk as history, and the operational plan is amendable under"
-      + ` ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others.filter((one) => one !== directory))}`,
+      + ` ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others)}`,
     metadata: { digest, owner, session: call.sessionID, base: held.digest, ...deltaMetadataOf(delta) },
   };
 }

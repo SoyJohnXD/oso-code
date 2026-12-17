@@ -67,9 +67,9 @@ function staleStateContext(caller: HookCaller, stateFile: string, content: strin
     `oso-code: this repository's own runtime state (${path.basename(stateFile)}) was left by another session, ` +
     "and its flags arm this session's gates too";
 
-  const retiredMode = stateValue(content, "mode");
-  if (RETIRED_MODES.has(retiredMode)) {
-    return `${leftByAnother} — it was armed by the retired ${retiredMode} mode, which nothing resumes any more, so ${clearCommand} drops it.`;
+  const mode = stateValue(content, "mode");
+  if (RETIRED_MODES.has(mode)) {
+    return `${leftByAnother} — it was armed by the retired ${mode} mode, which nothing resumes any more, so ${clearCommand} drops it.`;
   }
 
   const roadmapValue = stateValue(content, "roadmap");

@@ -141,7 +141,7 @@ export function main(argv: readonly string[]): number {
 function verbOf(argv: readonly string[]): string {
   const first = argv[0];
   if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
-  return (argv[2] === REPO_FLAG ? argv[4] : argv[2]) ?? "";
+  return argv[verbIndexOf(argv)] ?? "";
 }
 
 function report(error: unknown, verb: string): number {
@@ -197,7 +197,8 @@ function dispatch(argv: readonly string[]): number {
 
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
-  const verbAt = argv[2] === REPO_FLAG ? enterRepository(argv[3], argv[4]) : 2;
+  if (argv[2] === REPO_FLAG) enterRepository(argv[3], argv[4]);
+  const verbAt = verbIndexOf(argv);
   const action = argv[verbAt] ?? "";
   const remaining = argv.slice(verbAt + 1);
 
@@ -263,12 +264,15 @@ function dispatch(argv: readonly string[]): number {
 
 const REPO_FLAG = "--repo";
 
-function enterRepository(named: string | undefined, verb: string | undefined): number {
+function verbIndexOf(argv: readonly string[]): number {
+  return argv[2] === REPO_FLAG ? 4 : 2;
+}
+
+function enterRepository(named: string | undefined, verb: string | undefined): void {
   if (named === undefined || named === "") throw new UsageError();
   const repository = path.resolve(named);
   if (!store.isInsideGitRepository(repository)) throw new RefusedError(verb ?? REPO_FLAG, `${REPO_FLAG} ${named} is no git repository`);
   process.chdir(repository);
-  return 4;
 }
 
 function dispatchScan(remaining: readonly string[]): number {
