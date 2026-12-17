@@ -11,7 +11,7 @@ import {
 import { publishIdentity } from "./identity.ts";
 import { stateBinPath } from "./installed-tree.ts";
 import type { SessionEvent } from "./continuation-rail.ts";
-import { messageOf } from "./wave.ts";
+import { messageOf } from "./tool.ts";
 
 export interface ToolExecuteInput {
   tool: string;

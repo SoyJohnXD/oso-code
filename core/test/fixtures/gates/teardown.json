@@ -2,7 +2,7 @@
   "gate": "teardown",
   "cases": [
     {
-      "name": "teardown gate: a disarmed roadmap key is left to the passes that already covered it",
+      "name": "teardown gate: every state the ended session armed is released, a disarmed roadmap one included",
       "argv": [],
       "env": {},
       "state_before": {
@@ -15,27 +15,23 @@
         "exit": 0,
         "state_after": {
           ".local/state/oso-code/aa-roadmap-disarmed-decoy.state": null,
-          ".local/state/oso-code/zz-roadmap-disarmed.state": "mode=plan\nsession=roadmap-finished\nroadmap=none\n"
+          ".local/state/oso-code/zz-roadmap-disarmed.state": null
         }
       }
     },
     {
-      "name": "teardown gate: a state file naming no repo is still removed, and its worktree is left where it is",
+      "name": "teardown gate: a state file naming no repo is still removed",
       "argv": [],
       "env": {},
       "state_before": {
-        ".local/state/oso-code/wt-no-repo.state": "mode=plan\nsession=wt-no-repo\n",
-        ".local/state/oso-code/worktrees/wt-no-repo/1": {
-          "kind": "directory"
-        }
+        ".local/state/oso-code/wt-no-repo.state": "mode=plan\nsession=wt-no-repo\n"
       },
       "cwd": "workspace",
       "stdin": "{\"session_id\":\"wt-no-repo\"}",
       "expect": {
         "exit": 0,
         "state_after": {
-          ".local/state/oso-code/wt-no-repo.state": null,
-          ".local/state/oso-code/worktrees/wt-no-repo/1": "{present}"
+          ".local/state/oso-code/wt-no-repo.state": null
         }
       }
     },
@@ -241,32 +237,11 @@
       }
     },
     {
-      "name": "teardown gate: the worktree of a session with no state file at all is left standing",
-      "argv": [],
-      "env": {},
-      "state_before": {
-        ".local/state/oso-code/worktrees/wt-unfound/1": {
-          "kind": "directory"
-        }
-      },
-      "cwd": "workspace",
-      "stdin": "{\"session_id\":\"wt-unfound\"}",
-      "expect": {
-        "exit": 0,
-        "state_after": {
-          ".local/state/oso-code/worktrees/wt-unfound/1": "{present}"
-        }
-      }
-    },
-    {
-      "name": "teardown gate: a session end with a running unattended run keeps its state, worktrees and in-flight registry and logs that it did",
+      "name": "teardown gate: a session end with a running unattended run keeps its state and in-flight registry and logs that it did",
       "argv": [],
       "env": {},
       "state_before": {
         ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=running\nauto_change=demo\nsession=live-run\n",
-        ".local/state/oso-code/worktrees/live-run/1": {
-          "kind": "directory"
-        },
         ".local/state/oso-code/runs/{repo}/live-run/in-flight/a1": "agent_id=a1\n"
       },
       "cwd": "workspace",
@@ -275,7 +250,6 @@
         "exit": 0,
         "state_after": {
           ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=running\nauto_change=demo\nsession=live-run\n",
-          ".local/state/oso-code/worktrees/live-run/1": "{present}",
           ".local/state/oso-code/runs/{repo}/live-run/in-flight/a1": "agent_id=a1\n",
           ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
         },
@@ -325,7 +299,7 @@
       }
     },
     {
-      "name": "teardown gate: a roadmap in flight whose child run is live survives the sweep after the ownership match",
+      "name": "teardown gate: a session holding a live run keeps every state it armed, so the run resumes across its repositories",
       "argv": [],
       "env": {},
       "state_before": {
@@ -337,7 +311,7 @@
       "expect": {
         "exit": 0,
         "state_after": {
-          ".local/state/oso-code/aa-plain.state": null,
+          ".local/state/oso-code/aa-plain.state": "mode=plan\nsession=live-run\n",
           ".local/state/oso-code/zz-roadmap-live.state": "mode=plan\nsession=live-run\nroadmap=queue\nauto=running\nauto_change=demo\n"
         }
       }

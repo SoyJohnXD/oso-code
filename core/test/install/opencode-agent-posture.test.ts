@@ -64,7 +64,6 @@ describe("the OpenCode spelling of a tier: it resolves through the operator's ow
       "oso-debt-sweep": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-doubt-pass": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-security-reviewer": OPERATOR_CONFIG_PROBE.sessionModel,
-      "oso-triage": OPERATOR_CONFIG_PROBE.sessionModel,
     });
   });
 
@@ -217,7 +216,7 @@ describe("the owned-server row is red before it is believed green", () => {
 
   test("a tree short one agent reads its count rather than the emptiness a shorter walk would report", () => {
     const configHome = agentTreeCopy("one-agent-short");
-    rmSync(path.join(configHome, "agent", "oso-triage.md"), { force: true });
+    rmSync(path.join(configHome, "agent", "oso-security-reviewer.md"), { force: true });
     assert.equal(openCodeAgentMcpSurfaceStatus(configHome), `count:${AGENT_ROLES.length - 1}!=${AGENT_ROLES.length}`);
   });
 });
@@ -242,7 +241,7 @@ describe("what the row cannot close it prints: a server the operator declared is
   test("a block that does deny it drops out of the tally, so the line reads the blocks rather than counting the roster", () => {
     const configHome = agentTreeCopy("an-operator-server-denied-once");
     const configFile = configDeclaring(configHome, [...OWNED_MCP_NAMES, OPERATOR_DECLARED_SERVER]);
-    denyServerIn(path.join(configHome, "agent", "oso-triage.md"), OPERATOR_DECLARED_SERVER);
+    denyServerIn(path.join(configHome, "agent", "oso-security-reviewer.md"), OPERATOR_DECLARED_SERVER);
     assert.deepEqual(openCodeServersReachableBeyondTheOwnedSet(configFile, configHome), [
       `${mcpServerWildcard(OPERATOR_DECLARED_SERVER)} (${AGENT_ROLES.length - 1} of ${AGENT_ROLES.length} agents)`,
     ]);
@@ -265,7 +264,7 @@ describe("an install carrying a profile writes the agent model keys the mirror n
     const agents = installed["agent"] as ConfigDocument;
     assert.deepEqual(Object.keys(agents).sort(), [...OPENCODE_AGENTS_THE_PROFILE_DRIVES, OPERATOR_CONFIG_PROBE.agentName].sort());
     assert.equal((agents["oso-verifier"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
-    assert.equal((agents["oso-triage"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionModel);
+    assert.equal((agents["oso-security-reviewer"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionModel);
   });
 
   test("the three applier agents are installed beside one another, each pinned to its own tier's session model", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {

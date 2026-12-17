@@ -22,7 +22,7 @@ export function captureSubagentVerdict(call: SubagentCompletion, directory: stri
   }
 }
 
-export function captureOpenCodeVerifierReport(
+function captureOpenCodeVerifierReport(
   { directory, model, report }: { directory: string; model: string | null; report: string },
 ): void {
   captureVerifierReport({ host: "opencode", cwd: directory, session: deriveRootId(directory), model, report });

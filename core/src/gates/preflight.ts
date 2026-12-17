@@ -7,6 +7,7 @@ import { GATE_BUNDLE, gateRow, type GateId } from "../routes/routes.ts";
 import {
   foreignOwner,
   holdsMode,
+  isInsideGitRepository,
   liveAutoRunWithoutState,
   type LiveAutoRun,
   readFileIfPresent,
@@ -70,11 +71,11 @@ export function readArmedState(stateFile: string): ArmedState {
   return { kind: "readable", content: read.content };
 }
 
-export function sessionStateFor(gate: GateId, envelope: HookEnvelope): SessionState {
+export function sessionStateFor(gate: GateId, envelope: HookEnvelope, cwd: string = envelope.cwd): SessionState {
   const session = hookSessionId(envelope);
   if (session === "") return { kind: "settled", outcome: payloadUnparseable() };
 
-  const stateFile = stateFileFor(envelope.cwd);
+  const stateFile = stateFileFor(cwd);
   const state = readArmedState(stateFile);
   if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
@@ -183,4 +184,15 @@ function isVerifiedOsoCodeRoot(root: string): boolean {
 
 function hooksManifestFingerprinted(manifestFile: string): boolean {
   return readFileIfPresent(manifestFile, "skip")?.includes(HOOKS_MANIFEST_FINGERPRINT) ?? false;
+}
+
+export function repositoryDirectoryOfFile(envelope: HookEnvelope): string {
+  if (envelope.filePath === "") return envelope.cwd;
+  let directory = path.dirname(path.resolve(envelope.cwd, envelope.filePath));
+  while (!existsSync(directory)) {
+    const parent = path.dirname(directory);
+    if (parent === directory) return envelope.cwd;
+    directory = parent;
+  }
+  return isInsideGitRepository(directory) ? directory : envelope.cwd;
 }

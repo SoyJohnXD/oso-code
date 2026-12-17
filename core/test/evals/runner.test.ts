@@ -4,10 +4,9 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { budgetLeftUsd, commonOutcomeOf, cumulativeTotals, knobsAppliedIn, operatorExposure, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type SessionTotals } from "../../../evals/lib/run-task.ts";
+import { budgetLeftUsd, commonOutcomeOf, cumulativeTotals, operatorExposure, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type SessionTotals } from "../../../evals/lib/run-task.ts";
 import { summarizeRuns } from "../../../evals/lib/summary.ts";
 import { soloAppendix } from "../../../evals/lib/variant.ts";
-import { DEFAULT_KNOBS, type WaveRecord } from "../../../core/src/verdict/wave.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { skipUnlessChmodChangesFileMode, skipUnlessKernelRunsScriptFixtures } from "../support/win32-skip-guards.ts";
 import { EVAL_TASKS, GIT_IDENTITY, gradeTask, INVERTED_TASKS } from "./task-harness.ts";
@@ -431,27 +430,27 @@ function interruptBody(invocationLog: string): string {
     `  writeFileSync(\`\${project}/${INTERRUPTED_SESSION}.jsonl\`, ${JSON.stringify(`${launch}\n`)});`,
     "  setTimeout(() => {}, 60_000);",
     "} else {",
+    '  writeFileSync("greeting.txt", "hello from a subagent\\n");',
     `  console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, session_id: INTERRUPTED_SESSION }))});`,
     "}",
   ].join("\n");
 }
 
-function launchInterruptedTask(): Readonly<{ run: RunnerRun; invocations: string[][] }> {
+async function launchInterruptedTask(): Promise<Readonly<{ record: RunRecord; invocations: string[][] }>> {
   const invocationLog = path.join(scratchDir("fake-invocations-"), "log");
-  const run = launchRunner(["--runs", "1", "g"], {
-    OSO_EVAL_CLAUDE_BIN: fakeClaude(interruptBody(invocationLog)),
-    OSO_EVAL_TOKEN_FILE: tokenFile(),
-  });
+  const taskDir = soloTaskDir();
+  writeFileSync(path.join(taskDir, "task.json"), JSON.stringify({ interrupt: { afterToolUse: "applier-launch", resumePrompt: "Continue where you left off." } }));
+  const record = await runTaskWith(taskDir, { kind: "current" }, interruptBody(invocationLog));
   const invocations = readFileSync(invocationLog, "utf8")
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => JSON.parse(line) as string[]);
-  return { run, invocations };
+  return { record, invocations };
 }
 
-test("an interrupt task is killed once its trigger shows in the transcript, then resumed exactly once", SCRIPT_FIXTURES, () => {
-  const { run, invocations } = launchInterruptedTask();
-  assert.equal(run.status, 0, run.stderr);
+test("an interrupt task is killed once its trigger shows in the transcript, then resumed exactly once", SCRIPT_FIXTURES, async () => {
+  const { record, invocations } = await launchInterruptedTask();
+  assert.equal(record.outcome, "pass", record.reason);
   assert.equal(invocations.length, 2);
   assert.ok(!invocations[0]!.includes("--resume"));
   const resumes = invocations.filter((args) => args.includes("--resume"));
@@ -461,15 +460,11 @@ test("an interrupt task is killed once its trigger shows in the transcript, then
   assert.equal(resumes[0]![resumes[0]!.indexOf("--model") + 1], invocations[0]![invocations[0]!.indexOf("--model") + 1]);
 });
 
-test("an interrupted run's tokens and agent tokens sum both legs without counting a message twice", SCRIPT_FIXTURES, () => {
-  const { run } = launchInterruptedTask();
-  const results = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { runs: Record<string, unknown>[] };
-  const record = results.runs[0]!;
-  assert.equal(record["tokens"], 220);
-  assert.deepEqual(record["agent_tokens"], { main: 10, subagents: 0 });
-  assert.equal(record["spend_bound_usd"], (record["cost_usd"] as number) + 1, "the killed leg reports no cost, so the run is counted at its whole cap");
-  const measurement = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { spent_usd: number };
-  assert.equal(measurement.spent_usd, record["spend_bound_usd"]);
+test("an interrupted run's tokens and agent tokens sum both legs without counting a message twice", SCRIPT_FIXTURES, async () => {
+  const { record } = await launchInterruptedTask();
+  assert.equal(record.tokens, 220);
+  assert.deepEqual(record.agent_tokens, { main: 10, subagents: 0 });
+  assert.equal(record.spend_bound_usd, (record.cost_usd as number) + 1, "the killed leg reports no cost, so the run is counted at its whole cap");
 });
 
 test("a task without an interrupt is run once and never resumed", SCRIPT_FIXTURES, () => {
@@ -608,13 +603,11 @@ test("--solo on a task without prompt.solo.md is refused before any run is launc
 test("--solo together with --knob, or with a variant that has no solo appendix, is refused before any run is launched", SCRIPT_FIXTURES, () => {
   const sentinel = path.join(scratchDir("fake-launch-"), "launched");
   const launching = fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`);
-  const withKnob = runRunner(launching, tokenFile(), ["--solo", "--knob", "verify_depth=slice"]);
+  const withKnob = runRunner(launching, tokenFile(), ["--solo", "--knob", "inline_high=off"]);
   assert.equal(withKnob.status, 1);
   assert.match(withKnob.stderr, /--solo .*excludes --knob/);
-  const pluginOnly = runRunner(launching, tokenFile(), ["--solo", "--variant", "no-self-check"]);
-  assert.equal(pluginOnly.status, 1);
-  assert.match(pluginOnly.stderr, /has no solo-append\.md.*no run was launched/);
   assert.equal(existsSync(sentinel), false);
+  assert.throws(() => soloAppendix(repositoryRoot, scratchDir("eval-plugin-variant-")), /has no solo-append\.md.*no run was launched/);
 });
 
 test("a solo variant appends its appendix to the solo prompt, with each include line replaced by the named file", () => {
@@ -642,7 +635,7 @@ test("--variant naming a missing overlay is refused before any run is launched",
 test("an unknown knob, an unknown value and a repeated knob are refused before any run is launched", SCRIPT_FIXTURES, () => {
   const sentinel = path.join(scratchDir("fake-launch-"), "launched");
   const launching = fakeClaude(`writeFileSync(${JSON.stringify(sentinel)}, "");\n${happyBody()}`);
-  for (const knobs of [["bogus=on"], ["verify_depth=sideways"], ["verify_depth=slice", "verify_depth=wave"]]) {
+  for (const knobs of [["bogus=on"], ["inline_high=sideways"], ["inline_high=on", "inline_high=off"]]) {
     const run = runRunner(launching, tokenFile(), knobs.flatMap((knob) => ["--knob", knob]));
     assert.equal(run.status, 1, knobs.join(" "));
     assert.match(run.stderr, /--knob/);
@@ -650,46 +643,23 @@ test("an unknown knob, an unknown value and a repeated knob are refused before a
   assert.equal(existsSync(sentinel), false);
 });
 
-const WAVE_START = [
-  'import { spawnSync } from "node:child_process";',
+const SEEN_PROFILES = [
   'import { readdirSync } from "node:fs";',
-  `const started = spawnSync(process.execPath, [${JSON.stringify(path.join(repositoryRoot, "plugin", "bin", "oso-state"))}, "--session", "eval-session", "wave", "start", "wave-1", "S1=low@main:greeting.txt"], { encoding: "utf8" });`,
-  'writeFileSync("wave-start.txt", `${started.status} ${started.stdout}${started.stderr}`);',
   'const profiles = process.env.OSO_STATE_DIR + "/profiles";',
   'writeFileSync("seen-profiles.json", JSON.stringify(readdirSync(profiles).map((name) => readFileSync(profiles + "/" + name, "utf8"))));',
 ].join("\n");
 
-test("a knob is seeded where oso-state reads it and the wave record proves it", SCRIPT_FIXTURES, () => {
-  const run = runRunner(fakeClaude(`${WAVE_START}\n${happyBody()}`), tokenFile(), ["--knob", "verify_depth=slice", "--knob", "concurrency_cap=2"]);
+test("a knob is seeded where oso-state reads it before the session starts", SCRIPT_FIXTURES, () => {
+  const run = runRunner(fakeClaude(`${SEEN_PROFILES}\n${happyBody()}`), tokenFile(), ["--knob", "inline_high=off", "--knob", "continue_fixes=off"]);
   const record = passingRecord(run);
   const work = path.join(run.outDir, "smoke-1", "work");
-  assert.match(readFileSync(path.join(work, "wave-start.txt"), "utf8"), /^0 /);
   const [profile] = JSON.parse(readFileSync(path.join(work, "seen-profiles.json"), "utf8")) as string[];
-  assert.match(profile!, /knobs\.verify_depth=slice/);
-  assert.equal(record["knobs_applied"], true);
+  assert.match(profile!, /knobs\.inline_high=off/);
+  assert.match(profile!, /knobs\.continue_fixes=off/);
   assert.equal("invalid" in record, false);
-  assert.deepEqual(record["config"], { kind: "current", knobs: { verify_depth: "slice", concurrency_cap: "2" } });
+  assert.deepEqual(record["config"], { kind: "current", knobs: { inline_high: "off", continue_fixes: "off" } });
   assert.equal(record["applier_launches"], 0);
   assert.equal((record["state"] as Record<string, unknown>)["first_fail_slices"], 0);
-});
-
-test("a run whose waves never recorded the knob keeps its outcome, is marked invalid and is left out of the summary", SCRIPT_FIXTURES, () => {
-  const run = runRunner(fakeClaude(happyBody()), tokenFile(), ["--knob", "verify_depth=slice"]);
-  const record = passingRecord(run);
-  assert.equal(record["knobs_applied"], false);
-  assert.equal(record["invalid"], "knobs not applied");
-  const results = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { summary: { runs: number } };
-  assert.equal(results.summary.runs, 0);
-});
-
-test("knobs count as applied only when waves exist and each recorded wave carries every requested value", () => {
-  const wave = (knobs: WaveRecord["knobs"]) => ({ knobs }) as WaveRecord;
-  const requested = { verify_depth: "slice" };
-  assert.equal(knobsAppliedIn([], requested), false);
-  assert.equal(knobsAppliedIn([wave(null)], requested), false);
-  assert.equal(knobsAppliedIn([wave(DEFAULT_KNOBS)], requested), false);
-  assert.equal(knobsAppliedIn([wave({ ...DEFAULT_KNOBS, verify_depth: "slice" }), wave(DEFAULT_KNOBS)], requested), false);
-  assert.equal(knobsAppliedIn([wave({ ...DEFAULT_KNOBS, verify_depth: "slice" })], requested), true);
 });
 
 test("a run records its oso-state report fields and a current config", SCRIPT_FIXTURES, () => {
@@ -699,7 +669,6 @@ test("a run records its oso-state report fields and a current config", SCRIPT_FI
   const report = {
     rounds_per_slice: { max: 2, median: 1 },
     first_fail_slices: 1,
-    escapes: { waves: 1, batched_slices: 0 },
     verdicts_by_model: [{ model: "m", pass: 2, fail: 1, blocked: 0 }],
     launches_by_route: [
       { route: "inline", launches: 4 },
@@ -711,7 +680,7 @@ test("a run records its oso-state report fields and a current config", SCRIPT_FI
   writeFileSync(stateCli, `console.log(${JSON.stringify(JSON.stringify(report))});\n`);
   const record = passingRecord(runRunner(fakeClaude(happyBody()), tokenFile(), ["--plugin-dir", pluginDir]));
   assert.deepEqual(record["config"], { kind: "current" });
-  assert.deepEqual(record["state"], { first_fail_slices: 1, escapes: report.escapes, verdicts_by_model: report.verdicts_by_model });
+  assert.deepEqual(record["state"], { first_fail_slices: 1, verdicts_by_model: report.verdicts_by_model });
   assert.equal(record["applier_launches"], 3);
   assert.deepEqual(record["rounds"], { max: 2, median: 1 });
 });
@@ -740,8 +709,8 @@ function reportingTaskDir(report: Record<string, unknown>, exitCode: number): st
   return taskDir;
 }
 
-test("a run that wires git hooks points the work repository at the plugin's git-hooks, and one that does not leaves it unset", SCRIPT_FIXTURES, async () => {
-  for (const wireGitHooks of [true, false]) {
+test("an oso run points the work repository at the plugin's git-hooks, and a solo run leaves it unset", SCRIPT_FIXTURES, async () => {
+  for (const config of [{ kind: "current" }, { kind: "solo" }] as const) {
     const seen = path.join(scratchDir("eval-hooks-seen-"), "hooks-path.txt");
     const body = [
       'import { spawnSync } from "node:child_process";',
@@ -750,10 +719,10 @@ test("a run that wires git hooks points the work repository at the plugin's git-
     ].join("\n");
     await runTask(
       { task: "smoke", run: 1, taskDir: soloTaskDir(), outDir: path.join(scratchDir("eval-hooks-out-"), "smoke-1") },
-      { repoRoot: repositoryRoot, pluginDir: path.join(repositoryRoot, "plugin"), config: { kind: "current" }, claudeBin: fakeClaude(body), orchestratorModel: SESSION_MODEL, token: FAKE_TOKEN, maxBudgetUsd: 1, timeoutMs: 60_000, ...(wireGitHooks && { wireGitHooks }) },
+      { repoRoot: repositoryRoot, pluginDir: path.join(repositoryRoot, "plugin"), config, claudeBin: fakeClaude(body), orchestratorModel: SESSION_MODEL, token: FAKE_TOKEN, maxBudgetUsd: 1, timeoutMs: 60_000 },
     );
     const hooksPath = readFileSync(seen, "utf8").trim();
-    if (wireGitHooks) assert.match(hooksPath, /[\\/]git-hooks$/);
+    if (config.kind === "current") assert.match(hooksPath, /[\\/]git-hooks$/);
     else assert.equal(hooksPath, "");
   }
 });
@@ -807,7 +776,7 @@ test("a check that prints no JSON leaves defects and check_parts null", SCRIPT_F
 
 const VERDICT_LINE = { time: "2026-12-14T00:00:00Z", host: "claude", session: "eval-session", change: null, slice: "S1", attempt: 1, model: null, verdict_shape: "valid", escalated: false };
 
-test("an oso run records the gates and verdicts that failed in flight, by role", SCRIPT_FIXTURES, async () => {
+test("an oso run records the verdicts that failed in flight, by role", SCRIPT_FIXTURES, async () => {
   const verdicts = [
     { ...VERDICT_LINE, role: "verifier", verdict: "fail" },
     { ...VERDICT_LINE, role: "verifier", verdict: "fail", attempt: 2 },
@@ -819,10 +788,7 @@ test("an oso run records the gates and verdicts that failed in flight, by role",
     'import { appendFileSync, readdirSync } from "node:fs";',
     `const cli = ${JSON.stringify(path.join(repositoryRoot, "plugin", "bin", "oso-state"))};`,
     'const oso = (...args) => spawnSync(process.execPath, [cli, "--session", "eval-session", ...args], { encoding: "utf8" });',
-    'oso("wave", "start", "wave-1", "S1=low@main:greeting.txt");',
-    'oso("gate", "wave-1", "fail", "npm test");',
-    'oso("gate", "wave-1", "fail", "npm test");',
-    'oso("gate", "wave-1", "pass", "none");',
+    'oso("journal", "seeded");',
     'const runs = process.env.OSO_STATE_DIR + "/runs";',
     'const [digest] = readdirSync(runs);',
     `for (const line of ${JSON.stringify(verdicts)}) appendFileSync(runs + "/" + digest + "/verdicts.jsonl", JSON.stringify(line) + "\\n");`,
@@ -830,12 +796,12 @@ test("an oso run records the gates and verdicts that failed in flight, by role",
   ].join("\n");
   const record = await runTaskWith(soloTaskDir(), { kind: "current" }, body);
   assert.equal(record.outcome, "pass", record.reason);
-  assert.deepEqual(record.caught_in_flight, { integration_gate_reds: 2, verifier_fails_by_role: { verifier: 2, "design-judge": 1 } });
+  assert.deepEqual(record.caught_in_flight, { verifier_fails_by_role: { verifier: 2, "design-judge": 1 } });
 });
 
 test("an oso run that recorded nothing in flight counts zero", SCRIPT_FIXTURES, async () => {
   const record = await runTaskWith(soloTaskDir(), { kind: "current" }, happyBody());
-  assert.deepEqual(record.caught_in_flight, { integration_gate_reds: 0, verifier_fails_by_role: {} });
+  assert.deepEqual(record.caught_in_flight, { verifier_fails_by_role: {} });
 });
 
 test("the summary counts runs that fixed each defect and leaves defects_fixed null where none reported", () => {
@@ -921,7 +887,7 @@ test("the summary counts runs with a passing scope and, per criterion, the runs 
   assert.equal(summary.tasks["d"]!.criteria_passed, null);
 });
 
-test("the common outcome is the check's outcome part, so a run that fails only oso's wave or resume controls still passes the comparison both arms share", () => {
+test("the common outcome is the check's outcome part, so a run that fails only oso's process controls still passes the comparison both arms share", () => {
   assert.equal(commonOutcomeOf("fail", { outcome: "pass", process: "fail" }), "pass");
   assert.equal(commonOutcomeOf("fail", { outcome: "fail", process: "pass" }), "fail");
   assert.equal(commonOutcomeOf("pass", null), "pass");

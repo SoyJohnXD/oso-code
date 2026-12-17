@@ -4,12 +4,12 @@ import { provedSomething } from "../support/proved.ts";
 import { trackedRepositoryFiles } from "../support/tracked-files.ts";
 
 const PLUGIN_SKILL_PATTERN = /^plugin\/skills\/([^/]+)\/SKILL\.md$/;
-const CLAUDE_CODE_ONLY_EXPERIMENTS: readonly string[] = ["plan-next"];
+const OPENCODE_SKILL_PATTERN = /^opencode\/skills\/oso-([^/]+)\/SKILL\.md$/;
 
-function pluginSkillNames(trackedFiles: readonly string[]): string[] {
+function skillNamesMatching(trackedFiles: readonly string[], pattern: RegExp): string[] {
   return trackedFiles
     .flatMap((file) => {
-      const match = file.match(PLUGIN_SKILL_PATTERN);
+      const match = file.match(pattern);
       return match === null ? [] : [match[1] as string];
     })
     .sort();
@@ -17,7 +17,8 @@ function pluginSkillNames(trackedFiles: readonly string[]): string[] {
 
 const trackedFiles = trackedRepositoryFiles();
 const trackedFileSet = new Set(trackedFiles);
-const skillNames = pluginSkillNames(trackedFiles).filter((name) => !CLAUDE_CODE_ONLY_EXPERIMENTS.includes(name));
+const skillNames = skillNamesMatching(trackedFiles, PLUGIN_SKILL_PATTERN);
+const wrapperNames = skillNamesMatching(trackedFiles, OPENCODE_SKILL_PATTERN);
 
 provedSomething(
   "a plugin skill carrying a plugin/skills/<name>/SKILL.md was found",
@@ -36,13 +37,12 @@ describe("every plugin skill is wrapped by an opencode/skills/oso-<name>/SKILL.m
   }
 });
 
-describe("a Claude Code only experiment carries no opencode wrapper until it is promoted", () => {
-  for (const name of CLAUDE_CODE_ONLY_EXPERIMENTS) {
-    test(`plugin/skills/${name}/SKILL.md exists and opencode/skills/oso-${name}/SKILL.md does not`, () => {
-      assert.ok(trackedFileSet.has(`plugin/skills/${name}/SKILL.md`), `plugin/skills/${name}/SKILL.md is gone, so its entry in the experiments list is stale`);
+describe("every opencode wrapper wraps a plugin skill that still exists", () => {
+  for (const name of wrapperNames) {
+    test(`opencode/skills/oso-${name}/SKILL.md wraps plugin/skills/${name}/SKILL.md`, () => {
       assert.ok(
-        !trackedFileSet.has(`opencode/skills/oso-${name}/SKILL.md`),
-        `opencode/skills/oso-${name}/SKILL.md exists, so ${name} was promoted and belongs in the wrapped skills, not the experiments list`,
+        trackedFileSet.has(`plugin/skills/${name}/SKILL.md`),
+        `plugin/skills/${name}/SKILL.md is gone, so opencode/skills/oso-${name}/SKILL.md ships a skill no source renders`,
       );
     });
   }

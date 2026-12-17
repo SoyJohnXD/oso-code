@@ -37,7 +37,7 @@ export function parseAgentVerdict(text: string): ParsedAgentVerdict {
   return parsed;
 }
 
-export const MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" } as const;
+const MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" } as const;
 
 export function readVerdictShape(text: string): VerdictReading {
   const { verdict } = parseAgentVerdict(text);
@@ -89,50 +89,9 @@ function classifyLine(line: string): ReportLine {
   return finding === undefined ? { kind: "other" } : { kind: "finding", text: finding };
 }
 
-export type SliceBlockReading =
-  | ({ slice: string; verdict: VerdictValue; verdict_shape: "valid"; highRisk?: true } & Rechecks)
-  | { slice?: string; verdict: "none"; verdict_shape: "malformed" };
-
-const SLICE_LINE = /^\s*slice\s*:\s*(.*?)\s*$/i;
 const ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
 const SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
-const RISK_HIGH_LINE = /^\s*risk\s*:\s*high(?:\s.*)?$/i;
 
 export function isSliceId(value: string): boolean {
   return SLICE_ID.test(value);
-}
-
-const TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
-const NO_TOKEN_LINE = /^\s*token\s*:\s*(?:none|n\/a|-)\s*$/i;
-
-export function readLaunchToken(text: string): string | undefined {
-  return text
-    .split(/\r?\n/)
-    .filter((line) => !NO_TOKEN_LINE.test(line))
-    .map((line) => line.match(TOKEN_LINE)?.[1])
-    .find((token) => token !== undefined);
-}
-
-export function readSliceBlocks(text: string): SliceBlockReading[] {
-  const readings: SliceBlockReading[] = [];
-  let block: string[] | undefined;
-  for (const line of text.split(/\r?\n/)) {
-    if (SLICE_LINE.test(line)) {
-      if (block !== undefined) readings.push(readSliceBlock(block));
-      block = [line];
-      continue;
-    }
-    block?.push(line);
-  }
-  if (block !== undefined) readings.push(readSliceBlock(block));
-  return readings;
-}
-
-function readSliceBlock(lines: string[]): SliceBlockReading {
-  const id = lines[0]!.match(SLICE_LINE)![1]!;
-  if (!isSliceId(id)) return { verdict: "none", verdict_shape: "malformed" };
-  const reading = readVerdictShape(lines.join("\n"));
-  if (reading.verdict_shape === "malformed") return { slice: id, ...reading };
-  if (!lines.some((line) => RISK_HIGH_LINE.test(line))) return { slice: id, ...reading };
-  return { slice: id, ...reading, highRisk: true };
 }

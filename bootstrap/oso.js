@@ -1914,7 +1914,7 @@ var APPLIER_AGENT_BY_TIER = {
 var APPLIER_ROLE = {
   id: APPLIER_AGENT_BY_TIER.default,
   claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
-  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
 };
 var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
   id: APPLIER_AGENT_BY_TIER[tier],
@@ -1927,33 +1927,28 @@ var AGENT_ROLES = [
   ...APPLIER_TIER_VARIANTS,
   {
     id: VERIFIER_AGENT,
-    claude: { description: "Independently verifies one implemented slice \u2014 or one merged wave at its integration gate \u2014 against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /plan and /debug orchestrators after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
-    opencode: { description: "Independently verifies one implemented slice or one merged wave against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+    claude: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /debug orchestrator after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
     id: EXPLORER_AGENT,
     claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
-    opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+    opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
     id: "oso-debt-sweep",
     claude: null,
-    opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
+    opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
   },
   {
     id: "oso-doubt-pass",
     claude: null,
-    opencode: { description: "Fresh-context judge for the doubt-pass skill: attacks a candidate ledger using only intent, surface map, and bare decisions, and never edits.", denies: ["glob", "grep", "edit", "shell", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+    opencode: { description: "Fresh-context judge for the doubt-pass skill: attacks a candidate ledger using only intent, surface map, and bare decisions, and never edits.", denies: ["glob", "grep", "edit", "shell", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   },
   {
     id: "oso-security-reviewer",
     claude: null,
-    opencode: { description: "Fresh-context judge for the security-pass skill: reviews the supplied change surface as a judge and never edits, commits, or asks back.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  },
-  {
-    id: "oso-triage",
-    claude: null,
-    opencode: { description: "Fresh-context judge for the triage skill: establishes read-only attribution for one red plan-wave check and never diagnoses or fixes beyond it.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_wave", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+    opencode: { description: "Fresh-context judge for the security-pass skill: reviews the supplied change surface as a judge and never edits, commits, or asks back.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
   }
 ];
 
@@ -1964,7 +1959,7 @@ var OWNED_SKILL_MODES = ["oso-plan", "oso-quick", "oso-debug", "oso-roadmap"];
 var OWNED_SKILL_VERDICT = "deny";
 var OWNED_SUBAGENT_PATTERN = "*";
 var OWNED_SUBAGENT_VERDICT = "allow";
-var HARNESS_EXTERNAL_DIRECTORIES = ["~/.config/opencode/skill/**", "~/.local/share/opencode/worktree/**"];
+var HARNESS_EXTERNAL_DIRECTORIES = ["~/.config/opencode/skill/**"];
 var HARNESS_EXTERNAL_DIRECTORY_VERDICT = "allow";
 var HARNESS_OWNED_TREES_NO_AGENT_MAY_EDIT = ["**/.config/opencode/skill/**", "**/.local/state/oso-code/**"];
 var HARNESS_OWNED_TREE_EDIT_VERDICT = "deny";
@@ -1981,9 +1976,7 @@ var HOST_SURFACES_NO_HARNESS_GRANT_MAY_REACH = [
 ];
 var REACHES_THE_EDIT_CONTROL_BOUNDS = [
   { pattern: "~/.config/opencode/skill/**", surface: "**/.opencode/plugin" },
-  { pattern: "~/.config/opencode/skill/**", surface: "**/.opencode/plugins" },
-  { pattern: "~/.local/share/opencode/worktree/**", surface: "**/.opencode/plugin" },
-  { pattern: "~/.local/share/opencode/worktree/**", surface: "**/.opencode/plugins" }
+  { pattern: "~/.config/opencode/skill/**", surface: "**/.opencode/plugins" }
 ];
 var EDIT_RULES_THE_HOST_RESOLVES_BY_LAST_MATCH = [
   { pattern: "*", verdict: "allow" },
@@ -2034,7 +2027,7 @@ var MODEL_VARIANT_SEPARATOR = "#";
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
   verifier: [VERIFIER_AGENT],
-  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"],
+  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer"],
   explorer: [EXPLORER_AGENT]
 };
 var OPENCODE_AGENTS_THE_PROFILE_DRIVES = Object.values(OPENCODE_AGENTS_PER_PROFILE_ROLE).flat();
@@ -2715,29 +2708,22 @@ import path11 from "node:path";
 // core/src/verdict/grammar.ts
 var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
 var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
-var TOKEN_LINE = new RegExp(`^\\s*token\\s*:\\s*(${ID_SHAPE})\\s*$`, "i");
 
-// core/src/verdict/record.ts
-var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
-var RISK_HIGH = "risk-high";
-var BATCH_BLOCKED = "batch-blocked";
-var MARKER_KINDS = ["arm", RISK_HIGH, BATCH_BLOCKED, ...SLICE_MARKS];
-
-// core/src/verdict/wave.ts
-var CONCURRENCY_CAPS = [1, 2, 3, 4];
+// core/src/install/knobs.ts
 var KNOB_SWITCHES = ["on", "off"];
-var VERIFY_DEPTHS = ["wave", "slice"];
-var KNOB_NAMES = ["concurrency_cap", "inline_high", "continue_fixes", "verify_depth"];
+var KNOB_NAMES = ["inline_high", "continue_fixes"];
 var KNOB_VOCABULARIES = {
-  concurrency_cap: CONCURRENCY_CAPS,
   inline_high: KNOB_SWITCHES,
-  continue_fixes: KNOB_SWITCHES,
-  verify_depth: VERIFY_DEPTHS
+  continue_fixes: KNOB_SWITCHES
 };
-var DEFAULT_KNOBS = { concurrency_cap: 4, inline_high: "on", continue_fixes: "on", verify_depth: "wave" };
+var DEFAULT_KNOBS = { inline_high: "on", continue_fixes: "on" };
 function knobRecord(knob) {
   return `knobs.${knob}`;
 }
+
+// core/src/verdict/record.ts
+var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
+var MARKER_KINDS = ["arm", ...SLICE_MARKS];
 
 // core/src/verdict/launch.ts
 var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
@@ -2963,12 +2949,7 @@ function knobsOf(wordOf, refused) {
     if (value === void 0) throw refused(knob, word, `names no value \u2014 the values are ${vocabulary.join(", ")}`);
     return value;
   };
-  return {
-    concurrency_cap: valueOf("concurrency_cap"),
-    inline_high: valueOf("inline_high"),
-    continue_fixes: valueOf("continue_fixes"),
-    verify_depth: valueOf("verify_depth")
-  };
+  return { inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
 }
 function soleRecordOf(mirror, content, key) {
   const records = stateRecords(content, key);
@@ -3120,7 +3101,7 @@ function isEffort(value) {
 // core/src/install/opencode-install.ts
 var OWNER_INSTALLER = "installer";
 var OWNER_OPERATOR = "operator";
-var EXPECTED_SKILL_WRAPPER_COUNT = 9;
+var EXPECTED_SKILL_WRAPPER_COUNT = 8;
 var PRESERVED_KEYS_FILE = "operator-preserved-keys";
 var PRIVATE_FILE_MODE = 384;
 var EXECUTABLE_FILE_MODE = 448;
@@ -3822,7 +3803,7 @@ function checkInstalledTree(report2, input, tree) {
   );
   for (const declared of modelsTheTierCannotRankIn(input.workingDirectory)) report2.note(declared);
   for (const shared of applierTiersOnOneModelIn(configFile, input.workingDirectory)) report2.note(shared);
-  report2.check("nine skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
+  report2.check("eight skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
   report2.check("agent contracts installed", "exact", openCodeAgentStatus(input.repositoryRoot, tree.configHome));
   report2.check("owned MCP servers closed on every installed agent", "closed", openCodeAgentMcpSurfaceStatus(tree.configHome));
   noteServersBeyondTheOwnedSet(report2, configFile, tree.configHome);
@@ -4380,7 +4361,7 @@ var EVERY_DECLARED_FLAG = new Set(
 );
 var PROFILE_VERB = "profile";
 var USAGE = `usage: oso <install|verify|repair|purge> --host <claude|opencode> [flags]
-       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--concurrency-cap <1-4>] [--inline-high <on|off>] [--continue-fixes <on|off>] [--verify-depth <wave|slice>]
+       oso ${PROFILE_VERB} show | set <normal|strong|custom> [--applier|--verifier|--judges <light|default|strong>[:<model>][@<low|medium|high|xhigh|max>]] [--inline-high <on|off>] [--continue-fixes <on|off>]
 
 arguments, per host and verb:
 ${HOSTS.flatMap((host) => VERBS.map((verb) => `  ${host.padEnd(9)} ${verb.padEnd(8)} ${argumentSummary(FLAGS_PER_HOST_AND_VERB[host][verb])}`)).join("\n")}

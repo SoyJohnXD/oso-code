@@ -34,7 +34,6 @@ const UNKNOWN_TOOL_ALLOWLIST: readonly string[] = [
   "question",
   "oso_plan_approve",
   "oso_plan_cancel",
-  "oso_wave",
 ];
 
 const PINNED_OPENCODE_ROUTES: readonly OpenCodeRoute[] = [

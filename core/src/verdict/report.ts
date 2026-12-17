@@ -1,6 +1,6 @@
 import { RECORDED_VERDICTS, type RecordedVerdict } from "./grammar.ts";
 import { jsonObjectOf } from "../state/store.ts";
-import { type IntegrationVerifierTier, LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming, openLaunches } from "./launch.ts";
+import { LAUNCH_RISKS, LAUNCH_ROUTES, type LaunchLog, type LaunchRecord, type LaunchRisk, type LaunchRoute, launchesSinceArming, openLaunches } from "./launch.ts";
 import {
   armingsOf,
   isMarkerOf,
@@ -14,14 +14,11 @@ import {
   VERIFY_GREEN_UNRECEIPTED,
 } from "./record.ts";
 import { type TokenCounts, type UsageRecord, type UsageTotals, usageTotalsOf } from "./usage.ts";
-import { isBatchSize, type WaveRecord } from "./wave.ts";
 
 export type UnreceiptedGreen = Readonly<{ session: string }>;
 
-export type IntegrationRed = Readonly<{ session: string; time: number }>;
-
 export type GreensRead =
-  | Readonly<{ kind: "read"; greens: readonly UnreceiptedGreen[]; integrationReds: readonly IntegrationRed[] }>
+  | Readonly<{ kind: "read"; greens: readonly UnreceiptedGreen[] }>
   | Readonly<{ kind: "omitted"; reason: string }>;
 
 export type ModelVerdicts = Readonly<{ model: string | null } & Record<RecordedVerdict, number>>;
@@ -51,7 +48,7 @@ export type PendingLaunch = Readonly<{
   time: string;
 }>;
 
-export type LaunchesRead = Readonly<{ log: LaunchLog; wave: WaveRecord | null; integrationVerifierTier: IntegrationVerifierTier | null }>;
+export type LaunchesRead = Readonly<{ log: LaunchLog; windowStart: number }>;
 
 export type ActiveSlice = Readonly<{
   slice: string;
@@ -64,18 +61,6 @@ export type OverVerified = Readonly<{ slice: string; verdicts: number; launches:
 
 export type RoundsSummary = Readonly<{ max: number; median: number }>;
 
-export type ArmingClassMetrics = Readonly<{
-  slices: number;
-  first_fail_slices: number;
-  first_fail_rate_percent: number | null;
-  rounds_per_slice: RoundsSummary | null;
-  wave_slices: number;
-  escaped_slices: number;
-  escape_rate_percent: number | null;
-}>;
-
-export type Escapes = Readonly<{ waves: number; batched_slices: number }> | Readonly<{ omitted: string }>;
-
 export type InlineShare = Readonly<{
   inline_launches: number;
   delegated_launches: number;
@@ -86,15 +71,10 @@ export type UsageMetrics = UsageTotals & Readonly<{ inline_share: InlineShare }>
 
 export type VerdictMetrics = Readonly<{
   active_slice: ActiveSlice | null;
-  wave_slices: readonly ActiveSlice[];
   slices: number;
   first_fail_slices: number;
   first_fail_rate_percent: number | null;
   rounds_per_slice: RoundsSummary | null;
-  batched: ArmingClassMetrics;
-  solo: ArmingClassMetrics;
-  escapes: Escapes;
-  recommendation: string;
   escalated_slices: number;
   over_verified: readonly OverVerified[];
   recheck_closed_slices: number;
@@ -103,7 +83,6 @@ export type VerdictMetrics = Readonly<{
   launches_by_route: readonly RouteRow[];
   usage: UsageMetrics;
   pending_launches: readonly PendingLaunch[];
-  integration_verifier_tier: IntegrationVerifierTier | null;
   malformed: number;
   skipped_lines: number;
   unreceipted_greens: Readonly<{ count: number }> | Readonly<{ omitted: string }>;
@@ -122,25 +101,15 @@ export function verdictMetrics(
     .filter((rounds) => rounds.length > 0);
   const verifierRecords = roundsOfEachSlice.flat();
   const firstFailSlices = roundsOfEachSlice.filter((rounds) => rounds[0]?.verdict === "fail").length;
-  const reds = greensRead.kind === "read" ? greensRead.integrationReds : null;
-  const armed = armedOutcomesOf(armMarkers, everyArming, reds ?? []);
-  const batched = classMetrics(armed.filter((outcome) => outcome.batched));
-  const solo = classMetrics(armed.filter((outcome) => !outcome.batched));
-  const escapes = escapesOf(armed, greensRead);
   const launches = launchesRead.log.filter((entry) => entry.kind === "launch");
   const applierOutcomes = applierOutcomesOf(everyArming, armMarkers, launches);
   return {
     active_slice: activeSliceOf(log.entries, armedSlice),
-    wave_slices: waveSlicesOf(log.entries, armMarkers, armedSlice),
     slices: roundsOfEachSlice.length,
     first_fail_slices: firstFailSlices,
     first_fail_rate_percent:
       roundsOfEachSlice.length === 0 ? null : oneDecimal((firstFailSlices * 100) / roundsOfEachSlice.length),
     rounds_per_slice: roundsSummary(roundsOfEachSlice.map((rounds) => rounds.length)),
-    batched,
-    solo,
-    escapes,
-    recommendation: recommendationOf(batched, solo, escapes),
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
     over_verified: overVerifiedOf(everyArming, armMarkers, launches),
     recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
@@ -149,7 +118,6 @@ export function verdictMetrics(
     launches_by_route: routeRowsOf(launches, applierOutcomes),
     usage: { ...usageTotalsOf(usageRecords), inline_share: inlineShareOf(launches) },
     pending_launches: pendingLaunchesOf(launchesRead),
-    integration_verifier_tier: launchesRead.integrationVerifierTier,
     malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
     skipped_lines: log.skippedLines,
     unreceipted_greens:
@@ -163,14 +131,6 @@ export function unreceiptedGreensIn(eventsText: string): UnreceiptedGreen[] {
   return eventsText.split("\n").flatMap((line) => {
     const { session, event } = jsonObjectOf(line) ?? {};
     return event === VERIFY_GREEN_UNRECEIPTED && typeof session === "string" ? [{ session }] : [];
-  });
-}
-
-export function integrationRedsIn(eventsText: string): IntegrationRed[] {
-  return eventsText.split("\n").flatMap((line) => {
-    const { session, event, ts } = jsonObjectOf(line) ?? {};
-    const time = typeof ts === "string" ? Date.parse(ts) : Number.NaN;
-    return event === INTEGRATION_RED && typeof session === "string" && !Number.isNaN(time) ? [{ session, time }] : [];
   });
 }
 
@@ -190,15 +150,9 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     ["tokens by role", usageRowsText(metrics.usage.by_role.map((row) => [row.role, row]))],
     ["inline-written share", [inlineShareText(metrics.usage.inline_share)]],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
-    ["integration verifier tier", [metrics.integration_verifier_tier ?? "no wave started"]],
     ["malformed reports", [String(metrics.malformed)]],
     ["skipped lines", [String(metrics.skipped_lines)]],
     ["unreceipted greens", [unreceiptedGreensText(metrics)]],
-    ...waveSliceRows(metrics),
-    ["batched slices", [classText(metrics.batched)]],
-    ["solo slices", [classText(metrics.solo)]],
-    ["escapes", [escapesText(metrics.escapes)]],
-    ["recommendation", [metrics.recommendation]],
   ];
   const labelWidth = Math.max(...rows.map(([label]) => label.length)) + 2;
   return rows
@@ -207,123 +161,7 @@ export function renderReportTable(metrics: VerdictMetrics): string {
     .join("");
 }
 
-export const INTEGRATION_RED = "integration-red";
-
 const MAX_VERDICTS_PER_LAUNCH = 2;
-
-const MIN_BATCHED_SLICES = 20;
-
-const RARE_ESCAPE_PERCENT = 10;
-
-type ArmedOutcome = Readonly<{
-  batched: boolean;
-  rounds: number;
-  firstVerdict: RecordedVerdict | null;
-  wave: string | null;
-  inRedWave: boolean;
-}>;
-
-function armedOutcomesOf(
-  armMarkers: readonly Marker[],
-  everyArming: readonly (readonly VerdictLogEntry[])[],
-  reds: readonly IntegrationRed[],
-): ArmedOutcome[] {
-  const waveStarts = waveStartsOf(armMarkers);
-  return everyArming.flatMap((arming, index) => {
-    const rounds = arming.filter(isVerifierRecord);
-    const first = rounds[0];
-    if (first === undefined) return [];
-    const marker = armMarkers[index]!;
-    const wave = marker.wave === undefined ? null : waveKey(marker.session, marker.wave);
-    return [
-      {
-        batched: isBatchSize(first.batch ?? 1),
-        rounds: rounds.length,
-        firstVerdict: first.verdict,
-        wave,
-        inRedWave: wave !== null && reds.some((red) => waveOfRed(waveStarts, red) === wave),
-      },
-    ];
-  });
-}
-
-const WAVE_KEY_SEPARATOR = "\u0000";
-
-function waveKey(session: string, wave: string): string {
-  return `${session}${WAVE_KEY_SEPARATOR}${wave}`;
-}
-
-function waveStartsOf(armMarkers: readonly Marker[]): ReadonlyMap<string, number> {
-  const starts = new Map<string, number>();
-  for (const marker of armMarkers) {
-    if (marker.wave === undefined) continue;
-    const key = waveKey(marker.session, marker.wave);
-    starts.set(key, Math.min(starts.get(key) ?? Number.POSITIVE_INFINITY, Date.parse(marker.time)));
-  }
-  return starts;
-}
-
-function waveOfRed(waveStarts: ReadonlyMap<string, number>, red: IntegrationRed): string | undefined {
-  const candidates = [...waveStarts].filter(
-    ([key, start]) => key.startsWith(`${red.session}${WAVE_KEY_SEPARATOR}`) && start <= red.time,
-  );
-  return candidates.sort(([, left], [, right]) => right - left)[0]?.[0];
-}
-
-function escapedFirstPass(outcome: ArmedOutcome): boolean {
-  return outcome.inRedWave && outcome.firstVerdict === "pass";
-}
-
-function classMetrics(outcomes: readonly ArmedOutcome[]): ArmingClassMetrics {
-  const firstFails = outcomes.filter((outcome) => outcome.firstVerdict === "fail").length;
-  const inWave = outcomes.filter((outcome) => outcome.wave !== null);
-  const escaped = inWave.filter(escapedFirstPass).length;
-  return {
-    slices: outcomes.length,
-    first_fail_slices: firstFails,
-    first_fail_rate_percent: outcomes.length === 0 ? null : oneDecimal((firstFails * 100) / outcomes.length),
-    rounds_per_slice: roundsSummary(outcomes.map((outcome) => outcome.rounds)),
-    wave_slices: inWave.length,
-    escaped_slices: escaped,
-    escape_rate_percent: inWave.length === 0 ? null : oneDecimal((escaped * 100) / inWave.length),
-  };
-}
-
-function escapesOf(armed: readonly ArmedOutcome[], greensRead: GreensRead): Escapes {
-  if (greensRead.kind === "omitted") return { omitted: greensRead.reason };
-  const escaped = armed.filter((outcome) => outcome.batched && escapedFirstPass(outcome));
-  return { waves: new Set(escaped.map((outcome) => outcome.wave)).size, batched_slices: escaped.length };
-}
-
-function recommendationOf(batched: ArmingClassMetrics, solo: ArmingClassMetrics, escapes: Escapes): string {
-  if (batched.slices < MIN_BATCHED_SLICES) {
-    return `none — sample too small: ${batched.slices} of ${MIN_BATCHED_SLICES} batched slices needed`;
-  }
-  if ("omitted" in escapes) return "none — escapes cannot be counted without the events log";
-  const batchedEscapes = batched.escape_rate_percent ?? 0;
-  if (batchedEscapes > (solo.escape_rate_percent ?? 0)) {
-    return batchedEscapes <= RARE_ESCAPE_PERCENT
-      ? `lower batch to 2 — batched escapes are rare (${batchedEscapes.toFixed(1)} % <= ${RARE_ESCAPE_PERCENT} %) but above solo`
-      : `revert — batched escape rate ${batchedEscapes.toFixed(1)} % is above ${RARE_ESCAPE_PERCENT} % and above solo`;
-  }
-  if ((batched.first_fail_rate_percent ?? 0) > (solo.first_fail_rate_percent ?? 0)) {
-    return "lower batch to 2 — batched first-fail rate is above solo";
-  }
-  return "keep — batched first-fail and escape rates are not worse than solo";
-}
-
-function waveSlicesOf(
-  entries: readonly VerdictLogEntry[],
-  armMarkers: readonly Marker[],
-  armedSlice: string | null,
-): ActiveSlice[] {
-  const armedMarker = armMarkers.filter((marker) => marker.slice === armedSlice).at(-1);
-  if (armedMarker?.wave === undefined) return [];
-  const members = armMarkers.filter(
-    (marker) => marker.session === armedMarker.session && marker.wave === armedMarker.wave,
-  );
-  return members.flatMap((marker) => activeSliceOf(entries, marker.slice) ?? []);
-}
 
 function activeSliceOf(entries: readonly VerdictLogEntry[], armedSlice: string | null): ActiveSlice | null {
   if (armedSlice === null) return null;
@@ -495,9 +333,8 @@ function inlineShareText({ inline_launches: inline, delegated_launches: delegate
   return `${percent.toFixed(1)} % (${inline} inline, ${delegated} delegated launches)`;
 }
 
-function pendingLaunchesOf({ log, wave }: LaunchesRead): PendingLaunch[] {
-  const sinceTime = wave === null ? Number.NEGATIVE_INFINITY : Date.parse(wave.time);
-  return openLaunches(log, sinceTime).map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
+function pendingLaunchesOf({ log, windowStart }: LaunchesRead): PendingLaunch[] {
+  return openLaunches(log, windowStart).map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
 }
 
 function bandRank(risk: LaunchRisk | null): number {
@@ -509,22 +346,6 @@ function unreceiptedGreenCount(entries: readonly VerdictLogEntry[], greens: read
     entries.filter((entry) => isMarkerOf("arm", entry)).map((marker) => marker.session),
   );
   return greens.filter((green) => armingSessions.has(green.session)).length;
-}
-
-function waveSliceRows({ wave_slices: members }: VerdictMetrics): ReadonlyArray<readonly [string, readonly string[]]> {
-  return members.map((member) => ["wave slice", [activeSliceText({ active_slice: member })]]);
-}
-
-function classText(metrics: ArmingClassMetrics): string {
-  if (metrics.slices === 0) return "none";
-  const failRate = `${(metrics.first_fail_rate_percent ?? 0).toFixed(1)} % first-fail (${metrics.first_fail_slices} of ${metrics.slices})`;
-  const rounds = metrics.rounds_per_slice;
-  return `${failRate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
-}
-
-function escapesText(escapes: Escapes): string {
-  if ("omitted" in escapes) return `omitted: ${escapes.omitted}`;
-  return `${escapes.waves} waves with an integration red held ${escapes.batched_slices} batched-passed slices (conformance-finding escapes are not recorded)`;
 }
 
 function activeSliceText({ active_slice: active }: Pick<VerdictMetrics, "active_slice">): string {

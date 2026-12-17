@@ -1,7 +1,8 @@
+import { existsSync } from "node:fs";
 import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
-import { thinCommitLineRefusal } from "./thin-commit-line.ts";
-import { gitVerb, gitVerbAt, isFedByXargs, isGitCall, isResidueCall, type LexedCommand } from "../shell/lexed-command.ts";
+import { commitDirectoryOf, thinCommitLineRefusal } from "./thin-commit-line.ts";
+import { gitVerb, isFedByXargs, isGitCall, isResidueCall, type LexedCommand } from "../shell/lexed-command.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import {
   allowedWithResidueCounted,
@@ -14,8 +15,8 @@ import {
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
+import { isInsideGitRepository } from "../state/store.ts";
 import { receiptGovernsSlice, type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
-import { type CommitPlace, integrationCommitVerdict, windowMembershipRefusal } from "./wave-commit.ts";
 
 type CommitJudgement = "gated" | "residue";
 
@@ -39,10 +40,9 @@ export const COMMIT_GATE: GateDefinition = {
   judge: judgeCommit,
 };
 
-export function untilGreenMessage(stateContent: string, integrationRefusal?: string): string {
+export function untilGreenMessage(stateContent: string): string {
   const remedy = REMEDY_BY_MODE[stateValue(stateContent, "mode")] ?? REMEDY_FOR_ANY_MODE;
-  const message = `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
-  return integrationRefusal === undefined ? message : `${message}\noso-code: it is no integration commit of the armed wave: ${integrationRefusal}.`;
+  return `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
 }
 
 function isThinExecution(stateContent: string): boolean {
@@ -64,47 +64,51 @@ export function verifyIsGreen(stateContent: string): boolean {
   return stateValue(stateContent, "verify_green") === "true";
 }
 
-const REPOSITORY_VALUE_OPTIONS = ["-C", "--git-dir", "--work-tree"];
-
 function judgeCommit({ envelope }: GateRequest): GateOutcome {
-  const state = sessionStateFor("commit", envelope);
+  const { directory, redirectRefusal } = commitDirectoryIn(envelope.commandLine, envelope.cwd);
+  const state = sessionStateFor("commit", envelope, directory);
   if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
 
-  const repositoryOptions: Array<readonly string[]> = [];
-  const thinLineRefusals: string[] = [];
+  const thinLineRefusals: string[] = redirectRefusal === undefined ? [] : [redirectRefusal];
   const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, (command, soFar) => {
     if (isGatedGitCall(command)) {
-      repositoryOptions.push(repositoryOptionsOf(command));
       const refusal = thinCommitLineRefusal(command);
       if (refusal !== undefined) thinLineRefusals.push(refusal);
     }
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
-  if (receiptGovernsCommit(envelope.cwd, content)) {
-    const refusal = thinLineRefusals[0] ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
+  if (receiptGovernsCommit(directory, content)) {
+    const refusal = thinLineRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
     if (refusal === undefined) return ALLOWED;
     if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);
     return denied({ gate: "commit", message: `oso-code: ${refusal}.`, event: "commit-denied", session, detail: envelope.commandLine });
   }
-  const judged = { stateFile, stateContent: content, session, commandLine: envelope.commandLine };
-  const places = repositoryOptions.map((options) => ({ cwd: envelope.cwd, repositoryOptions: options }));
-  if (verifyIsGreen(content)) return windowBindingOutcome(judged, places);
-  const integration = places.map((place) => integrationCommitVerdict(stateFile, content, place, "pending"));
-  if (places.length > 0 && integration.every((verdict) => verdict.kind === "admitted")) return ALLOWED;
+  if (verifyIsGreen(content)) return ALLOWED;
   if (verdict === "residue" || verdict === "unread") {
     return allowedWithResidueCounted(session, envelope.commandLine);
   }
-  const reason = integration.flatMap((verdict) => (verdict.kind === "unadmitted" && verdict.reason !== undefined ? [verdict.reason] : []))[0];
   return denied({
     gate: "commit",
-    message: untilGreenMessage(content, reason),
+    message: untilGreenMessage(content),
     event: "commit-denied",
     session,
     detail: envelope.commandLine,
   });
+}
+
+type CommitDirectory = Readonly<{ directory: string; redirectRefusal?: string }>;
+
+function commitDirectoryIn(commandLine: string, cwd: string): CommitDirectory {
+  let named = cwd;
+  lineVerdict<CommitJudgement>(commandLine, (command, soFar) => {
+    if (named === cwd && isGatedGitCall(command)) named = commitDirectoryOf(command, cwd);
+    return judgeCommitLine(command, soFar);
+  });
+  if (named === cwd || (existsSync(named) && isInsideGitRepository(named))) return { directory: named };
+  return { directory: cwd, redirectRefusal: `a thin-execution commit runs in a git repository; it refused -C ${named}, which is none` };
 }
 
 function commitWithoutState(envelope: GateRequest["envelope"], settled: GateOutcome, absentStateFile: string | undefined): GateOutcome {
@@ -113,26 +117,6 @@ function commitWithoutState(envelope: GateRequest["envelope"], settled: GateOutc
   const commitsSomething = lineVerdict<CommitJudgement>(envelope.commandLine, judgeCommitLine) === "gated";
   if (!commitsSomething) return settled;
   return deniedForMissingLiveAuto("commit", absentStateFile, session, envelope.commandLine) ?? settled;
-}
-
-type JudgedCommit = Readonly<{ stateFile: string; stateContent: string; session: string; commandLine: string }>;
-
-function windowBindingOutcome({ stateFile, stateContent, session, commandLine }: JudgedCommit, places: readonly CommitPlace[]): GateOutcome {
-  for (const place of places) {
-    const message = windowMembershipRefusal(stateFile, stateContent, place);
-    if (message !== undefined) return denied({ gate: "commit", message, event: "commit-denied", session, detail: commandLine });
-  }
-  return ALLOWED;
-}
-
-function repositoryOptionsOf(command: LexedCommand): readonly string[] {
-  const { at } = gitVerbAt(command);
-  const options = command.tokens.slice(1, at);
-  return options.flatMap((token, position) => {
-    if (REPOSITORY_VALUE_OPTIONS.some((option) => token.startsWith(`${option}=`))) return [token];
-    if (REPOSITORY_VALUE_OPTIONS.includes(token)) return [token, options[position + 1] ?? ""];
-    return [];
-  });
 }
 
 function judgeCommitLine(

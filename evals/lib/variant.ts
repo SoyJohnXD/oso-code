@@ -34,33 +34,3 @@ export function soloAppendix(repoRoot: string, overlayDir: string): string {
     return mode === "include-body" ? content.replace(FRONT_MATTER, "") : content;
   });
 }
-
-const PROMPT_COMMAND = "prompt-command";
-const COMMAND_NAME = /^[a-z][a-z-]*$/u;
-
-export function promptCommandOf(overlayDir: string): string | undefined {
-  const file = path.join(overlayDir, PROMPT_COMMAND);
-  if (!existsSync(file)) return undefined;
-  const command = readFileSync(file, "utf8").trim();
-  if (!COMMAND_NAME.test(command)) throw new EvalSetupError(`variant overlay ${overlayDir} names no command in ${PROMPT_COMMAND}; no run was launched`);
-  return command;
-}
-
-const WIRE_GIT_HOOKS = "wire-git-hooks";
-
-export function wiresGitHooks(overlayDir: string): boolean {
-  return existsSync(path.join(overlayDir, WIRE_GIT_HOOKS));
-}
-
-const PROPOSALS_STAND = "operator-proposals-stand";
-
-export function proposalsStand(overlayDir: string): boolean {
-  return existsSync(path.join(overlayDir, PROPOSALS_STAND));
-}
-
-const TASK_PROMPTS = "prompts";
-
-export function taskPromptsOf(overlayDir: string): string | undefined {
-  const dir = path.join(overlayDir, TASK_PROMPTS);
-  return existsSync(dir) ? dir : undefined;
-}

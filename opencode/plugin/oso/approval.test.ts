@@ -655,7 +655,7 @@ test("an active slice refuses the first step with the state's own message and wr
   });
 });
 
-for (const activeSlice of ["2", "wave-1", "debt-sweep"]) {
+for (const activeSlice of ["2", "close", "debt-sweep"]) {
   for (const { name, spoil, refusedBy } of [UNREADABLE_HELD_SNAPSHOT, UNCOMPUTABLE_DELTA]) {
     test(`${name} while ${activeSlice} is active is refused before any capture or prompt`, async () => {
       await withApprovalFixture(granted, async (fixture, call) => {

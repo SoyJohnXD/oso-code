@@ -80,7 +80,7 @@ function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
   if (sha256Hex(held.document) !== held.digest) return { refusal: "the approved plan snapshot no longer hashes to its approved digest" };
-  const sliceText = approvedSliceText(held.document, slice);
+  const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === undefined) return { refusal: `the approved plan has no slice ${slice}` };
   return { digest: held.digest, verify: approvedVerifyOf(sliceText) };
 }
@@ -91,7 +91,7 @@ export function preCommitHookRefusal(cwd: string): string | undefined {
   const hook = gitOutput(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"]);
   const text = hook === undefined ? undefined : readFileIfPresent(hook, "skip");
   if (hook !== undefined && text !== undefined && OSO_PRE_COMMIT.test(text) && isExecutableHook(hook)) return undefined;
-  return "oso's git pre-commit hook does not run in this repository, so a thin commit could record files its receipt never covered; wire it with `git config core.hooksPath <oso plugin>/git-hooks`, or call that pre-commit from the hook you already have, or run this change with /plan's execution";
+  return "oso's git pre-commit hook does not run in this repository, so a thin commit could record files its receipt never covered; wire it with `git config core.hooksPath <oso plugin>/git-hooks`, or call that pre-commit from the hook you already have";
 }
 
 function isExecutableHook(hook: string): boolean {
@@ -102,7 +102,7 @@ export function receiptGovernsSlice(cwd: string, slice: string | undefined): boo
   if (slice === undefined) return true;
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved" || sha256Hex(held.document) !== held.digest) return true;
-  return approvedSliceText(held.document, slice) !== undefined;
+  return approvedSliceText(held.current, slice) !== undefined;
 }
 
 export function workingTreeOf(cwd: string): string | undefined {
@@ -128,6 +128,10 @@ function copyIndexKeepingItsTime(indexPath: string, scratchIndex: string): void 
 
 function wholeSecondsOf(nanoseconds: bigint): number {
   return Number(nanoseconds / 1_000_000_000n);
+}
+
+export function checkoutRootOf(cwd: string): string | undefined {
+  return gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 }
 
 export function stagedTreeOf(cwd: string): string | undefined {
@@ -164,7 +168,7 @@ export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): 
   if (!appendJsonLine(receiptsFileFor(stateFile), session, () => pending)) {
     return { kind: "refused", reason: "the attempt could not be recorded, so nothing ran and no receipt changed" };
   }
-  const top = gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
+  const top = checkoutRootOf(cwd);
   const before = top === undefined ? undefined : workingTreeOf(top);
   if (top === undefined || before === undefined) return { kind: "refused", reason: "git could not read the working tree" };
   const runs = verify.kind === "commands" ? verify.commands.map((command) => ({ command, exit: exitOf(command, top) })) : [];

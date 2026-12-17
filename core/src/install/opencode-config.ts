@@ -9,7 +9,7 @@ export const OWNED_SKILL_VERDICT = "deny";
 const OWNED_SUBAGENT_PATTERN = "*";
 const OWNED_SUBAGENT_VERDICT = "allow";
 
-export const HARNESS_EXTERNAL_DIRECTORIES = ["~/.config/opencode/skill/**", "~/.local/share/opencode/worktree/**"] as const;
+export const HARNESS_EXTERNAL_DIRECTORIES = ["~/.config/opencode/skill/**"] as const;
 export const HARNESS_EXTERNAL_DIRECTORY_VERDICT = "allow";
 
 export const HARNESS_OWNED_TREES_NO_AGENT_MAY_EDIT = ["**/.config/opencode/skill/**", "**/.local/state/oso-code/**"] as const;
@@ -32,8 +32,6 @@ export type ReachedSurface = Readonly<{ pattern: string; surface: string }>;
 export const REACHES_THE_EDIT_CONTROL_BOUNDS: readonly ReachedSurface[] = [
   { pattern: "~/.config/opencode/skill/**", surface: "**/.opencode/plugin" },
   { pattern: "~/.config/opencode/skill/**", surface: "**/.opencode/plugins" },
-  { pattern: "~/.local/share/opencode/worktree/**", surface: "**/.opencode/plugin" },
-  { pattern: "~/.local/share/opencode/worktree/**", surface: "**/.opencode/plugins" },
 ];
 
 export type EditRule = Readonly<{ pattern: string; verdict: "allow" | "deny" }>;
@@ -99,7 +97,7 @@ const MODEL_VARIANT_SEPARATOR = "#";
 const OPENCODE_AGENTS_PER_PROFILE_ROLE: Readonly<Record<Role, readonly string[]>> = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
   verifier: [VERIFIER_AGENT],
-  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer", "oso-triage"],
+  judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer"],
   explorer: [EXPLORER_AGENT],
 };
 

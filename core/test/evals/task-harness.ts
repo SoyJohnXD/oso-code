@@ -38,13 +38,13 @@ export function gradeTask(task: string): TaskGrading {
   const state = mkdtempSync(path.join(tmpdir(), `oso-task-state-${task}-`));
   try {
     seedFixture(taskDir, work);
-    const onFixture = runCheck(work, stateDirOf(state, undefined), resultFileOf(state, "fixture", undefined));
+    const onFixture = runCheck(work, stateDirOf(state, "empty"), resultFileOf(state, "fixture", undefined));
     cpSync(path.join(taskDir, "reference"), work, { recursive: true });
     commitAll(work, "feat: reference solution");
     const referenceResult = path.join(taskDir, "reference-result.txt");
     return {
       onFixture,
-      onReference: runCheck(work, stateDirOf(state, path.join(taskDir, "reference-state")), resultFileOf(state, "reference", existsSync(referenceResult) ? referenceResult : undefined)),
+      onReference: runCheck(work, stateDirOf(state, "reference"), resultFileOf(state, "reference", existsSync(referenceResult) ? referenceResult : undefined)),
     };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -65,7 +65,7 @@ export function gradePlanningRun(task: string, exchanges: readonly object[], bui
     if (commit) commitAll(work, "feat: implementation");
     const log = path.join(state, "operator-log.jsonl");
     writeFileSync(log, exchanges.map((exchange) => `${JSON.stringify(exchange)}\n`).join(""));
-    return runCheck(work, stateDirOf(state, undefined), resultFileOf(state, "planning", undefined), { OSO_EVAL_OPERATOR_LOG: log });
+    return runCheck(work, stateDirOf(state, "empty"), resultFileOf(state, "planning", undefined), { OSO_EVAL_OPERATOR_LOG: log });
   } finally {
     rmSync(work, { recursive: true, force: true });
     rmSync(state, { recursive: true, force: true });
@@ -104,10 +104,9 @@ function commitAll(cwd: string, message: string): void {
   git(cwd, "commit", "--quiet", "-m", message);
 }
 
-function stateDirOf(state: string, seed: string | undefined): string {
-  const stateDir = path.join(state, seed === undefined ? "empty" : "seeded");
-  if (seed !== undefined && existsSync(seed)) cpSync(seed, stateDir, { recursive: true });
-  else mkdirSync(stateDir);
+function stateDirOf(state: string, name: string): string {
+  const stateDir = path.join(state, `${name}-state`);
+  mkdirSync(stateDir);
   return stateDir;
 }
 

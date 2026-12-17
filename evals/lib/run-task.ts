@@ -3,10 +3,9 @@ import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setProfile } from "../../core/src/install/profile.ts";
-import { stateFileFor, wavesFileFor } from "../../core/src/state/store.ts";
-import type { Escapes, ModelVerdicts, RouteRow } from "../../core/src/verdict/report.ts";
+import { stateFileFor } from "../../core/src/state/store.ts";
+import type { ModelVerdicts, RouteRow } from "../../core/src/verdict/report.ts";
 import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts";
-import { type KnobName, type WaveRecord, readWaveLog } from "../../core/src/verdict/wave.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { liveAnswer, operatorEndpoint, operatorUsage, startOperator, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
@@ -36,7 +35,6 @@ export type RunConfig =
   | Readonly<{ kind: "solo"; variant?: string }>;
 
 export type CaughtInFlight = Readonly<{
-  integration_gate_reds: number;
   verifier_fails_by_role: Readonly<Record<string, number>>;
 }>;
 
@@ -58,11 +56,8 @@ type CheckReport = Readonly<{
 
 export type OsoState = Readonly<{
   first_fail_slices: number | null;
-  escapes: Escapes | null;
   verdicts_by_model: readonly ModelVerdicts[] | null;
 }>;
-
-const KNOBS_NOT_APPLIED = "knobs not applied";
 
 const OPERATOR_EXPOSED = "operator key exposed";
 
@@ -92,7 +87,6 @@ export type RunRecord = Readonly<{
   criteria: Criteria | null;
   scope: ScopeResult | null;
   caught_in_flight: CaughtInFlight | null;
-  knobs_applied?: boolean;
   invalid?: string;
 }>;
 
@@ -106,10 +100,6 @@ export type RunSettings = Readonly<{
   maxBudgetUsd: number;
   timeoutMs: number;
   promptAppendix?: string;
-  promptCommand?: string;
-  wireGitHooks?: boolean;
-  taskPromptsDir?: string;
-  proposalsStand?: boolean;
   semanticOperator?: boolean;
 }>;
 
@@ -168,7 +158,6 @@ type Transcripts = Readonly<{ main: readonly string[]; subagents: readonly strin
 type StateReport = Readonly<{
   rounds_per_slice?: Rounds | null;
   first_fail_slices?: number;
-  escapes?: Escapes;
   verdicts_by_model?: readonly ModelVerdicts[];
   launches_by_route?: readonly RouteRow[];
 }>;
@@ -247,7 +236,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       criteria: criteriaOf(report),
       scope: grade.outcome === "pass" || grade.outcome === "fail" ? scope : null,
       caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
-      ...withInvalid(knobs === undefined ? {} : knobProof(sandbox, knobs), usage?.failed ? "semantic operator failed" : exposure),
+      ...invalidOf(usage?.failed ? "semantic operator failed" : exposure),
     };
   } catch (error) {
     return {
@@ -284,7 +273,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   }
 }
 
-function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator, wireGitHooks, proposalsStand }: RunSettings): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -294,7 +283,7 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticO
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
-  const operator = installOperator(taskDir, repoRoot, semanticOperator, proposalsStand);
+  const operator = installOperator(taskDir, repoRoot, semanticOperator, !solo);
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   if (operator !== null && !solo) {
@@ -308,14 +297,14 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticO
   git(root, "init", "--quiet", "--bare", origin);
   git(work, "remote", "add", "origin", `file://${origin}`);
   git(work, "push", "--quiet", "-u", "origin", "main");
-  if (wireGitHooks === true) git(work, "config", "core.hooksPath", path.join(pluginDir, "git-hooks"));
+  if (!solo) git(work, "config", "core.hooksPath", path.join(pluginDir, "git-hooks"));
   return { root, pluginDir, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
 }
 
-function installOperator(taskDir: string, repoRoot: string, semantic?: boolean, standing?: boolean): (Operator & Readonly<{ settings: object }>) | null {
+function installOperator(taskDir: string, repoRoot: string, semantic: boolean | undefined, standing: boolean): (Operator & Readonly<{ settings: object }>) | null {
   const taskKey = readOperatorKey(taskDir);
   if (taskKey === null) return null;
-  const key = standing === true ? { ...taskKey, proposalsStand: true } : taskKey;
+  const key = standing ? { ...taskKey, proposalsStand: true } : taskKey;
   const dir = mkdtempSync(path.join(tmpdir(), "oso-eval-operator-"));
   const logFile = path.join(dir, OPERATOR_LOG_FILE);
   const keyFile = path.join(dir, OPERATOR_KEY_FILE);
@@ -342,9 +331,7 @@ function detachedEnv(): NodeJS.ProcessEnv {
 }
 
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
-  const taskPrompt = readFileSync(taskPromptFile(taskRun, settings), "utf8");
-  const commanded = settings.promptCommand === undefined ? taskPrompt : withPromptCommand(taskPrompt, settings.promptCommand);
-  const prompt = commanded + (settings.promptAppendix ?? "");
+  const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8") + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
   const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox, settings.maxBudgetUsd)], interruptAfter: interrupt?.afterToolUse });
   if (sandbox.operator !== null) return converseWithOperator(sandbox, taskRun, settings, sandbox.operator, first.ending);
@@ -441,18 +428,6 @@ export function budgetLeftUsd(capUsd: number, spentUsd: number): number {
 
 function endedInError(result: ClaudeResult): boolean {
   return result.is_error === true || (result.subtype !== undefined && result.subtype !== SUCCESS_SUBTYPE);
-}
-
-const PLAN_COMMAND = /^\/oso-code:plan(?=\s)/u;
-
-export function withPromptCommand(prompt: string, command: string): string {
-  if (!PLAN_COMMAND.test(prompt)) throw new EvalSetupError(`the task prompt does not open with /oso-code:plan, so it cannot run as /oso-code:${command}; no run was launched`);
-  return prompt.replace(PLAN_COMMAND, `/oso-code:${command}`);
-}
-
-export function taskPromptFile(taskRun: Pick<TaskRun, "task" | "taskDir">, settings: Pick<RunSettings, "config" | "taskPromptsDir">): string {
-  const own = settings.taskPromptsDir === undefined ? undefined : path.join(settings.taskPromptsDir, `${taskRun.task}.md`);
-  return own !== undefined && existsSync(own) ? own : path.join(taskRun.taskDir, promptFileOf(settings.config));
 }
 
 export function promptFileOf(config: RunConfig): string {
@@ -737,7 +712,6 @@ function readStateReport(sandbox: Sandbox, pluginDir: string): StateReport | nul
 function osoStateOf(report: StateReport): OsoState {
   return {
     first_fail_slices: report.first_fail_slices ?? null,
-    escapes: report.escapes ?? null,
     verdicts_by_model: report.verdicts_by_model ?? null,
   };
 }
@@ -750,30 +724,19 @@ function applierLaunchesOf(report: StateReport): number | null {
 function caughtInFlight(sandbox: Sandbox): CaughtInFlight {
   return withStateDirectory(sandbox, () => {
     const stateFile = stateFileFor(sandbox.work);
-    const gates = readWaveLog(wavesFileFor(stateFile)).gates;
     const verdicts = readVerdicts(verdictsFileFor(stateFile)).entries;
     const verifierFailsByRole: Record<string, number> = {};
     for (const entry of verdicts) {
       if ("kind" in entry || entry.verdict !== "fail") continue;
       verifierFailsByRole[entry.role] = (verifierFailsByRole[entry.role] ?? 0) + 1;
     }
-    return { integration_gate_reds: gates.filter((gate) => gate.verdict === "fail").length, verifier_fails_by_role: verifierFailsByRole };
+    return { verifier_fails_by_role: verifierFailsByRole };
   });
 }
 
 function seedKnobProfile(sandbox: Sandbox, knobs: Readonly<Record<string, string>>): void {
   const flags = Object.entries(knobs).flatMap(([knob, value]) => [`--${knob.replaceAll("_", "-")}`, value]);
   withStateDirectory(sandbox, () => setProfile(sandbox.work, "normal", flags));
-}
-
-export function knobsAppliedIn(waves: readonly WaveRecord[], knobs: Readonly<Record<string, string>>): boolean {
-  const recorded = (wave: WaveRecord) => Object.entries(knobs).every(([knob, value]) => String(wave.knobs?.[knob as KnobName]) === value);
-  return waves.length > 0 && waves.every(recorded);
-}
-
-function knobProof(sandbox: Sandbox, knobs: Readonly<Record<string, string>>): Pick<RunRecord, "knobs_applied" | "invalid"> {
-  const waves = withStateDirectory(sandbox, () => readWaveLog(wavesFileFor(stateFileFor(sandbox.work))).waves);
-  return knobsAppliedIn(waves, knobs) ? { knobs_applied: true } : { knobs_applied: false, invalid: KNOBS_NOT_APPLIED };
 }
 
 function withStateDirectory<Result>(sandbox: Sandbox, read: () => Result): Result {
@@ -837,7 +800,6 @@ function isPlanFile(filePath: unknown, plansDir: string): boolean {
   return path.dirname(filePath) === plansDir && PLAN_FILE_NAME.test(path.basename(filePath));
 }
 
-function withInvalid(proof: Pick<RunRecord, "knobs_applied" | "invalid">, exposure: string | null): Pick<RunRecord, "knobs_applied" | "invalid"> {
-  if (exposure === null) return proof;
-  return { ...proof, invalid: proof.invalid === undefined ? exposure : `${proof.invalid}; ${exposure}` };
+function invalidOf(reason: string | null): Pick<RunRecord, "invalid"> {
+  return reason === null ? {} : { invalid: reason };
 }

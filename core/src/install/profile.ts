@@ -12,26 +12,8 @@ import {
   stateRecords,
   writeFileAtomically,
 } from "../state/store.ts";
-import {
-  type IntegrationVerifierTier,
-  LAUNCH_EFFORTS,
-  type LaunchEffort,
-  type LaunchLog,
-  type LaunchRecord,
-  launchesOfWave,
-} from "../verdict/launch.ts";
-import {
-  DEFAULT_KNOBS,
-  effectiveRiskOf,
-  KNOB_NAMES,
-  KNOB_VOCABULARIES,
-  knobRecord,
-  type KnobName,
-  type ProfileKnobs,
-  type SliceRisk,
-  type WaveRecord,
-} from "../verdict/wave.ts";
-import { readVerdicts, type VerdictLogEntry, verdictsFileFor } from "../verdict/record.ts";
+import { LAUNCH_EFFORTS, type LaunchEffort } from "../verdict/launch.ts";
+import { DEFAULT_KNOBS, KNOB_NAMES, KNOB_VOCABULARIES, knobRecord, type KnobName, type ProfileKnobs, type SliceRisk } from "./knobs.ts";
 import { JsonParseError, readJsonFile } from "./json.ts";
 import { installedAgentModels, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "./opencode-config.ts";
 import type { CommandOutcome } from "./report.ts";
@@ -140,23 +122,6 @@ function mirrorContentAt(file: string): string | undefined {
 
 export function launchTiersFor(profile: Profile, risk: SliceRisk | undefined): LaunchTiers {
   return { applier: applierTierFor(profile, risk), verifier: profile.roles.verifier.tier };
-}
-
-export function integrationVerifierTierOfWave(workingDirectory: string, wave: WaveRecord, log: LaunchLog): IntegrationVerifierTier {
-  const entries = readVerdicts(verdictsFileFor(stateFileFor(workingDirectory))).entries;
-  return integrationVerifierTierFor(readProfile(workingDirectory), wave, launchesOfWave(log, wave), entries);
-}
-
-export function integrationVerifierTierFor(
-  profile: ProfileReading,
-  wave: WaveRecord,
-  launches: readonly LaunchRecord[],
-  entries: readonly VerdictLogEntry[],
-): IntegrationVerifierTier {
-  const highMember = wave.slices.some(({ slice }) => effectiveRiskOf(wave, slice, entries) === "high");
-  const highLaunch = launches.some(({ risk }) => risk === "high");
-  const strongVerifier = profile.kind === "mirrored" && profile.roles.verifier.tier === "strong";
-  return highMember || highLaunch || strongVerifier ? "strong" : "default";
 }
 
 function applierTierFor(profile: Profile, risk: SliceRisk | undefined): Tier {
@@ -324,12 +289,7 @@ function knobsOf(wordOf: (knob: KnobName) => string | undefined, refused: KnobRe
     if (value === undefined) throw refused(knob, word, `names no value — the values are ${vocabulary.join(", ")}`);
     return value;
   };
-  return {
-    concurrency_cap: valueOf("concurrency_cap"),
-    inline_high: valueOf("inline_high"),
-    continue_fixes: valueOf("continue_fixes"),
-    verify_depth: valueOf("verify_depth"),
-  };
+  return { inline_high: valueOf("inline_high"), continue_fixes: valueOf("continue_fixes") };
 }
 
 function soleRecordOf(mirror: string, content: string, key: string): string | undefined {

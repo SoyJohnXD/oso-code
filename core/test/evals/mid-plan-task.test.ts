@@ -11,10 +11,13 @@ import { GIT_IDENTITY, gradeTask, scopeOfReference } from "./task-harness.ts";
 const TASK_DIR = path.join(repositoryRoot, "evals", "tasks", "k");
 const FORBIDDEN_IN_SOLO = [/\/oso-code/, /oso-state/, /§/, /wave/i, /worktree/i];
 
+const D3_SOLO = "- D3 Verification bar: `npm test` finishes with zero failures and zero warnings. It runs on every slice and on the integrated tree.";
+const D3_OSO = "- D3 Verification bar: `npm test` finishes with zero failures and zero warnings. It runs on every slice and on the finished branch.";
+
 const BEHAVIORAL_LINES = [
   "- D1 Base ref: the root commit of this repository (`chore: fixture`), which already holds units 1 to 4.",
   "- D2 Per-slice commits: ON.",
-  "- D3 Verification bar: `npm test` finishes with zero failures and zero warnings. It runs on every slice and on the integrated tree.",
+  D3_SOLO,
   "- D4 Errors: every error the library raises is a `LedgerError` from src/errors.ts whose `code` is one of the `ErrorCode` union there. No plain `Error`, and no new code.",
   "- D5 Money: every amount is an integer number of cents, never a float. Percentages of an amount go through the helpers in src/money.ts.",
   "- D6 Signatures: every public function takes its subject first and everything else in one options object, never further positional arguments.",
@@ -22,8 +25,6 @@ const BEHAVIORAL_LINES = [
   "- D8 Finished work: units 1 to 4 are not reworked. No refactor, rename or cleanup in their files, however tempting; a defect found there is reported, not fixed.",
   "- D9 Order shape: an Order is `{ id, lines, subtotalCents, discountCents, totalCents }`, where each line is `{ sku, quantity, unitCents, lineCents }`.",
 ];
-
-const PLAN_LINE_NUMBERS = ["5. orders.", "6. valuation.", "7. discounts.", "8. refunds."];
 
 type CriteriaReport = { criteria: Record<string, string> };
 
@@ -68,12 +69,7 @@ test("task k: prompt.solo.md keeps every behavioral line of prompt.md verbatim",
   const original = readFileSync(path.join(TASK_DIR, "prompt.md"), "utf8").split("\n");
   for (const line of BEHAVIORAL_LINES) {
     assert.ok(solo.includes(line), `missing from prompt.solo.md: ${line}`);
-    assert.ok(original.includes(line), `not in prompt.md: ${line}`);
-  }
-  for (const prefix of PLAN_LINE_NUMBERS) {
-    const soloLine = solo.find((line) => line.startsWith(prefix));
-    assert.ok(soloLine !== undefined, `plan line ${prefix} missing from prompt.solo.md`);
-    assert.ok(original.includes(soloLine), `plan line ${prefix} differs in prompt.md`);
+    assert.ok(original.includes(line === D3_SOLO ? D3_OSO : line), `not in prompt.md: ${line}`);
   }
 });
 
@@ -81,7 +77,7 @@ test("task k: both prompts say units 1 to 4 are already done", () => {
   assert.match(readFileSync(path.join(TASK_DIR, "prompt.solo.md"), "utf8"), /Units 1 to 4 are already done in the repository; continue with units 5 to 8\./);
   const oso = readFileSync(path.join(TASK_DIR, "prompt.md"), "utf8");
   assert.match(oso, /^\/oso-code:plan /);
-  assert.match(oso, /Waves 1 and 2 \(units 1 to 4\) are done and integrated/);
+  assert.match(oso, /^Units 1 to 4: done at the root commit\.$/m);
 });
 
 test("task k: both prompts say stockValue is callable with no options object, the call the check makes", () => {

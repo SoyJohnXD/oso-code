@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -51,9 +51,9 @@ describe("the verdict record writer", () => {
     assert.deepEqual(attempts, [1, 2, 1, 2, 1]);
   });
 
-  test("inside an armed wave a mark or a verifier record of slice A never counts against slice B", () => {
+  test("with two slices armed together a mark or a verifier record of slice A never counts against slice B", () => {
     for (const slice of ["A", "B"]) {
-      appendMarker(verdictsFile, { kind: "arm", slice, session: "ses-record", change: "alpha", wave: "wave-1" });
+      appendMarker(verdictsFile, { kind: "arm", slice, session: "ses-record", change: "alpha" });
     }
     appendMarker(verdictsFile, { kind: "empty-result", slice: "A", session: "ses-record", change: "alpha" });
     appendVerdict(verdictsFile, { ...CAPTURE, slice: "A" });
@@ -68,7 +68,7 @@ describe("the verdict record writer", () => {
       verifierRecordsSinceArm(entries, "B").map((record) => record.attempt),
       [1],
     );
-    assert.equal(entries.filter((entry) => "kind" in entry && entry.kind === "arm" && entry.wave === "wave-1").length, 2);
+    assert.equal(entries.filter((entry) => "kind" in entry && entry.kind === "arm").length, 2);
   });
 
   test("a record with a null slice reads back whole and joins no armed slice", () => {
@@ -141,6 +141,24 @@ describe("the verdict record writer", () => {
       ["arm", 1, "empty-result", 2],
     );
     assert.equal(log.skippedLines, 1);
+  });
+
+  test("a log written before waves were retired reads its old arm and verdict lines and drops their retired kinds uncounted", () => {
+    const retired = [
+      { kind: "arm", slice: "s1", session: "ses-record", change: "alpha", time: "2026-09-01T10:00:00Z", wave: "wave-1" },
+      { kind: "risk-high", slice: "s1", session: "ses-record", change: "alpha", time: "2026-09-01T10:01:00Z", reason: "auth" },
+      { kind: "batch-blocked", slice: "s1", session: "ses-record", change: "alpha", time: "2026-09-01T10:02:00Z" },
+      { kind: "verify-recheck-pass", slice: "s1", session: "ses-record", change: "alpha", commands: [{ command: "true", exit: 0 }], time: "2026-09-01T10:03:00Z" },
+    ];
+    mkdirSync(path.dirname(verdictsFile), { recursive: true });
+    writeFileSync(verdictsFile, retired.map((line) => `${JSON.stringify(line)}\n`).join(""));
+    appendVerdict(verdictsFile, { ...CAPTURE, slice: "s1" });
+    const log = readVerdicts(verdictsFile);
+    assert.deepEqual(
+      log.entries.map((entry) => ("kind" in entry ? entry.kind : entry.attempt)),
+      ["arm", 1],
+    );
+    assert.equal(log.skippedLines, 0);
   });
 
   test("a fail's findings with their recheck commands and its bar rechecks read back with the record", () => {

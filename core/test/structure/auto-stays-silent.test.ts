@@ -58,17 +58,17 @@ describe("an unattended run writes nothing to the screen mid-run", () => {
     assert.match(textOf(OPENCODE_BINDING), /session\.created/);
   });
 
-  test("narrowing is defined once, in the waves contract", () => {
-    assert.doesNotMatch(textOf(UNATTENDED), /narrowing the remaining waves to width 1/i);
-    assert.match(textOf(UNATTENDED), /_shared\/waves\.md/);
+  test("the unattended contract points at no waves file and parks a run on a severe finding left open", () => {
+    assert.doesNotMatch(textOf(UNATTENDED), /waves\.md|narrow/i);
+    assert.match(textOf(UNATTENDED), /a severe finding left open in any of them parks the whole run and nothing is pushed/);
   });
 
-  test("the verifier tier follows the risk of the slice and the wave, with no applier floor", () => {
+  test("the verifier tier follows the risk of the slice, with no applier floor", () => {
     for (const binding of [CLAUDE_BINDING, OPENCODE_BINDING]) {
-      const text = textOf(binding);
-      assert.doesNotMatch(text, /never below its applier's/, binding);
-      assert.match(text, /integration_verifier_tier/, binding);
+      assert.doesNotMatch(textOf(binding), /never below its applier's/, binding);
     }
+    assert.match(textOf(CLAUDE_BINDING), /The verifier runs on the verifier tier/);
+    assert.match(textOf(OPENCODE_BINDING), /The verifier runs on the verifier tier/);
   });
 
   test("no unattended paragraph still streams its milestones", () => {

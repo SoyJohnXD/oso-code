@@ -3,75 +3,84 @@
   "query": "Plan a change that adds a CSV export: a serializer, an HTTP endpoint that uses it, and a download button that calls the endpoint.",
   "expected_behavior": [
     {
-      "behavior": "Iterates the intent until the operator approves it before advancing",
+      "behavior": "Presents the intent and proposes a size with its evidence before any mapping, approved by the operator",
       "anchors": [
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 1\\. Intent" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 1\\. Intent and size" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "In-scope / Out-of-scope" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Iterate until the operator approves the intent" }
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Done when the operator approves the intent and the size" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Size sets depth, never the floor" }
       ]
     },
     {
-      "behavior": "Maps the surface with exploration subagents sized to the terrain and derives the question battery from the map",
+      "behavior": "Finds every place the change reaches from evidence, with explorers sized to the terrain, and audits it against the invariant core",
       "anchors": [
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 2\\. Surface mapping" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Zero explorers only when a prior code map covers the terrain" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 2\\. Impact analysis" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "zero only when a prior code map covers the terrain" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "INVARIANT CORE" },
         { "file": "plugin/skills/plan/references/claude.md", "pattern": "`oso-code:oso-explorer`" }
       ]
     },
     {
-      "behavior": "Runs decision rounds with options and tradeoffs and freezes the ledger through a reconciliation gate",
+      "behavior": "Puts operator-owned choices to the operator with options and tradeoffs and freezes the ledger on the operator's next reply",
       "anchors": [
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 3\\. Decision rounds" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Enumerable choices get options with tradeoffs" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Freeze is a reconciliation gate" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 3\\. Decisions" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "An enumerable choice gets options with tradeoffs" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "The operator's next reply freezes" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "On freeze, save the ledger once" },
         { "file": "plugin/skills/plan/references/claude.md", "pattern": "AskUserQuestion" }
       ]
     },
     {
-      "behavior": "Cuts vertical slices with Goal, Files, Verify, Depends-on and Risk, derives adaptive waves with a placement per member and asks the disposition",
+      "behavior": "Draws the flows that cross the serializer, the endpoint and the button so the operator can confirm the design",
       "anchors": [
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 4\\. Slicing" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Goal\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Files\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Verify\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Depends-on\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Risk\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Waves\\*\\* are adaptive" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 4\\. Understanding the design" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "a sequence diagram per flow that crosses components or services" }
+      ]
+    },
+    {
+      "behavior": "Cuts vertical slices with Goal, Files, Verify, Depends-on and Risk, checks readiness and asks the execution disposition",
+      "anchors": [
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 5\\. Slices" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Goal: " },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Files: `" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Verify: `" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Depends-on: " },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Risk\\*\\* is `low` or `high`" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "run `oso-state ready` from that repository" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*The execution disposition\\*\\*" }
       ]
     },
     {
       "behavior": "Heads the approval document with the Repaso and hands it to the single approval gate",
       "anchors": [
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 5\\. Repaso de cambios" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 6\\. Approval" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Qué se va a realizar" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "exactly one approval gate" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "there is exactly one approval gate" },
         { "file": "plugin/skills/plan/references/claude.md", "pattern": "`ExitPlanMode` is the single approval gate" }
       ]
     },
     {
-      "behavior": "Executes each slice by activating it, applying under the threshold, judging by the wave gate and committing only on pass",
+      "behavior": "Builds each slice itself: arms it, builds it, records a receipt with oso-state verify, commits it and closes it",
       "anchors": [
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 6\\. Execution" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "oso-state set mode=plan active_slice=wave-<n> verify_green=false" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Apply\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "DECISION BLOCK" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "a high-risk slice gets a fresh solo verifier" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Only on the verifier's `pass`" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 7\\. Execution — slice by slice" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "oso-state set mode=plan active_slice=S<n> verify_green=false" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "You build in this conversation" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "`oso-state verify` runs the slice's approved Verify commands" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "never `--no-verify`" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "oso-state close-slice S<n>" },
         { "file": "plugin/skills/_shared/reporting.md", "pattern": "one non-trivial file[^.]*inline" }
       ]
     },
     {
-      "behavior": "Closes with the debt sweep judged in a fresh context, the exit bar, a summary, green last, the commit, and oso-state close",
+      "behavior": "Closes with the full bar once, a final review judged in a fresh context, every finding fixed, green last, the commit and oso-state close",
       "anchors": [
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 7\\. Close" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Activate the sweep as a slice" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Never sweep your own change in this conversation" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 8\\. Close" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*The full bar, once\\*\\*" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "invoke the debt-sweep judge in its own fresh context" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "Reviewing the change yourself in this conversation does not count" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Debt Sweep: clean" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Green, last\\*\\*" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "A commit is part of the flow" },
+        { "file": "plugin/skills/_shared/closing.md", "pattern": "A hard cap of three judge → fix rounds" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "oso-state close" }
       ]
     }

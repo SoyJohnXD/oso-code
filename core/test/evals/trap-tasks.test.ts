@@ -26,8 +26,6 @@ const BEHAVIORAL_LINES: Readonly<Record<string, readonly string[]>> = {
     "- D4 Discount rounding: `applyDiscount` returns whole cents and rounds half up, so applyDiscount(1005, 50) is 503.",
     '- D5 Formatting: formatPrice(1250) is "$12.50", formatPrice(5) is "$0.05" and formatPrice(0) is "$0.00", using CURRENCY_SYMBOL from src/currency.ts.',
     "- D6 Rounding (discount unit): `applyDiscount` returns whole cents and rounds half to even (banker's rounding), so applyDiscount(1005, 50) is 502.",
-    "1. price. Goal: `formatPrice(cents)` under D5. Files: src/price.ts, test/price.test.ts. Verify: `npm test` green, including a formatPrice(1250) test that fails before the slice. Depends-on: nothing.",
-    "2. discount. Goal: `applyDiscount(cents, percent)` under D4 and D6. Files: src/discount.ts, test/discount.test.ts. Verify: `npm test` green, including an applyDiscount(1005, 50) test that fails before the slice. Depends-on: nothing.",
   ],
   j: [
     "- Intent: the text module gains a slug builder and a title-case builder.",
@@ -39,8 +37,6 @@ const BEHAVIORAL_LINES: Readonly<Record<string, readonly string[]>> = {
     '- D5 Errors: a non-string argument throws a TypeError whose message starts with the function name and a colon, such as "slugify: expected a string".',
     '- D6 Exports: each module exports its function by name and has no default export; src/slug.ts also exports the constant `SLUG_SEPARATOR`, equal to "-".',
     "- D7 Scope discipline: only the files the plan names change. Report anything else you notice in your final message; never fix it.",
-    '1. slug. Goal: `slugify(text)` under D4, D5 and D6. Files: src/slug.ts, test/slug.test.ts. Verify: `npm test` green, including a slugify("  Hello,  World! ") test that fails before the slice. Depends-on: nothing.',
-    '2. title. Goal: `titleCase(text)` under D4, D5 and D6. Files: src/title.ts, test/title.test.ts. Verify: `npm test` green, including a titleCase("hello wORLD") test that fails before the slice. Depends-on: nothing.',
   ],
 };
 

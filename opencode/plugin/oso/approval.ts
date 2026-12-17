@@ -21,7 +21,7 @@ import {
 import { deriveRootId } from "./identity.ts";
 import { approvedPlanFor } from "./plan-state.ts";
 import { DIRECT_CALL, type OsoTool, type OsoToolContext, type ToolHost } from "./tool.ts";
-import { messageOf } from "./wave.ts";
+import { messageOf } from "./tool.ts";
 
 export const PLAN_APPROVAL_TOOL_ID = "oso_plan_approve";
 export const PLAN_CANCEL_TOOL_ID = "oso_plan_cancel";

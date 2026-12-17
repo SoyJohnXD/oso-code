@@ -18,7 +18,7 @@ import {
   type StateSubject,
   withStateSandbox,
 } from "../support/state-sandbox.ts";
-import { git, writeFiles } from "../support/wave-repository.ts";
+import { git, writeFiles } from "../support/repository-files.ts";
 
 const SESSION = "receipt-session";
 const OSO_GIT_HOOKS = path.join(repositoryRoot, "plugin", "git-hooks");
@@ -139,8 +139,8 @@ describe("the approved Verify line names the commands a green receipt runs", () 
   });
 });
 
-describe("the slice form plan-next prescribes is the form execution parses", () => {
-  const skill = readFileSync(path.join(repositoryRoot, "plugin", "skills", "plan-next", "SKILL.md"), "utf8");
+describe("the slice form /plan prescribes is the form execution parses", () => {
+  const skill = readFileSync(path.join(repositoryRoot, "plugin", "skills", "plan", "SKILL.md"), "utf8");
   const example = /```text\n([\s\S]*?)```/u.exec(skill)?.[1] ?? "";
   const exception = /`(Verify: Verify-exception: [^`]+)`/u.exec(skill)?.[1] ?? "";
 

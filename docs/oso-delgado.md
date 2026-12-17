@@ -149,14 +149,19 @@ Engineering choices, mine, changeable by the operator:
 - **OpenCode debug** launches its fix child through the host's own task tool once `oso_wave` goes.
 - **Evals.** Tasks d, f, g and h exist only to exercise waves and are retired; their measurements stay as history. k and l take the thin prompts as their task text. Variants `exec-trim` and `no-self-check` go; `plan-next` becomes the default arm.
 
-Slices, in order, each committed at zero warnings:
+Astra's review of this plan (2026-12-17) changed the order and added core work:
 
-1. **B1 core: delete the wave machinery.** Per the deletion map: wave-only files and subcommands gone, mixed modules split (profile knobs move out of `verdict/wave.ts`; `recheck`, the solo green receipt and single-verdict capture stay for `/debug`), wave tests deleted or trimmed.
-2. **B2 prose: one thin `/plan`.** The merged skill, protections above, `_shared/waves.md` and the triage skill removed, `fix-rounds`, `unattended`, `roadmap`, `reporting`, `front-surface`, host references and agent bodies trimmed; structure tests follow.
-3. **B3 multi-repository thin execution.** `Repo:` parsed by the slice reader, verify and the scope warning resolved per repository, tests with two repositories.
-4. **B4 OpenCode.** Wave tool removed, `messageOf` moved, debug's child launch rerouted, plan reference thin.
-5. **B5 evals.** Retire d, f, g, h and the two variants; thin k and l; runner and README follow.
-6. **B6 docs and close.** Blueprint, README, CHANGELOG; full bar; debt-sweep; independent review by Astra; commit, no push.
+- **One landing, not six.** Core deletion breaks the OpenCode bundle and the evals typecheck at once, and the prose change breaks the eval variants, so B1, B2, B4 and the dependent part of B5 land together at one green bar.
+- **Multi-repository gates.** State is already per repository, but the edit gate and the commit gate resolve it from the session's directory, so an edit or a commit in repository B is judged against A's state, on both hosts. The gates resolve the state of the file's repository and of the commit's destination instead, through one supported cross-repository commit form.
+- **What a receipt reads.** OpenCode roadmap children never pass an approval of their own, and hot-slice amendments change only the operational plan, while verify reads the immutable approved snapshot. A child publishes its own plan under the roadmap's approval (`oso-state child-plan`), and verify reads the operational plan.
+- **The cross-repository conformance pass** is each repository's judge reading the other repositories read-only, not a separate judge.
+- **Also covered:** `oso-state ready` as the read-only preflight (verify needs an armed slice); the visual gate moved from the wave close to each front-surface slice; OpenCode debug launches through `subagent` and goes fresh where a child cannot be continued; old state files with wave keys and live wave runs are tolerated and reported, never crashed on; a, b, c, i and j's approved prompts converted to the slice form thin execution parses.
+
+Slices, in order:
+
+1. **L1, one landing.** Core wave machinery deleted (B1), one thin `/plan` and its shared prose (B2), OpenCode without `oso_wave` (B4), evals retired and converted (B5); structure tests and fixtures follow. Committed once the whole bar is green.
+2. **L2, multi-repository and receipts.** `oso-state ready`, `child-plan`, verify on the operational plan, gates resolving per repository on both hosts, resume and close across repositories; tests with two repositories.
+3. **L3, docs and close.** Blueprint, README, CHANGELOG; full bar; debt-sweep; independent review by Astra; commit, no push.
 
 ## Current focus and deferred work
 

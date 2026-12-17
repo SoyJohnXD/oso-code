@@ -1,6 +1,5 @@
 import { receiptGovernsCommit, thinPlaceOf, untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
 import { armedFlowOwnedBy, readArmedState, sanitizeSession, unusableStateMessage } from "../gates/preflight.ts";
-import { integrationCommitVerdict, windowCommitRefusal } from "../gates/wave-commit.ts";
 import { gateErrorText } from "../hosts/hook-run.ts";
 import { logEvent, stateFileFor, type LoggedEvent } from "../state/store.ts";
 import { stagedTreeOf, thinCommitRefusal } from "../verdict/green-receipt.ts";
@@ -30,13 +29,8 @@ function preCommitRun(cwd: string, marker: string): PreCommitRun {
     const warning = place.slice === undefined ? undefined : outOfPlanWarning(cwd, stateFile, session, place.slice);
     return warning === undefined ? COMMIT_PROCEEDS : { exit: 0, stderr: `${warning}\n`, events: [{ event: "out-of-plan", session }] };
   }
-  if (verifyIsGreen(state.content)) {
-    const refusal = windowCommitRefusal(stateFile, state.content, cwd);
-    return refusal === undefined ? COMMIT_PROCEEDS : aborted(refusal, "commit-denied", session);
-  }
-  const integration = integrationCommitVerdict(stateFile, state.content, { cwd, repositoryOptions: [] }, "final");
-  if (integration.kind === "admitted") return COMMIT_PROCEEDS;
-  return aborted(untilGreenMessage(state.content, integration.reason), "commit-denied", session);
+  if (verifyIsGreen(state.content)) return COMMIT_PROCEEDS;
+  return aborted(untilGreenMessage(state.content), "commit-denied", session);
 }
 
 function commitMarkerIn(environment: Readonly<Record<string, string | undefined>>): string {

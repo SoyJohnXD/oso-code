@@ -18,18 +18,17 @@ The tool is `AskUserQuestion`, and one round holds 4 questions maximum — its p
 
 All of it. §3's approval is the only one this host asks the operator for — everything after runs the way the flow's own §3 through §5 already state.
 
-**So a child plans OUTSIDE native Plan Mode here, and that is what one approval costs.** The gate above is the transition out of that mode as much as it is the approval, and the way back out of it is another `ExitPlanMode` — a second approval, which is exactly what §3's one was given in place of. A child therefore enters it nowhere: the phases `${CLAUDE_SKILL_DIR}/../plan/references/claude.md` spells run with the host outside Plan Mode, and the Repaso-headed document that mode's §5 builds is delivered to the run's journal, never to the screen, rather than as this gate's `plan` argument — the case the flow's own §3 calls the host asking for none. What keeps those phases read-only is the PLAN flow's own rule — nothing before its §6 writes code — rather than the host: the edit gate `${CLAUDE_SKILL_DIR}/../plan/references/claude.md` records arms on runtime state a child's planning does not write until §5's approval, so it stands armed for a child behind one that closed or was set aside and not for the first child of a fresh roadmap.
+**So a child plans OUTSIDE native Plan Mode here, and that is what one approval costs.** The gate above is the transition out of that mode as much as it is the approval, and the way back out of it is another `ExitPlanMode` — a second approval, which is exactly what §3's one was given in place of. A child therefore enters it nowhere: the phases `${CLAUDE_SKILL_DIR}/../plan/references/claude.md` spells run with the host outside Plan Mode, and the Repaso-headed document that mode's §6 builds is delivered to the run's journal, never to the screen, rather than as this gate's `plan` argument — the case the flow's own §3 calls the host asking for none. What keeps those phases read-only is the PLAN flow's own rule — nothing before its approval writes code — rather than the host: the edit gate `${CLAUDE_SKILL_DIR}/../plan/references/claude.md` records arms on runtime state a child's planning does not write until §6's approval, so it stands armed for a child behind one that closed or was set aside and not for the first child of a fresh roadmap.
 
 ## Shared-file paths
 
 Wherever the flow names a file as `_shared/<file>.md`, it is spelled `${CLAUDE_SKILL_DIR}/../_shared/<file>.md` here, resolved to an absolute path — what a payload handed to another context needs.
 
-## The state command, the worktree root and the unattended rails — spelled in `${CLAUDE_SKILL_DIR}/../plan/references/claude.md`, restated nowhere else
+## The state command and the unattended rails — spelled in `${CLAUDE_SKILL_DIR}/../plan/references/claude.md`, restated nowhere else
 
-§4 reaches for three host spellings, all written there where the child itself reads them, so one spelling per host cannot drift into two:
+§4 reaches for two host spellings, all written there where the child itself reads them, so one spelling per host cannot drift into two:
 
 - **The state command** — every `oso-state <verb> …` §4 instructs, its `set roadmap={roadmap}`, and its `set roadmap=none` included, runs under the prefix that file's own **The state command** section spells. Spelled bare, without that prefix, the command exits on its usage message and writes nothing at all.
-- **The worktree root** — `<worktree root>`, the place §4's bar reads besides the tree before every arming, is the session-sanitized path that file's own **The worktree root** section spells.
 - **The unattended rails** — the three hooks §4's `auto=running` arms on this host, named one by one in that file's own **What the unattended marker arms on this host** section: the `Stop` net that pushes the chain on, the `SessionStart` re-anchor after a compaction, and the production-boundary rail that stands while the marker does.
 
 ## Reporting binding

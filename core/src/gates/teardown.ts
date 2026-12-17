@@ -1,11 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { NO_VERDICT, type GateOutcome, type NoVerdictVerdict } from "../hosts/envelope.ts";
 import {
   clearLiveAutoMarker,
   entriesOfDirectory,
-  isDirectory,
   isLiveAuto,
   logEvent,
   readStateFile,
@@ -31,25 +29,25 @@ export const TEARDOWN_GATE: GateDefinition<NoVerdictVerdict> = {
 
 function judgeTeardown({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict> {
   const sessionId = hookSessionId(envelope);
-  const ownState = stateArmedBy(sessionId);
+  const ownStates = statesArmedBy(sessionId);
   removeLegacyWaitMarks(stateFileFor(envelope.cwd));
-  if (ownState !== undefined && holdsLiveAuto(ownState)) {
-    keepLiveRun(sessionId, ownState);
+  const liveStates = ownStates.filter(holdsLiveAuto);
+  if (liveStates.length > 0) {
+    for (const stateFile of liveStates) keepLiveRun(sessionId, stateFile);
   } else {
-    removeWorktreesOf(sessionId, ownState);
     dropInFlightRegistriesOf(sessionId);
-    dropStateFile(ownState);
+    for (const stateFile of ownStates) dropStateFile(stateFile);
   }
   clearOrphanedPendingOf(sanitizeSession(envelope.sessionId));
   clearRoadmapInFlightOf(sessionId);
   rotateAgedEventsLog();
-  pruneAbandonedState(sessionId, ownState);
+  pruneAbandonedState(sessionId, ownStates);
   return NO_VERDICT;
 }
 
-function stateArmedBy(sessionId: string): string | undefined {
-  if (sessionId === "") return undefined;
-  return stateFilesSorted().find((stateFile) => stateValueOf(stateFile, "session") === sessionId);
+function statesArmedBy(sessionId: string): readonly string[] {
+  if (sessionId === "") return [];
+  return stateFilesSorted().filter((stateFile) => stateValueOf(stateFile, "session") === sessionId);
 }
 
 function holdsLiveAuto(stateFile: string): boolean {
@@ -64,28 +62,6 @@ function keepLiveRun(sessionId: string, stateFile: string): void {
   logEvent({ event: "teardown-kept-live-auto", session: sessionId, command: stateFile });
 }
 
-function removeWorktreesOf(sessionId: string, stateFile: string | undefined): void {
-  if (sessionId === "") return;
-  const sessionWorktrees = path.join(stateRootDirectory(), "worktrees", sessionId);
-  if (!isDirectory(sessionWorktrees)) return;
-  if (stateFile === undefined) return;
-  const repoPath = stateValueOf(stateFile, "repo_path");
-  if (repoPath === "") return;
-
-  for (const worktree of subdirectoriesSorted(sessionWorktrees)) {
-    const removed = gitWorktreeRemove(repoPath, worktree);
-    logEvent({ event: removed ? "worktree-removed" : "worktree-teardown-failed", session: sessionId, command: worktree });
-  }
-  if (!gitWorktreePrune(repoPath)) {
-    logEvent({ event: "worktree-prune-failed", session: sessionId, command: repoPath });
-  }
-  try {
-    rmdirSync(sessionWorktrees);
-  } catch {
-    return;
-  }
-}
-
 function dropInFlightRegistriesOf(sessionId: string): void {
   if (sessionId === "") return;
   for (const repository of entriesOfDirectory(runsRootDirectory())) {
@@ -93,8 +69,7 @@ function dropInFlightRegistriesOf(sessionId: string): void {
   }
 }
 
-function dropStateFile(stateFile: string | undefined): void {
-  if (stateFile === undefined) return;
+function dropStateFile(stateFile: string): void {
   rmSync(stateFile, { force: true });
   rmSync(`${stateFile}.lock`, { recursive: true, force: true });
 }
@@ -104,8 +79,6 @@ function clearOrphanedPendingOf(realSessionId: string): void {
   for (const stateFile of stateFilesSorted()) {
     if (stateValueOf(stateFile, "plan_approval_session") !== realSessionId) continue;
     if (holdsLiveAuto(stateFile)) continue;
-    const ownerSession = sanitizeSession(stateValueOf(stateFile, "session"));
-    removeWorktreesOf(ownerSession, stateFile);
     dropStateFile(stateFile);
   }
 }
@@ -117,7 +90,6 @@ function clearRoadmapInFlightOf(sessionId: string): void {
     const roadmap = stateValueOf(stateFile, "roadmap");
     if (roadmap === "" || roadmap === "none") continue;
     if (holdsLiveAuto(stateFile)) continue;
-    removeWorktreesOf(sessionId, stateFile);
     dropStateFile(stateFile);
   }
 }
@@ -128,14 +100,12 @@ function rotateAgedEventsLog(): void {
   renameSync(eventsLog, `${eventsLog}.1`);
 }
 
-function pruneAbandonedState(sessionId: string, ownState: string | undefined): void {
+function pruneAbandonedState(sessionId: string, ownStates: readonly string[]): void {
   if (sessionId === "") return;
   for (const stateFile of stateFilesSorted()) {
-    if (stateFile === ownState) continue;
+    if (ownStates.includes(stateFile)) continue;
     if (existsSync(`${stateFile}.lock`)) continue;
     if (!olderThanDays(stateFile, ABANDONED_STATE_DAYS)) continue;
-    const abandonedId = sanitizeSession(stateValueOf(stateFile, "session"));
-    removeWorktreesOf(abandonedId, stateFile);
     rmSync(stateFile, { force: true });
     clearLiveAutoMarker(stateFile);
   }
@@ -159,13 +129,6 @@ function stateFilesSorted(): string[] {
     .filter((target) => isFile(target));
 }
 
-function subdirectoriesSorted(directory: string): string[] {
-  return directoryEntries(directory)
-    .sort()
-    .map((name) => path.join(directory, name))
-    .filter((target) => isDirectory(target));
-}
-
 function directoryEntries(directory: string): string[] {
   try {
     return readdirSync(directory);
@@ -177,22 +140,4 @@ function directoryEntries(directory: string): string[] {
 function isFile(target: string): boolean {
   const stats = statSync(target, { throwIfNoEntry: false });
   return stats !== undefined && stats.isFile();
-}
-
-function gitWorktreeRemove(repoPath: string, worktreePath: string): boolean {
-  try {
-    execFileSync("git", ["-C", repoPath, "worktree", "remove", worktreePath], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function gitWorktreePrune(repoPath: string): boolean {
-  try {
-    execFileSync("git", ["-C", repoPath, "worktree", "prune"], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
 }

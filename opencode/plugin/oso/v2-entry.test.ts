@@ -273,7 +273,7 @@ test("a child session's completion re-drives the run held on it while the plugin
 });
 
 const PLAN_DOCUMENT = "# Repaso de cambios\n\nThe whole phase-5 document.\n";
-const OSO_TOOLS = ["oso_wave", "oso_plan_approve", "oso_plan_cancel"];
+const OSO_TOOLS = ["oso_plan_approve", "oso_plan_cancel"];
 
 test("setup registers every oso tool for a direct call by the model", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "oso-v2-tools-"));

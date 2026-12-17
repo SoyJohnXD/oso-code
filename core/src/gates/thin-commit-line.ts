@@ -1,3 +1,4 @@
+import path from "node:path";
 import { gitVerbAt, type LexedCommand } from "../shell/lexed-command.ts";
 
 const GIT_OPTIONS_KEEPING_THE_CHECKOUT = new Set([
@@ -17,15 +18,25 @@ const LONG_FLAGS_TAKING_A_VALUE = new Set([
 const LONG_FLAGS_WITH_AN_OPTIONAL_ATTACHED_VALUE = new Set(["gpg-sign", "untracked-files"]);
 
 const KEEP_IT_PLAIN =
-  "a thin-execution commit is a plain git commit in the slice's own checkout, so its pre-commit hook runs: no git option before commit, no --no-verify or -n, no abbreviated option and no plumbing verb";
+  "a thin-execution commit is a plain git commit in the slice's own checkout, so its pre-commit hook runs: no git option before commit but -C <the slice's repository>, no --no-verify or -n, no abbreviated option and no plumbing verb";
 
 export function thinCommitLineRefusal(command: LexedCommand): string | undefined {
   const { verb, at } = gitVerbAt(command);
   if (verb !== "commit") return `${KEEP_IT_PLAIN}; it refused git ${verb === "" ? "fed by xargs" : verb}`;
-  const outsideTheVerb = command.tokens.slice(1, at).find((token) => !GIT_OPTIONS_KEEPING_THE_CHECKOUT.has(token));
+  const outsideTheVerb = optionsBeforeTheVerb(command.tokens.slice(1, at)).find((token) => !GIT_OPTIONS_KEEPING_THE_CHECKOUT.has(token));
   if (outsideTheVerb !== undefined) return `${KEEP_IT_PLAIN}; it refused ${outsideTheVerb}`;
   const refused = refusedCommitOption(command.tokens.slice(at + 1));
   return refused === undefined ? undefined : `${KEEP_IT_PLAIN}; it refused ${refused}`;
+}
+
+function optionsBeforeTheVerb(tokens: readonly string[]): readonly string[] {
+  return tokens[0] === "-C" && tokens[1] !== undefined ? tokens.slice(2) : tokens;
+}
+
+export function commitDirectoryOf(command: LexedCommand, cwd: string): string {
+  const { verb, at } = gitVerbAt(command);
+  if (verb !== "commit" || at < 3 || command.tokens[1] !== "-C") return cwd;
+  return path.resolve(cwd, command.tokens[2] as string);
 }
 
 function refusedCommitOption(argv: readonly string[]): string | undefined {

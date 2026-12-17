@@ -47,7 +47,7 @@ const ENGRAM_BINARY_NAMES = [ENGRAM_BINARY_NAME, `${ENGRAM_BINARY_NAME}.exe`, `$
 const PUBLISHED_HASHES = openCodePayloadSources(repositoryRoot).publishedHashes;
 
 const COMPARED_ROWS = [
-  { name: "nine skill wrappers and the shared skill directory installed", bashRow: "opencode_skill_status", port: (tree: StagedFixture) => openCodeSkillStatus(repositoryRoot, tree.configHome) },
+  { name: "eight skill wrappers and the shared skill directory installed", bashRow: "opencode_skill_status", port: (tree: StagedFixture) => openCodeSkillStatus(repositoryRoot, tree.configHome) },
   { name: "agent contracts installed", bashRow: "opencode_agent_status", port: (tree: StagedFixture) => openCodeAgentStatus(repositoryRoot, tree.configHome) },
   { name: "owned MCP servers closed on every installed agent", port: (tree: StagedFixture) => openCodeAgentMcpSurfaceStatus(tree.configHome) },
   { name: "mode commands installed and routed", bashRow: "opencode_command_status", port: (tree: StagedFixture) => openCodeCommandStatus(repositoryRoot, tree.configHome) },
@@ -75,7 +75,7 @@ const TREE_DAMAGES: readonly TreeDamage[] = [
     port: (tree) => openCodeSkillStatus(repositoryRoot, tree.configHome),
   },
   {
-    label: "a skill directory nothing published planted beside the nine wrappers",
+    label: "a skill directory nothing published planted beside the eight wrappers",
     verdict: "unknown: oso-not-published",
     apply: (tree) => plantSkillDirectory(tree, "oso-not-published"),
     port: (tree) => openCodeSkillStatus(repositoryRoot, tree.configHome),

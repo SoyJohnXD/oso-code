@@ -7,15 +7,14 @@ const QUICK = "plugin/skills/quick/SKILL.md";
 const DEBUG = "plugin/skills/debug/SKILL.md";
 
 describe("the flows present their phases to the operator in plain, short form", () => {
-  test("the surface map reaches the screen as a plain summary and keeps its evidence in the record", () => {
+  test("the impact reaches the screen as a plain summary and keeps its evidence in the ledger", () => {
     const plan = textOf(PLAN);
-    assert.match(plan, /as a plain summary: what the change touches, grouped by area, a few lines each/);
-    assert.match(plan, /The evidence — paths, lines, explorer output — stays in the map and the ledger/);
-    assert.match(plan, /a file reaches the screen only when a question rests on a fact in it, named in one phrase, and the rest only on request/);
+    assert.match(plan, /Present the impact as a turn-ending summary with no approval gate, grouped by project and area, a few lines each/);
+    assert.match(plan, /Paths, lines, search commands and explorer output stay in the ledger; one reaches the screen only when a question rests on it, and the rest on request/);
   });
 
   test("judge findings reach the operator grouped in every flow", () => {
-    assert.match(textOf(PLAN), /`Doubt Pass: findings` reach the operator grouped as `_shared\/reporting\.md` states/);
+    assert.match(textOf(PLAN), /`Doubt Pass: findings` reach the operator grouped as `SHARED\/reporting\.md` states/);
     for (const file of [QUICK, DEBUG]) {
       assert.match(textOf(file), /present the findings it could not resolve to the operator grouped as `_shared\/reporting\.md` states/, file);
     }

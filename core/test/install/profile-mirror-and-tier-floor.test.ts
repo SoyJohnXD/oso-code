@@ -6,10 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, test } from "node:test";
 import { mergeOpenCodeConfig, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "../../src/install/opencode-config.ts";
-import { integrationVerifierTierFor, launchTiersFor, profileRolesOf, readProfile, type ProfileReading } from "../../src/install/profile.ts";
-import type { LaunchRecord } from "../../src/verdict/launch.ts";
-import { RISK_HIGH, type VerdictLogEntry } from "../../src/verdict/record.ts";
-import type { WaveRecord } from "../../src/verdict/wave.ts";
+import { launchTiersFor, profileRolesOf, readProfile, type ProfileReading } from "../../src/install/profile.ts";
 import { isModelToken, isNameToken, MODEL_TOKEN_SHAPE, sha256Hex } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 
@@ -106,7 +103,7 @@ const REFUSED_MIRRORS = [
   },
 ] as const;
 
-const DEFAULT_KNOB_RECORDS = "knobs.concurrency_cap=4\nknobs.inline_high=on\nknobs.continue_fixes=on\nknobs.verify_depth=wave\n";
+const DEFAULT_KNOB_RECORDS = "knobs.inline_high=on\nknobs.continue_fixes=on\n";
 
 const STRONG_MIRROR = `model_profile=strong
 applier.tier=strong
@@ -337,7 +334,7 @@ describe("oso profile show marks every agent model key the installed config carr
       ),
       shown.stdout,
     );
-    assert.ok(shown.stdout.includes(`  oso-triage — absent — ${AN_INSTALL_FROM_THIS_DIRECTORY} to apply\n`), shown.stdout);
+    assert.ok(shown.stdout.includes(`  oso-security-reviewer — absent — ${AN_INSTALL_FROM_THIS_DIRECTORY} to apply\n`), shown.stdout);
   });
 
   test("a repository no mirror names reads each key as installed information and closes on the profile set that would give those keys a mirror to mean something against, naming no install that would write nothing", () => {
@@ -350,7 +347,7 @@ describe("oso profile show marks every agent model key the installed config carr
     assert.deepEqual(marked.filter((line) => line.includes(AN_INSTALL_FROM_THIS_DIRECTORY)), [], shown.stdout);
     assert.ok(marked.includes(`  oso-applier-strong — installed: ${SESSION_STRONG_MODEL}`), shown.stdout);
     assert.ok(marked.includes(`  oso-verifier — installed: ${SESSION_DEFAULT_MODEL}`), shown.stdout);
-    assert.ok(marked.includes("  oso-triage — installed: none"), shown.stdout);
+    assert.ok(marked.includes("  oso-security-reviewer — installed: none"), shown.stdout);
     assert.ok(shown.stdout.includes(`  ${SET_A_PROFILE_FOR_THIS_REPOSITORY}\n`), shown.stdout);
   });
 
@@ -539,7 +536,7 @@ describe("a custom role may carry an effort, which the mirror records and OpenCo
     assert.equal(models["oso-applier-light"], `${LIGHT_APPLIER_MODEL}#high`);
     assert.equal(models["oso-applier"], SESSION_DEFAULT_MODEL);
     assert.equal(models["oso-verifier"], `${SESSION_DEFAULT_MODEL}#low`);
-    assert.equal(models["oso-triage"], SESSION_STRONG_MODEL);
+    assert.equal(models["oso-security-reviewer"], SESSION_STRONG_MODEL);
   });
 
   test("show prints the effort records the mirror holds", () => {
@@ -634,60 +631,5 @@ describe("the explorer role defaults to the default tier and reads from a mirror
     const refused = runProfile("set", "normal", "--explorer", "light");
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /--explorer names a role only "set custom" takes/);
-  });
-});
-
-describe("the integration verifier launches on strong only when the wave holds a high-risk member, promotions counted", () => {
-  const WAVE_TIME = "2026-09-01T10:00:00Z";
-
-  function launch(risk: LaunchRecord["risk"], model: string, route: LaunchRecord["route"] = "fresh"): LaunchRecord {
-    return { kind: "launch", slice: "s1", model, effort: "default", risk, change: "alpha", session: null, route, child: null, time: "2026-09-01T10:01:00Z" } as LaunchRecord;
-  }
-
-  function waveOf(...risks: readonly ("low" | "high")[]): WaveRecord {
-    const slices = risks.map((risk, index) => ({ slice: `s${index + 1}`, risk, place: "worktree", files: [] }));
-    return { wave: "wave-1", time: WAVE_TIME, slices, generated: [] } as unknown as WaveRecord;
-  }
-
-  const promotion = { kind: RISK_HIGH, slice: "s1", time: "2026-09-01T10:05:00Z" } as unknown as VerdictLogEntry;
-
-  test("a wave of low members with no promotion stays default, and the same wave after a promotion goes strong", () => {
-    const normal = mirroredReadingOf(NORMAL_MIRROR);
-    assert.equal(integrationVerifierTierFor(normal, waveOf("low", "low"), [launch("low", "haiku")], []), "default");
-    assert.equal(integrationVerifierTierFor(normal, waveOf("low", "low"), [launch("low", "haiku")], [promotion]), "strong");
-  });
-
-  test("a wave with a high member goes strong whatever its launches say", () => {
-    assert.equal(integrationVerifierTierFor(mirroredReadingOf(NORMAL_MIRROR), waveOf("low", "high"), [], []), "strong");
-  });
-
-  test("a launch registered high counts, inline or fresh, since the orchestrator's own model cannot be ranked", () => {
-    const normal = mirroredReadingOf(NORMAL_MIRROR);
-    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [launch("high", "orchestrator", "inline")], []), "strong");
-    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [launch("high", "vendor/large-model")], []), "strong");
-  });
-
-  test("unrisked and absent launches stay at default", () => {
-    const normal = mirroredReadingOf(NORMAL_MIRROR);
-    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [launch("none", "opus")], []), "default");
-    assert.equal(integrationVerifierTierFor(normal, waveOf("low"), [], []), "default");
-  });
-
-  test("the strong preset stays strong, and a custom pinned strong verifier likewise", () => {
-    assert.equal(integrationVerifierTierFor(mirroredReadingOf(STRONG_MIRROR), waveOf("low"), [launch("none", "haiku")], []), "strong");
-    const pinned = mirroredReadingOf("model_profile=custom\napplier.tier=default\nverifier.tier=strong\njudges.tier=strong\n");
-    assert.equal(integrationVerifierTierFor(pinned, waveOf("low"), [], []), "strong");
-  });
-
-  test("without a mirrored profile a high member, a promotion or a high launch still goes strong", () => {
-    const unmirrored = { kind: "unmirrored", mirror: { file: mirror, repository: project, digest: "d" } } as const;
-    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low", "high"), [], []), "strong");
-    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low"), [], [promotion]), "strong");
-    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low"), [launch("high", "opus")], []), "strong");
-  });
-
-  test("without a mirrored profile a wave of low members with no high launch stays default", () => {
-    const unmirrored = { kind: "unmirrored", mirror: { file: mirror, repository: project, digest: "d" } } as const;
-    assert.equal(integrationVerifierTierFor(unmirrored, waveOf("low", "low"), [launch("low", "opus")], []), "default");
   });
 });

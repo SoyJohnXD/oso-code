@@ -70,7 +70,7 @@ test("the share by model sums to 1 overall and per task and splits each task's o
 });
 
 test("an invalid run is left out of every summary figure", () => {
-  const invalid = { ...run("d", "pass", { [OPUS]: 100 }, 1), invalid: "knobs not applied" };
+  const invalid = { ...run("d", "pass", { [OPUS]: 100 }, 1), invalid: "semantic operator failed" };
   const summary = summarizeRuns([invalid, run("d", "fail", { [SONNET]: 100 }, 1)], 3);
   assert.equal(summary.runs, 1);
   assert.equal(summary.passed, 0);

@@ -8,7 +8,6 @@ import {
   readFileIfPresent,
   runClockLine,
   stateFileFor,
-  wavesFileFor,
 } from "../state/store.ts";
 import {
   hookSessionId,
@@ -57,10 +56,9 @@ function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdi
   if (content === undefined) return judgeMissingState(envelope, sessionId, stateFile);
 
   const journalFile = journalFileFor(envelope.cwd);
-  const wavesFile = wavesFileFor(stateFile);
   if (stateValue(content, "session") !== sessionId) {
     if (envelope.source === "compact" || !isLiveAuto(content)) return ALLOWED;
-    const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile, wavesFile), runClockLine(content, isoTimestamp())];
+    const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile), runClockLine(content, isoTimestamp())];
     return contextOutcome(lines);
   }
   if (envelope.source === "startup" && !isLiveAuto(content)) return ALLOWED;
@@ -68,7 +66,7 @@ function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdi
   const unattendedRun = stateValue(content, "auto") === RUN_ARMED;
   if (!unattendedRun && !sliceIsArmed(content)) return ALLOWED;
   const clock = isLiveAuto(content) ? [runClockLine(content)] : [];
-  return contextOutcome([opening, ...positionLines(journalFile, wavesFile), ...clock, ...closingLines(unattendedRun)]);
+  return contextOutcome([opening, ...positionLines(journalFile), ...clock, ...closingLines(unattendedRun)]);
 }
 
 function judgeMissingState(
@@ -81,7 +79,7 @@ function judgeMissingState(
   const lines = [
     `${liveRunStateGone("production deploys and commits are denied until it is re-armed")} ` +
       `Re-arm it before anything else: ${liveRunRearmRemedy(sessionId, run)}.`,
-    ...positionLines(journalFileFor(envelope.cwd), wavesFileFor(stateFile)),
+    ...positionLines(journalFileFor(envelope.cwd)),
     ...closingLines(run.auto === RUN_ARMED),
   ];
   const context = { kind: "context" as const, additionalContext: lines.join("\n") };
@@ -112,11 +110,11 @@ function sliceIsArmed(content: string): boolean {
   return activeSlice !== "" && activeSlice !== "none";
 }
 
-function positionLines(journalFile: string, wavesFile: string): string[] {
+function positionLines(journalFile: string): string[] {
   const lines = [
     "- the change position: mem_search oso/index, then mem_get_observation on the row it returns, and read " +
       "its NEXT: line.",
-    "- the arming: the Arming milestone in the run journal names the slice or wave, the plan topic and the " +
+    "- the arming: the Arming milestone in the run journal names the slice, the plan topic and the " +
       "decision IDs; the active plan slice is in the oso/<change>/plan topic, read with mem_search and " +
       "mem_get_observation.",
     "- the run flags: oso-state show (mode, active_slice, verify_green, auto).",
@@ -125,8 +123,6 @@ function positionLines(journalFile: string, wavesFile: string): string[] {
     lines.push(`- the milestones already landed: the run journal at ${journalFile}.`);
   }
   lines.push(
-    "- the wave members already landed, if a wave is in flight: git log <WAVE START>..HEAD, WAVE START being " +
-      `the start of the newest wave record in ${wavesFile}.`,
     "- the applier reports not yet read: oso-state report, whose pending launches row lists each launch with " +
       "no applier-done. Read each such report, then record it with oso-state applier-done <slice> <child> " +
       "<done|blocked|empty>.",

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   REPOSITORY_RUNS_DIR,
-  STATE_FILE,
   STATE_ROOT_THESE_TESTS_SPELL,
   type StateSandbox,
   withStateSandbox,
@@ -15,7 +14,7 @@ const SESSION = "ses-route";
 const PROFILE_MIRROR = `${STATE_ROOT_THESE_TESTS_SPELL}/profiles/{repo}.profile`;
 const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
 const APPLIER_LAUNCH_USAGE_LINE =
-  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued|piece] [child] [--files <file> ...]\n";
+  "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n";
 const APPLIER_DONE_USAGE_LINE =
   "       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>\n";
 
@@ -58,18 +57,20 @@ describe("oso-state applier-launch records the route a launch took", () => {
       assert.equal(oso(sandbox, "applier-launch", "s2", "haiku", "low", "low").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s3", "claude-opus-5-5", "default", "high", "inline").exit, 0);
       assert.deepEqual(untimed(sandbox), [
-        { kind: "launch", slice: "s1", model: "opus", effort: "high", risk: "high", files: [], change: "alpha", session: SESSION, route: "continued", child: "agent-7" },
-        { kind: "launch", slice: "s2", model: "haiku", effort: "low", risk: "low", files: [], change: "alpha", session: SESSION, route: "fresh", child: null },
-        { kind: "launch", slice: "s3", model: "claude-opus-5-5", effort: "default", risk: "high", files: [], change: "alpha", session: SESSION, route: "inline", child: null },
+        { kind: "launch", slice: "s1", model: "opus", effort: "high", risk: "high", change: "alpha", session: SESSION, route: "continued", child: "agent-7" },
+        { kind: "launch", slice: "s2", model: "haiku", effort: "low", risk: "low", change: "alpha", session: SESSION, route: "fresh", child: null },
+        { kind: "launch", slice: "s3", model: "claude-opus-5-5", effort: "default", risk: "high", change: "alpha", session: SESSION, route: "inline", child: null },
       ]);
     });
   });
 
-  test("a continued launch without a child, an unknown route or a bad child id is refused with the usage text and writes nothing", () => {
+  test("a continued launch without a child, an unknown or retired route or a bad child id is refused with the usage text and writes nothing", () => {
     withStateSandbox("workspace", (sandbox) => {
       const malformed = [
         ["s1", "opus", "high", "high", "continued"],
         ["s1", "opus", "high", "high", "resumed", "agent-7"],
+        ["s1", "opus", "high", "high", "piece"],
+        ["s1", "opus", "high", "high", "fresh", "--files", "a.ts"],
         ["s1", "opus", "high", "high", "fresh", "agent:7"],
         ["s1", "opus", "high", "high", "fresh", "agent-7", "extra"],
       ];
@@ -167,7 +168,6 @@ describe("oso-state report attributes launches by route and lists the unread one
         { route: "inline", launches: 1, slices: 1, first_fail_slices: 0, first_fail_rate_percent: 0 },
         { route: "fresh", launches: 1, slices: 1, first_fail_slices: 1, first_fail_rate_percent: 100 },
         { route: "continued", launches: 0, slices: 0, first_fail_slices: 0, first_fail_rate_percent: null },
-        { route: "piece", launches: 0, slices: 0, first_fail_slices: 0, first_fail_rate_percent: null },
       ]);
       const table = sandbox.run(CLI_SUBJECT, ["report"]).stdout;
       assert.match(table, /^launches by route\s+inline: 1 launch, 0\.0 % first-fail \(0 of 1 slices\)$/m);
@@ -178,7 +178,7 @@ describe("oso-state report attributes launches by route and lists the unread one
 
   test("a launch with no applier-done reads as pending until its done is written, and an inline launch is never pending", () => {
     withStateSandbox("workspace", (sandbox) => {
-      oso(sandbox, "set", "auto_change=alpha");
+      oso(sandbox, "set", "auto_change=alpha", "active_slice=s1", "verify_green=false");
       oso(sandbox, "applier-launch", "s1", "opus", "high", "high", "fresh", "agent-1");
       oso(sandbox, "applier-done", "s1", "agent-1", "done");
       oso(sandbox, "applier-launch", "s1", "opus", "high", "high", "continued", "agent-1");
@@ -199,16 +199,12 @@ describe("oso-state report attributes launches by route and lists the unread one
     });
   });
 
-  test("a launch older than the newest wave start is not pending, and one launched after it is", () => {
+  test("a launch older than the armed slice's newest arming is not pending, and one launched after it is", () => {
     withStateSandbox("workspace", (sandbox) => {
       const anHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
       const olderLaunch = { kind: "launch", slice: "s0", model: "opus", effort: "high", risk: "high", change: "alpha", session: SESSION, route: "fresh", child: "agent-0", time: anHourAgo };
-      sandbox.seed({
-        [STATE_FILE]: "mode=plan\nactive_slice=wave-1\nverify_green=false\nauto_change=alpha\n",
-        [LAUNCHES_LOG]: `${JSON.stringify(olderLaunch)}\n`,
-      });
-      const started = oso(sandbox, "wave", "start", "wave-1", "s1=low@worktree");
-      assert.equal(started.exit, 0, started.stderr);
+      sandbox.seed({ [LAUNCHES_LOG]: `${JSON.stringify(olderLaunch)}\n` });
+      assert.equal(oso(sandbox, "set", "mode=debug", "active_slice=s1", "verify_green=false", "auto_change=alpha").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s1", "haiku", "low", "low", "fresh", "agent-1").exit, 0);
 
       const metrics = reportJson(sandbox);
@@ -219,16 +215,22 @@ describe("oso-state report attributes launches by route and lists the unread one
     });
   });
 
-  test("an applier-done closes its own child's launch inside the wave, never an older child-less launch of the same slice id", () => {
+  test("with no slice armed no launch reads as pending", () => {
+    withStateSandbox("workspace", (sandbox) => {
+      assert.equal(oso(sandbox, "set", "mode=debug", "active_slice=s1", "verify_green=false").exit, 0);
+      assert.equal(oso(sandbox, "applier-launch", "s1", "haiku", "low", "low", "fresh", "agent-1").exit, 0);
+      assert.equal((reportJson(sandbox)["pending_launches"] as unknown[]).length, 1);
+      assert.equal(oso(sandbox, "set", "active_slice=none").exit, 0);
+      assert.deepEqual(reportJson(sandbox)["pending_launches"], []);
+    });
+  });
+
+  test("an applier-done closes its own child's launch, never an older child-less launch of the same slice id", () => {
     withStateSandbox("workspace", (sandbox) => {
       const aDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const legacyLaunch = { kind: "launch", slice: "s5", model: "opus", effort: "high", risk: "high", change: "old", session: SESSION, time: aDayAgo };
-      sandbox.seed({
-        [STATE_FILE]: "mode=plan\nactive_slice=wave-1\nverify_green=false\nauto_change=alpha\n",
-        [LAUNCHES_LOG]: `${JSON.stringify(legacyLaunch)}\n`,
-      });
-      const started = oso(sandbox, "wave", "start", "wave-1", "s5=low@worktree");
-      assert.equal(started.exit, 0, started.stderr);
+      sandbox.seed({ [LAUNCHES_LOG]: `${JSON.stringify(legacyLaunch)}\n` });
+      assert.equal(oso(sandbox, "set", "mode=debug", "active_slice=s5", "verify_green=false", "auto_change=alpha").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s5", "haiku", "low", "low", "fresh", "agent-9").exit, 0);
       assert.equal(oso(sandbox, "applier-done", "s5", "agent-9", "done").exit, 0);
 

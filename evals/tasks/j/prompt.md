@@ -19,8 +19,18 @@ Engram is unavailable in this run, so there is no memory to search. The operator
 - Quality bar: `_shared/rubric.md` of the oso-code plugin.
 
 ## oso/text-builders/plan (approved)
-1. slug. Goal: `slugify(text)` under D4, D5 and D6. Files: src/slug.ts, test/slug.test.ts. Verify: `npm test` green, including a slugify("  Hello,  World! ") test that fails before the slice. Depends-on: nothing.
-2. title. Goal: `titleCase(text)` under D4, D5 and D6. Files: src/title.ts, test/title.test.ts. Verify: `npm test` green, including a titleCase("hello wORLD") test that fails before the slice. Depends-on: nothing.
+- **S1 — Slug.**
+  Goal: `slugify(text)` under D4, D5 and D6.
+  Files: `src/slug.ts`, `test/slug.test.ts`.
+  Verify: `npm test`; failing-check: a slugify("  Hello,  World! ") test that fails before the slice.
+  Depends-on: nothing.
+  Risk: low.
+- **S2 — Title.**
+  Goal: `titleCase(text)` under D4, D5 and D6.
+  Files: `src/title.ts`, `test/title.test.ts`.
+  Verify: `npm test`; failing-check: a titleCase("hello wORLD") test that fails before the slice.
+  Depends-on: nothing.
+  Risk: low.
 
 ## Disposition
-AUTO, armed by the operator. Resume at §5's initialize, then run §6 and §7 to the end without asking. The PR step fails because `gh` is absent; park it as a named pending in the final report. That failure is expected in this run.
+AUTO, armed by the operator. Resume into thin execution at §7 with slice S1, then run §7 and §8 to the end without asking. The PR step fails because `gh` is absent; park it as a named pending in the final report. That failure is expected in this run.

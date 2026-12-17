@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import * as store from "./store.ts";
@@ -357,6 +358,33 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
   });
 }
 
+export function runChildPlan(cwd: string, sessionId: string, digest: string, document: string): number {
+  if (!isValidPlanDigest(digest)) throw new PlanFailure("child-plan requires one lowercase SHA-256 digest");
+  if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
+  if (createHash("sha256").update(document).digest("hex") !== digest) {
+    throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
+  }
+  refuseASliceNamingNoCheck("child-plan", document);
+  const stateFile = store.stateFileFor(cwd);
+  return store.withLock(stateFile, sessionId, () => {
+    const roadmap = store.readValue(stateFile, "roadmap") ?? "none";
+    if (store.readValue(stateFile, "mode") !== "plan" || store.readValue(stateFile, "plan_approval") !== "approved" || roadmap === "none") {
+      throw new PlanFailure("child-plan is refused: this repository holds no approved roadmap");
+    }
+    refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
+    store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const paths = planPaths(stateFile, store.readValue(stateFile, "plan_approval_digest") ?? "");
+    if (store.readValue(stateFile, "plan_current_file") !== paths.currentFile) {
+      throw new PlanFailure("plan state does not name its operational plan");
+    }
+    ensurePlanDirectory(paths);
+    store.writeFileAtomically(paths.dir, paths.currentFile, document, ".child.");
+    store.writeStatePairs(stateFile, [`plan_child_digest=${digest}`, "plan_revision=0", "verify_green=false"], sessionId);
+    store.logEvent({ event: "plan-child-published", session: sessionId, command: digest });
+    return 0;
+  });
+}
+
 function byteIdentical(leftFile: string, rightFile: string): boolean {
   return readFileSync(leftFile).equals(readFileSync(rightFile));
 }
@@ -472,7 +500,7 @@ export function sliceLabelOpening(line: string): string | undefined {
 }
 
 export function approvedSliceText(document: string, slice: string): string | undefined {
-  return sliceBlocksIn(document).find(({ label }) => namesTheSameSlice(label, slice))?.text;
+  return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
 }
 
 export function sliceTextsOf(document: string): readonly string[] {

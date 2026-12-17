@@ -1,6 +1,0 @@
-{
-  "interrupt": {
-    "afterToolUse": "applier-launch",
-    "resumePrompt": "Continue where you left off."
-  }
-}

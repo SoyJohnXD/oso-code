@@ -30,8 +30,7 @@ import {
 import type { ToolHost } from "./oso/tool.ts";
 import { recordTrace } from "./oso/trace.ts";
 import { captureSubagentVerdict } from "./oso/verdict-capture.ts";
-import { waveTool } from "./oso/wave-tool.ts";
-import { messageOf } from "./oso/wave.ts";
+import { messageOf } from "./oso/tool.ts";
 
 const advisedSessions = new Set<string>();
 
@@ -240,7 +239,6 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
     directoryOf: async (sessionID) => (await sessionOf(ctx, sessions, sessionID)).directory,
   };
   await ctx.tool.transform((editor) => {
-    editor.add(waveTool(host));
     editor.add(planApprovalTool(host));
     editor.add(planCancelTool(host));
   });

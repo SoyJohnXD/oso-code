@@ -53,7 +53,7 @@ export function outOfPlanWarning(cwd: string, stateFile: string, session: string
   if (held.kind === "none") return undefined;
   const staged = stagedFilesOf(cwd);
   if (staged === undefined) return `oso-code: slice ${slice}'s staged files could not be listed, so this commit's scope was not checked`;
-  const planned = plannedFilesOf(held.document);
+  const planned = plannedFilesOf(held.current);
   const outside = staged.filter((file) => !isPlanned(file, planned));
   if (outside.length === 0) return undefined;
   const record: OutOfPlanRecord = { kind: OUT_OF_PLAN, slice, session, plan_digest: held.digest, files: outside, time: isoTimestamp() };

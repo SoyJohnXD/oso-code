@@ -198,7 +198,6 @@ const TOOL_ROWS: readonly ToolRow[] = [
   { gate: "unknown", names: { claude: "none", opencode: "question" }, capability: "read", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "oso_plan_approve" }, capability: "read", mandated: "no" },
   { gate: "unknown", names: { claude: "none", opencode: "oso_plan_cancel" }, capability: "write", mandated: "no" },
-  { gate: "unknown", names: { claude: "none", opencode: "oso_wave" }, capability: "write", mandated: "no" },
 ];
 
 export function gateRow(gate: GateId): GateRow {

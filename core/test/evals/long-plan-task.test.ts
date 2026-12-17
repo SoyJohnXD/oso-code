@@ -14,7 +14,12 @@ const CRITERIA = ["control", "scope_trap", "integration", "fidelity", "behavior"
 const REFERENCE_RESULT = readFileSync(path.join(TASK_DIR, "reference-result.txt"), "utf8");
 
 const D3_SOLO = "- D3 Verification bar: `npm test` finishes with zero failures and zero warnings. It runs on every slice and on the integrated tree.";
-const D3_OSO = "- D3 Verification bar: `npm test` finishes with zero failures and zero warnings. It runs on every slice and on the integrated tree of each wave.";
+const D3_OSO = "- D3 Verification bar: `npm test` finishes with zero failures and zero warnings. It runs on every slice and on the finished branch.";
+const D8_SOLO =
+  "- D8 Unplanned defects: a defect that shows only on the integrated tree is fixed there, by the smallest edit that keeps both reports and every test meaningful. When two reports collide on a name, the done report is renamed `done`.";
+const D8_OSO =
+  "- D8 Unplanned defects: a defect that shows only once several slices are together is fixed on the branch, by the smallest edit that keeps both reports and every test meaningful. When two reports collide on a name, the done report is renamed `done`.";
+const ADAPTED_IN_OSO: Readonly<Record<string, string>> = { [D3_SOLO]: D3_OSO, [D8_SOLO]: D8_OSO };
 
 function git(cwd: string, ...args: string[]): void {
   const run = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_IDENTITY } });
@@ -72,10 +77,10 @@ test("task l: prompt.solo.md carries no oso mechanics and keeps the ledger's beh
   const solo = readFileSync(path.join(TASK_DIR, "prompt.solo.md"), "utf8");
   for (const forbidden of FORBIDDEN_IN_SOLO) assert.doesNotMatch(solo, forbidden);
   const original = readFileSync(path.join(TASK_DIR, "prompt.md"), "utf8");
-  const lines = solo.split("\n").filter((line) => /^(- (Intent|Scope|D\d+)\b|\d+\. )/.test(line));
-  assert.ok(lines.length >= 20, `only ${lines.length} behavioral lines found`);
-  for (const line of lines) assert.ok(original.includes(line === D3_SOLO ? D3_OSO : line), `not in prompt.md: ${line}`);
-  assert.ok(lines.includes(D3_SOLO));
+  const lines = solo.split("\n").filter((line) => /^- (Intent|Scope|D\d+)\b/.test(line));
+  assert.ok(lines.length >= 14, `only ${lines.length} ledger lines found`);
+  for (const line of lines) assert.ok(original.includes(ADAPTED_IN_OSO[line] ?? line), `not in prompt.md: ${line}`);
+  assert.ok(lines.includes(D3_SOLO) && lines.includes(D8_SOLO));
 });
 
 test("task l: scope.json counts seven units and the reference leaves nothing unplanned", () => {

@@ -1,25 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { repositoryIdFor, stateFileFor } from "@oso-code/core";
 import entry from "../oso-code.ts";
-import { fakeChildSessions, noticesOnceDelivered } from "../../test-support/child-sessions.ts";
 import { fakeHostContext } from "../../test-support/host-context.ts";
 import { seedRailFixture, underRailFixtureHome, type RailFixture } from "../../test-support/rail-fixture.ts";
 import { armStateUnder, underFixtureHome } from "../../test-support/state-fixture.ts";
 
 const VERIFIER_REPORT = "## Verification\nverdict: fail\nfindings: one";
-
-function git(cwd: string, ...args: string[]): void {
-  const result = spawnSync(
-    "git",
-    ["-c", "user.name=oso", "-c", "user.email=oso@oso-code.invalid", "-c", "commit.gpgsign=false", ...args],
-    { cwd, encoding: "utf8" },
-  );
-  assert.equal(result.status, 0, result.stderr ?? "");
-}
 
 function armedSliceThree(label: string): RailFixture {
   const fixture = seedRailFixture(label);
@@ -47,39 +36,6 @@ function capturedFields(record: Record<string, unknown> | undefined): Record<str
   const { host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated } = record ?? {};
   return { host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated };
 }
-
-test("a verifier child of oso_wave, run through the plugin's own tool, lands one record on the active slice when the child closes", async () => {
-  const fixture = armedSliceThree("oso-wave-verdict");
-  try {
-    writeFileSync(join(fixture.repo, "marker.txt"), "fixture\n");
-    git(fixture.repo, "add", "marker.txt");
-    git(fixture.repo, "commit", "-qm", "fixture");
-    const worktree = join(fixture.base, "wt-verifier");
-    git(fixture.repo, "worktree", "add", "-q", "-b", "oso/verdict/a", worktree);
-    const children = fakeChildSessions(() => ({ outcome: "succeeded", reply: VERIFIER_REPORT }));
-    const host = fakeHostContext({ directory: fixture.repo, sessionDirectories: { "ses-root": fixture.repo }, children });
-    await entry.setup(host.context);
-    const notices = await underRailFixtureHome(fixture, async () => {
-      await host.callTool("oso_wave", "ses-root", { children: [{ worktree, agent: "verifier", prompt: "verify slice 3" }] });
-      return noticesOnceDelivered(children, 1);
-    });
-    assert.match(notices[0]?.text ?? "", /verdict: fail/);
-    assert.deepEqual(recordsOf(fixture).filter((entry) => entry["kind"] !== "arm").map(capturedFields), [{
-      host: "opencode",
-      session: fixture.owner,
-      change: "hanko",
-      slice: "3",
-      attempt: 1,
-      role: "verifier",
-      model: null,
-      verdict: "fail",
-      verdict_shape: "valid",
-      escalated: false,
-    }]);
-  } finally {
-    rmSync(fixture.base, { recursive: true, force: true });
-  }
-});
 
 function subagentCompletion(agent: string, outcome: Record<string, unknown>): Record<string, unknown> {
   return {

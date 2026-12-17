@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { hostFileOf, namedPaths, wrapperOf } from "../support/flow-reads.ts";
 import { provedSomething } from "../support/proved.ts";
 import { readTrackedText, trackedRepositoryFiles } from "../support/tracked-files.ts";
+import { expandSharedAlias } from "./shared-alias.ts";
 
 type Anchor = Readonly<{ file: string; pattern: string }>;
 type ExpectedBehavior = Readonly<{ behavior: string; anchors: readonly Anchor[] }>;
@@ -12,7 +13,7 @@ type ReadFile = (file: string) => string;
 const FIXTURE_DIRECTORY = "core/test/fixtures/skill-evals/";
 
 function filesLoadedBy(flow: string, readFile: ReadFile): Set<string> {
-  return new Set([wrapperOf(flow), hostFileOf(flow), ...namedPaths(flow, readFile(wrapperOf(flow)))]);
+  return new Set([wrapperOf(flow), hostFileOf(flow), ...namedPaths(flow, expandSharedAlias(readFile(wrapperOf(flow))))]);
 }
 
 function unresolvedAnchors(scenario: ScenarioEval, readFile: ReadFile): string[] {
@@ -64,9 +65,19 @@ describe("the checker reports a planted regression", () => {
     const quick: ScenarioEval = {
       skills: ["quick"],
       query: "make a small change",
-      expected_behavior: [{ behavior: "waves a batch", anchors: [{ file: "plugin/skills/_shared/waves.md", pattern: "WAVE START" }] }],
+      expected_behavior: [{ behavior: "arms an unattended run", anchors: [{ file: "plugin/skills/_shared/unattended.md", pattern: "AUTO" }] }],
     };
-    assert.deepEqual(unresolvedAnchors(quick, readFromTree), ["waves a batch: plugin/skills/_shared/waves.md is not loaded by quick"]);
+    assert.deepEqual(unresolvedAnchors(quick, readFromTree), ["arms an unattended run: plugin/skills/_shared/unattended.md is not loaded by quick"]);
+  });
+
+  test("a shared file plan names through its SHARED alias counts as loaded, and stops counting when the alias is undefined", () => {
+    const viaAlias: ScenarioEval = {
+      ...plan,
+      expected_behavior: [{ behavior: "reports milestones", anchors: [{ file: "plugin/skills/_shared/reporting.md", pattern: "## Milestones" }] }],
+    };
+    assert.deepEqual(unresolvedAnchors(viaAlias, readFromTree), []);
+    const undefinedAlias: ReadFile = (file) => readFromTree(file).replace("`SHARED` below is", "SHARED below is");
+    assert.deepEqual(unresolvedAnchors(viaAlias, undefinedAlias), ["reports milestones: plugin/skills/_shared/reporting.md is not loaded by plan"]);
   });
 
   test("an anchor pointing at a file the flow never loads is reported", () => {

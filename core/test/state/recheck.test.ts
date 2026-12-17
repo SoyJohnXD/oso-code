@@ -10,12 +10,10 @@ import { type Repository, repositoryIn } from "../support/state-repository.ts";
 
 const SESSION = "ses-recheck";
 const SEQUENTIAL_STATE = `mode=plan\nactive_slice=1\nverify_green=false\nsession=${SESSION}\n`;
-const WAVE_STATE = `mode=plan\nactive_slice=wave-1\nverify_green=false\nsession=${SESSION}\n`;
 const SEQUENTIAL_GREEN = ["--session", SESSION, "set", "mode=plan", "active_slice=none", "verify_green=true"];
-const WAVE_WINDOW = ["--session", SESSION, "set", "mode=plan", "active_slice=wave-1", "verify_green=true", "green_slice=s1"];
 
-function armMarker(slice: string, wave?: string): string {
-  return JSON.stringify({ kind: "arm", slice, session: SESSION, change: "alpha", time: "2026-09-01T10:00:00Z", ...(wave === undefined ? {} : { wave }) });
+function armMarker(slice: string): string {
+  return JSON.stringify({ kind: "arm", slice, session: SESSION, change: "alpha", time: "2026-09-01T10:00:00Z" });
 }
 
 function failRecord(slice: string, attempt: number, findings: readonly Finding[], barRechecks: readonly string[]): string {
@@ -130,56 +128,20 @@ describe("oso-state recheck closes a fail only by running the judge's own rechec
     });
   });
 
-  test("a wave slice's rechecks run in the worktree holding its branch and open its named window", () => {
+  test("the rechecks run in the checkout recheck is called from, a linked worktree included", () => {
     withStateSandbox("workspace", (sandbox) => {
       const repository = repositoryIn(sandbox);
-      const worktree = path.join(sandbox.home, "worktrees", "s1");
-      spawnSync("git", ["-C", repository.directory, "worktree", "add", "-q", "-b", "oso/alpha/s1", worktree], { encoding: "utf8" });
+      const worktree = path.join(sandbox.home, "worktrees", "linked");
+      const added = spawnSync("git", ["-C", repository.directory, "worktree", "add", "-q", "-b", "linked", worktree], { encoding: "utf8" });
+      assert.equal(added.status, 0, added.stderr);
+      seedSequential(sandbox, repository, [failRecord("1", 1, [FIXED], ["true"])]);
       writeFileSync(path.join(worktree, "fixed.txt"), "");
-      const wave = JSON.stringify({
-        kind: "wave",
-        wave: "wave-1",
-        slices: [{ slice: "s1", risk: "low" }],
-        session: SESSION,
-        change: "alpha",
-        time: "2026-09-01T09:59:00Z",
-      });
-      sandbox.seed({
-        [repository.stateFile]: WAVE_STATE,
-        [repository.wavesFile]: `${wave}\n`,
-        [repository.verdictsFile]: jsonLines([armMarker("s1", "wave-1"), failRecord("s1", 1, [FIXED], ["true"])]),
-      });
-      assert.equal(sandbox.run(CLI_SUBJECT, WAVE_WINDOW, { cwd: repository.directory }).exit, 1);
-      const rechecked = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "recheck", "s1"], { cwd: repository.directory });
-      assert.equal(rechecked.exit, 0, rechecked.stderr);
-      const window = sandbox.run(CLI_SUBJECT, WAVE_WINDOW, { cwd: repository.directory });
-      assert.equal(window.exit, 0, window.stderr);
-      assert.match(stateOf(sandbox, repository), /^green_slice=s1$/m);
-    });
-  });
-
-  test("a main wave member's rechecks run in the main checkout, where no worktree holds its branch", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      const repository = repositoryIn(sandbox);
-      writeFileSync(path.join(repository.directory, "fixed.txt"), "");
-      const wave = JSON.stringify({
-        kind: "wave",
-        wave: "wave-1",
-        slices: [{ slice: "s1", risk: "low", place: "main", files: ["a.ts"] }],
-        session: SESSION,
-        change: "alpha",
-        time: "2026-09-01T09:59:00Z",
-      });
-      sandbox.seed({
-        [repository.stateFile]: WAVE_STATE,
-        [repository.wavesFile]: `${wave}\n`,
-        [repository.verdictsFile]: jsonLines([armMarker("s1", "wave-1"), failRecord("s1", 1, [FIXED], ["true"])]),
-      });
-      const rechecked = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "recheck", "s1"], { cwd: repository.directory });
+      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "recheck"], { cwd: repository.directory }).exit, 1);
+      const rechecked = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "recheck"], { cwd: path.join(worktree) });
       assert.equal(rechecked.exit, 0, rechecked.stderr);
       assert.deepEqual(
         recheckPassesIn(sandbox, repository).map(({ slice, verdict_attempt }) => ({ slice, verdict_attempt })),
-        [{ slice: "s1", verdict_attempt: 1 }],
+        [{ slice: "1", verdict_attempt: 1 }],
       );
     });
   });
