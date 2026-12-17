@@ -42,7 +42,7 @@ To ABANDON the plan instead, the operator asks for `oso_plan_cancel`. It raises 
 
 ## Publishing the plan
 
-The grant publishes it: `oso_plan_approve` writes the immutable approved snapshot every receipt reads, in the session's repository and, under the same one grant, in every repository a slice's `Repo` names, each recording the session's directory as the planning root. So `capture-plan` and `approve-plan` never run here. A resume after the session ended restores the granted approval with `oso-state restore-plan <digest>` (adding `--root <the session's directory>` in another repository); where it refuses, the plan goes back through `oso_plan_approve`.
+The grant publishes it: `oso_plan_approve` writes the immutable approved snapshot every receipt reads, in the session's repository and, under the same one grant, in every repository a slice's `Repo` names, each recording the session's directory as the planning root. From a session directory that is no repository, nothing is written in that directory: every slice names its `Repo`, the grant publishes into each named repository, a plan naming none is refused, and every later state call names its repository with `--repo <path>`. So `capture-plan` and `approve-plan` never run here. A resume after the session ended restores the granted approval with `oso-state restore-plan <digest>` (adding `--root <the session's directory>` in another repository); where it refuses, the plan goes back through `oso_plan_approve`.
 
 ## Shared-file paths
 

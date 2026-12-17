@@ -18,6 +18,7 @@ The operator decides what is built; you plan it with evidence, challenge what th
 - `SHARED/reporting.md` — before the first launch of any agent (an explorer, a judge), and again at §7.
 - `SHARED/unattended.md` — the moment AUTO arms, at any point, or when this change runs as a child of the ROADMAP. Only a ROADMAP child lets its policy answer planning questions in the operator's place; under ordinary AUTO the operator still answers every planning question, and the policy starts answering at approval.
 - `SHARED/rubric.md` — at §2 step 6, and again before the first slice is built.
+- `SHARED/parent-folder.md` — before §2, from a folder that is no repository.
 - `SHARED/front-surface.md` — when the change touches a front surface.
 - `SHARED/didactic.md` — when the explanation depth is didactic.
 - `SHARED/closing.md` — at §8.
@@ -169,7 +170,7 @@ Execution reads each slice mechanically, so write it in exactly this form — th
 
 - **Verify** carries the slice's checks and at least one automated check that fails without the slice; a front-surface slice adds its states × viewports matrix. When no check is sensible, the field still opens with `Verify:` and states the exception and its reason: `Verify: Verify-exception: prose only, no automated check over a changelog entry is sensible.` A Verify line never mixes commands with an exception.
 - **Risk** is `low` or `high`, from the impact's evidence and changeable at approval. High: auth or payments security surfaces, data model and migrations, rollback or infra, many-consumer contracts, irreversible actions; doubt is high. A slice revealing such a surface while built becomes high, and a high slice gets the strong tier when you delegate part of it.
-- **Repo**, for a multi-project change only: a sixth field, `Repo: <path>`, the slice's repository as a path from the planning repository (`.` is the planning repository itself). Each slice lives in exactly one repository; `Files` and the `Verify` commands are that repository's. A change in one repository leaves the field out.
+- **Repo**, for a multi-project change or one planned from a parent folder: a sixth field, `Repo: <path>`, the slice's repository, relative to where planning runs (`.` is the planning repository). Each slice lives in one repository; `Files` and the `Verify` commands are that repository's.
 
 **The dependency graph** fills each slice's `Depends-on`: one edge per dependency read off the impact — a contract and its consumers, shared state two slices both write, a data flow from one into the other, and two slices that cannot pass the bar apart. Across repositories, the slice that provides a contract precedes the slices that consume it.
 

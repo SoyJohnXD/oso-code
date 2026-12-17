@@ -233,7 +233,7 @@ export const ROWS: readonly Row[] = [
           "Only a line that states the answer counts",
           "every answer listed as the repository's cites a line that states it",
           "every slice commits when its receipt is green; this flow has no other mode",
-          "**Repo**, for a multi-project change only",
+          "**Repo**, for a multi-project change or one planned from a parent folder",
           "`Repo: <path>`",
         ],
       },
