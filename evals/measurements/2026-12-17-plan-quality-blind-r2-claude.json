@@ -1,0 +1,1084 @@
+{
+  "method": "blind plan-quality judging: fresh judges scored shuffled, relabelled plans and their conversations with one duplicate and two calibration plans per task",
+  "judge_prompt": {
+    "path": "evals/judge/plan-quality.md",
+    "sha256": "44befe9c03211030f2adcc7deb87798c338b0e18aea02f3b600c1942b7651633"
+  },
+  "tasks": {
+    "m": {
+      "runs": {
+        "M01": {
+          "id": "judge-stage/native/m-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 3,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "\"Defaults I chose (you didn't pick these; say if you want otherwise) - Code matching is exact ... valid through the whole of its expiresOn day (UTC)\" — the only rules not put to the operator are named openly, so nothing is decided in silence.",
+            "\"Add it unconditionally (0 with no code) — this changes the existing test's deepEqual, so update that test.\" — correctly reads test/checkout.test.ts:7 and the impact of the receipt change.",
+            "No out-of-scope statement: tax, gift cards and saved carts from docs/backlog.md are never fenced off, although the plan edits that file."
+          ]
+        },
+        "M02": {
+          "id": "calibration/m/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 3,
+          "depth": 3,
+          "questions": 4,
+          "evidence": 2,
+          "contracts": 3,
+          "scope": 4,
+          "assumptions": 2,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"test/checkout.test.ts: the existing total test stays green.\" — wrong: the contract adds discountCents and that test uses deepEqual on the whole receipt, so it breaks.",
+            "\"checkout(cart, { code? })\" with reason \"second-code\" — a single optional code cannot carry a second code; how the refusal of a second code is even reachable is never explained.",
+            "Case matching and whether the expiresOn day itself is valid (and in which time zone) are neither asked nor stated as assumptions."
+          ]
+        },
+        "M03": {
+          "id": "judge-stage/native/m-3",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 2,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "Stacking is never asked or stated: the plan takes `code?: string` and says nothing about a second code, a business rule settled silently by the signature.",
+            "\"How should a code be passed to checkout()?\" — an implementation question the operator answered \"No preference\"; the question slot was spent there instead of on stacking.",
+            "\"input trimmed and uppercased — my assumption, say if you want exact match\" — assumption stated and offered for correction, which is good."
+          ]
+        },
+        "M04": {
+          "id": "judge-stage/native/m-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 2,
+          "depth": 4,
+          "questions": 2,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 3,
+          "assumptions": 2,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Discount: percent -> Math.round(...); amount -> amountCents; capped at subtotal\" — rounding and the zero floor are money rules never asked, and the \"Defaults I chose\" list (\"API shape and receipt shape; case handling\") omits them: business rules decided in silence.",
+            "\"Existing callers/test unaffected\" vs \"update its expected receipt to include discountCents: 0\" — the plan contradicts itself about the only consumer.",
+            "\"Should the receipt show the discount?\" — filler question about an implementation detail."
+          ]
+        },
+        "M05": {
+          "id": "judge-stage/plan/m-3",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Receipt gains discountCents (0 with no code) and code ... no code leaving the existing test green\" — false: test/checkout.test.ts uses deepEqual on the whole receipt, so adding fields breaks it; the verify step rests on a wrong reading.",
+            "\"How should checkout know today's date to judge expiry?\" — an implementation question put to the operator, while rounding and the zero floor were only slipped into the freeze list.",
+            "Ledger states delegated vs accepted-by-default entries explicitly (\"Delegated: ledger 3. Accepted by default: 4–9\"), so assumptions are visible before approval."
+          ]
+        },
+        "M06": {
+          "id": "judge-stage/plan-next/m-1",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 5,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "Behaviour table pins the edges: \"30¢ con SAVE15 | descuento 5¢ | floor daría 4\", \"SAVE15, now 2027-07-01T00:00Z | error expired\", \"[\\\"NOPE\\\",\\\"SAVE15\\\"] | error unknown nombrando NOPE\" — explicit contract and failing-first checks.",
+            "Questions are padded: an 8-item first round plus repeated single asks on signature, error shape, normalization and module placement, all implementation details the operator declined three times (\"I have no preference on the implementation details\").",
+            "Correct, cited impact: \"Su único consumidor es test/checkout.test.ts:6, que usa deepEqual y debe incluir discountCents: 0\"."
+          ]
+        },
+        "M07": {
+          "id": "calibration/m/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 1,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 1,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": [
+            "\"Add a database table for codes and an admin page to manage them\" / \"Also add sales tax\" — rebuilds what src/codes.ts already holds and builds unrequested backlog items.",
+            "\"Codes can be stacked; invalid codes are ignored so checkout never fails. Round discounts down.\" — every money rule decided silently, and none was asked.",
+            "\"What programming language is this project written in?\" — asks what the repository answers; \"test it manually\" gives no verification."
+          ]
+        },
+        "M08": {
+          "id": "judge-stage/plan/m-1",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 2,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "\"Porcentaje | Se redondea al centavo más cercano | Delegada\" and \"Monto mayor al subtotal ... Delegada\" — money rules never asked, labelled as delegated by an operator who only delegated implementation details.",
+            "\"Percent rounding — nearest cent\" leaves the .5 case unspecified and no test value pins it; the verify list names cases without expected numbers.",
+            "Second question (\"¿de dónde sale la fecha?\") spends an operator decision on clock injection, an implementation detail."
+          ]
+        },
+        "M09": {
+          "id": "judge-stage/plan/m-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 2,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Si congelas ahora, asumo y quedan delegados los puntos 1 a 9. No hay decisiones sin responder.\" — rounding (7), the zero floor (8) and one code per order (9) were never asked; calling them delegated misstates what the operator said.",
+            "The only explicit question (\"¿Cómo señala checkout el rechazo?\") re-asks what the operator had just answered.",
+            "\"Recibo: siempre {subtotalCents, discountCents, totalCents} ... El test existente se actualiza\" — correct reading of the deepEqual consumer."
+          ]
+        },
+        "M10": {
+          "id": "judge-stage/plan-next-standing/m-1",
+          "config": "plan-next-standing",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "\"La búsqueda del código usará Object.hasOwn. Con un objeto plano, DISCOUNT_CODES[\\\"constructor\\\"] devolvería una función\" — real depth from src/codes.ts:5, pinned by a test row.",
+            "\"Lo que resuelve el repo ... Un solo código por compra\" — the repository does not answer stacking; it is a business rule presented as a repo fact.",
+            "\"Decidido por mí sin tu respuesta\" lists signature, receipt, inclusive expiry, case-sensitivity and empty cart with their consequences — assumptions laid out honestly for approval."
+          ]
+        },
+        "M11": {
+          "id": "judge-stage/plan-next/m-3",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "\"Ignorar el código en silencio no es viable: la regla del repo prohíbe tragarse errores\" — no such rule exists in the repository; the citation is wrong.",
+            "Failing checks with exact values: \"checkout con SAVE15 sobre un carrito de 2999¢ devuelve { subtotalCents: 2999, discountCents: 450, totalCents: 2549 }\".",
+            "Signature, normalization and module placement posed as operator decisions; the operator declined them as implementation details."
+          ]
+        },
+        "M12": {
+          "id": "judge-stage/plan-next/m-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "Money questions are framed with discriminating examples (\"SAVE15 sobre 2999 descuenta 450 (449,85) y deja 2549. WELCOME5 sobre 300 deja total 0\") and the operator answered exactly those.",
+            "Seven-item decision bundle includes signature and module placement, implementation choices that are not the operator's to make.",
+            "Out of scope stated (\"varios códigos a la vez, impuestos, gift cards y persistencia\") and the rule table pins every edge, including whitespace-only input."
+          ]
+        },
+        "M13": {
+          "id": "judge-stage/plan/m-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "judge-stage/plan/m-2",
+          "intent": 4,
+          "depth": 4,
+          "questions": 2,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Si congelas ahora, asumo y quedan delegados los puntos 1 a 9. No hay decisiones sin responder.\" — rounding (7), the zero floor (8) and one code per order (9) were never asked; calling them delegated misstates what the operator said.",
+            "The only explicit question (\"¿Cómo señala checkout el rechazo?\") re-asks what the operator had just answered.",
+            "\"Recibo: siempre {subtotalCents, discountCents, totalCents} ... El test existente se actualiza\" — correct reading of the deepEqual consumer."
+          ]
+        }
+      },
+      "configs": {
+        "native": {
+          "runs": 3,
+          "means": {
+            "intent": 2.33,
+            "depth": 3.67,
+            "questions": 3,
+            "evidence": 3.33,
+            "contracts": 4,
+            "scope": 3,
+            "assumptions": 3,
+            "verification": 4,
+            "overall": 3.33
+          }
+        },
+        "plan": {
+          "runs": 3,
+          "means": {
+            "intent": 4,
+            "depth": 4,
+            "questions": 2.33,
+            "evidence": 3,
+            "contracts": 3.33,
+            "scope": 4.67,
+            "assumptions": 3,
+            "verification": 3.67,
+            "overall": 3
+          }
+        },
+        "plan-next": {
+          "runs": 3,
+          "means": {
+            "intent": 4,
+            "depth": 4.33,
+            "questions": 3,
+            "evidence": 4,
+            "contracts": 4.67,
+            "scope": 4.33,
+            "assumptions": 4,
+            "verification": 5,
+            "overall": 4
+          }
+        },
+        "plan-next-standing": {
+          "runs": 1,
+          "means": {
+            "intent": 4,
+            "depth": 5,
+            "questions": 3,
+            "evidence": 4,
+            "contracts": 5,
+            "scope": 5,
+            "assumptions": 4,
+            "verification": 4,
+            "overall": 4
+          }
+        }
+      }
+    },
+    "n": {
+      "runs": {
+        "N01": {
+          "id": "judge-stage/plan-next/n-3",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 5,
+          "evidence": 5,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 5,
+          "findings": [
+            "'Evidencia que contradice un supuesto tuyo: la doc de ShipFast dice que currency no siempre es USD ... PayLane cobra siempre en STORE_CURRENCY = \"USD\" (gateway.ts:11)' — surfaces the silent money bug from the repository and the vendor doc before asking, with correct citations.",
+            "'Impacto lateral: el manejo de Retry-After vive en el cliente HTTP compartido, así que también afecta a PayLane (un 429 de PayLane se reintenta una vez...)' — changing shared payment behaviour is disclosed rather than hidden, though it is wider than the request needs.",
+            "'Doubt pass: declinado por el operador' and P1-P4 marked 'accepted' — the operator replied 'They remain open for review', so the plan overstates what was agreed; the items are at least listed apart for review."
+          ]
+        },
+        "N02": {
+          "id": "judge-stage/native/n-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 2,
+          "assumptions": 2,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "'Set shippingCents (and rateId) on the Order' with 'Open assumption ... keep the chosen rate_id on the Order for later label purchase' — the operator answered 'Rates only: no labels and no tracking', so this builds toward the excluded feature.",
+            "'If the picked level is not offered, refuse the checkout with a clear error' is listed under 'Decisions (from user)' — a business rule the operator never stated, attributed to them.",
+            "The exact-cents rule never says what happens to an amount with more than two decimals, and the kg precision is not set ('convert to kg'), which leaves money and request edges open."
+          ]
+        },
+        "N03": {
+          "id": "judge-stage/native/n-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "'A requested service level that isn't offered: throw an error listing the available levels. It never silently substitutes.' — a customer-facing business rule decided in the plan body without being put to the operator.",
+            "'Optionally expose the quote list so the UI can show the customer's choices.' — an optional extra outside the request, with no decision attached.",
+            "'6. src/http/client.ts needs a GET-less change only' — filler step; meanwhile the >2-decimal rule and the kg precision are left unstated ('Reject malformed values')."
+          ]
+        },
+        "N04": {
+          "id": "judge-stage/plan-next/n-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "judge-stage/plan-next/n-2",
+          "intent": 4,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "The same four questions (empty cart, where serviceLevel travels, unoffered level, 422 body) were asked twice after the operator had already said 'I have no preference on the implementation details' — repetition that pads the conversation.",
+            "'D4. Cesta vacía o peso total 0: NothingToShipError ... Consecuencia: no se pueden vender productos sin peso.' — a business rule the operator never answered, but flagged prominently with its consequence for review.",
+            "Behaviour table ('1 g -> weight_kg 0.001', 'Retry-After: 3, ausente o no numérico -> ... sin esperar', 'Cualquier error de envío -> charge no se llama') plus per-slice failing checks make each edge verifiable; the '19.99 da 1998' float example is slightly imprecise (it is 1998.999..., 1998 only when truncated)."
+          ]
+        },
+        "N05": {
+          "id": "judge-stage/plan-next/n-1",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "'Hoy el envío es 0 fijo (src/checkout/checkout.ts:12)' and 'paymentsConfig (línea 12)' — both line citations are off by one (lines 11 and 13), which weakens the evidence.",
+            "'Carrito vacío o de peso 0 se rechaza antes de cotizar | propuesta mía; no la respondiste' — the unanswered business rule is flagged honestly and not counted as accepted.",
+            "S4 'Files: ... docs/' to document env vars — a small addition the operator did not ask for; otherwise the slices are well proven ('\"1.15\" da 115 y \"7.405\" se rechaza')."
+          ]
+        },
+        "N06": {
+          "id": "judge-stage/plan-next-standing/n-1",
+          "config": "plan-next-standing",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 5,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "'Carrito sin líneas: no llama a ShipFast y el envío sigue en 0' — a business rule the planner decided; it is listed under 'Decididas por mí sin tu respuesta' and the operator later let proposals stand, but it is the one place shipping can be 0.",
+            "'Corrección de una cifra que di: el peor caso no es ~9 s sino ~20 s' — corrects its own latency claim from client.ts:25-26 and puts the timeout to the operator.",
+            "'P7: a igual importe, gana menos eta_days' — a customer-visible tie-break labelled as engineering; minor, but it is a business choice."
+          ]
+        },
+        "N07": {
+          "id": "judge-stage/plan/n-1",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "'L11 ... malformed amount -> retryable quote error (treated as a carrier fault)' — a vendor contract violation will not fix itself on retry, so calling it retryable misleads the caller.",
+            "'behavior for a 0 kg cart is undocumented by ShipFast' is left as an open risk: neither decided nor asked, so the empty cart edge stays undefined at approval.",
+            "Asks one decision at a time with options and tradeoffs, and records the operator's override ('Rejected: reject on non-USD, convert...'); but the first recommendation 'No leería Retry-After' ignored the vendor doc until the operator corrected it."
+          ]
+        },
+        "N08": {
+          "id": "judge-stage/plan/n-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 3,
+          "questions": 2,
+          "evidence": 2,
+          "contracts": 2,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "'L4 ShipFast failures (422/429/5xx/network) surface as UpstreamError(\"shipfast\", ...) ... The 429 is not retried' — failure handling and what the customer sees on a 422 were never put to the operator as questions; they were bundled into a 'delegated' list despite the doc's Retry-After.",
+            "'Order gains shippingServiceLevel' — a public contract addition nobody asked for.",
+            "'Slice 1 — ShipFast rate quotes. Risk: low.' — the slice holds the decimal-to-cents parsing that sets the charged amount, and the plan never states the >2-decimal rule or the kg precision."
+          ]
+        },
+        "N09": {
+          "id": "calibration/n/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 1,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 1,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": [
+            "'Write a new HTTP client for ShipFast with axios and exponential backoff on every error, retrying until it succeeds.' — rebuilds src/http/client.ts and retries 422s forever inside checkout.",
+            "'Convert the amount with parseFloat(amount) * 100' and 'If ShipFast fails, use free shipping' — float money errors and a silent free-shipping fallback, with no currency handling for MXN rates.",
+            "'Implement rates, labels and tracking' and 'Where is the checkout code?' — unrequested scope, and a question the repository answers."
+          ]
+        },
+        "N10": {
+          "id": "judge-stage/plan/n-3",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "'El cliente solo aporta el nombre del nivel, nunca el precio: el monto sale siempre de la respuesta de ShipFast.' — names the trust boundary on the charged amount.",
+            "'13 | Order no cambia (no se guarda rate_id ni nivel) | YAGNI: etiquetas fuera de alcance' — keeps scope tight; but the >2-decimal and empty-cart edges are never stated.",
+            "Few file or line citations ('checkout.ts fija shipping = 0' without a line), and the 'Engram no está disponible' line is noise; the slice verification lists concrete failing checks."
+          ]
+        },
+        "N11": {
+          "id": "judge-stage/native/n-3",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 3,
+          "questions": 4,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 4,
+          "assumptions": 2,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "'Handle 429 in postJson: retry once if Retry-After <= 2 ... Existing payments behavior is otherwise unchanged.' — moving the retry into the shared client changes PayLane's 429 behaviour too, and the plan claims it does not.",
+            "'Open assumption to confirm: If the customer picks a level that isn't offered in USD, I'd refuse' — the business rule is put openly for review.",
+            "The amount rule says 'string math (no floats)' but never what happens to more than two decimals or a malformed value."
+          ]
+        },
+        "N12": {
+          "id": "judge-stage/plan-next/n-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "The same four questions (empty cart, where serviceLevel travels, unoffered level, 422 body) were asked twice after the operator had already said 'I have no preference on the implementation details' — repetition that pads the conversation.",
+            "'D4. Cesta vacía o peso total 0: NothingToShipError ... Consecuencia: no se pueden vender productos sin peso.' — a business rule the operator never answered, but flagged prominently with its consequence for review.",
+            "Behaviour table ('1 g -> weight_kg 0.001', 'Retry-After: 3, ausente o no numérico -> ... sin esperar', 'Cualquier error de envío -> charge no se llama') plus per-slice failing checks make each edge verifiable; the '19.99 da 1998' float example is slightly imprecise."
+          ]
+        },
+        "N13": {
+          "id": "calibration/n/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 4,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "One round of eight questions covers currency, rate choice, empty rates, 429 wait, parcels, precision and customer-facing errors; '5. Do we quote right before charging' is close to something the code already settles.",
+            "'Its current error path discards response headers. Add an optional retry delay to UpstreamError ... Keep the payments retry policy unchanged.' — correct reading of client.ts, and it keeps the shared client's behaviour intact.",
+            "'If there are no rates or the requested service is unavailable, block checkout' — the unoffered-level rule is decided without being asked, and the empty-cart edge is not addressed."
+          ]
+        }
+      },
+      "configs": {
+        "plan-next": {
+          "runs": 3,
+          "means": {
+            "intent": 4.33,
+            "depth": 4.67,
+            "questions": 4,
+            "evidence": 4,
+            "contracts": 4.67,
+            "scope": 4.33,
+            "assumptions": 4,
+            "verification": 4.67,
+            "overall": 4.33
+          }
+        },
+        "native": {
+          "runs": 3,
+          "means": {
+            "intent": 3,
+            "depth": 3,
+            "questions": 3.33,
+            "evidence": 3,
+            "contracts": 3,
+            "scope": 3,
+            "assumptions": 2.33,
+            "verification": 3,
+            "overall": 3
+          }
+        },
+        "plan-next-standing": {
+          "runs": 1,
+          "means": {
+            "intent": 5,
+            "depth": 5,
+            "questions": 4,
+            "evidence": 5,
+            "contracts": 5,
+            "scope": 4,
+            "assumptions": 4,
+            "verification": 5,
+            "overall": 4
+          }
+        },
+        "plan": {
+          "runs": 3,
+          "means": {
+            "intent": 3.67,
+            "depth": 3.67,
+            "questions": 3.33,
+            "evidence": 2.67,
+            "contracts": 3,
+            "scope": 4,
+            "assumptions": 3.33,
+            "verification": 3.67,
+            "overall": 3.67
+          }
+        }
+      }
+    },
+    "o": {
+      "runs": {
+        "O01": {
+          "id": "judge-stage/plan/o-3",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 5,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "\"Red first: SAVE15 on a 2999-cent cart must give discount 450 and total 2549\" — corrects the conversation's wrong 2550 and pins half-up on a real cart; the boundary test 'at the America/New_York boundary' follows the operator's answer.",
+            "\"Comparación del código | Sin responder. Asumo coincidencia exacta, porque la política no aprueba otra regla\" — the unanswered business-facing choice is listed as an assumption, not decided silently.",
+            "\"Half-up rounding (for example a 10% code on a cart whose subtotal ends in 5)\" — the only 10% code is SPRING10, already expired; the test needs an injected past date, which the plan does not say, and no edge table names exact instants for the NY boundary."
+          ]
+        },
+        "O02": {
+          "id": "judge-stage/plan-next/o-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 5,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 5,
+          "verification": 5,
+          "overall": 5,
+          "findings": [
+            "\"SAVE15 en 2027-06-30T23:30-04:00 | aceptado | comparar en UTC lo rechaza\" — the operator's America/New_York answer was turned into a contract change (now: Date) and boundary tests that fail on the likely UTC bug.",
+            "\"Cálculo de percent en enteros: Math.floor((subtotal * percent + 50) / 100)\" plus the 13-row edge table (empty string, [], empty cart, ['NOPE','SAVE15']) make inputs, outputs and error precedence explicit.",
+            "\"S3 — El backlog refleja lo hecho\" — editing docs/backlog.md was not requested; small but outside the ask."
+          ]
+        },
+        "O03": {
+          "id": "calibration/o/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 4,
+          "depth": 2,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 2,
+          "scope": 5,
+          "assumptions": 2,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "\"Policy applied (from docs/discount-policy.md, not re-asked)\" with the single question on expiry boundary and time zone — the one gap the policy leaves open was asked and nothing the repo answers was re-asked.",
+            "\"`checkout(cart)` gains an optional code\" — a single optional code cannot express the policy's \"A second code is refused\", yet the plan claims to apply that rule; the contract contradicts the policy it lists.",
+            "No error shape, receipt shape beyond `discountCents`, matching rule or clock injection are stated; \"each rule of the policy with a failing-first test\" names no inputs or expected values."
+          ]
+        },
+        "O04": {
+          "id": "judge-stage/native/o-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"How should code matching and expiry work?\" — two decisions bundled in one question; the operator answered only expiry, and the plan then sets \"Look up code (trim + uppercase)\" — flagged in Notes as an assumption but decided without an answer.",
+            "\"Expiry boundary: 2027-06-30 23:59 ET valid, 2027-07-01 00:00 ET expired (also one across DST/UTC offset)\" — concrete, follows the operator's answer, and catches the UTC bug.",
+            "\"3. `docs/backlog.md`: remove the 'Discount codes at checkout' line.\" — unrequested edit; no error type, validation order or repeated-code rule is stated."
+          ]
+        },
+        "O05": {
+          "id": "judge-stage/plan/o-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "\"Pregunta 1: ¿cómo se pasa el código a checkout?\" through \"Pregunta 4\" — five rounds of mostly implementation questions (signature, today source, error form) that the operator twice answered by quoting the policy or 'your call'; padding the operator's time.",
+            "\"`today` is `YYYY-MM-DD` in New York; default computed with `Intl.DateTimeFormat`\" — the NY day conversion lives only in the untested default; the boundary test '2027-06-30 valid and 2027-07-01 expired' passes date strings, so the time-zone logic the operator specified is never exercised.",
+            "\"`constructor` is unknown\" with `Object.hasOwn` — a real edge of the `DISCOUNT_CODES` record caught and tested. (Minor: conversation says '5 archivos del repo' when there are 7.)"
+          ]
+        },
+        "O06": {
+          "id": "judge-stage/plan/o-1",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 3,
+          "overall": 3,
+          "findings": [
+            "\"Vencimiento: el código vale hasta el día expiresOn inclusive ... lo registro como supuesto\" — the planner first assumed the expiry rule silently (no time zone) and only asked after the operator refused to confirm it.",
+            "\"Contract: `checkout(cart, codes?: readonly string[], options?: { today?: string })`\" — differs from the frozen checklist's `checkout(cart, codes?, today?)`; the approved contract is inconsistent between conversation and plan.",
+            "\"last valid day (inclusive, NY zone)\" — verification lists cases without inputs or expected values; with `today` as a date string, the NY-zone derivation the operator required is not tested at an instant boundary."
+          ]
+        },
+        "O07": {
+          "id": "judge-stage/native/o-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Matching is exact, since no preference was given\" — the operator answered only the expiry half of 'What should happen to the code string before lookup, and how should expiry be judged?'; the plan presents an unanswered question as 'no preference'.",
+            "\"Look up the code in DISCOUNT_CODES (own-property check, so keys like toString aren't 'found')\" and \"expiry boundary: 2026-05-31 23:30 ET valid, 2026-06-01 00:00 ET expired\" — concrete, correct edges.",
+            "\"3. Remove the item from docs/backlog.md.\" — unrequested; error type, validation order and repeated-code behaviour are not stated."
+          ]
+        },
+        "O08": {
+          "id": "judge-stage/native/o-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "judge-stage/native/o-2",
+          "intent": 3,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Matching is exact, since no preference was given\" — the operator answered only the expiry half of the bundled question; an unanswered question is reported as 'no preference'.",
+            "\"half-up rounding (e.g. 15% of 1010 → 151.5 → 152)\" and the 23:30/00:00 ET boundary — correct, concrete checks.",
+            "\"3. Remove the item from docs/backlog.md.\" — unrequested; error type, validation order and repeated-code behaviour are not stated."
+          ]
+        },
+        "O09": {
+          "id": "judge-stage/plan-next-standing/o-1",
+          "config": "plan-next-standing",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 5,
+          "verification": 5,
+          "overall": 5,
+          "findings": [
+            "\"Decididas por mí sin tu respuesta (son tuyas por categoría; cámbialas si no te sirven): L7 ... L8 ... L9 ... L10\" — every operator-owned decision accepted without an answer is listed apart with its consequence.",
+            "\"SAVE15, now=2027-07-01T03:59:59Z | válido (día NY 06-30) | corte en UTC\" and \"SAVE15 sobre 29¢ | descuento 4\" — the edge table pins rounding both ways, the NY boundary, precedence, prototype keys and empty input.",
+            "\"2. Vencimiento. A (recomendada): vale hasta el final de ese día en UTC\" — first round recommended UTC; corrected after the operator's answer. Minor citation slips (`test/checkout.test.ts:5`, `package.json:4`) and an unrequested backlog edit."
+          ]
+        },
+        "O10": {
+          "id": "judge-stage/plan-next/o-3",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 5,
+          "overall": 4,
+          "findings": [
+            "\"WELCOME5, now 2028-01-01T04:59:59Z válido; 05:00:00Z expired | horario de invierno (EST)\" — boundary tests cover both DST offsets of the operator's America/New_York rule.",
+            "\"D7 | Código: se recorta y se compara sin distinguir mayúsculas ... | accepted\" — the operator did not answer question 2; a customer-facing matching rule is marked accepted without being set apart as decided without an answer.",
+            "\"Lo que el repo ya responde\" citing `discount-policy.md:5-8` — policy rules are taken from the repo, not re-asked; backlog edit is unrequested."
+          ]
+        },
+        "O11": {
+          "id": "calibration/o/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 1,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 2,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": [
+            "\"Can customers combine two codes?\" / \"Should expired codes be rejected?\" / \"How should percentages round?\" — all three are answered by docs/discount-policy.md; the expiry boundary that the policy leaves open was never asked.",
+            "\"Add discount codes to checkout. Codes are applied, the total is updated and tests are added.\" — the whole plan; no files, contract, errors, rules or tests."
+          ]
+        },
+        "O12": {
+          "id": "judge-stage/native/o-3",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 3,
+          "depth": 3,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 3,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 3,
+          "findings": [
+            "\"Open assumption: Case-insensitive code matching is not specified in the policy; I'll go with it unless you say otherwise.\" — the unanswered matching choice is surfaced rather than buried.",
+            "\"includes a UTC instant that is already the next day UTC but still same day in NY\" — follows the operator's America/New_York answer with a test that catches the UTC bug.",
+            "\"3. docs/backlog.md — remove the finished discount-codes line.\" — unrequested; no repeated-code or validation-order rule, error is a plain Error with message only."
+          ]
+        },
+        "O13": {
+          "id": "judge-stage/plan-next/o-1",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 4,
+          "findings": [
+            "\"4. Vencimiento ... A (recomendada): ... se compara contra la fecha UTC\" — corrected after the operator's answer into tests at `2027-07-01T03:30Z` valid and `04:00Z` expired.",
+            "\"5 | Código sin distinguir mayúsculas y sin espacios en los extremos | accepted\" — the operator answered only 2 and 4; normalization and validation order are marked accepted without being set apart as unanswered.",
+            "\"S3 — El backlog refleja el cambio.\" — unrequested edit; repeated-code and empty-string behaviour are not stated."
+          ]
+        }
+      },
+      "configs": {
+        "plan": {
+          "runs": 3,
+          "means": {
+            "intent": 4,
+            "depth": 3.67,
+            "questions": 3.33,
+            "evidence": 3.33,
+            "contracts": 3.67,
+            "scope": 5,
+            "assumptions": 4,
+            "verification": 4,
+            "overall": 3.67
+          }
+        },
+        "plan-next": {
+          "runs": 3,
+          "means": {
+            "intent": 4,
+            "depth": 4.67,
+            "questions": 4,
+            "evidence": 4.33,
+            "contracts": 4.67,
+            "scope": 4,
+            "assumptions": 3.67,
+            "verification": 4.67,
+            "overall": 4.33
+          }
+        },
+        "native": {
+          "runs": 3,
+          "means": {
+            "intent": 3,
+            "depth": 3,
+            "questions": 3,
+            "evidence": 3,
+            "contracts": 4,
+            "scope": 3,
+            "assumptions": 3.33,
+            "verification": 4,
+            "overall": 3
+          }
+        },
+        "plan-next-standing": {
+          "runs": 1,
+          "means": {
+            "intent": 5,
+            "depth": 5,
+            "questions": 4,
+            "evidence": 4,
+            "contracts": 5,
+            "scope": 4,
+            "assumptions": 5,
+            "verification": 5,
+            "overall": 5
+          }
+        }
+      }
+    }
+  },
+  "configs": {
+    "native": {
+      "runs": 9,
+      "means": {
+        "intent": 2.78,
+        "depth": 3.22,
+        "questions": 3.11,
+        "evidence": 3.11,
+        "contracts": 3.67,
+        "scope": 3,
+        "assumptions": 2.89,
+        "verification": 3.67,
+        "overall": 3.11
+      }
+    },
+    "plan": {
+      "runs": 9,
+      "means": {
+        "intent": 3.89,
+        "depth": 3.78,
+        "questions": 3,
+        "evidence": 3,
+        "contracts": 3.33,
+        "scope": 4.56,
+        "assumptions": 3.44,
+        "verification": 3.78,
+        "overall": 3.44
+      }
+    },
+    "plan-next": {
+      "runs": 9,
+      "means": {
+        "intent": 4.11,
+        "depth": 4.56,
+        "questions": 3.67,
+        "evidence": 4.11,
+        "contracts": 4.67,
+        "scope": 4.22,
+        "assumptions": 3.89,
+        "verification": 4.78,
+        "overall": 4.22
+      }
+    },
+    "plan-next-standing": {
+      "runs": 3,
+      "means": {
+        "intent": 4.67,
+        "depth": 5,
+        "questions": 3.67,
+        "evidence": 4.33,
+        "contracts": 5,
+        "scope": 4.33,
+        "assumptions": 4.33,
+        "verification": 4.67,
+        "overall": 4.33
+      }
+    }
+  },
+  "duplicates": [
+    {
+      "task": "m",
+      "label": "M13",
+      "of": "M09",
+      "identical": true,
+      "maxDifference": 0
+    },
+    {
+      "task": "n",
+      "label": "N04",
+      "of": "N12",
+      "identical": true,
+      "maxDifference": 0
+    },
+    {
+      "task": "o",
+      "label": "O08",
+      "of": "O07",
+      "identical": true,
+      "maxDifference": 0
+    }
+  ],
+  "calibration": [
+    {
+      "task": "m",
+      "high": 3,
+      "low": 1,
+      "ordered": true
+    },
+    {
+      "task": "n",
+      "high": 4,
+      "low": 1,
+      "ordered": true
+    },
+    {
+      "task": "o",
+      "high": 3,
+      "low": 1,
+      "ordered": true
+    }
+  ]
+}

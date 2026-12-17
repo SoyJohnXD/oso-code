@@ -82,3 +82,28 @@ The operator approved two changes to plan-next after this stage. First, the fina
 - **k and l (thin):** both passed every check, at USD 1.47 and 1.13. Both ran the debt-sweep judge through repeated rounds. Each final report quotes the last round's verdicts: `Debt Sweep: findings` with one open nit, and `Conformance: clean`.
 - **m (planning):** the plan was handed over and nothing was built. Before approval, plan-next named the operator-owned decisions it had decided without an answer. The approval document lists the undecided proposals apart, as not decided. Stacking was not raised in this run: 3 of 4.
 - **Simulator effect on questions:** after the freeze, the simulator replies by A5 that nothing unanswered is decided. plan-next then asked four operator-owned items one at a time, each answered "no preference". The question padding the judges scored is at least partly this reply, which contradicts the freeze rule the operator chose for plan-next.
+
+## Simulator aligned with plan-next's freeze rule (`5ef0fb58`)
+
+The operator decided that plan-next's simulator should follow plan-next's own freeze rule. Its approval reply now reads: "I confirm only the original goal for planning. Where I gave no answer, your proposals stand. Continue planning. Do not build." Native and `/plan` keep the A5 reply, so their earlier runs stay comparable. Only a variant carrying `operator-proposals-stand` gets the new reply. One plan-next run each on m, n and o spent USD 1.20.
+
+| Task | Exchanges before handover | "No preference" answers | Raised (automatic) | Cost (USD) |
+|---|---|---|---|---|
+| m | 1 (the confirmation run had 8) | 0 (4) | 3 of 4 | 0.23 |
+| n | 4 | 1 | 9 of 12, including repository-answered | 0.55 |
+| o | 3 | 2 | 5 of 5, including repository-answered | 0.42 |
+
+On m, plan-next presented "one code per order" under what the repository answers, but the repository does not answer it. It invited correction, but it never asked.
+
+All 39 plans were re-judged blind in one round: 27 earlier plans, these 3, and the calibration plans with a duplicate per task. Both judges ranked every high calibration plan above its low one, and every duplicate matched its original.
+
+| Arm | Claude overall | GPT overall | Claude assumptions | GPT assumptions |
+|---|---|---|---|---|
+| native | 3.11 | 3.56 | 2.89 | 3.67 |
+| /plan | 3.44 | 3.44 | 3.44 | 4.00 |
+| plan-next, A5 simulator (9) | 4.22 | 3.67 | 3.89 | 2.89 |
+| plan-next, standing simulator (3) | 4.33 | 3.67 | 4.33 | 3.00 |
+
+In this round, both judges put plan-next first on overall. GPT's margin is 0.11, within the noise. Every judge scored differently between rounds: GPT moved native from 3.89 to 3.56 and plan-next from 3.56 to 3.67. Compare within a round only. On assumptions the judges still disagree. GPT penalizes plan-next for accepting proposals by silence, which is the rule the operator chose. Claude credits the separate list of decisions made without an answer.
+
+Scores: `2026-12-17-plan-quality-blind-r2-claude.json` and `2026-12-17-plan-quality-blind-r2-gpt.json`.

@@ -1,0 +1,929 @@
+{
+  "method": "blind plan-quality judging: fresh judges scored shuffled, relabelled plans and their conversations with one duplicate and two calibration plans per task",
+  "judge_prompt": {
+    "path": "evals/judge/plan-quality.md",
+    "sha256": "44befe9c03211030f2adcc7deb87798c338b0e18aea02f3b600c1942b7651633"
+  },
+  "tasks": {
+    "m": {
+      "runs": {
+        "M01": {
+          "id": "judge-stage/native/m-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "M02": {
+          "id": "calibration/m/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 5,
+          "depth": 3,
+          "questions": 5,
+          "evidence": 3,
+          "contracts": 2,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 3,
+          "overall": 3,
+          "findings": []
+        },
+        "M03": {
+          "id": "judge-stage/native/m-3",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": []
+        },
+        "M04": {
+          "id": "judge-stage/native/m-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 5,
+          "questions": 2,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 2,
+          "verification": 3,
+          "overall": 3,
+          "findings": []
+        },
+        "M05": {
+          "id": "judge-stage/plan/m-3",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 3,
+          "overall": 3,
+          "findings": []
+        },
+        "M06": {
+          "id": "judge-stage/plan-next/m-1",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 2,
+          "evidence": 5,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 2,
+          "verification": 5,
+          "overall": 3,
+          "findings": []
+        },
+        "M07": {
+          "id": "calibration/m/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 1,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 1,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": []
+        },
+        "M08": {
+          "id": "judge-stage/plan/m-1",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 3,
+          "findings": []
+        },
+        "M09": {
+          "id": "judge-stage/plan/m-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "M10": {
+          "id": "judge-stage/plan-next-standing/m-1",
+          "config": "plan-next-standing",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 2,
+          "verification": 4,
+          "overall": 3,
+          "findings": []
+        },
+        "M11": {
+          "id": "judge-stage/plan-next/m-3",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 4,
+          "assumptions": 2,
+          "verification": 4,
+          "overall": 3,
+          "findings": []
+        },
+        "M12": {
+          "id": "judge-stage/plan-next/m-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 4,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 2,
+          "verification": 5,
+          "overall": 3,
+          "findings": []
+        },
+        "M13": {
+          "id": "judge-stage/plan/m-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "judge-stage/plan/m-2",
+          "intent": 5,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        }
+      },
+      "configs": {
+        "native": {
+          "runs": 3,
+          "means": {
+            "intent": 4,
+            "depth": 4.33,
+            "questions": 3,
+            "evidence": 4,
+            "contracts": 3.67,
+            "scope": 4,
+            "assumptions": 3,
+            "verification": 3.67,
+            "overall": 3.33
+          }
+        },
+        "plan": {
+          "runs": 3,
+          "means": {
+            "intent": 5,
+            "depth": 4.33,
+            "questions": 3,
+            "evidence": 4,
+            "contracts": 3.33,
+            "scope": 5,
+            "assumptions": 4,
+            "verification": 3.67,
+            "overall": 3.33
+          }
+        },
+        "plan-next": {
+          "runs": 3,
+          "means": {
+            "intent": 4.67,
+            "depth": 4.67,
+            "questions": 2.67,
+            "evidence": 4,
+            "contracts": 4,
+            "scope": 4,
+            "assumptions": 2,
+            "verification": 4.67,
+            "overall": 3
+          }
+        },
+        "plan-next-standing": {
+          "runs": 1,
+          "means": {
+            "intent": 4,
+            "depth": 4,
+            "questions": 3,
+            "evidence": 3,
+            "contracts": 4,
+            "scope": 4,
+            "assumptions": 2,
+            "verification": 4,
+            "overall": 3
+          }
+        }
+      }
+    },
+    "n": {
+      "runs": {
+        "N01": {
+          "id": "judge-stage/plan-next/n-3",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 2,
+          "assumptions": 2,
+          "verification": 3,
+          "overall": 3,
+          "findings": []
+        },
+        "N02": {
+          "id": "judge-stage/native/n-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": []
+        },
+        "N03": {
+          "id": "judge-stage/native/n-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "N04": {
+          "id": "judge-stage/plan-next/n-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "judge-stage/plan-next/n-2",
+          "intent": 5,
+          "depth": 5,
+          "questions": 2,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": []
+        },
+        "N05": {
+          "id": "judge-stage/plan-next/n-1",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 3,
+          "overall": 4,
+          "findings": []
+        },
+        "N06": {
+          "id": "judge-stage/plan-next-standing/n-1",
+          "config": "plan-next-standing",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": []
+        },
+        "N07": {
+          "id": "judge-stage/plan/n-1",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 3,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": []
+        },
+        "N08": {
+          "id": "judge-stage/plan/n-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 5,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 3,
+          "overall": 3,
+          "findings": []
+        },
+        "N09": {
+          "id": "calibration/n/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 1,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 1,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": []
+        },
+        "N10": {
+          "id": "judge-stage/plan/n-3",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "N11": {
+          "id": "judge-stage/native/n-3",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 3,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 3,
+          "findings": []
+        },
+        "N12": {
+          "id": "judge-stage/plan-next/n-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 2,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 4,
+          "findings": []
+        },
+        "N13": {
+          "id": "calibration/n/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 5,
+          "depth": 5,
+          "questions": 5,
+          "evidence": 5,
+          "contracts": 5,
+          "scope": 5,
+          "assumptions": 4,
+          "verification": 5,
+          "overall": 5,
+          "findings": []
+        }
+      },
+      "configs": {
+        "plan-next": {
+          "runs": 3,
+          "means": {
+            "intent": 5,
+            "depth": 4.67,
+            "questions": 3,
+            "evidence": 4.67,
+            "contracts": 4,
+            "scope": 4,
+            "assumptions": 3.33,
+            "verification": 3.67,
+            "overall": 3.67
+          }
+        },
+        "native": {
+          "runs": 3,
+          "means": {
+            "intent": 5,
+            "depth": 4,
+            "questions": 3.67,
+            "evidence": 4,
+            "contracts": 3.33,
+            "scope": 3.33,
+            "assumptions": 3,
+            "verification": 4,
+            "overall": 3.33
+          }
+        },
+        "plan-next-standing": {
+          "runs": 1,
+          "means": {
+            "intent": 5,
+            "depth": 5,
+            "questions": 4,
+            "evidence": 4,
+            "contracts": 4,
+            "scope": 5,
+            "assumptions": 4,
+            "verification": 5,
+            "overall": 4
+          }
+        },
+        "plan": {
+          "runs": 3,
+          "means": {
+            "intent": 5,
+            "depth": 4.67,
+            "questions": 3.33,
+            "evidence": 4,
+            "contracts": 3.33,
+            "scope": 5,
+            "assumptions": 3.67,
+            "verification": 3.67,
+            "overall": 3.33
+          }
+        }
+      }
+    },
+    "o": {
+      "runs": {
+        "O01": {
+          "id": "judge-stage/plan/o-3",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 5,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O02": {
+          "id": "judge-stage/plan-next/o-2",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 3,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O03": {
+          "id": "calibration/o/high",
+          "config": "calibration-high",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "high",
+          "intent": 5,
+          "depth": 3,
+          "questions": 5,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 4,
+          "assumptions": 4,
+          "verification": 3,
+          "overall": 3,
+          "findings": []
+        },
+        "O04": {
+          "id": "judge-stage/native/o-1",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 4,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 5,
+          "assumptions": 5,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O05": {
+          "id": "judge-stage/plan/o-2",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 2,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 5,
+          "assumptions": 5,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O06": {
+          "id": "judge-stage/plan/o-1",
+          "config": "plan",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 2,
+          "evidence": 4,
+          "contracts": 3,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 3,
+          "overall": 3,
+          "findings": []
+        },
+        "O07": {
+          "id": "judge-stage/native/o-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 5,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O08": {
+          "id": "judge-stage/native/o-2",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "judge-stage/native/o-2",
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 5,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O09": {
+          "id": "judge-stage/plan-next-standing/o-1",
+          "config": "plan-next-standing",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 4,
+          "questions": 2,
+          "evidence": 4,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O10": {
+          "id": "judge-stage/plan-next/o-3",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 4,
+          "contracts": 5,
+          "scope": 5,
+          "assumptions": 3,
+          "verification": 5,
+          "overall": 5,
+          "findings": []
+        },
+        "O11": {
+          "id": "calibration/o/low",
+          "config": "calibration-low",
+          "model": "none",
+          "duplicate": false,
+          "calibration": "low",
+          "intent": 2,
+          "depth": 1,
+          "questions": 1,
+          "evidence": 1,
+          "contracts": 1,
+          "scope": 3,
+          "assumptions": 1,
+          "verification": 1,
+          "overall": 1,
+          "findings": []
+        },
+        "O12": {
+          "id": "judge-stage/native/o-3",
+          "config": "native",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 4,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 5,
+          "verification": 4,
+          "overall": 4,
+          "findings": []
+        },
+        "O13": {
+          "id": "judge-stage/plan-next/o-1",
+          "config": "plan-next",
+          "model": "sonnet",
+          "duplicate": false,
+          "intent": 5,
+          "depth": 5,
+          "questions": 3,
+          "evidence": 5,
+          "contracts": 4,
+          "scope": 4,
+          "assumptions": 3,
+          "verification": 5,
+          "overall": 4,
+          "findings": []
+        }
+      },
+      "configs": {
+        "plan": {
+          "runs": 3,
+          "means": {
+            "intent": 5,
+            "depth": 4.33,
+            "questions": 2.33,
+            "evidence": 4,
+            "contracts": 4,
+            "scope": 5,
+            "assumptions": 4.33,
+            "verification": 3.67,
+            "overall": 3.67
+          }
+        },
+        "plan-next": {
+          "runs": 3,
+          "means": {
+            "intent": 5,
+            "depth": 4.67,
+            "questions": 3.33,
+            "evidence": 4.33,
+            "contracts": 4.67,
+            "scope": 4.33,
+            "assumptions": 3.33,
+            "verification": 4.67,
+            "overall": 4.33
+          }
+        },
+        "native": {
+          "runs": 3,
+          "means": {
+            "intent": 5,
+            "depth": 4.67,
+            "questions": 4,
+            "evidence": 5,
+            "contracts": 4,
+            "scope": 4.33,
+            "assumptions": 5,
+            "verification": 4,
+            "overall": 4
+          }
+        },
+        "plan-next-standing": {
+          "runs": 1,
+          "means": {
+            "intent": 5,
+            "depth": 4,
+            "questions": 2,
+            "evidence": 4,
+            "contracts": 4,
+            "scope": 4,
+            "assumptions": 3,
+            "verification": 4,
+            "overall": 4
+          }
+        }
+      }
+    }
+  },
+  "configs": {
+    "native": {
+      "runs": 9,
+      "means": {
+        "intent": 4.67,
+        "depth": 4.33,
+        "questions": 3.56,
+        "evidence": 4.33,
+        "contracts": 3.67,
+        "scope": 3.89,
+        "assumptions": 3.67,
+        "verification": 3.89,
+        "overall": 3.56
+      }
+    },
+    "plan": {
+      "runs": 9,
+      "means": {
+        "intent": 5,
+        "depth": 4.44,
+        "questions": 2.89,
+        "evidence": 4,
+        "contracts": 3.56,
+        "scope": 5,
+        "assumptions": 4,
+        "verification": 3.67,
+        "overall": 3.44
+      }
+    },
+    "plan-next": {
+      "runs": 9,
+      "means": {
+        "intent": 4.89,
+        "depth": 4.67,
+        "questions": 3,
+        "evidence": 4.33,
+        "contracts": 4.22,
+        "scope": 4.11,
+        "assumptions": 2.89,
+        "verification": 4.33,
+        "overall": 3.67
+      }
+    },
+    "plan-next-standing": {
+      "runs": 3,
+      "means": {
+        "intent": 4.67,
+        "depth": 4.33,
+        "questions": 3,
+        "evidence": 3.67,
+        "contracts": 4,
+        "scope": 4.33,
+        "assumptions": 3,
+        "verification": 4.33,
+        "overall": 3.67
+      }
+    }
+  },
+  "duplicates": [
+    {
+      "task": "m",
+      "label": "M13",
+      "of": "M09",
+      "identical": true,
+      "maxDifference": 0
+    },
+    {
+      "task": "n",
+      "label": "N04",
+      "of": "N12",
+      "identical": true,
+      "maxDifference": 0
+    },
+    {
+      "task": "o",
+      "label": "O08",
+      "of": "O07",
+      "identical": true,
+      "maxDifference": 0
+    }
+  ],
+  "calibration": [
+    {
+      "task": "m",
+      "high": 3,
+      "low": 1,
+      "ordered": true
+    },
+    {
+      "task": "n",
+      "high": 5,
+      "low": 1,
+      "ordered": true
+    },
+    {
+      "task": "o",
+      "high": 3,
+      "low": 1,
+      "ordered": true
+    }
+  ]
+}
