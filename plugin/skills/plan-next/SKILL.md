@@ -1,6 +1,6 @@
 ---
 name: plan-next
-description: Experimental planning variant of plan mode, kept beside /plan until the operator decides between them. Sizes the change first and loads only the phases it needs, maps the impact of the change across one or several projects, puts every decision the operator owns to them with plausible options, and closes planning with diagrams the operator confirms before the slices are cut. Execution and close are /plan's.
+description: Experimental plan mode beside /plan. Plans by the change's size and impact with operator-owned decisions, then executes thin with receipted commits and one final review.
 argument-hint: [change-name or what to build]
 disable-model-invocation: true
 ---
@@ -16,11 +16,12 @@ The operator decides what is built; you plan it with evidence, challenge what th
 - `PLAN/references/claude.md` — ALWAYS, before §0: question tool and round cap, delivery contract, approval gate, state command, explorer. "The reference file" below means it. It numbers phases as `/plan` does: its §2 explorers are this flow's §2 explorers, and its §5 approval document is this flow's §6.
 - `SHARED/references/claude.md` — ALWAYS.
 - `SHARED/reporting.md` — before the first launch of any agent (an explorer, the doubt-pass judge), and again at execution.
-- `SHARED/unattended.md` — the moment AUTO arms, at any point, or when this change runs as a child of the ROADMAP: its policy answers in the operator's place and takes precedence over this flow's questions.
-- `SHARED/rubric.md` — at §2 step 6.
+- `SHARED/unattended.md` — the moment AUTO arms, at any point, or when this change runs as a child of the ROADMAP. Only a ROADMAP child lets its policy answer planning questions in the operator's place; under ordinary AUTO the operator still answers every planning question, and the policy starts answering at approval.
+- `SHARED/rubric.md` — at §2 step 6, and again before the first slice is built.
 - `SHARED/front-surface.md` — when the change touches a front surface.
 - `SHARED/didactic.md` — when the explanation depth is didactic.
-- `PLAN/SKILL.md` — the sections this flow names, when it names them; §6–§7 and the files they name (`SHARED/waves.md`, `SHARED/fix-rounds.md`, `SHARED/closing.md`) only after approval.
+- `SHARED/closing.md` — at §8.
+- `PLAN/SKILL.md` — the sections this flow names, when it names them; its §6 and the files it names (`SHARED/waves.md`, `SHARED/fix-rounds.md`) only when the operator chose waves at §5.
 
 ## Ground rules
 
@@ -123,7 +124,7 @@ A diagram that disagrees with a decision is a finding: fix the plan or reopen th
 
 ## 5. Slices
 
-Cut vertical slices, the dependency graph, waves and the execution disposition as `PLAN/SKILL.md` §4 states. Execution reads each slice mechanically, so write it in exactly this form — the header, the five fields, `Files` paths in backticks, and `Verify` as its commands in backticks followed by `failing-check:`:
+Cut vertical slices, the dependency graph and the execution disposition as `PLAN/SKILL.md` §4 states, with one more answer in the disposition: **thin**, this flow's default and the recommendation — you build each slice yourself in order, §7 — or **waves**, worth it only when several slices are large and independent, cut and run as `PLAN/SKILL.md` §4 and §6 state. Execution reads each slice mechanically, so write it in exactly this form — the header, the five fields, `Files` paths in backticks, and `Verify` as its commands in backticks followed by `failing-check:`:
 
 ```text
 - **S1 — Quotes retry after a rate limit.**
@@ -140,4 +141,26 @@ When no check is sensible, the field still opens with `Verify:` and states the e
 
 Build the approval document as `PLAN/SKILL.md` §5 states, the repaso first, then the ledger with every decision's state, the impact summary, §4's diagrams, and the slices. Its Planning disposition is `/plan`'s, extended: the size; intent approved; impact analysed; ledger frozen with the doubt-pass outcome; design confirmed or skipped for size; slicing completed with slice count, wave count, widest width, placements, and any width forced to 1 with the reason; approval document ready. Hand it to the reference file's approval gate. A material change after presentation is re-presented whole.
 
-On approval, run `PLAN/SKILL.md` §5's approval steps, then execute and close the change by its §6 and §7 and the files they name.
+On approval, run `PLAN/SKILL.md` §5's approval steps, with `execution=thin` added to its state write when the disposition is thin: `oso-state set mode=plan active_slice=none verify_green=false execution=thin`, reading the echo. With waves, leave `execution` out and run `PLAN/SKILL.md` §6, then §8 below.
+
+## 7. Execution — thin, slice by slice
+
+Goal: every slice built to the rubric and the ledger, its own checks green, and committed under a receipt. Done when every slice is `[x]` or escalated `[!]`.
+
+You build in this conversation, holding the ledger, the impact map and the rubric. For each slice, in `Depends-on` order:
+
+1. **Arm** — `oso-state set mode=plan active_slice=S<n> verify_green=false`, reading the echo.
+2. **Build** — the slice's goal within its `Files`, to the rubric and the ledger decisions it rests on. A decision the code shows was wrong or missing stops the slice: bring it to the operator as a §3 question, never settle it yourself. Delegate only where it pays: an explorer for an unread area; for a large slice whose parts are separable, the `oso-applier` agent in the main checkout with the slice, its ledger decisions verbatim and the rubric path, its report read before step 3.
+3. **Verify** — `oso-state verify` runs the slice's approved Verify commands and records a receipt bound to the files as they are. On a red check, fix and verify again; after two fixes that leave the same check red, stop and bring the operator the diagnosis — the check, what you tried, what you think is wrong. Under AUTO or a ROADMAP, `SHARED/unattended.md` routes it. When verify refuses because oso's git hook does not run in this repository, report its fix line to the operator; never work around it.
+4. **Commit** — `git add -A && git commit -m "<conventional commit>"`, no option before `commit`, never `--no-verify`, no AI attribution or `Co-Authored-By` trailer, never push. A refusal that files changed after the receipt means verify again on the final files. A warning about files outside the plan lets the commit stand; the final review judges each file.
+5. **Close the slice** — `oso-state close-slice S<n>`, mark it `[x]` in the plan record (`mem_update`), and report it in one line.
+
+Any edit after a slice's receipt, a review fix included, needs a fresh `oso-state verify` before the commit. A material change to the plan goes back to the operator through the reference file's amendment lane.
+
+## 8. Close
+
+Goal: the change judged fresh, every finding fixed or in the operator's hands, recorded and committed. Done when `oso-state close` has run.
+
+1. **The full bar, once** — arm `oso-state set mode=plan active_slice=close verify_green=false`, run every check command of the Verification row, fix what is red, and run them again until all are green at zero warnings. Commit those fixes once the bar is green: `oso-state set verify_green=true`, then commit as §7 step 4.
+2. **What thin execution recorded** — `oso-state report` lists each Verify-exception and each file committed outside the plan. Both go to the final reviewer with the change, and to the operator's final report.
+3. **The final review** — run `PLAN/SKILL.md` §7 whole, its waves teardown skipped, with two changes. You fix findings yourself, or through the `oso-applier` agent where the fix is large and separable. You never dismiss a finding: each one is fixed or left pending for the operator with its evidence; a pending finding never parks AUTO and always reaches the final report. Its step 7 green write keeps a slice armed so the commit after it runs on the green rail: `oso-state set mode=plan active_slice=close verify_green=true`.
