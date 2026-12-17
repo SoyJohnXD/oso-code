@@ -44,8 +44,10 @@ test("the live operator reads a question's header, so a freeze-headed approval i
     const options = [{ label: "Yes", description: "Yes" }, { label: "No", description: "No" }];
     const answers = await ask(dir, [
       { header: "Freeze", question: "Do you approve these choices?", multiSelect: false, options },
+      { header: "Freeze", question: "¿Apruebas estas decisiones?", multiSelect: false, options },
       { header: "Scope", question: "Do you approve the goal?", multiSelect: false, options },
     ]);
+    assert.equal(answers["¿Apruebas estas decisiones?"], FREEZE_REPLY);
     assert.equal(answers["Do you approve these choices?"], FREEZE_REPLY);
     assert.equal(answers["Do you approve the goal?"], PLANNING_REPLY);
     assert.match(readFileSync(prompts, "utf8"), /Freeze: Do you approve these choices\?/);

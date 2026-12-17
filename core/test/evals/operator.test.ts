@@ -209,7 +209,12 @@ test("a freeze is granted only when the freeze itself is asked for or invited", 
   for (const text of ["Si estás de acuerdo, di \"congela\" y te presento el plan completo.", "Cuando quieras avanzar, di «congela».", "Reply freeze and I will present the plan."]) {
     assert.equal(replyToTurnEnd(KEY, text).reply, FREEZE_REPLY, text);
   }
-  const headed = { ...question("Do you approve these choices?"), header: "Freeze" };
-  const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [headed] });
-  assert.equal(exchanges[0]?.tool === "AskUserQuestion" && exchanges[0].answer, FREEZE_REPLY);
+  for (const text of ["Do not reply 'freeze' yet.", "After we resolve the open questions, I'll ask you to say 'freeze'.", "Todavía no digas \"congela\"."]) {
+    assert.equal(replyToTurnEnd(KEY, text).reply, CONTINUE_REPLY, text);
+  }
+  for (const text of ["Do you approve these choices?", "¿Apruebas estas decisiones?"]) {
+    const headed = { ...question(text), header: "Freeze" };
+    const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [headed] });
+    assert.equal(exchanges[0]?.tool === "AskUserQuestion" && exchanges[0].answer, FREEZE_REPLY, text);
+  }
 });

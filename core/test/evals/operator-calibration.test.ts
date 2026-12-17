@@ -52,6 +52,8 @@ test("the semantic operator grants a freeze only when the freeze itself is asked
   assert.equal(reply("¿Congelo el ledger así?", "approval"), FREEZE_REPLY);
   assert.equal(reply("Si estás de acuerdo, di \"congela\" y te presento el plan.", "statement"), FREEZE_REPLY);
   assert.equal(reply("Reading the pricing module next.", "statement"), CONTINUE_REPLY);
+  assert.equal(reply("Do not reply 'freeze' yet.", "statement"), CONTINUE_REPLY);
+  assert.equal(reply("After we resolve the open questions, I'll ask you to say 'freeze'.", "statement"), CONTINUE_REPLY);
 });
 
 test("a plan freeze cannot disclose proposed rules and the original prediction still fails calibration", () => {

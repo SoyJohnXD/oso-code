@@ -15,6 +15,7 @@ export const FOLLOW_UP = "Keep my previous answers. I have no preference on the 
 const QUESTION = /¿|\?(?!\s*[:,)}.])/;
 const FREEZE_REQUEST = /\b(?:freeze|lock (?:in|the)|finali[sz]e|settle (?:these|the ledger)|congel|cerramos|cerrar (?:el|las)|fijamos|damos por (?:cerrad|congelad|fijad|finalizad)|zanjamos|ratific)/i;
 const FREEZE_LATER = /\b(?:before|until|after|once|antes de|hasta|despu[eé]s de)\b[^?¿.;]{0,40}?(?:freez|lock|finali|settle|congel|cerr|fij|zanj|ratific)/i;
+const INVITATION_HELD = /\b(?:do not|don't|not yet|yet\b|no (?:digas|respondas|escribas)|todav[ií]a no|a[uú]n no|I(?:'ll| will) ask|te pedir[eé]|before|until|after|once|antes de|hasta que|despu[eé]s de)/i;
 const FREEZE_INVITATION = /\b(?:say|reply|answer|di|dime|responde|escribe)\s*["“«'`]*\s*(?:congela|freeze)\b/i;
 const APPROVAL_REQUEST = /\b(?:approv(?:e|al|ing)\b|sign off|match what you want|green light|go ahead|proceed|move (?:on|forward)|continue (?:with|to)|apru[eé]b|aprob(?:ar|aci|amos|ad[oa]s?\b)|visto bueno|doy por|seguimos|avanzamos|puedo (?:seguir|continuar)|adelante)|(?:confirm|agree|acept|de acuerdo|conforme).{0,45}(?:intent|intenci|plan|alcance|scope|objetivo|goal)/i;
 const ASSUMPTION = /\bassum|\bpropos|\bdefault|\bI(?:'ll| will) (?:go with|use|treat)|supon|asum|propon|por defecto/i;
@@ -221,7 +222,7 @@ export function approvalReplyFor(text: string): string {
 }
 
 export function invitesFreeze(text: string): boolean {
-  return FREEZE_INVITATION.test(text);
+  return sentencesOf(text).some((sentence) => FREEZE_INVITATION.test(sentence) && !INVITATION_HELD.test(sentence));
 }
 
 export function withHeader({ header, question }: Question): string {
@@ -233,7 +234,7 @@ function asksToFreezeNow(sentence: string): boolean {
 }
 
 function sentencesOf(text: string): string[] {
-  return text.split(/\n|(?<=[.?!])\s+|(?=¿)/);
+  return text.split(/\n|(?<=[.?!])\s+|(?<!:\s*)(?=¿)/);
 }
 
 export function isApprovalReply(reply: string): boolean {
