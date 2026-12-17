@@ -4,24 +4,24 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { isPrivateRegularFile, splitPair } from "../../src/state/store.ts";
-import {
-  appendMarker,
-  appendVerdict,
-  newlyArmedSliceOf,
-  readVerdicts,
-  type VerdictCapture,
-  verifierRecordsSinceArm,
-} from "../../src/verdict/record.ts";
+import { appendMarker, newestArmingOf, newlyArmedSliceOf, readVerdicts } from "../../src/verdict/record.ts";
 
-const CAPTURE: VerdictCapture = {
+const SESSION = "ses-record";
+
+const OLD_VERIFIER_RECORD = {
+  time: "2026-09-01T10:05:00Z",
   host: "claude",
-  session: "ses-record",
+  session: SESSION,
   change: "alpha",
-  slice: "2",
+  slice: "s1",
+  attempt: 1,
   role: "verifier",
   model: "opus",
   verdict: "fail",
   verdict_shape: "valid",
+  escalated: false,
+  findings: [{ finding: "a.ts:3", recheck: "true" }],
+  bar_rechecks: ["npm test"],
 };
 
 let stateDirectory = "";
@@ -38,141 +38,55 @@ afterEach(() => {
   rmSync(stateDirectory, { recursive: true, force: true });
 });
 
-describe("the verdict record writer", () => {
-  test("attempt counts the slice's verifier records since its newest arm marker, and never another slice's", () => {
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, CAPTURE);
-    appendVerdict(verdictsFile, { ...CAPTURE, role: "applier" });
-    appendVerdict(verdictsFile, { ...CAPTURE, slice: "5" });
-    appendVerdict(verdictsFile, CAPTURE);
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "beta" });
-    appendVerdict(verdictsFile, CAPTURE);
-    const attempts = readVerdicts(verdictsFile).entries.flatMap((entry) => ("attempt" in entry ? [entry.attempt] : []));
-    assert.deepEqual(attempts, [1, 2, 1, 2, 1]);
-  });
-
-  test("with two slices armed together a mark or a verifier record of slice A never counts against slice B", () => {
+describe("the slice marker log", () => {
+  test("with two slices armed together a mark of slice A never joins slice B's arming", () => {
     for (const slice of ["A", "B"]) {
-      appendMarker(verdictsFile, { kind: "arm", slice, session: "ses-record", change: "alpha" });
+      appendMarker(verdictsFile, { kind: "arm", slice, session: SESSION, change: "alpha" });
     }
-    appendMarker(verdictsFile, { kind: "empty-result", slice: "A", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, { ...CAPTURE, slice: "A" });
-    appendVerdict(verdictsFile, { ...CAPTURE, slice: "A" });
-    appendVerdict(verdictsFile, { ...CAPTURE, slice: "B" });
+    appendMarker(verdictsFile, { kind: "empty-result", slice: "A", session: SESSION, change: "alpha" });
+    appendMarker(verdictsFile, { kind: "escalated", slice: "A", session: SESSION, change: "alpha" });
     const { entries } = readVerdicts(verdictsFile);
-    assert.deepEqual(
-      verifierRecordsSinceArm(entries, "A").map((record) => record.attempt),
-      [1, 2],
-    );
-    assert.deepEqual(
-      verifierRecordsSinceArm(entries, "B").map((record) => record.attempt),
-      [1],
-    );
-    assert.equal(entries.filter((entry) => "kind" in entry && entry.kind === "arm").length, 2);
+    assert.deepEqual(newestArmingOf(entries, "A").map((entry) => entry.kind), ["empty-result", "escalated"]);
+    assert.deepEqual(newestArmingOf(entries, "B"), []);
+    assert.deepEqual(newestArmingOf(entries, null), []);
   });
 
-  test("a record with a null slice reads back whole and joins no armed slice", () => {
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, { ...CAPTURE, slice: null });
-    const log = readVerdicts(verdictsFile);
-    assert.deepEqual(
-      log.entries.flatMap((entry) => ("attempt" in entry ? [{ slice: entry.slice, attempt: entry.attempt }] : [])),
-      [{ slice: null, attempt: 1 }],
-    );
-    assert.equal(log.skippedLines, 0);
-    assert.deepEqual(verifierRecordsSinceArm(log.entries, null), []);
-    assert.deepEqual(verifierRecordsSinceArm(log.entries, "2"), []);
-  });
-
-  test("each record is one JSON line in the ledger's field order, in an owner-only file", () => {
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: null });
-    appendVerdict(verdictsFile, CAPTURE);
+  test("each marker is one JSON line in the arm marker's field order, in an owner-only file", () => {
+    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: SESSION, change: null });
+    appendMarker(verdictsFile, { kind: "diagnosed", slice: "2", session: SESSION, change: null });
     const lines = readFileSync(verdictsFile, "utf8").trimEnd().split("\n");
-    const [marker, record] = lines.map((line) => Object.keys(JSON.parse(line) as object));
-    assert.deepEqual(marker, ["kind", "slice", "session", "change", "time"]);
-    assert.deepEqual(record, [
-      "time",
-      "host",
-      "session",
-      "change",
-      "slice",
-      "attempt",
-      "role",
-      "model",
-      "verdict",
-      "verdict_shape",
-      "escalated",
-    ]);
+    for (const line of lines) assert.deepEqual(Object.keys(JSON.parse(line) as object), ["kind", "slice", "session", "change", "time"]);
     assert.ok(isPrivateRegularFile(verdictsFile));
   });
 
-  test("a record is escalated only when its slice's newest arming already carries an escalated marker", () => {
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, CAPTURE);
-    appendMarker(verdictsFile, { kind: "escalated", slice: "5", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, CAPTURE);
-    appendMarker(verdictsFile, { kind: "escalated", slice: "2", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, CAPTURE);
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "beta" });
-    appendVerdict(verdictsFile, CAPTURE);
-    const records = readVerdicts(verdictsFile).entries.flatMap((entry) => ("attempt" in entry ? [entry] : []));
-    assert.deepEqual(
-      records.map(({ attempt, escalated }) => ({ attempt, escalated })),
-      [
-        { attempt: 1, escalated: false },
-        { attempt: 2, escalated: false },
-        { attempt: 3, escalated: true },
-        { attempt: 1, escalated: false },
-      ],
-    );
-  });
-
-  test("a mark reads back as a marker of its slice in the arm marker's field order, and an unknown kind is skipped", () => {
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, CAPTURE);
-    appendMarker(verdictsFile, { kind: "empty-result", slice: "2", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, CAPTURE);
-    appendFileSync(verdictsFile, `${JSON.stringify({ kind: "fixed", slice: "2", session: "ses-record", change: null, time: "t" })}\n`);
-    const lines = readFileSync(verdictsFile, "utf8").trimEnd().split("\n");
-    assert.deepEqual(Object.keys(JSON.parse(lines[2] ?? "{}") as object), ["kind", "slice", "session", "change", "time"]);
+  test("an unknown marker kind is skipped and counted", () => {
+    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: SESSION, change: "alpha" });
+    appendFileSync(verdictsFile, `${JSON.stringify({ kind: "fixed", slice: "2", session: SESSION, change: null, time: "t" })}\n`);
     const log = readVerdicts(verdictsFile);
-    assert.deepEqual(
-      log.entries.map((entry) => ("kind" in entry ? entry.kind : entry.attempt)),
-      ["arm", 1, "empty-result", 2],
-    );
+    assert.deepEqual(log.entries.map((entry) => entry.kind), ["arm"]);
     assert.equal(log.skippedLines, 1);
   });
 
-  test("a log written before waves were retired reads its old arm and verdict lines and drops their retired kinds uncounted", () => {
+  test("a log written before waves and the verifier were retired keeps its markers and drops every retired line uncounted", () => {
     const retired = [
-      { kind: "arm", slice: "s1", session: "ses-record", change: "alpha", time: "2026-09-01T10:00:00Z", wave: "wave-1" },
-      { kind: "risk-high", slice: "s1", session: "ses-record", change: "alpha", time: "2026-09-01T10:01:00Z", reason: "auth" },
-      { kind: "batch-blocked", slice: "s1", session: "ses-record", change: "alpha", time: "2026-09-01T10:02:00Z" },
-      { kind: "verify-recheck-pass", slice: "s1", session: "ses-record", change: "alpha", commands: [{ command: "true", exit: 0 }], time: "2026-09-01T10:03:00Z" },
+      { kind: "arm", slice: "s1", session: SESSION, change: "alpha", time: "2026-09-01T10:00:00Z", wave: "wave-1" },
+      { kind: "risk-high", slice: "s1", session: SESSION, change: "alpha", time: "2026-09-01T10:01:00Z", reason: "auth" },
+      { kind: "batch-blocked", slice: "s1", session: SESSION, change: "alpha", time: "2026-09-01T10:02:00Z" },
+      { kind: "verify-recheck-pass", slice: "s1", session: SESSION, change: "alpha", commands: [{ command: "true", exit: 0 }], time: "2026-09-01T10:03:00Z" },
+      OLD_VERIFIER_RECORD,
+      { kind: "recheck-pass", slice: "s1", session: SESSION, change: "alpha", verdict_attempt: 1, time: "2026-09-01T10:06:00Z" },
+      { kind: "escalated", slice: "s1", session: SESSION, change: "alpha", time: "2026-09-01T10:07:00Z" },
     ];
     mkdirSync(path.dirname(verdictsFile), { recursive: true });
     writeFileSync(verdictsFile, retired.map((line) => `${JSON.stringify(line)}\n`).join(""));
-    appendVerdict(verdictsFile, { ...CAPTURE, slice: "s1" });
     const log = readVerdicts(verdictsFile);
-    assert.deepEqual(
-      log.entries.map((entry) => ("kind" in entry ? entry.kind : entry.attempt)),
-      ["arm", 1],
-    );
+    assert.deepEqual(log.entries.map((entry) => entry.kind), ["arm", "escalated"]);
     assert.equal(log.skippedLines, 0);
-  });
-
-  test("a fail's findings with their recheck commands and its bar rechecks read back with the record", () => {
-    const findings = [{ finding: "a.ts:3 — the debug log stays", recheck: "! rg -n 'console.log' a.ts" }, { finding: "b.ts:9 — vague name" }];
-    appendMarker(verdictsFile, { kind: "arm", slice: "2", session: "ses-record", change: "alpha" });
-    appendVerdict(verdictsFile, { ...CAPTURE, findings, bar_rechecks: ["npm test"] });
-    const [record] = verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, "2");
-    assert.deepEqual(record?.findings, findings);
-    assert.deepEqual(record?.bar_rechecks, ["npm test"]);
   });
 
   test("a write that fails returns false and logs telemetry-write-failed instead of throwing", () => {
     writeFileSync(path.join(stateDirectory, "runs"), "a file where the runs directory belongs");
-    assert.equal(appendVerdict(verdictsFile, CAPTURE), false);
+    assert.equal(appendMarker(verdictsFile, { kind: "arm", slice: "2", session: SESSION, change: null }), false);
     const events = readFileSync(path.join(stateDirectory, "events.jsonl"), "utf8");
     assert.match(events, /"event":"telemetry-write-failed"/);
   });

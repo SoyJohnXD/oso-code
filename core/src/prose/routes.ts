@@ -52,7 +52,7 @@ export function agentHosts(role: AgentRole): readonly HostName[] {
   return role.claude === null ? ["opencode"] : ["claude", "opencode"];
 }
 
-export const VERIFIER_AGENT = "oso-verifier";
+const VERIFIER_AGENT = "oso-verifier";
 export const EXPLORER_AGENT = "oso-explorer";
 
 export const APPLIER_AGENT_BY_TIER: Readonly<Record<Tier, string>> = {

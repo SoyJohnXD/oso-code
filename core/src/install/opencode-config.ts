@@ -1,4 +1,4 @@
-import { APPLIER_AGENT_BY_TIER, EXPLORER_AGENT, VERIFIER_AGENT } from "../prose/routes.ts";
+import { APPLIER_AGENT_BY_TIER, EXPLORER_AGENT } from "../prose/routes.ts";
 import type { Role, RoleChoice, RoleChoices, Tier } from "./profile.ts";
 
 export const OPENCODE_CONFIG_SCHEMA_URL = "https://opencode.ai/config.json";
@@ -96,7 +96,6 @@ const MODEL_VARIANT_SEPARATOR = "#";
 
 const OPENCODE_AGENTS_PER_PROFILE_ROLE: Readonly<Record<Role, readonly string[]>> = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
-  verifier: [VERIFIER_AGENT],
   judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer"],
   explorer: [EXPLORER_AGENT],
 };

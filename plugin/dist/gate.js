@@ -642,10 +642,6 @@ function stateRecords(content, key) {
 function stateValue(content, key) {
   return stateRecords(content, key).join("\n");
 }
-function recordedStateValue(content, key) {
-  const value = stateValue(content, key);
-  return value === "" ? null : value;
-}
 function stateSays(content, key, value) {
   return stateRecords(content, key).includes(value);
 }
@@ -927,115 +923,23 @@ function isErrnoException(error) {
   return error instanceof Error && "code" in error;
 }
 
-// core/src/verdict/grammar.ts
-var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
-var VERDICT_SHAPES = ["valid", "malformed"];
-var STATUS_LINE = /^\s*status\s*:\s*(done|blocked)\s*$/i;
-var VERDICT_LINE = /^\s*verdict\s*:\s*(pass|fail|blocked)\s*$/i;
-function parseAgentVerdict(text) {
-  const parsed = {};
-  for (const line of text.split(/\r?\n/)) {
-    const statusMatch = line.match(STATUS_LINE);
-    if (statusMatch !== null) {
-      parsed.status = statusMatch[1].toLowerCase();
-      continue;
-    }
-    const verdictMatch = line.match(VERDICT_LINE);
-    if (verdictMatch !== null) parsed.verdict = verdictMatch[1].toLowerCase();
-  }
-  return parsed;
-}
-var MALFORMED_READING = { verdict: "none", verdict_shape: "malformed" };
-function readVerdictShape(text) {
-  const { verdict } = parseAgentVerdict(text);
-  const rechecks = readRechecks(text);
-  if (verdict === void 0 || rechecks === void 0) return MALFORMED_READING;
-  return { verdict, verdict_shape: "valid", ...rechecks };
-}
-var SECTION_LINE = /^([A-Za-z_]+)\s*:/;
-var FINDING_LINE = /^\s*-\s+(.*?)\s*$/;
-var RECHECK_LINE = /^\s*(?:-\s+)?recheck\s*:(.*)$/i;
-function readRechecks(text) {
-  const findings = [];
-  const barRechecks = [];
-  let section;
-  for (const line of text.split(/\r?\n/).map(classifyLine)) {
-    if (line.kind === "malformed") return void 0;
-    if (line.kind === "section") section = line.section;
-    else if (line.kind === "finding" && section === "findings") findings.push({ finding: line.text });
-    else if (line.kind === "recheck" && section === "rechecks") barRechecks.push(line.command);
-    else if (line.kind === "recheck" && section === "findings") {
-      const owner = findings.at(-1);
-      if (owner === void 0 || owner.recheck !== void 0) return void 0;
-      owner.recheck = line.command;
-    }
-  }
-  return {
-    ...findings.length === 0 ? {} : { findings },
-    ...barRechecks.length === 0 ? {} : { bar_rechecks: barRechecks }
-  };
-}
-function classifyLine(line) {
-  const key = line.match(SECTION_LINE)?.[1]?.toLowerCase();
-  if (key === "recheck") return { kind: "malformed" };
-  if (key !== void 0) return { kind: "section", section: key === "findings" || key === "rechecks" ? key : void 0 };
-  const command = line.match(RECHECK_LINE)?.[1]?.trim();
-  if (command !== void 0) return command === "" ? { kind: "malformed" } : { kind: "recheck", command };
-  const finding = line.match(FINDING_LINE)?.[1];
-  return finding === void 0 ? { kind: "other" } : { kind: "finding", text: finding };
-}
-var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
-var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
-function isSliceId(value) {
-  return SLICE_ID.test(value);
-}
-
 // core/src/verdict/record.ts
 import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
 import path2 from "node:path";
-var VERIFIER_ROLE = "verifier";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var MARKER_KINDS = ["arm", ...SLICE_MARKS];
-var RETIRED_ENTRY_KINDS = ["risk-high", "batch-blocked", "verify-recheck-pass"];
-var RECHECK_PASS = "recheck-pass";
+var RETIRED_ENTRY_KINDS = ["risk-high", "batch-blocked", "verify-recheck-pass", "recheck-pass"];
 function verdictsFileFor(stateFile) {
   return path2.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
-}
-function appendVerdict(verdictsFile, capture) {
-  return appendJsonLine(verdictsFile, capture.session, () => {
-    const arming = newestArmingOf(readVerdicts(verdictsFile).entries, capture.slice);
-    return {
-      time: isoTimestamp(),
-      host: capture.host,
-      session: capture.session,
-      change: capture.change,
-      slice: capture.slice,
-      attempt: arming.filter(isVerifierRecord).length + 1,
-      role: capture.role,
-      model: capture.model,
-      verdict: capture.verdict,
-      verdict_shape: capture.verdict_shape,
-      escalated: arming.some((entry) => isMarkerOf("escalated", entry)),
-      ...capture.findings === void 0 ? {} : { findings: capture.findings },
-      ...capture.bar_rechecks === void 0 ? {} : { bar_rechecks: capture.bar_rechecks }
-    };
-  });
 }
 function readVerdicts(verdictsFile) {
   const readings = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "").map(logEntryOf);
   const entries = readings.flatMap((entry) => entry === void 0 || entry === RETIRED ? [] : [entry]);
   return { entries, skippedLines: readings.filter((entry) => entry === void 0).length };
 }
-function newestArmingOf(entries, slice) {
-  if (slice === null) return [];
-  return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
-}
 function isMarkerOf(kind, entry) {
-  return "kind" in entry && entry.kind === kind;
-}
-function isVerifierRecord(entry) {
-  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
+  return entry.kind === kind;
 }
 function armingsOf(entries) {
   const everyArming = [];
@@ -1049,7 +953,7 @@ function armingsOf(entries) {
       newestArmingOfSlice.set(entry.slice, arming);
       continue;
     }
-    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
+    newestArmingOfSlice.get(entry.slice)?.push(entry);
   }
   return { everyArming, armMarkers, newestArmingOfSlice };
 }
@@ -1071,64 +975,14 @@ var RETIRED = "retired";
 function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
   if (parsed === void 0) return void 0;
-  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"])) return RETIRED;
-  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
-  if ("kind" in parsed) return markerOf(parsed);
-  return verdictRecordOf(parsed);
+  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"]) || !("kind" in parsed)) return RETIRED;
+  return markerOf(parsed);
 }
 function markerOf(fields) {
   const { slice, session, change, time } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
   return { kind, slice, session, change, time };
-}
-function recheckPassOf(fields) {
-  const { slice, session, change, verdict_attempt, time } = fields;
-  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
-  if (typeof verdict_attempt !== "number") return void 0;
-  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
-}
-function verdictRecordOf(fields) {
-  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated } = fields;
-  const { findings, bar_rechecks } = fields;
-  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
-  if (!isHostName(host) || typeof attempt !== "number") return void 0;
-  if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
-  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
-  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
-  if (recorded === void 0 || shape === void 0) return void 0;
-  if (findings !== void 0 && !isFindingList(findings)) return void 0;
-  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
-  return {
-    time,
-    host,
-    session,
-    change,
-    slice,
-    attempt,
-    role,
-    model,
-    verdict: recorded,
-    verdict_shape: shape,
-    escalated,
-    ...findings === void 0 ? {} : { findings },
-    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
-  };
-}
-function isFindingList(value) {
-  return Array.isArray(value) && value.every(isFinding);
-}
-function isFinding(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { finding, recheck } = value;
-  return isText(finding) && (recheck === void 0 || isCommand(recheck));
-}
-function isCommand(value) {
-  return isText(value) && value.trim() !== "";
-}
-var HOST_NAMES = { claude: true, opencode: true };
-function isHostName(value) {
-  return isText(value) && Object.hasOwn(HOST_NAMES, value);
 }
 function isText(value) {
   return typeof value === "string";
@@ -1145,6 +999,10 @@ var DEFAULT_LAUNCH_ROUTE = "fresh";
 var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
   return path3.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+var ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+function isSliceId(value) {
+  return ID_SHAPE.test(value);
 }
 function isChildId(value) {
   return isSliceId(value);
@@ -1543,7 +1401,6 @@ function usageFileFor(stateFile) {
 }
 function roleOfAgent(agentType) {
   if (agentType.includes("oso-applier")) return "applier";
-  if (agentType.includes("oso-verifier")) return "verifier";
   if (agentType.includes("Explore") || agentType.includes("oso-explorer")) return "explorer";
   return "other";
 }
@@ -1651,32 +1508,8 @@ function removeLegacyWaitMarks(stateFile) {
 
 // core/src/gates/in-flight.ts
 import path9 from "node:path";
-
-// core/src/verdict/capture.ts
-function isVerifierAgent(agentType) {
-  return agentType === VERIFIER_AGENT || agentType.endsWith(`:${VERIFIER_AGENT}`);
-}
-function captureVerifierReport(report) {
-  try {
-    appendReportToItsRepository(report);
-  } catch (error) {
-    logEvent({ event: TELEMETRY_WRITE_FAILED, session: report.session, command: causeOf(error) });
-  }
-}
-function appendReportToItsRepository({ host, cwd, session, model, report }) {
-  if (!isDirectory(cwd)) return;
-  const stateFile = stateFileFor(cwd);
-  const state = readFileIfPresent(stateFile);
-  if (state === void 0) return;
-  const change = recordedStateValue(state, "auto_change");
-  const slice = recordedStateValue(state, "active_slice");
-  appendVerdict(verdictsFileFor(stateFile), { host, session, change, role: VERIFIER_ROLE, model, slice, ...readVerdictShape(report) });
-}
-
-// core/src/gates/in-flight.ts
 var SUBAGENT_TASK = "subagent";
 var SUBAGENT_STOP_EVENT = "SubagentStop";
-var SUBAGENT_HANDBACK_TOOL = "SubagentHandback";
 var NOTHING_REGISTERED = { agents: [], unreadable: [] };
 var SUBAGENT_START_GATE = {
   gate: "subagentstart",
@@ -1701,7 +1534,6 @@ function registerStartedAgent({ envelope }) {
   return NO_VERDICT;
 }
 function forgetStoppedAgent({ envelope }) {
-  captureVerifierStop(envelope);
   recordSubagentUsage(envelope);
   const run2 = armedRunOf(envelope);
   if (run2 === void 0) return NO_VERDICT;
@@ -1723,40 +1555,8 @@ function recordSubagentUsage(envelope) {
     transcript: agentTranscriptOf(envelope)
   });
 }
-function captureVerifierStop(envelope) {
-  if (!isVerifierAgent(envelope.agentType)) return;
-  const transcript = agentTranscriptOf(envelope);
-  captureVerifierReport({
-    host: envelope.caller.host,
-    cwd: envelope.cwd,
-    session: hookSessionId(envelope),
-    model: launchedModelOf(transcript),
-    report: verifierReportOf(envelope.lastAssistantMessage, transcript)
-  });
-}
 function agentTranscriptOf(envelope) {
   return isNameToken(envelope.agentId) ? derivedTranscriptPath(envelope, envelope.agentId) : "";
-}
-function verifierReportOf(finalMessage, transcript) {
-  return parseAgentVerdict(finalMessage).verdict === void 0 ? handbackReportOf(transcript) : finalMessage;
-}
-function handbackReportOf(transcript) {
-  if (transcript === "") return "";
-  const lines = (readFileIfPresent(transcript, "skip") ?? "").split("\n");
-  const messages = lines.flatMap(handbackMessagesIn);
-  return messages.at(-1) ?? "";
-}
-function handbackMessagesIn(line) {
-  const content = jsonObjectOf(line)?.["message"]?.content;
-  if (!Array.isArray(content)) return [];
-  const blocks = content;
-  return blocks.filter((block) => block?.type === "tool_use" && block.name === SUBAGENT_HANDBACK_TOOL).map((block) => block?.input?.message).filter((message) => typeof message === "string");
-}
-function launchedModelOf(transcript) {
-  if (transcript === "") return null;
-  const meta = readFileIfPresent(transcript.replace(/\.jsonl$/, ".meta.json"), "skip");
-  const model = meta === void 0 ? void 0 : jsonObjectOf(meta)?.["model"];
-  return typeof model === "string" ? model : null;
 }
 function resolveInFlight(envelope) {
   const sighting = sightingOf(envelope);
@@ -5080,7 +4880,6 @@ var SURFACE_AT_ANY_DEPTH_PREFIX = "**/";
 var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
-  verifier: [VERIFIER_AGENT],
   judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer"],
   explorer: [EXPLORER_AGENT]
 };

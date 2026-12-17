@@ -185,7 +185,7 @@ const OPERATOR_PROSE_DAMAGE: FixtureDamage = {
 
 const PLANTED_AGENT_MODEL = "oso-verify/a-model-no-profile-named";
 const OVERRIDE_MODEL = "oso-verify/a-model-the-tier-cannot-rank";
-const REFUSED_MIRROR_RECORD = "verifier.tier names no record — exactly one verifier.tier= record would have passed";
+const REFUSED_MIRROR_RECORD = "applier.tier names no record — exactly one applier.tier= record would have passed";
 
 const PLANTED_AGENT_MODEL_DAMAGE: FixtureDamage = {
   label: "an agent model key no profile named",
@@ -488,7 +488,7 @@ describe("the agent model row reads the installed keys against the mirror of the
 
   test("a mirror naming this repository in a root of its own is read back and parts the profiled side from the installed one, so the reading above is an absent mirror and not an unread call", { skip: FIXTURE_SHIMS_UNREACHABLE_ON_THE_INJECTED_PATH }, () => {
     underStateRoot(rootWhereAProfileNamesThisRepository(), () => {
-      assert.deepEqual(Object.keys(profileRolesOf(readProfile(repositoryRoot))).sort(), ["applier", "explorer", "judges", "verifier"]);
+      assert.deepEqual(Object.keys(profileRolesOf(readProfile(repositoryRoot))).sort(), ["applier", "explorer", "judges"]);
       assert.notEqual(installedAgentModelLine(fixture().configFile, repositoryRoot), profiledAgentModelLine(fixture().configFile, repositoryRoot));
     });
   });
@@ -585,20 +585,20 @@ function rootWhereAProfileNamesThisRepository(): string {
 function rootWhereTheMirrorIsRefused(): string {
   const stateRoot = path.join(sandbox, "state-a-refused-mirror-names-this-repository");
   const written = underStateRoot(stateRoot, () => setProfile(repositoryRoot, "strong", []));
-  writeFileSync(mirrorFileIn(written.report), "model_profile=custom\napplier.tier=default\njudges.tier=strong\n");
+  writeFileSync(mirrorFileIn(written.report), "model_profile=custom\njudges.tier=strong\n");
   return stateRoot;
 }
 
 function rootWhereAMirrorNamesAModelOverride(): string {
   const stateRoot = path.join(sandbox, "state-a-mirror-names-a-model-override");
-  const roleTokens = ["--applier", "default", "--verifier", "default", "--judges", `strong:${OVERRIDE_MODEL}`];
+  const roleTokens = ["--applier", "default", "--judges", `strong:${OVERRIDE_MODEL}`];
   underStateRoot(stateRoot, () => setProfile(repositoryRoot, "custom", roleTokens));
   return stateRoot;
 }
 
 function rootWhereACustomNamesTheLightApplierModel(): string {
   const stateRoot = path.join(sandbox, "state-a-custom-names-the-light-applier-model");
-  const roleTokens = ["--applier", `light:${OVERRIDE_MODEL}`, "--verifier", "default", "--judges", "strong"];
+  const roleTokens = ["--applier", `light:${OVERRIDE_MODEL}`, "--judges", "strong"];
   underStateRoot(stateRoot, () => setProfile(repositoryRoot, "custom", roleTokens));
   return stateRoot;
 }

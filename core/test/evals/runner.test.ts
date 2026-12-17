@@ -138,7 +138,6 @@ test("a run whose checks pass is graded pass with tokens summed over every model
   assert.equal(record["turns"], 4);
   assert.equal(record["tokens"], 210);
   assert.equal(record["cost_usd"], 0.25);
-  assert.equal(record["rounds"], null);
   assert.match(run.stdout, /smoke\s+1\s+pass/);
 });
 
@@ -499,14 +498,14 @@ test("--plugin-dir takes both the claude plugin directory and the oso-state path
   const pluginDir = scratchDir("eval-plugin-");
   const stateCli = path.join(pluginDir, "bin", "oso-state");
   mkdirSync(path.dirname(stateCli));
-  writeFileSync(stateCli, `console.log(JSON.stringify({ rounds_per_slice: { max: 7, median: 7 } }));\n`);
+  writeFileSync(stateCli, `console.log(JSON.stringify({ launches_by_route: [{ route: "fresh", launches: 7 }] }));\n`);
   const argvBody = [
     'const dir = process.argv[process.argv.indexOf("--plugin-dir") + 1];',
     `if (dir !== ${JSON.stringify(pluginDir)}) process.exit(3);`,
     happyBody(),
   ].join("\n");
   const record = passingRecord(runRunner(fakeClaude(argvBody), tokenFile(), ["--plugin-dir", pluginDir]));
-  assert.deepEqual(record["rounds"], { max: 7, median: 7 });
+  assert.equal(record["applier_launches"], 7);
 });
 
 test("--plugin-dir naming a tree without oso-state stops the runner before any run", SCRIPT_FIXTURES, () => {
@@ -556,8 +555,6 @@ test("--solo launches claude without the plugin, with no global rules, no output
   );
   assert.equal(record.outcome, "pass", record.reason);
   assert.deepEqual(record.config, { kind: "solo" });
-  assert.equal(record.rounds, null);
-  assert.equal(record.state, null);
   assert.equal(record.applier_launches, null);
   const seen = (file: string) => readFileSync(path.join(outDir, "work", file), "utf8");
   const args = JSON.parse(seen("seen-args.json")) as string[];
@@ -659,7 +656,6 @@ test("a knob is seeded where oso-state reads it before the session starts", SCRI
   assert.equal("invalid" in record, false);
   assert.deepEqual(record["config"], { kind: "current", knobs: { inline_high: "off", continue_fixes: "off" } });
   assert.equal(record["applier_launches"], 0);
-  assert.equal((record["state"] as Record<string, unknown>)["first_fail_slices"], 0);
 });
 
 test("a run records its oso-state report fields and a current config", SCRIPT_FIXTURES, () => {
@@ -667,9 +663,6 @@ test("a run records its oso-state report fields and a current config", SCRIPT_FI
   const stateCli = path.join(pluginDir, "bin", "oso-state");
   mkdirSync(path.dirname(stateCli));
   const report = {
-    rounds_per_slice: { max: 2, median: 1 },
-    first_fail_slices: 1,
-    verdicts_by_model: [{ model: "m", pass: 2, fail: 1, blocked: 0 }],
     launches_by_route: [
       { route: "inline", launches: 4 },
       { route: "fresh", launches: 2 },
@@ -680,20 +673,16 @@ test("a run records its oso-state report fields and a current config", SCRIPT_FI
   writeFileSync(stateCli, `console.log(${JSON.stringify(JSON.stringify(report))});\n`);
   const record = passingRecord(runRunner(fakeClaude(happyBody()), tokenFile(), ["--plugin-dir", pluginDir]));
   assert.deepEqual(record["config"], { kind: "current" });
-  assert.deepEqual(record["state"], { first_fail_slices: 1, verdicts_by_model: report.verdicts_by_model });
   assert.equal(record["applier_launches"], 3);
-  assert.deepEqual(record["rounds"], { max: 2, median: 1 });
 });
 
-test("a failing oso-state report leaves the state fields null and the outcome as graded", SCRIPT_FIXTURES, () => {
+test("a failing oso-state report leaves the launch count null and the outcome as graded", SCRIPT_FIXTURES, () => {
   const pluginDir = scratchDir("eval-plugin-");
   const stateCli = path.join(pluginDir, "bin", "oso-state");
   mkdirSync(path.dirname(stateCli));
   writeFileSync(stateCli, "process.exit(2);\n");
   const run = runRunner(fakeClaude(happyBody()), tokenFile(), ["--plugin-dir", pluginDir]);
   const record = passingRecord(run);
-  assert.equal(record["state"], null);
-  assert.equal(record["rounds"], null);
   assert.equal(record["applier_launches"], null);
   assert.match(run.stderr, /oso-state report failed/);
 });
@@ -748,7 +737,6 @@ test("a solo run is graded by the check's outcome part, whatever its exit code",
   assert.equal(passing.outcome, "pass", passing.reason);
   assert.deepEqual(passing.check_parts, { outcome: "pass", process: "absent" });
   assert.deepEqual(passing.defects, CHECK_REPORT.defects);
-  assert.equal(passing.caught_in_flight, null);
   const failing = await runTaskWith(reportingTaskDir({ outcome: "fail", process: "absent" }, 0), { kind: "solo" }, happyBody());
   assert.equal(failing.outcome, "fail");
 });
@@ -772,36 +760,6 @@ test("a check that prints no JSON leaves defects and check_parts null", SCRIPT_F
   assert.equal(record.outcome, "pass", record.reason);
   assert.equal(record.defects, null);
   assert.equal(record.check_parts, null);
-});
-
-const VERDICT_LINE = { time: "2026-12-14T00:00:00Z", host: "claude", session: "eval-session", change: null, slice: "S1", attempt: 1, model: null, verdict_shape: "valid", escalated: false };
-
-test("an oso run records the verdicts that failed in flight, by role", SCRIPT_FIXTURES, async () => {
-  const verdicts = [
-    { ...VERDICT_LINE, role: "verifier", verdict: "fail" },
-    { ...VERDICT_LINE, role: "verifier", verdict: "fail", attempt: 2 },
-    { ...VERDICT_LINE, role: "verifier", verdict: "pass", attempt: 3 },
-    { ...VERDICT_LINE, role: "design-judge", verdict: "fail" },
-  ];
-  const body = [
-    'import { spawnSync } from "node:child_process";',
-    'import { appendFileSync, readdirSync } from "node:fs";',
-    `const cli = ${JSON.stringify(path.join(repositoryRoot, "plugin", "bin", "oso-state"))};`,
-    'const oso = (...args) => spawnSync(process.execPath, [cli, "--session", "eval-session", ...args], { encoding: "utf8" });',
-    'oso("journal", "seeded");',
-    'const runs = process.env.OSO_STATE_DIR + "/runs";',
-    'const [digest] = readdirSync(runs);',
-    `for (const line of ${JSON.stringify(verdicts)}) appendFileSync(runs + "/" + digest + "/verdicts.jsonl", JSON.stringify(line) + "\\n");`,
-    happyBody(),
-  ].join("\n");
-  const record = await runTaskWith(soloTaskDir(), { kind: "current" }, body);
-  assert.equal(record.outcome, "pass", record.reason);
-  assert.deepEqual(record.caught_in_flight, { verifier_fails_by_role: { verifier: 2, "design-judge": 1 } });
-});
-
-test("an oso run that recorded nothing in flight counts zero", SCRIPT_FIXTURES, async () => {
-  const record = await runTaskWith(soloTaskDir(), { kind: "current" }, happyBody());
-  assert.deepEqual(record.caught_in_flight, { verifier_fails_by_role: {} });
 });
 
 test("the summary counts runs that fixed each defect and leaves defects_fixed null where none reported", () => {

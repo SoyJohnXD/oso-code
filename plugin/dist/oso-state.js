@@ -534,15 +534,6 @@ function isErrnoException(error) {
 // core/src/verdict/launch.ts
 import path3 from "node:path";
 
-// core/src/verdict/grammar.ts
-var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
-var VERDICT_SHAPES = ["valid", "malformed"];
-var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
-var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
-function isSliceId(value) {
-  return SLICE_ID.test(value);
-}
-
 // core/src/install/knobs.ts
 var KNOB_SWITCHES = ["on", "off"];
 var KNOB_VOCABULARIES = {
@@ -557,13 +548,10 @@ function knobRecord(knob) {
 // core/src/verdict/record.ts
 import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
 import path2 from "node:path";
-var VERIFIER_ROLE = "verifier";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
-var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var MARKER_KINDS = ["arm", ...SLICE_MARKS];
-var RETIRED_ENTRY_KINDS = ["risk-high", "batch-blocked", "verify-recheck-pass"];
-var RECHECK_PASS = "recheck-pass";
+var RETIRED_ENTRY_KINDS = ["risk-high", "batch-blocked", "verify-recheck-pass", "recheck-pass"];
 function verdictsFileFor(stateFile) {
   return path2.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
 }
@@ -586,21 +574,8 @@ function readVerdicts(verdictsFile) {
   const entries = readings.flatMap((entry) => entry === void 0 || entry === RETIRED ? [] : [entry]);
   return { entries, skippedLines: readings.filter((entry) => entry === void 0).length };
 }
-function verifierRecordsSinceArm(entries, slice) {
-  return newestArmingOf(entries, slice).filter(isVerifierRecord);
-}
-function newestArmingOf(entries, slice) {
-  if (slice === null) return [];
-  return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
-}
 function isMarkerOf(kind, entry) {
-  return "kind" in entry && entry.kind === kind;
-}
-function isRecheckPass(entry) {
-  return "kind" in entry && entry.kind === RECHECK_PASS;
-}
-function isVerifierRecord(entry) {
-  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
+  return entry.kind === kind;
 }
 function armingsOf(entries) {
   const everyArming = [];
@@ -614,7 +589,7 @@ function armingsOf(entries) {
       newestArmingOfSlice.set(entry.slice, arming);
       continue;
     }
-    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
+    newestArmingOfSlice.get(entry.slice)?.push(entry);
   }
   return { everyArming, armMarkers, newestArmingOfSlice };
 }
@@ -636,64 +611,14 @@ var RETIRED = "retired";
 function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
   if (parsed === void 0) return void 0;
-  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"])) return RETIRED;
-  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
-  if ("kind" in parsed) return markerOf(parsed);
-  return verdictRecordOf(parsed);
+  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"]) || !("kind" in parsed)) return RETIRED;
+  return markerOf(parsed);
 }
 function markerOf(fields) {
   const { slice, session, change, time } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
   return { kind, slice, session, change, time };
-}
-function recheckPassOf(fields) {
-  const { slice, session, change, verdict_attempt, time } = fields;
-  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
-  if (typeof verdict_attempt !== "number") return void 0;
-  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
-}
-function verdictRecordOf(fields) {
-  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated } = fields;
-  const { findings, bar_rechecks } = fields;
-  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
-  if (!isHostName(host) || typeof attempt !== "number") return void 0;
-  if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
-  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
-  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
-  if (recorded === void 0 || shape === void 0) return void 0;
-  if (findings !== void 0 && !isFindingList(findings)) return void 0;
-  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
-  return {
-    time,
-    host,
-    session,
-    change,
-    slice,
-    attempt,
-    role,
-    model,
-    verdict: recorded,
-    verdict_shape: shape,
-    escalated,
-    ...findings === void 0 ? {} : { findings },
-    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
-  };
-}
-function isFindingList(value) {
-  return Array.isArray(value) && value.every(isFinding);
-}
-function isFinding(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { finding, recheck } = value;
-  return isText(finding) && (recheck === void 0 || isCommand(recheck));
-}
-function isCommand(value) {
-  return isText(value) && value.trim() !== "";
-}
-var HOST_NAMES = { claude: true, opencode: true };
-function isHostName(value) {
-  return isText(value) && Object.hasOwn(HOST_NAMES, value);
 }
 function isText(value) {
   return typeof value === "string";
@@ -710,6 +635,10 @@ var DEFAULT_LAUNCH_ROUTE = "fresh";
 var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
   return path3.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+var ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+function isSliceId(value) {
+  return ID_SHAPE.test(value);
 }
 function isChildId(value) {
   return isSliceId(value);
@@ -887,7 +816,6 @@ var SURFACE_AT_ANY_DEPTH_PREFIX = "**/";
 var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
-  verifier: [VERIFIER_AGENT],
   judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer"],
   explorer: [EXPLORER_AGENT]
 };
@@ -1867,25 +1795,6 @@ function asJsLiteral(character) {
   return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
 }
 
-// core/src/verdict/receipt.ts
-function greenReceiptOf(verdictsFile, preWriteSlice, written) {
-  if (written.get("verify_green") !== "true" || preWriteSlice === "none") return { kind: "unguarded" };
-  const arming = newestArmingOf(readVerdicts(verdictsFile).entries, preWriteSlice);
-  const newest = arming.filter(isVerifierRecord).at(-1);
-  if (newest === void 0) return { kind: "unreceipted", slice: preWriteSlice };
-  if (greensTheSlice(arming, newest)) return { kind: "receipted" };
-  return { kind: "refused", reason: refusalReason(preWriteSlice, newest) };
-}
-function greensTheSlice(arming, newest) {
-  if (newest.verdict_shape !== "valid") return false;
-  if (newest.verdict === "pass") return true;
-  return newest.verdict === "fail" && arming.slice(arming.indexOf(newest) + 1).some((entry) => isRecheckPass(entry) && entry.verdict_attempt === newest.attempt);
-}
-function refusalReason(slice, record) {
-  const verdict = record.verdict_shape === "malformed" ? "malformed" : record.verdict;
-  return `the newest verifier record of slice ${slice} is ${verdict}: ${JSON.stringify(record)}`;
-}
-
 // core/src/verdict/green-receipt.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { copyFileSync, existsSync as existsSync2, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
@@ -2681,47 +2590,10 @@ ${rows.map((row) => `  ${row}`).join("\n")}
 `;
 }
 
-// core/src/verdict/command.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
-function commandFailureOf(command, directory, output) {
-  const run = spawnSync4(command, { cwd: directory, shell: true, stdio: output === "stderr" ? ["ignore", 2, 2] : "ignore" });
-  if (run.error !== void 0) return `${command} could not run: ${run.error.message}`;
-  if (run.status === 0) return void 0;
-  return run.status === null ? `${command} was killed by ${run.signal}` : `${command} exited ${run.status}`;
-}
-
-// core/src/verdict/recheck.ts
-function recheckSlice({ cwd, verdictsFile, session, change, slice }) {
-  const plan = recheckPlanOf(slice, verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, slice).at(-1));
-  if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
-  const checkout = checkoutRootOf(cwd);
-  if (checkout === void 0) return { kind: "refused", reason: `git names no work tree for ${cwd}` };
-  const failures = plan.commands.flatMap((command) => commandFailureOf(command, checkout, "discarded") ?? []);
-  if (failures.length > 0) return { kind: "failed", failures };
-  const pass = () => ({ kind: RECHECK_PASS, slice, session, change, verdict_attempt: plan.attempt, time: isoTimestamp() });
-  if (!appendJsonLine(verdictsFile, session, pass)) {
-    return { kind: "refused", reason: "the recheck-pass record could not be written" };
-  }
-  return { kind: "passed", commands: plan.commands.length };
-}
-function recheckPlanOf(slice, newest) {
-  if (newest === void 0) return { refusal: `slice ${slice} has no verifier record since its arm` };
-  if (newest.verdict !== "fail" || newest.verdict_shape !== "valid") {
-    const verdict = newest.verdict_shape === "malformed" ? "malformed" : newest.verdict;
-    return { refusal: `the newest verifier record of slice ${slice} is ${verdict}, and only a fail is rechecked` };
-  }
-  const findings = newest.findings ?? [];
-  if (findings.length === 0) return { refusal: `the newest verdict of slice ${slice} records no findings` };
-  const unrechecked = findings.filter((finding) => finding.recheck === void 0).map((finding) => finding.finding);
-  if (unrechecked.length > 0) return { refusal: `findings of slice ${slice} carry no recheck: ${unrechecked.join("; ")}` };
-  const bar = newest.bar_rechecks ?? [];
-  if (bar.length === 0) return { refusal: `the newest verdict of slice ${slice} lists no bar recheck` };
-  return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
-}
-
 // core/src/verdict/usage.ts
 import path9 from "node:path";
-var USAGE_ROLES = ["orchestrator", "applier", "verifier", "explorer", "other"];
+var USAGE_ROLES = ["orchestrator", "applier", "explorer", "other"];
+var RETIRED_USAGE_ROLES = ["verifier"];
 var NO_TOKENS = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 var TOKEN_FIELDS = Object.keys(NO_TOKENS);
 function usageFileFor(stateFile) {
@@ -2731,7 +2603,10 @@ function sumOf(left, right) {
   return Object.fromEntries(TOKEN_FIELDS.map((field) => [field, left[field] + right[field]]));
 }
 function readUsage(usageFile) {
-  return readJsonLines(usageFile, "skip").filter(isUsageRecord);
+  return readJsonLines(usageFile, "skip").map(withRetiredRoleAsOther).filter(isUsageRecord);
+}
+function withRetiredRoleAsOther(entry) {
+  return RETIRED_USAGE_ROLES.includes(entry["role"]) ? { ...entry, role: "other" } : entry;
 }
 function isUsageRecord(entry) {
   return typeof entry["session"] === "string" && (entry["scope"] === "subagent" || entry["scope"] === "session") && USAGE_ROLES.includes(entry["role"]) && Array.isArray(entry["models"]) && entry["models"].every(isModelTokens);
@@ -2778,169 +2653,38 @@ function recordStrongLaunchReason(file, reason) {
 }
 
 // core/src/verdict/report.ts
-function verdictMetrics(log, greensRead, armedSlice, launchesRead, usageRecords = []) {
-  const { everyArming, armMarkers } = armingsOf(log.entries);
-  const roundsOfEachSlice = everyArming.map((arming) => arming.filter(isVerifierRecord)).filter((rounds) => rounds.length > 0);
-  const verifierRecords = roundsOfEachSlice.flat();
-  const firstFailSlices = roundsOfEachSlice.filter((rounds) => rounds[0]?.verdict === "fail").length;
+function verdictMetrics(log, armedSlice, launchesRead, usageRecords = []) {
+  const { everyArming } = armingsOf(log.entries);
   const launches = launchesRead.log.filter((entry) => entry.kind === "launch");
-  const applierOutcomes = applierOutcomesOf(everyArming, armMarkers, launches);
   return {
-    active_slice: activeSliceOf(log.entries, armedSlice),
-    slices: roundsOfEachSlice.length,
-    first_fail_slices: firstFailSlices,
-    first_fail_rate_percent: roundsOfEachSlice.length === 0 ? null : oneDecimal(firstFailSlices * 100 / roundsOfEachSlice.length),
-    rounds_per_slice: roundsSummary(roundsOfEachSlice.map((rounds) => rounds.length)),
+    active_slice: armedSlice,
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
-    over_verified: overVerifiedOf(everyArming, armMarkers, launches),
-    recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
-    verdicts_by_model: verdictsByModel(verifierRecords),
-    applier_models: applierRowsOf(applierOutcomes),
-    launches_by_route: routeRowsOf(launches, applierOutcomes),
+    launches_by_route: routeRowsOf(launches),
     usage: { ...usageTotalsOf(usageRecords), inline_share: inlineShareOf(launches) },
     pending_launches: pendingLaunchesOf(launchesRead),
-    malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
-    skipped_lines: log.skippedLines,
-    unreceipted_greens: greensRead.kind === "omitted" ? { omitted: greensRead.reason } : { count: unreceiptedGreenCount(log.entries, greensRead.greens) }
+    skipped_lines: log.skippedLines
   };
-}
-function unreceiptedGreensIn(eventsText) {
-  return eventsText.split("\n").flatMap((line) => {
-    const { session, event } = jsonObjectOf(line) ?? {};
-    return event === VERIFY_GREEN_UNRECEIPTED && typeof session === "string" ? [{ session }] : [];
-  });
 }
 function renderReportTable(metrics) {
   const rows = [
-    ["active slice", [activeSliceText(metrics)]],
-    ["armed slices", [`${metrics.slices} with a verifier record`]],
-    ["first-fail rate", [firstFailRateText(metrics)]],
-    ["rounds per slice", [roundsText(metrics)]],
+    ["active slice", [metrics.active_slice ?? "none \u2014 no slice is armed"]],
     ["escalated slices", [String(metrics.escalated_slices)]],
-    ["over-verified slices", overVerifiedText(metrics.over_verified)],
-    ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
-    ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
-    ["applier models", applierRowsText(metrics.applier_models)],
     ["launches by route", metrics.launches_by_route.map(routeRowText)],
     ["tokens by model", usageRowsText(metrics.usage.by_model.map((row) => [row.model, row]))],
     ["tokens by role", usageRowsText(metrics.usage.by_role.map((row) => [row.role, row]))],
     ["inline-written share", [inlineShareText(metrics.usage.inline_share)]],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
-    ["malformed reports", [String(metrics.malformed)]],
-    ["skipped lines", [String(metrics.skipped_lines)]],
-    ["unreceipted greens", [unreceiptedGreensText(metrics)]]
+    ["skipped lines", [String(metrics.skipped_lines)]]
   ];
   const labelWidth = Math.max(...rows.map(([label]) => label.length)) + 2;
   return rows.flatMap(([label, values]) => values.map((value, index) => `${(index === 0 ? label : "").padEnd(labelWidth)}${value}`)).map((line) => `${line}
 `).join("");
 }
-var MAX_VERDICTS_PER_LAUNCH = 2;
-function activeSliceOf(entries, armedSlice) {
-  if (armedSlice === null) return null;
-  const arming = newestArmingOf(entries, armedSlice);
-  const newestDiagnosis = arming.map((entry) => isMarkerOf("diagnosed", entry)).lastIndexOf(true);
-  return {
-    slice: armedSlice,
-    verdicts: arming.filter(isVerifierRecord).map((record) => record.verdict),
-    rounds: roundsIn(arming),
-    rounds_since_diagnosis: newestDiagnosis === -1 ? null : roundsIn(arming.slice(newestDiagnosis + 1))
-  };
-}
-function roundsIn(entries) {
-  return entries.filter((entry) => isVerifierRecord(entry) || isMarkerOf("empty-result", entry)).length;
-}
 function oneDecimal(value) {
   return Math.round(value * 10) / 10;
 }
-function roundsSummary(rounds) {
-  if (rounds.length === 0) return null;
-  const sorted = [...rounds].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  const median = sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-  return { max: sorted.at(-1), median };
-}
-function verdictsByModel(records) {
-  const byModel = /* @__PURE__ */ new Map();
-  for (const record of records) {
-    const counts = byModel.get(record.model) ?? zeroCounts();
-    counts[record.verdict] += 1;
-    byModel.set(record.model, counts);
-  }
-  return [...byModel].map(([model, counts]) => ({ model, ...counts }));
-}
-function zeroCounts() {
-  return Object.fromEntries(RECORDED_VERDICTS.map((verdict) => [verdict, 0]));
-}
-function overVerifiedOf(everyArming, armMarkers, launches) {
-  return everyArming.flatMap((arming, index) => {
-    const marker = armMarkers[index];
-    const verdicts = arming.filter(isVerifierRecord).length;
-    const launchCount = launchesSinceArming(launches, marker.time, marker.slice).length;
-    return launchCount > 0 && verdicts > launchCount * MAX_VERDICTS_PER_LAUNCH ? [{ slice: marker.slice, verdicts, launches: launchCount }] : [];
-  });
-}
-function overVerifiedText(rows) {
-  if (rows.length === 0) return ["none"];
-  return rows.map(
-    (row) => `${row.slice}: ${row.verdicts} verdicts for ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`
-  );
-}
-function applierOutcomesOf(everyArming, armMarkers, launches) {
-  return everyArming.flatMap((arming, index) => {
-    const rounds = arming.filter(isVerifierRecord);
-    const first = rounds[0];
-    if (first === void 0) return [];
-    const launch = launchOfFirstVerdict(launches, armMarkers[index], first);
-    return [
-      {
-        risk: launch?.risk ?? null,
-        model: launch?.model ?? null,
-        route: launch?.route ?? null,
-        verdict: first.verdict,
-        rounds: rounds.length
-      }
-    ];
-  });
-}
-function launchOfFirstVerdict(launches, armed, first) {
-  const armedAt = Date.parse(armed.time);
-  const verdictAt = Date.parse(first.time);
-  return launches.filter((launch) => launch.slice === armed.slice && armedAt <= Date.parse(launch.time) && Date.parse(launch.time) <= verdictAt).at(-1);
-}
-function applierRowsOf(outcomes) {
-  const groups = [];
-  for (const { risk, model, verdict, rounds } of outcomes) {
-    const existing = groups.find((group2) => group2.risk === risk && group2.model === model);
-    const group = existing ?? { risk, model, verdicts: [], rounds: [] };
-    if (existing === void 0) groups.push(group);
-    group.verdicts.push(verdict);
-    group.rounds.push(rounds);
-  }
-  return groups.map(applierRowOf).sort((left, right) => bandRank(left.risk) - bandRank(right.risk));
-}
-function applierRowOf({ risk, model, verdicts, rounds }) {
-  const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
-  return {
-    risk,
-    model,
-    slices: verdicts.length,
-    first_fail_slices: firstFails,
-    first_fail_rate_percent: oneDecimal(firstFails * 100 / verdicts.length),
-    rounds_per_slice: roundsSummary(rounds)
-  };
-}
-function routeRowsOf(launches, outcomes) {
-  return LAUNCH_ROUTES.map((route) => {
-    const verdicts = outcomes.filter((outcome) => outcome.route === route).map((outcome) => outcome.verdict);
-    const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
-    return {
-      route,
-      launches: launches.filter((launch) => launch.route === route).length,
-      slices: verdicts.length,
-      first_fail_slices: firstFails,
-      first_fail_rate_percent: verdicts.length === 0 ? null : oneDecimal(firstFails * 100 / verdicts.length)
-    };
-  });
+function routeRowsOf(launches) {
+  return LAUNCH_ROUTES.map((route) => ({ route, launches: launches.filter((launch) => launch.route === route).length }));
 }
 function inlineShareOf(launches) {
   const inline = launches.filter((launch) => launch.route === "inline").length;
@@ -2964,49 +2708,8 @@ function inlineShareText({ inline_launches: inline, delegated_launches: delegate
 function pendingLaunchesOf({ log, windowStart }) {
   return openLaunches(log, windowStart).map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
 }
-function bandRank(risk) {
-  return risk === null ? LAUNCH_RISKS.length : LAUNCH_RISKS.indexOf(risk);
-}
-function unreceiptedGreenCount(entries, greens) {
-  const armingSessions = new Set(
-    entries.filter((entry) => isMarkerOf("arm", entry)).map((marker) => marker.session)
-  );
-  return greens.filter((green) => armingSessions.has(green.session)).length;
-}
-function activeSliceText({ active_slice: active }) {
-  if (active === null) return "none \u2014 no slice is armed";
-  const rounds = `${active.slice}: ${active.rounds} ${active.rounds === 1 ? "round" : "rounds"}`;
-  const diagnosis = active.rounds_since_diagnosis === null ? "no diagnosis yet" : `${active.rounds_since_diagnosis} since diagnosis`;
-  const verdicts = active.verdicts.length === 0 ? "no verifier verdict since its arming" : `verdicts ${active.verdicts.join(", ")}`;
-  return `${rounds}, ${diagnosis}; ${verdicts}`;
-}
-function firstFailRateText(metrics) {
-  if (metrics.first_fail_rate_percent === null) return "none \u2014 no armed slice holds a verifier record";
-  return `${metrics.first_fail_rate_percent.toFixed(1)} % (${metrics.first_fail_slices} of ${metrics.slices} slices)`;
-}
-function roundsText({ rounds_per_slice: rounds }) {
-  return rounds === null ? "none" : `max ${rounds.max}, median ${rounds.median}`;
-}
-function modelRowsText(models) {
-  if (models.length === 0) return ["none"];
-  return models.map((counts) => {
-    const tally = RECORDED_VERDICTS.map((verdict) => `${verdict} ${counts[verdict]}`).join(", ");
-    return `${counts.model ?? "unknown"}: ${tally}`;
-  });
-}
-function applierRowsText(rows) {
-  if (rows.length === 0) return ["none"];
-  return rows.map((row) => {
-    const applier = row.risk === null || row.model === null ? "unregistered" : `risk ${row.risk}, ${row.model}`;
-    const rate = `${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices})`;
-    const rounds = row.rounds_per_slice;
-    return `${applier}: ${rate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
-  });
-}
 function routeRowText(row) {
-  const launches = `${row.route}: ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`;
-  if (row.first_fail_rate_percent === null) return `${launches}, no first verdict`;
-  return `${launches}, ${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices} slices)`;
+  return `${row.route}: ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`;
 }
 function pendingLaunchesText(pending) {
   if (pending.length === 0) return ["none"];
@@ -3014,9 +2717,6 @@ function pendingLaunchesText(pending) {
     const childText = child === null ? "no child id" : `child ${child}`;
     return `${slice}: ${route}, ${childText}, ${model}, launched ${time}`;
   });
-}
-function unreceiptedGreensText({ unreceipted_greens: greens }) {
-  return "omitted" in greens ? `omitted: ${greens.omitted}` : String(greens.count);
 }
 
 // core/src/state/known-keys.ts
@@ -3219,7 +2919,6 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
-       oso-state --session <id> recheck
        oso-state --session <id> verify
        oso-state --session <id> ready
        oso-state --session <id> env-report [--park] <text>
@@ -3251,8 +2950,7 @@ diff since <ref> adds; abstractions flags the exports it adds that fewer than
 two use sites reach.
 
 applier-launch records one applier launch of a slice with its model, its effort
-(low, medium, high, xhigh, max or default) and its risk (low, high or none), so
-report can cross each slice's first verdict with the model that built it. Its
+(low, medium, high, xhigh, max or default) and its risk (low, high or none). Its
 route is inline when the orchestrator writes the slice itself, fresh (the
 default) for a new child, and continued for a child resumed by its id, which a
 continued launch must name. applier-done records the outcome of a child's
@@ -3265,20 +2963,13 @@ runs on an opus- or fable-class model, or as a fork when <model> is fork; the
 next such launch of the session nothing else justifies uses it up. It is
 refused for any other model.
 
-report reads this repository's verdict records and prints the armed slice with
-its rounds since its arming and since its newest diagnosis, the first-fail
-rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, launches and first-fail rate by route, the launches since the
-armed slice's arming that no applier-done answers, malformed reports,
-unreceipted greens and the slices a recheck-pass closed; --json prints the same
-fields as one JSON object.
+report reads this repository's slice records and prints the armed slice, the
+escalated slices, launches by route, tokens by model and by role, the
+inline-written share and the launches since the armed slice's arming that no
+applier-done answers; --json prints the same fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
-
-recheck runs the recheck commands of the armed slice's newest fail verdict in
-the checkout it is run from, and records a recheck-pass only when every one
-exits 0; it is refused when a finding carries no recheck.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -3412,8 +3103,6 @@ function dispatch(argv) {
       return runVerify(sessionId, remaining);
     case "ready":
       return runReady(remaining);
-    case "recheck":
-      return runRecheck(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
     case "applier-done":
@@ -3451,11 +3140,9 @@ function runSet(sessionId, pairs) {
     const written = new Map(pairs.map(splitPair));
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = readValue(stateFile, "active_slice") ?? "none";
-    const receipt = receiptOfGreen(stateFile, "set", preWriteSlice, written);
     const content = writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
     syncLiveAutoMarker(stateFile, content);
     logSet(sessionId, pairs);
-    logUnreceiptedGreen(sessionId, receipt);
     markArming(stateFile, sessionId, newlyArmedSliceOf(preWriteSlice, written), content);
     process.stdout.write(content);
     return 0;
@@ -3472,15 +3159,6 @@ function refuseAutoWithoutAChange(stateFile, written) {
   if (change === "") {
     throw new RefusedError("set", "auto=running needs auto_change, set already or in the same call (auto_change=<change-slug>)");
   }
-}
-function receiptOfGreen(stateFile, verb, preWriteSlice, written) {
-  const receipt = greenReceiptOf(verdictsFileFor(stateFile), preWriteSlice, written);
-  if (receipt.kind === "refused") throw new RefusedError(verb, receipt.reason);
-  return receipt;
-}
-function logUnreceiptedGreen(sessionId, receipt) {
-  if (receipt.kind !== "unreceipted") return;
-  logEvent({ event: VERIFY_GREEN_UNRECEIPTED, session: sessionId, command: receipt.slice });
 }
 function markArming(stateFile, sessionId, slice, content) {
   if (slice === void 0) return;
@@ -3531,23 +3209,6 @@ function runReady(remaining) {
     return 1;
   }
   process.stdout.write(`oso-state: ready: ${readiness.root} is clean, oso's git hook runs there, base ${readiness.base}
-`);
-  return 0;
-}
-function runRecheck(sessionId, remaining) {
-  if (remaining.length > 0) throw new UsageError();
-  const stateFile = stateFileFor(process.cwd());
-  const slice = activeSliceIn(stateFile);
-  if (slice === null) throw new RefusedError("recheck", "no slice is armed");
-  const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  const outcome = recheckSlice({ cwd: process.cwd(), verdictsFile: verdictsFileFor(stateFile), session: sessionId, change, slice });
-  if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
-  if (outcome.kind === "failed") {
-    process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}
-`).join(""));
-    return 1;
-  }
-  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded
 `);
   return 0;
 }
@@ -3622,7 +3283,7 @@ function runReport(remaining) {
   const verdicts = readVerdicts(verdictsFileFor(stateFile));
   const activeSlice = activeSliceIn(stateFile);
   const launchesRead = { log: readLaunchLog(launchesFileFor(stateFile)), windowStart: launchWindowStartOf(verdicts.entries, activeSlice) };
-  const metrics = verdictMetrics(verdicts, readGreens(), activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
+  const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
   const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}
@@ -3641,13 +3302,6 @@ function approvedPlanDigestOf(cwd) {
 function activeSliceIn(stateFile) {
   const slice = readValue(stateFile, "active_slice");
   return slice === void 0 || slice === "" || slice === "none" ? null : slice;
-}
-function readGreens() {
-  const eventsLog = eventsLogFile();
-  const read = readStateFile(eventsLog);
-  if (read.kind === "absent") return { kind: "omitted", reason: `no events log at ${eventsLog}` };
-  if (read.kind === "unreadable") return { kind: "omitted", reason: `cannot read ${eventsLog}: ${read.cause}` };
-  return { kind: "read", greens: unreceiptedGreensIn(read.content) };
 }
 function runWatch(sessionId, remaining) {
   if (remaining.length > 0) throw new UsageError();
@@ -3743,14 +3397,12 @@ function runCloseSlice(sessionId, remaining) {
     const thin = readValue(stateFile, "mode") === "plan" && readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = closeSlice();
-    const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, sliceId, new Map(Object.entries(patch)));
     writeStatePairs(
       stateFile,
       Object.entries(patch).map(([key, value]) => `${key}=${value}`),
       sessionId
     );
     logEvent({ event: "close-slice", session: sessionId, command: sliceId });
-    if (!thin) logUnreceiptedGreen(sessionId, receipt);
     return 0;
   });
 }

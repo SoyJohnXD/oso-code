@@ -1,6 +1,6 @@
 # Task evals
 
-The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, timed waits, tokens, cost and rounds, beside the outcome. Turns are the assistant messages of the main session transcript; subagent turns are left out. `timed_waits` counts the `ScheduleWakeup`, `CronCreate` and `Monitor` calls across every transcript of the run, the main session and its subagents, and is `null` when no transcript exists; the summary table shows it as `waits`.
+The task evals measure whether the `/plan` flow still executes real tasks. Each task under `evals/tasks/` is a fixture repository and a prompt; a Claude session runs `/plan` against it through `claude -p`, and the task's own `checks/check.ts` decides pass or fail. Every run also reports wall time, turns, timed waits, tokens and cost, beside the outcome. Turns are the assistant messages of the main session transcript; subagent turns are left out. `timed_waits` counts the `ScheduleWakeup`, `CronCreate` and `Monitor` calls across every transcript of the run, the main session and its subagents, and is `null` when no transcript exists; the summary table shows it as `waits`.
 
 Every run also reports `agent_tokens`: the tokens of the main session and of its subagents, `{ main, subagents }`, read from the main transcript and the subagent transcripts under the sandbox config directory, each message counted once, and `null` when no main transcript exists. It sits beside the total `tokens`, which comes from the result's `modelUsage`; the summary table shows it as one column, `agents`, in `main/subagents` form.
 
@@ -20,11 +20,11 @@ Each run's sandbox loads the Oso output style (`settings.json` in its config dir
 
 A run is one configuration, chosen by flag; every record carries `config`: `{ kind: "current" | "solo" | "variant", variant?, knobs? }`.
 
-- `--solo` is clean Claude Code. `claude` is launched without `--plugin-dir`, the sandbox config holds no `CLAUDE.md` and a `settings.json` without `outputStyle`, and the session reads the task's `prompt.solo.md` instead of `prompt.md`. A task without a `prompt.solo.md` is refused before any run is launched. No `oso-state` call is made: `rounds`, `state` and `applier_launches` are `null`. It excludes `--knob`. With `--variant <name>` it stays plugin-free: the variant must hold a `solo-append.md`, whose text is appended to the solo prompt after each line `{{include <path>}}` is replaced by that repository file. `solo-rubric` appends the rubric; `solo-thin` appends the rubric and one final independent review.
+- `--solo` is clean Claude Code. `claude` is launched without `--plugin-dir`, the sandbox config holds no `CLAUDE.md` and a `settings.json` without `outputStyle`, and the session reads the task's `prompt.solo.md` instead of `prompt.md`. A task without a `prompt.solo.md` is refused before any run is launched. No `oso-state` call is made: `applier_launches` is `null`. It excludes `--knob`. With `--variant <name>` it stays plugin-free: the variant must hold a `solo-append.md`, whose text is appended to the solo prompt after each line `{{include <path>}}` is replaced by that repository file. `solo-rubric` appends the rubric; `solo-thin` appends the rubric and one final independent review.
 - `--variant <name>` assembles a temporary plugin copy: the plugin directory (`--plugin-dir`, default this checkout's `plugin/`) copied whole, then every file under `evals/variants/<name>/` copied on top at the same relative path, so `evals/variants/x/agents/oso-applier.md` replaces `agents/oso-applier.md`. The overlay directory must exist and hold files. The copy is passed to `claude` as `--plugin-dir` and deleted after the measurement.
 - `--knob <name>=<value>`, repeatable, seeds the sandbox's model profile (`normal` plus the knobs) at the path its `oso-state` reads. The names and values are those of `oso profile set` (`inline_high`, `continue_fixes`); an unknown name, an unknown value or a repeated name is refused before any run.
 
-For a run with the plugin, the runner also keeps the `oso-state report --json` fields it needs as `state` (`first_fail_slices`, `verdicts_by_model`) and `applier_launches` (launches of every route but `inline`). A run with zero applier launches did not exercise the applier. A failing report leaves those fields `null` and never changes the outcome.
+For a run with the plugin, the runner also keeps `applier_launches` from `oso-state report --json`: launches of every route but `inline`. A run with zero applier launches did not exercise the applier. A failing report leaves it `null` and never changes the outcome.
 
 ## Variants
 
@@ -108,7 +108,7 @@ The question hook and final turn use the same history and reply policy. The hook
 
 ## Plugin version
 
-`--plugin-dir <path>` runs the measurement against another plugin tree, for example a git worktree of an older commit, with the current runner. It sets both the `--plugin-dir` passed to `claude` and the `bin/oso-state` used for the rounds report; the default is this checkout's `plugin/`.
+`--plugin-dir <path>` runs the measurement against another plugin tree, for example a git worktree of an older commit, with the current runner. It sets both the `--plugin-dir` passed to `claude` and the `bin/oso-state` used for the launch report; the default is this checkout's `plugin/`.
 
 ## Token
 

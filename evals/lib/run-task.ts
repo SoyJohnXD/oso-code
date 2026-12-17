@@ -3,9 +3,7 @@ import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setProfile } from "../../core/src/install/profile.ts";
-import { stateFileFor } from "../../core/src/state/store.ts";
-import type { ModelVerdicts, RouteRow } from "../../core/src/verdict/report.ts";
-import { readVerdicts, verdictsFileFor } from "../../core/src/verdict/record.ts";
+import type { RouteRow } from "../../core/src/verdict/report.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
 import { liveAnswer, operatorEndpoint, operatorUsage, startOperator, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
@@ -23,8 +21,6 @@ type Outcome = (typeof OUTCOMES)[number];
 
 type AgentTokens = Readonly<{ main: number; subagents: number }>;
 
-type Rounds = Readonly<{ max: number; median: number }>;
-
 export class EvalSetupError extends Error {}
 
 type Knobs = Readonly<Record<string, string>>;
@@ -33,10 +29,6 @@ export type RunConfig =
   | Readonly<{ kind: "current"; knobs?: Knobs }>
   | Readonly<{ kind: "variant"; variant: string; knobs?: Knobs }>
   | Readonly<{ kind: "solo"; variant?: string }>;
-
-export type CaughtInFlight = Readonly<{
-  verifier_fails_by_role: Readonly<Record<string, number>>;
-}>;
 
 export type CheckParts = Readonly<{ outcome: string | null; process: string | null }>;
 
@@ -52,11 +44,6 @@ type CheckReport = Readonly<{
   defects?: Readonly<Record<string, string>>;
   outcome?: string;
   process?: string;
-}>;
-
-export type OsoState = Readonly<{
-  first_fail_slices: number | null;
-  verdicts_by_model: readonly ModelVerdicts[] | null;
 }>;
 
 const OPERATOR_EXPOSED = "operator key exposed";
@@ -75,10 +62,8 @@ export type RunRecord = Readonly<{
   tokens_by_model: Readonly<Record<string, number>> | null;
   cost_usd: number | null;
   spend_bound_usd: number | null;
-  rounds: Rounds | null;
   clarity: Clarity | null;
   config: RunConfig;
-  state: OsoState | null;
   applier_launches: number | null;
   defects: Readonly<Record<string, string>> | null;
   check_parts: CheckParts | null;
@@ -86,7 +71,6 @@ export type RunRecord = Readonly<{
   planning: unknown;
   criteria: Criteria | null;
   scope: ScopeResult | null;
-  caught_in_flight: CaughtInFlight | null;
   invalid?: string;
 }>;
 
@@ -155,12 +139,7 @@ type LegEnding = Readonly<{ ending: "exited" | "timed-out"; triggeredSession: st
 
 type Transcripts = Readonly<{ main: readonly string[]; subagents: readonly string[] }>;
 
-type StateReport = Readonly<{
-  rounds_per_slice?: Rounds | null;
-  first_fail_slices?: number;
-  verdicts_by_model?: readonly ModelVerdicts[];
-  launches_by_route?: readonly RouteRow[];
-}>;
+type StateReport = Readonly<{ launches_by_route?: readonly RouteRow[] }>;
 
 type Operator = Readonly<{ key: OperatorKey; dir: string; logFile: string; flags: readonly string[] }>;
 
@@ -224,10 +203,8 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       cost_usd: session.accounting.costUsd,
       spend_bound_usd: session.accounting.spendBoundUsd + (usage?.spend_bound_usd ?? 0),
       ...(usage && { operator_usage: usage }),
-      rounds: stateReport?.rounds_per_slice ?? null,
       clarity: clarityFromTranscripts(transcripts),
       config: settings.config,
-      state: stateReport === null ? null : osoStateOf(stateReport),
       applier_launches: stateReport === null ? null : applierLaunchesOf(stateReport),
       defects: report?.defects ?? null,
       check_parts: checkPartsOf(report),
@@ -235,7 +212,6 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       planning: report?.planning ?? null,
       criteria: criteriaOf(report),
       scope: grade.outcome === "pass" || grade.outcome === "fail" ? scope : null,
-      caught_in_flight: settings.config.kind === "solo" ? null : caughtInFlight(sandbox),
       ...invalidOf(usage?.failed ? "semantic operator failed" : exposure),
     };
   } catch (error) {
@@ -252,10 +228,8 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       tokens_by_model: null,
       cost_usd: null,
       spend_bound_usd: settings.semanticOperator ? settings.maxBudgetUsd + OPERATOR_LIMIT : null,
-      rounds: null,
       clarity: null,
       config: settings.config,
-      state: null,
       applier_launches: null,
       defects: null,
       check_parts: null,
@@ -263,7 +237,6 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
       planning: null,
       criteria: null,
       scope: null,
-      caught_in_flight: null,
     };
   } finally {
     host?.close();
@@ -709,29 +682,9 @@ function readStateReport(sandbox: Sandbox, pluginDir: string): StateReport | nul
   }
 }
 
-function osoStateOf(report: StateReport): OsoState {
-  return {
-    first_fail_slices: report.first_fail_slices ?? null,
-    verdicts_by_model: report.verdicts_by_model ?? null,
-  };
-}
-
 function applierLaunchesOf(report: StateReport): number | null {
   if (report.launches_by_route === undefined) return null;
   return report.launches_by_route.filter((row) => row.route !== "inline").reduce((sum, row) => sum + row.launches, 0);
-}
-
-function caughtInFlight(sandbox: Sandbox): CaughtInFlight {
-  return withStateDirectory(sandbox, () => {
-    const stateFile = stateFileFor(sandbox.work);
-    const verdicts = readVerdicts(verdictsFileFor(stateFile)).entries;
-    const verifierFailsByRole: Record<string, number> = {};
-    for (const entry of verdicts) {
-      if ("kind" in entry || entry.verdict !== "fail") continue;
-      verifierFailsByRole[entry.role] = (verifierFailsByRole[entry.role] ?? 0) + 1;
-    }
-    return { verifier_fails_by_role: verifierFailsByRole };
-  });
 }
 
 function seedKnobProfile(sandbox: Sandbox, knobs: Readonly<Record<string, string>>): void {

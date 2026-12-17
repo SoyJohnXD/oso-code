@@ -29,7 +29,6 @@ import {
 } from "./oso/lifecycle.ts";
 import type { ToolHost } from "./oso/tool.ts";
 import { recordTrace } from "./oso/trace.ts";
-import { captureSubagentVerdict } from "./oso/verdict-capture.ts";
 import { messageOf } from "./oso/tool.ts";
 
 const advisedSessions = new Set<string>();
@@ -264,9 +263,6 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
     if (refusal !== undefined) {
       throw new Error(refusal);
     }
-  });
-  await ctx.tool.hook("execute.after", async (call) => {
-    captureSubagentVerdict(call, (await sessionOf(ctx, sessions, call.sessionID)).directory);
   });
   await ctx.shell.hook("create.before", (creation) => {
     try {

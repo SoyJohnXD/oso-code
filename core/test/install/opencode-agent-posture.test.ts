@@ -42,7 +42,6 @@ const APPLIER_AGENTS = ["oso-applier", "oso-applier-light", "oso-applier-strong"
 
 const NORMAL_PROFILE_ROLES = {
   applier: { tier: "default", model: undefined, effort: undefined },
-  verifier: { tier: "default", model: undefined, effort: undefined },
   judges: { tier: "strong", model: undefined, effort: undefined },
   explorer: { tier: "default", model: undefined, effort: undefined },
 } as const;
@@ -54,12 +53,11 @@ provedSomething(
 );
 
 describe("the OpenCode spelling of a tier: it resolves through the operator's own session model fields, and a named model overrides both", () => {
-  test("default reads small_model and strong reads model, so the normal preset splits the judges from the applier and verifier", () => {
+  test("default reads small_model and strong reads model, so the normal preset splits the judges from the applier", () => {
     assert.deepEqual(openCodeAgentModels(operatorConfigSeed(), NORMAL_PROFILE_ROLES), {
       "oso-applier-light": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-applier": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-applier-strong": OPERATOR_CONFIG_PROBE.sessionModel,
-      "oso-verifier": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-explorer": OPERATOR_CONFIG_PROBE.sessionSmallModel,
       "oso-debt-sweep": OPERATOR_CONFIG_PROBE.sessionModel,
       "oso-doubt-pass": OPERATOR_CONFIG_PROBE.sessionModel,
@@ -74,7 +72,7 @@ describe("the OpenCode spelling of a tier: it resolves through the operator's ow
     });
     assert.equal(models["oso-applier-strong"], CUSTOM_APPLIER_MODEL);
     assert.equal(models["oso-applier"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
-    assert.equal(models["oso-verifier"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
+    assert.equal(models["oso-explorer"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
   });
 
   test("the explorer agent follows the explorer role's tier", () => {
@@ -263,7 +261,7 @@ describe("an install carrying a profile writes the agent model keys the mirror n
     const installed = JSON.parse(readFileSync(staged.configFile, "utf8")) as ConfigDocument;
     const agents = installed["agent"] as ConfigDocument;
     assert.deepEqual(Object.keys(agents).sort(), [...OPENCODE_AGENTS_THE_PROFILE_DRIVES, OPERATOR_CONFIG_PROBE.agentName].sort());
-    assert.equal((agents["oso-verifier"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
+    assert.equal((agents["oso-explorer"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionSmallModel);
     assert.equal((agents["oso-security-reviewer"] as ConfigDocument)["model"], OPERATOR_CONFIG_PROBE.sessionModel);
   });
 

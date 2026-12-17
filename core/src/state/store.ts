@@ -481,7 +481,7 @@ export type LoggedEvent = Readonly<{
   hookEvent?: string;
 }>;
 
-export function eventsLogFile(): string {
+function eventsLogFile(): string {
   return path.join(stateRootDirectory(), "events.jsonl");
 }
 

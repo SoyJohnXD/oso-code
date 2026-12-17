@@ -5,7 +5,6 @@ import { abstractionScanReport } from "../scan/abstraction-scan.ts";
 import { ScanFailure } from "../scan/changed-lines.ts";
 import { commentScanReport } from "../scan/comment-scan.ts";
 import { ereReads } from "../shell/ere.ts";
-import { isSliceId } from "../verdict/grammar.ts";
 import {
   APPLIER_OUTCOMES,
   appendApplierDone,
@@ -15,6 +14,7 @@ import {
   hasBlockedStreak,
   isChildId,
   isEscalatedSinceArming,
+  isSliceId,
   DEFAULT_LAUNCH_ROUTE,
   LAUNCH_EFFORTS,
   LAUNCH_RISKS,
@@ -25,15 +25,13 @@ import {
   newestArmTimeOf,
   readLaunchLog,
 } from "../verdict/launch.ts";
-import { greenReceiptOf, type GreenReceipt } from "../verdict/receipt.ts";
 import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { readinessOf } from "../verdict/readiness.ts";
 import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
-import { recheckSlice } from "../verdict/recheck.ts";
-import { appendMarker, newlyArmedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor, VERIFY_GREEN_UNRECEIPTED } from "../verdict/record.ts";
+import { appendMarker, newlyArmedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor } from "../verdict/record.ts";
 import { readUsage, usageFileFor } from "../verdict/usage.ts";
 import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } from "../verdict/strong-launch.ts";
-import { type GreensRead, renderReportTable, unreceiptedGreensIn, verdictMetrics } from "../verdict/report.ts";
+import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
 import * as store from "./store.ts";
@@ -57,7 +55,6 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
-       oso-state --session <id> recheck
        oso-state --session <id> verify
        oso-state --session <id> ready
        oso-state --session <id> env-report [--park] <text>
@@ -89,8 +86,7 @@ diff since <ref> adds; abstractions flags the exports it adds that fewer than
 two use sites reach.
 
 applier-launch records one applier launch of a slice with its model, its effort
-(low, medium, high, xhigh, max or default) and its risk (low, high or none), so
-report can cross each slice's first verdict with the model that built it. Its
+(low, medium, high, xhigh, max or default) and its risk (low, high or none). Its
 route is inline when the orchestrator writes the slice itself, fresh (the
 default) for a new child, and continued for a child resumed by its id, which a
 continued launch must name. applier-done records the outcome of a child's
@@ -103,20 +99,13 @@ runs on an opus- or fable-class model, or as a fork when <model> is fork; the
 next such launch of the session nothing else justifies uses it up. It is
 refused for any other model.
 
-report reads this repository's verdict records and prints the armed slice with
-its rounds since its arming and since its newest diagnosis, the first-fail
-rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, launches and first-fail rate by route, the launches since the
-armed slice's arming that no applier-done answers, malformed reports,
-unreceipted greens and the slices a recheck-pass closed; --json prints the same
-fields as one JSON object.
+report reads this repository's slice records and prints the armed slice, the
+escalated slices, launches by route, tokens by model and by role, the
+inline-written share and the launches since the armed slice's arming that no
+applier-done answers; --json prints the same fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
-
-recheck runs the recheck commands of the armed slice's newest fail verdict in
-the checkout it is run from, and records a recheck-pass only when every one
-exits 0; it is refused when a finding carries no recheck.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -249,8 +238,6 @@ function dispatch(argv: readonly string[]): number {
       return runVerify(sessionId, remaining);
     case "ready":
       return runReady(remaining);
-    case "recheck":
-      return runRecheck(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
     case "applier-done":
@@ -291,11 +278,9 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
     const written = new Map(pairs.map(store.splitPair));
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = store.readValue(stateFile, "active_slice") ?? "none";
-    const receipt = receiptOfGreen(stateFile, "set", preWriteSlice, written);
     const content = store.writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
     store.syncLiveAutoMarker(stateFile, content);
     store.logSet(sessionId, pairs);
-    logUnreceiptedGreen(sessionId, receipt);
     markArming(stateFile, sessionId, newlyArmedSliceOf(preWriteSlice, written), content);
     process.stdout.write(content);
     return 0;
@@ -314,17 +299,6 @@ function refuseAutoWithoutAChange(stateFile: string, written: ReadonlyMap<string
   if (change === "") {
     throw new RefusedError("set", "auto=running needs auto_change, set already or in the same call (auto_change=<change-slug>)");
   }
-}
-
-function receiptOfGreen(stateFile: string, verb: string, preWriteSlice: string, written: ReadonlyMap<string, string>): GreenReceipt {
-  const receipt = greenReceiptOf(verdictsFileFor(stateFile), preWriteSlice, written);
-  if (receipt.kind === "refused") throw new RefusedError(verb, receipt.reason);
-  return receipt;
-}
-
-function logUnreceiptedGreen(sessionId: string, receipt: GreenReceipt): void {
-  if (receipt.kind !== "unreceipted") return;
-  store.logEvent({ event: VERIFY_GREEN_UNRECEIPTED, session: sessionId, command: receipt.slice });
 }
 
 function markArming(stateFile: string, sessionId: string, slice: string | undefined, content: string): void {
@@ -375,22 +349,6 @@ function runReady(remaining: readonly string[]): number {
     return 1;
   }
   process.stdout.write(`oso-state: ready: ${readiness.root} is clean, oso's git hook runs there, base ${readiness.base}\n`);
-  return 0;
-}
-
-function runRecheck(sessionId: string, remaining: readonly string[]): number {
-  if (remaining.length > 0) throw new UsageError();
-  const stateFile = store.stateFileFor(process.cwd());
-  const slice = activeSliceIn(stateFile);
-  if (slice === null) throw new RefusedError("recheck", "no slice is armed");
-  const change = store.recordedStateValue(store.readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  const outcome = recheckSlice({ cwd: process.cwd(), verdictsFile: verdictsFileFor(stateFile), session: sessionId, change, slice });
-  if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
-  if (outcome.kind === "failed") {
-    process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}\n`).join(""));
-    return 1;
-  }
-  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded\n`);
   return 0;
 }
 
@@ -468,7 +426,7 @@ function runReport(remaining: readonly string[]): number {
   const verdicts = readVerdicts(verdictsFileFor(stateFile));
   const activeSlice = activeSliceIn(stateFile);
   const launchesRead = { log: readLaunchLog(launchesFileFor(stateFile)), windowStart: launchWindowStartOf(verdicts.entries, activeSlice) };
-  const metrics = verdictMetrics(verdicts, readGreens(), activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
+  const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
   const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}\n`);
@@ -488,14 +446,6 @@ function approvedPlanDigestOf(cwd: string): string | undefined {
 function activeSliceIn(stateFile: string): string | null {
   const slice = store.readValue(stateFile, "active_slice");
   return slice === undefined || slice === "" || slice === "none" ? null : slice;
-}
-
-function readGreens(): GreensRead {
-  const eventsLog = store.eventsLogFile();
-  const read = store.readStateFile(eventsLog);
-  if (read.kind === "absent") return { kind: "omitted", reason: `no events log at ${eventsLog}` };
-  if (read.kind === "unreadable") return { kind: "omitted", reason: `cannot read ${eventsLog}: ${read.cause}` };
-  return { kind: "read", greens: unreceiptedGreensIn(read.content) };
 }
 
 function runWatch(sessionId: string, remaining: readonly string[]): number {
@@ -541,7 +491,6 @@ function runResume(sessionId: string): number {
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   const previous = store.stateValue(liveRunContent(stateFile, "resume", "take over"), "session");
-  // siblings first: the run's own repository changes hands last, so a resume cut short is retried from it as it was
   if (previous !== sessionId) {
     for (const sibling of store.stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
       store.withLock(sibling, sessionId, () => {
@@ -598,14 +547,12 @@ function runCloseSlice(sessionId: string, remaining: readonly string[]): number 
     const thin = store.readValue(stateFile, "mode") === "plan" && store.readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = transitions.closeSlice();
-    const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, sliceId, new Map(Object.entries(patch)));
     store.writeStatePairs(
       stateFile,
       Object.entries(patch).map(([key, value]) => `${key}=${value}`),
       sessionId,
     );
     store.logEvent({ event: "close-slice", session: sessionId, command: sliceId });
-    if (!thin) logUnreceiptedGreen(sessionId, receipt);
     return 0;
   });
 }

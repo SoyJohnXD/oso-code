@@ -8,11 +8,10 @@ import {
 } from "../support/state-sandbox.ts";
 import { CLI_SUBJECT, linesOf, osoInSession } from "../support/state-cli.ts";
 
-const VERDICTS_LOG = `${REPOSITORY_RUNS_DIR}/verdicts.jsonl`;
 const LAUNCHES_LOG = `${REPOSITORY_RUNS_DIR}/launches.jsonl`;
 const SESSION = "ses-route";
 const PROFILE_MIRROR = `${STATE_ROOT_THESE_TESTS_SPELL}/profiles/{repo}.profile`;
-const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
+const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\njudges.tier=strong\nunattended.doom_loop=ask\n";
 const APPLIER_LAUNCH_USAGE_LINE =
   "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n";
 const APPLIER_DONE_USAGE_LINE =
@@ -28,25 +27,6 @@ function untimed(sandbox: StateSandbox): Record<string, unknown>[] {
 
 function reportJson(sandbox: StateSandbox): Record<string, unknown> {
   return JSON.parse(sandbox.run(CLI_SUBJECT, ["report", "--json"]).stdout) as Record<string, unknown>;
-}
-
-function appendFirstVerdict(sandbox: StateSandbox, slice: string, verdict: "pass" | "fail"): void {
-  const current = sandbox.read(VERDICTS_LOG);
-  const existing = current.kind === "file" ? current.content : "";
-  const record = {
-    time: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-    host: "claude",
-    session: SESSION,
-    change: "alpha",
-    slice,
-    attempt: 1,
-    role: "verifier",
-    model: "opus",
-    verdict,
-    verdict_shape: "valid",
-    escalated: false,
-  };
-  sandbox.seed({ [VERDICTS_LOG]: `${existing}${JSON.stringify(record)}\n` });
 }
 
 describe("oso-state applier-launch records the route a launch took", () => {
@@ -153,7 +133,7 @@ describe("oso-state applier-done records a read applier report", () => {
 });
 
 describe("oso-state report attributes launches by route and lists the unread ones", () => {
-  test("counts launches and first-fail per route, the done records counting as no launch", () => {
+  test("counts launches per route, the done records counting as no launch", () => {
     withStateSandbox("workspace", (sandbox) => {
       oso(sandbox, "set", "auto_change=alpha");
       oso(sandbox, "set", "active_slice=s1", "verify_green=false");
@@ -161,18 +141,16 @@ describe("oso-state report attributes launches by route and lists the unread one
       oso(sandbox, "applier-done", "s1", "agent-1", "done");
       oso(sandbox, "set", "active_slice=s2", "verify_green=false");
       oso(sandbox, "applier-launch", "s2", "claude-opus-5-5", "default", "high", "inline");
-      appendFirstVerdict(sandbox, "s1", "fail");
-      appendFirstVerdict(sandbox, "s2", "pass");
 
       assert.deepEqual(reportJson(sandbox)["launches_by_route"], [
-        { route: "inline", launches: 1, slices: 1, first_fail_slices: 0, first_fail_rate_percent: 0 },
-        { route: "fresh", launches: 1, slices: 1, first_fail_slices: 1, first_fail_rate_percent: 100 },
-        { route: "continued", launches: 0, slices: 0, first_fail_slices: 0, first_fail_rate_percent: null },
+        { route: "inline", launches: 1 },
+        { route: "fresh", launches: 1 },
+        { route: "continued", launches: 0 },
       ]);
       const table = sandbox.run(CLI_SUBJECT, ["report"]).stdout;
-      assert.match(table, /^launches by route\s+inline: 1 launch, 0\.0 % first-fail \(0 of 1 slices\)$/m);
-      assert.match(table, /^\s+fresh: 1 launch, 100\.0 % first-fail \(1 of 1 slices\)$/m);
-      assert.match(table, /^\s+continued: 0 launches, no first verdict$/m);
+      assert.match(table, /^launches by route\s+inline: 1 launch$/m);
+      assert.match(table, /^\s+fresh: 1 launch$/m);
+      assert.match(table, /^\s+continued: 0 launches$/m);
     });
   });
 

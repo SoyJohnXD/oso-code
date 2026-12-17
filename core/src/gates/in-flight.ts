@@ -19,12 +19,8 @@ import {
   isDirectory,
   isNameToken,
   isoTimestamp,
-  jsonObjectOf,
-  readFileIfPresent,
   stateFileFor,
 } from "../state/store.ts";
-import { captureVerifierReport, isVerifierAgent } from "../verdict/capture.ts";
-import { parseAgentVerdict } from "../verdict/grammar.ts";
 import { recordUsage, roleOfAgent } from "../verdict/usage.ts";
 import {
   hookSessionId,
@@ -55,7 +51,6 @@ type Sighting = Readonly<{
 
 const SUBAGENT_TASK = "subagent";
 const SUBAGENT_STOP_EVENT = "SubagentStop";
-const SUBAGENT_HANDBACK_TOOL = "SubagentHandback";
 const NOTHING_REGISTERED: RegistryReading = { agents: [], unreadable: [] };
 
 export const SUBAGENT_START_GATE: GateDefinition<NoVerdictVerdict> = {
@@ -84,7 +79,6 @@ function registerStartedAgent({ envelope }: GateRequest): GateOutcome<NoVerdictV
 }
 
 function forgetStoppedAgent({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict> {
-  captureVerifierStop(envelope);
   recordSubagentUsage(envelope);
   const run = armedRunOf(envelope);
   if (run === undefined) return NO_VERDICT;
@@ -108,48 +102,8 @@ function recordSubagentUsage(envelope: HookEnvelope): void {
   });
 }
 
-function captureVerifierStop(envelope: HookEnvelope): void {
-  if (!isVerifierAgent(envelope.agentType)) return;
-  const transcript = agentTranscriptOf(envelope);
-  captureVerifierReport({
-    host: envelope.caller.host,
-    cwd: envelope.cwd,
-    session: hookSessionId(envelope),
-    model: launchedModelOf(transcript),
-    report: verifierReportOf(envelope.lastAssistantMessage, transcript),
-  });
-}
-
 function agentTranscriptOf(envelope: HookEnvelope): string {
   return isNameToken(envelope.agentId) ? derivedTranscriptPath(envelope, envelope.agentId) : "";
-}
-
-function verifierReportOf(finalMessage: string, transcript: string): string {
-  return parseAgentVerdict(finalMessage).verdict === undefined ? handbackReportOf(transcript) : finalMessage;
-}
-
-function handbackReportOf(transcript: string): string {
-  if (transcript === "") return "";
-  const lines = (readFileIfPresent(transcript, "skip") ?? "").split("\n");
-  const messages = lines.flatMap(handbackMessagesIn);
-  return messages.at(-1) ?? "";
-}
-
-function handbackMessagesIn(line: string): string[] {
-  const content = (jsonObjectOf(line)?.["message"] as { content?: unknown } | undefined)?.content;
-  if (!Array.isArray(content)) return [];
-  const blocks: Array<{ type?: unknown; name?: unknown; input?: { message?: unknown } } | null> = content;
-  return blocks
-    .filter((block) => block?.type === "tool_use" && block.name === SUBAGENT_HANDBACK_TOOL)
-    .map((block) => block?.input?.message)
-    .filter((message): message is string => typeof message === "string");
-}
-
-function launchedModelOf(transcript: string): string | null {
-  if (transcript === "") return null;
-  const meta = readFileIfPresent(transcript.replace(/\.jsonl$/, ".meta.json"), "skip");
-  const model = meta === undefined ? undefined : jsonObjectOf(meta)?.["model"];
-  return typeof model === "string" ? model : null;
 }
 
 export function resolveInFlight(envelope: HookEnvelope): InFlightResolution {

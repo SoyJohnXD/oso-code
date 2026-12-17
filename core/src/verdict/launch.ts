@@ -1,8 +1,7 @@
 import path from "node:path";
 import { isoTimestamp, readJsonLines, runsDirectoryOf } from "../state/store.ts";
-import { isSliceId } from "./grammar.ts";
 import { knobRecord, type ProfileKnobs } from "../install/knobs.ts";
-import { appendJsonLine, armingsOf, isMarkerOf, type VerdictLogEntry } from "./record.ts";
+import { appendJsonLine, armingsOf, isMarkerOf, type Marker } from "./record.ts";
 
 export const LAUNCH_RISKS = ["low", "high", "none"] as const;
 
@@ -51,6 +50,12 @@ export type LaunchLog = readonly (LaunchRecord | ApplierDoneRecord)[];
 
 export function launchesFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+
+const ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export function isSliceId(value: string): boolean {
+  return ID_SHAPE.test(value);
 }
 
 export function isChildId(value: string): boolean {
@@ -121,23 +126,23 @@ const BUILD_LAUNCHES = 1;
 
 export const BLOCKED_STREAK_TO_ESCALATE = 2;
 
-export function launchesSinceArming(log: LaunchLog, armedAt: string | null, slice: string): LaunchRecord[] {
+function launchesSinceArming(log: LaunchLog, armedAt: string | null, slice: string): LaunchRecord[] {
   return log.filter(
     (entry): entry is LaunchRecord =>
       entry.kind === "launch" && entry.slice === slice && (armedAt === null || Date.parse(entry.time) >= Date.parse(armedAt)),
   );
 }
 
-export function newestArmTimeOf(entries: readonly VerdictLogEntry[], slice: string): string | null {
+export function newestArmTimeOf(entries: readonly Marker[], slice: string): string | null {
   return armingsOf(entries).armMarkers.filter((marker) => marker.slice === slice).at(-1)?.time ?? null;
 }
 
-export function isEscalatedSinceArming(entries: readonly VerdictLogEntry[], slice: string): boolean {
+export function isEscalatedSinceArming(entries: readonly Marker[], slice: string): boolean {
   const arming = armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
   return arming.some((entry) => isMarkerOf("escalated", entry));
 }
 
-export function fixLaunchRefusal(log: LaunchLog, entries: readonly VerdictLogEntry[], slice: string): string | undefined {
+export function fixLaunchRefusal(log: LaunchLog, entries: readonly Marker[], slice: string): string | undefined {
   if (isEscalatedSinceArming(entries, slice)) return undefined;
   const buildAndFixLaunches = launchesSinceArming(log, newestArmTimeOf(entries, slice), slice);
   const fixLaunches = buildAndFixLaunches.length - BUILD_LAUNCHES;
@@ -154,7 +159,7 @@ export function hasBlockedStreak(log: LaunchLog, armedAt: string | null, slice: 
   return newest.length === BLOCKED_STREAK_TO_ESCALATE && newest.every((report) => report.outcome === "blocked");
 }
 
-export function launchWindowStartOf(entries: readonly VerdictLogEntry[], activeSlice: string | null): number {
+export function launchWindowStartOf(entries: readonly Marker[], activeSlice: string | null): number {
   const armedAt = activeSlice === null ? null : newestArmTimeOf(entries, activeSlice);
   return armedAt === null ? Number.POSITIVE_INFINITY : Date.parse(armedAt);
 }

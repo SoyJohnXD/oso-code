@@ -1,6 +1,5 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import type { HostName } from "../routes/routes.ts";
 import {
   causeOf,
   isoTimestamp,
@@ -10,35 +9,14 @@ import {
   runsDirectoryOf,
   withOwnerOnlyUmask,
 } from "../state/store.ts";
-import { type Finding, RECORDED_VERDICTS, type RecordedVerdict, VERDICT_SHAPES, type VerdictShape } from "./grammar.ts";
 
-export const VERIFIER_ROLE = "verifier";
-
-export const TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
-
-export const VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
-
-export type VerdictRecord = Readonly<{
-  time: string;
-  host: HostName;
-  session: string;
-  change: string | null;
-  slice: string | null;
-  attempt: number;
-  role: string;
-  model: string | null;
-  verdict: RecordedVerdict;
-  verdict_shape: VerdictShape;
-  escalated: boolean;
-  findings?: readonly Finding[];
-  bar_rechecks?: readonly string[];
-}>;
+const TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 
 export const SLICE_MARKS = ["diagnosed", "escalated", "empty-result"] as const;
 
 const MARKER_KINDS = ["arm", ...SLICE_MARKS] as const;
 
-const RETIRED_ENTRY_KINDS: readonly unknown[] = ["risk-high", "batch-blocked", "verify-recheck-pass"];
+const RETIRED_ENTRY_KINDS: readonly unknown[] = ["risk-high", "batch-blocked", "verify-recheck-pass", "recheck-pass"];
 
 export type Marker = Readonly<{
   kind: (typeof MARKER_KINDS)[number];
@@ -48,48 +26,12 @@ export type Marker = Readonly<{
   time: string;
 }>;
 
-export const RECHECK_PASS = "recheck-pass";
-
-export type RecheckPass = Readonly<{
-  kind: typeof RECHECK_PASS;
-  slice: string;
-  session: string;
-  change: string | null;
-  verdict_attempt: number;
-  time: string;
-}>;
-
-export type VerdictLogEntry = VerdictRecord | Marker | RecheckPass;
-
-export type VerdictLog = Readonly<{ entries: readonly VerdictLogEntry[]; skippedLines: number }>;
-
-export type VerdictCapture = Omit<VerdictRecord, "time" | "attempt" | "escalated">;
+export type VerdictLog = Readonly<{ entries: readonly Marker[]; skippedLines: number }>;
 
 export type MarkerCapture = Omit<Marker, "time">;
 
 export function verdictsFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
-}
-
-export function appendVerdict(verdictsFile: string, capture: VerdictCapture): boolean {
-  return appendJsonLine<VerdictRecord>(verdictsFile, capture.session, () => {
-    const arming = newestArmingOf(readVerdicts(verdictsFile).entries, capture.slice);
-    return {
-      time: isoTimestamp(),
-      host: capture.host,
-      session: capture.session,
-      change: capture.change,
-      slice: capture.slice,
-      attempt: arming.filter(isVerifierRecord).length + 1,
-      role: capture.role,
-      model: capture.model,
-      verdict: capture.verdict,
-      verdict_shape: capture.verdict_shape,
-      escalated: arming.some((entry) => isMarkerOf("escalated", entry)),
-      ...(capture.findings === undefined ? {} : { findings: capture.findings }),
-      ...(capture.bar_rechecks === undefined ? {} : { bar_rechecks: capture.bar_rechecks }),
-    };
-  });
 }
 
 export function appendMarker(verdictsFile: string, marker: MarkerCapture): boolean {
@@ -114,46 +56,34 @@ export function readVerdicts(verdictsFile: string): VerdictLog {
   return { entries, skippedLines: readings.filter((entry) => entry === undefined).length };
 }
 
-export function verifierRecordsSinceArm(entries: readonly VerdictLogEntry[], slice: string | null): VerdictRecord[] {
-  return newestArmingOf(entries, slice).filter(isVerifierRecord);
-}
-
-export function newestArmingOf(entries: readonly VerdictLogEntry[], slice: string | null): VerdictLogEntry[] {
+export function newestArmingOf(entries: readonly Marker[], slice: string | null): Marker[] {
   if (slice === null) return [];
   return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
 }
 
-export function isMarkerOf(kind: Marker["kind"], entry: VerdictLogEntry): entry is Marker {
-  return "kind" in entry && entry.kind === kind;
-}
-
-export function isRecheckPass(entry: VerdictLogEntry): entry is RecheckPass {
-  return "kind" in entry && entry.kind === RECHECK_PASS;
-}
-
-export function isVerifierRecord(entry: VerdictLogEntry): entry is VerdictRecord {
-  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
+export function isMarkerOf(kind: Marker["kind"], entry: Marker): boolean {
+  return entry.kind === kind;
 }
 
 type Armings = Readonly<{
-  everyArming: VerdictLogEntry[][];
+  everyArming: Marker[][];
   armMarkers: Marker[];
-  newestArmingOfSlice: ReadonlyMap<string, VerdictLogEntry[]>;
+  newestArmingOfSlice: ReadonlyMap<string, Marker[]>;
 }>;
 
-export function armingsOf(entries: readonly VerdictLogEntry[]): Armings {
-  const everyArming: VerdictLogEntry[][] = [];
+export function armingsOf(entries: readonly Marker[]): Armings {
+  const everyArming: Marker[][] = [];
   const armMarkers: Marker[] = [];
-  const newestArmingOfSlice = new Map<string, VerdictLogEntry[]>();
+  const newestArmingOfSlice = new Map<string, Marker[]>();
   for (const entry of entries) {
     if (isMarkerOf("arm", entry)) {
-      const arming: VerdictLogEntry[] = [];
+      const arming: Marker[] = [];
       everyArming.push(arming);
       armMarkers.push(entry);
       newestArmingOfSlice.set(entry.slice, arming);
       continue;
     }
-    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
+    newestArmingOfSlice.get(entry.slice)?.push(entry);
   }
   return { everyArming, armMarkers, newestArmingOfSlice };
 }
@@ -174,13 +104,11 @@ export function appendJsonLine<Line extends object>(jsonlFile: string, session: 
 
 const RETIRED = "retired";
 
-function logEntryOf(line: string): VerdictLogEntry | typeof RETIRED | undefined {
+function logEntryOf(line: string): Marker | typeof RETIRED | undefined {
   const parsed = jsonObjectOf(line);
   if (parsed === undefined) return undefined;
-  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"])) return RETIRED;
-  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
-  if ("kind" in parsed) return markerOf(parsed);
-  return verdictRecordOf(parsed);
+  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"]) || !("kind" in parsed)) return RETIRED;
+  return markerOf(parsed);
 }
 
 function markerOf(fields: Record<string, unknown>): Marker | undefined {
@@ -188,61 +116,6 @@ function markerOf(fields: Record<string, unknown>): Marker | undefined {
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === undefined || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return undefined;
   return { kind, slice, session, change, time };
-}
-
-function recheckPassOf(fields: Record<string, unknown>): RecheckPass | undefined {
-  const { slice, session, change, verdict_attempt, time } = fields;
-  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return undefined;
-  if (typeof verdict_attempt !== "number") return undefined;
-  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
-}
-
-function verdictRecordOf(fields: Record<string, unknown>): VerdictRecord | undefined {
-  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated } = fields;
-  const { findings, bar_rechecks } = fields;
-  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return undefined;
-  if (!isHostName(host) || typeof attempt !== "number") return undefined;
-  if (!isTextOrNull(model) || typeof escalated !== "boolean") return undefined;
-  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
-  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
-  if (recorded === undefined || shape === undefined) return undefined;
-  if (findings !== undefined && !isFindingList(findings)) return undefined;
-  if (bar_rechecks !== undefined && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return undefined;
-  return {
-    time,
-    host,
-    session,
-    change,
-    slice,
-    attempt,
-    role,
-    model,
-    verdict: recorded,
-    verdict_shape: shape,
-    escalated,
-    ...(findings === undefined ? {} : { findings }),
-    ...(bar_rechecks === undefined ? {} : { bar_rechecks }),
-  };
-}
-
-function isFindingList(value: unknown): value is Finding[] {
-  return Array.isArray(value) && value.every(isFinding);
-}
-
-function isFinding(value: unknown): value is Finding {
-  if (typeof value !== "object" || value === null) return false;
-  const { finding, recheck } = value as Record<string, unknown>;
-  return isText(finding) && (recheck === undefined || isCommand(recheck));
-}
-
-function isCommand(value: unknown): value is string {
-  return isText(value) && value.trim() !== "";
-}
-
-const HOST_NAMES: Readonly<Record<HostName, true>> = { claude: true, opencode: true };
-
-function isHostName(value: unknown): value is HostName {
-  return isText(value) && Object.hasOwn(HOST_NAMES, value);
 }
 
 function isText(value: unknown): value is string {

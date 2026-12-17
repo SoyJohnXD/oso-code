@@ -35,36 +35,36 @@ const JUDGES_BELOW_STRONG = "the judges tier default is below the strong tier th
 const HAND_EDITED_MIRRORS = [
   {
     label: "the forked judges hand-edited below the strong tier",
-    content: "model_profile=custom\napplier.tier=default\nverifier.tier=default\njudges.tier=default\n",
+    content: "model_profile=custom\napplier.tier=default\njudges.tier=default\n",
     reason: `${JUDGES_BELOW_STRONG} — judges.tier=strong would have passed`,
   },
 ] as const;
 
 const OPERATOR_MODEL = "ollama/kimi-k2.6:cloud";
 const EFFORT_WORDS = "low, medium, high, xhigh, max";
-const CUSTOM_STRONG_JUDGES = "model_profile=custom\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\n";
+const CUSTOM_STRONG_JUDGES = "model_profile=custom\napplier.tier=default\njudges.tier=strong\n";
 const JUDGES_OVERRIDE_LINE = `judges: strong declared — model ${OPERATOR_MODEL} overrides the tier's session field; the harness cannot rank it`;
 
 const REFUSED_MIRRORS = [
   {
     label: "a mirror naming no profile at all",
-    content: "applier.tier=default\nverifier.tier=default\njudges.tier=strong\n",
+    content: "applier.tier=default\njudges.tier=strong\n",
     reason: "model_profile names no record — exactly one model_profile= record would have passed",
   },
   {
     label: "a profile name no preset or custom spells",
-    content: "model_profile=fast\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\n",
+    content: "model_profile=fast\napplier.tier=default\njudges.tier=strong\n",
     reason: "model_profile=fast names no profile — the names are normal, strong, custom",
   },
   {
     label: "a judges tier no tier vocabulary spells",
-    content: "model_profile=custom\napplier.tier=default\nverifier.tier=default\njudges.tier=formidable\n",
+    content: "model_profile=custom\napplier.tier=default\njudges.tier=formidable\n",
     reason: "judges.tier=formidable names no tier — the tiers are light, default, strong",
   },
   {
-    label: "a mirror naming no verifier tier at all",
-    content: "model_profile=custom\napplier.tier=default\njudges.tier=strong\n",
-    reason: "verifier.tier names no record — exactly one verifier.tier= record would have passed",
+    label: "a mirror naming no applier tier at all",
+    content: "model_profile=custom\njudges.tier=strong\n",
+    reason: "applier.tier names no record — exactly one applier.tier= record would have passed",
   },
   {
     label: "a second judges tier record beside the first",
@@ -107,7 +107,6 @@ const DEFAULT_KNOB_RECORDS = "knobs.inline_high=on\nknobs.continue_fixes=on\n";
 
 const STRONG_MIRROR = `model_profile=strong
 applier.tier=strong
-verifier.tier=strong
 judges.tier=strong
 explorer.tier=default
 unattended.doom_loop=ask
@@ -115,14 +114,12 @@ ${DEFAULT_KNOB_RECORDS}`;
 
 const NORMAL_MIRROR = `model_profile=normal
 applier.tier=default
-verifier.tier=default
 judges.tier=strong
 unattended.doom_loop=ask
 `;
 
 const CUSTOM_LIGHT_APPLIER_MIRROR = `model_profile=custom
 applier.tier=light
-verifier.tier=default
 judges.tier=strong
 explorer.tier=default
 unattended.doom_loop=ask
@@ -134,10 +131,9 @@ const CUSTOM_EFFORT_MIRROR = `model_profile=custom
 applier.tier=light
 applier.model=${LIGHT_APPLIER_MODEL}
 applier.effort=high
-verifier.tier=default
-verifier.effort=low
 judges.tier=strong
 explorer.tier=default
+explorer.effort=low
 unattended.doom_loop=ask
 ${DEFAULT_KNOB_RECORDS}`;
 
@@ -205,7 +201,7 @@ function configCarryingInstalledAgentModels(): string {
   const seed = {
     model: SESSION_STRONG_MODEL,
     small_model: SESSION_DEFAULT_MODEL,
-    agent: { "oso-applier-strong": { model: SESSION_STRONG_MODEL }, "oso-verifier": { model: SESSION_DEFAULT_MODEL } },
+    agent: { "oso-applier-strong": { model: SESSION_STRONG_MODEL }, "oso-explorer": { model: SESSION_STRONG_MODEL } },
   };
   return `${JSON.stringify(mergeOpenCodeConfig(seed, "fallow-mcp").document, null, 2)}\n`;
 }
@@ -217,7 +213,7 @@ function promptSection(home: string, ...lines: readonly string[]): string {
 
 after(() => rmSync(sandbox, { recursive: true, force: true }));
 
-describe("oso profile mirrors the record beside the deny patterns and holds the verifier at or above the applier", () => {
+describe("oso profile mirrors the record beside the deny patterns", () => {
   test("set strong writes every role at the strong tier and the doom-loop posture, keyed by the repository digest", () => {
     assert.equal(runProfile("set", "strong").status, 0);
     assert.equal(readFileSync(mirror, "utf8"), STRONG_MIRROR);
@@ -234,15 +230,8 @@ describe("oso profile mirrors the record beside the deny patterns and holds the 
     assert.ok(shown.stdout.includes(mirror) && shown.stdout.includes(STRONG_MIRROR), shown.stdout);
   });
 
-  test("a custom whose verifier sits below its applier is written, and read back with both tiers as named", () => {
-    const set = runProfile("set", "custom", "--applier", "strong", "--verifier", "default", "--judges", "strong");
-    assert.equal(set.status, 0, set.stderr);
-    const roles = mirroredReadingOf(readFileSync(mirror, "utf8")).roles;
-    assert.deepEqual([roles.applier.tier, roles.verifier.tier], ["strong", "default"]);
-  });
-
   test("a custom putting the forked judges below the strong tier is refused, naming the tier that would have passed", () => {
-    const refused = runProfile("set", "custom", "--applier", "default", "--verifier", "default", "--judges", "default");
+    const refused = runProfile("set", "custom", "--applier", "default", "--judges", "default");
     assert.equal(refused.status, 1);
     assert.equal(refused.stderr, `oso: profile set refused: ${JUDGES_BELOW_STRONG} — --judges strong would have passed\n`);
   });
@@ -330,7 +319,7 @@ describe("oso profile show marks every agent model key the installed config carr
     assert.ok(shown.stdout.includes(`  oso-applier-strong=${SESSION_STRONG_MODEL} — matches this mirror\n`), shown.stdout);
     assert.ok(
       shown.stdout.includes(
-        `  oso-verifier=${SESSION_DEFAULT_MODEL} — differs — set from another repository or by hand; ${AN_INSTALL_FROM_THIS_DIRECTORY} to apply this mirror\n`,
+        `  oso-explorer=${SESSION_STRONG_MODEL} — differs — set from another repository or by hand; ${AN_INSTALL_FROM_THIS_DIRECTORY} to apply this mirror\n`,
       ),
       shown.stdout,
     );
@@ -346,7 +335,7 @@ describe("oso profile show marks every agent model key the installed config carr
     assert.equal(marked.length, OPENCODE_AGENTS_THE_PROFILE_DRIVES.length);
     assert.deepEqual(marked.filter((line) => line.includes(AN_INSTALL_FROM_THIS_DIRECTORY)), [], shown.stdout);
     assert.ok(marked.includes(`  oso-applier-strong — installed: ${SESSION_STRONG_MODEL}`), shown.stdout);
-    assert.ok(marked.includes(`  oso-verifier — installed: ${SESSION_DEFAULT_MODEL}`), shown.stdout);
+    assert.ok(marked.includes(`  oso-explorer — installed: ${SESSION_STRONG_MODEL}`), shown.stdout);
     assert.ok(marked.includes("  oso-security-reviewer — installed: none"), shown.stdout);
     assert.ok(shown.stdout.includes(`  ${SET_A_PROFILE_FOR_THIS_REPOSITORY}\n`), shown.stdout);
   });
@@ -384,7 +373,7 @@ describe("the tier floor is read off the mirror as well as written to it, so a h
   test("the mirror oso profile set writes is read back whole, so the refusals above are the floor and not an unreadable mirror", () => {
     writeFileSync(mirror, STRONG_MIRROR);
     const roles = withHookEnvironment({ OSO_STATE_DIR: stateDirectory }, () => profileRolesOf(readProfile(project)));
-    assert.deepEqual(Object.keys(roles).sort(), ["applier", "explorer", "judges", "verifier"]);
+    assert.deepEqual(Object.keys(roles).sort(), ["applier", "explorer", "judges"]);
   });
 });
 
@@ -407,7 +396,7 @@ describe("a model override is a token of its own — wider than a name token, an
   });
 
   test("a set naming a provider-shaped model writes exactly one model record and reads it back whole", () => {
-    const set = runProfile("set", "custom", "--applier", "default", "--verifier", "default", "--judges", `strong:${OPERATOR_MODEL}`);
+    const set = runProfile("set", "custom", "--applier", "default", "--judges", `strong:${OPERATOR_MODEL}`);
     assert.equal(set.status, 0);
     assert.equal(
       readFileSync(mirror, "utf8"),
@@ -420,7 +409,7 @@ describe("a model override is a token of its own — wider than a name token, an
   test("a set whose model carries a newline is refused before any record is written, with the newline shown rather than passed through", () => {
     const injected = `${OPERATOR_MODEL}\njudges.tier=default`;
     const before = readFileSync(mirror, "utf8");
-    const refused = runProfile("set", "custom", "--applier", "default", "--verifier", "default", "--judges", `strong:${injected}`);
+    const refused = runProfile("set", "custom", "--applier", "default", "--judges", `strong:${injected}`);
     assert.equal(refused.status, 1);
     assert.equal(
       refused.stderr,
@@ -480,20 +469,14 @@ describe("the profile is per repository: its subject is the repository of the di
 
 describe("the light tier ranks below default, so a custom may name it for any role but the forked judges", () => {
   test("a custom naming a light applier is written with that tier and read back whole", () => {
-    const set = runProfile("set", "custom", "--applier", "light", "--verifier", "default", "--judges", "strong");
+    const set = runProfile("set", "custom", "--applier", "light", "--judges", "strong");
     assert.equal(set.status, 0, set.stderr);
     assert.equal(readFileSync(mirror, "utf8"), CUSTOM_LIGHT_APPLIER_MIRROR);
     assert.equal(mirroredReadingOf(CUSTOM_LIGHT_APPLIER_MIRROR).roles.applier.tier, "light");
   });
 
-  test("a custom whose verifier is light under a default applier is written", () => {
-    const set = runProfile("set", "custom", "--applier", "default", "--verifier", "light", "--judges", "strong");
-    assert.equal(set.status, 0, set.stderr);
-    assert.equal(mirroredReadingOf(readFileSync(mirror, "utf8")).roles.verifier.tier, "light");
-  });
-
   test("forked judges on the light tier are refused, since they hold the strong tier", () => {
-    const refused = runProfile("set", "custom", "--applier", "light", "--verifier", "light", "--judges", "light");
+    const refused = runProfile("set", "custom", "--applier", "light", "--judges", "light");
     assert.equal(refused.status, 1);
     assert.equal(
       refused.stderr,
@@ -505,7 +488,6 @@ describe("the light tier ranks below default, so a custom may name it for any ro
     const reading = mirroredReadingOf(`${CUSTOM_STRONG_JUDGES}unattended.doom_loop=ask\n`);
     assert.deepEqual(reading.roles, {
       applier: { tier: "default", model: undefined, effort: undefined },
-      verifier: { tier: "default", model: undefined, effort: undefined },
       judges: { tier: "strong", model: undefined, effort: undefined },
       explorer: { tier: "default", model: undefined, effort: undefined },
     });
@@ -521,12 +503,12 @@ describe("the light tier ranks below default, so a custom may name it for any ro
 
 describe("a custom role may carry an effort, which the mirror records and OpenCode reads as the model's variant", () => {
   test("an effort after the model and one after a bare tier are written as records of their own and read back whole", () => {
-    const set = runProfile("set", "custom", "--applier", `light:${LIGHT_APPLIER_MODEL}@high`, "--verifier", "default@low", "--judges", "strong");
+    const set = runProfile("set", "custom", "--applier", `light:${LIGHT_APPLIER_MODEL}@high`, "--judges", "strong", "--explorer", "default@low");
     assert.equal(set.status, 0, set.stderr);
     assert.equal(readFileSync(mirror, "utf8"), CUSTOM_EFFORT_MIRROR);
     const roles = mirroredReadingOf(CUSTOM_EFFORT_MIRROR).roles;
     assert.deepEqual(roles.applier, { tier: "light", model: LIGHT_APPLIER_MODEL, effort: "high" });
-    assert.deepEqual(roles.verifier, { tier: "default", model: undefined, effort: "low" });
+    assert.deepEqual(roles.explorer, { tier: "default", model: undefined, effort: "low" });
     assert.equal(roles.judges.effort, undefined);
   });
 
@@ -535,7 +517,7 @@ describe("a custom role may carry an effort, which the mirror records and OpenCo
     const models = openCodeAgentModels(session, mirroredReadingOf(CUSTOM_EFFORT_MIRROR).roles);
     assert.equal(models["oso-applier-light"], `${LIGHT_APPLIER_MODEL}#high`);
     assert.equal(models["oso-applier"], SESSION_DEFAULT_MODEL);
-    assert.equal(models["oso-verifier"], `${SESSION_DEFAULT_MODEL}#low`);
+    assert.equal(models["oso-explorer"], `${SESSION_DEFAULT_MODEL}#low`);
     assert.equal(models["oso-security-reviewer"], SESSION_STRONG_MODEL);
   });
 
@@ -548,7 +530,7 @@ describe("a custom role may carry an effort, which the mirror records and OpenCo
 
   test("an effort word outside the vocabulary is refused before any record is written, naming the efforts that would have passed", () => {
     writeFileSync(mirror, CUSTOM_EFFORT_MIRROR);
-    const refused = runProfile("set", "custom", "--applier", `light:${LIGHT_APPLIER_MODEL}@turbo`, "--verifier", "default", "--judges", "strong");
+    const refused = runProfile("set", "custom", "--applier", `light:${LIGHT_APPLIER_MODEL}@turbo`, "--judges", "strong");
     assert.equal(refused.status, 1);
     assert.equal(
       refused.stderr,
@@ -558,18 +540,18 @@ describe("a custom role may carry an effort, which the mirror records and OpenCo
   });
 
   test("an empty effort after the at sign is refused the same way rather than read as the model's default", () => {
-    const refused = runProfile("set", "custom", "--applier", "light@", "--verifier", "default", "--judges", "strong");
+    const refused = runProfile("set", "custom", "--applier", "light@", "--judges", "strong");
     assert.equal(refused.status, 1);
     assert.equal(refused.stderr, `oso: profile set refused: --applier light@ names no effort — the efforts are ${EFFORT_WORDS}\n`);
   });
 });
 
-describe("the normal preset routes its applier by slice risk, and every verifier launches on the profile's verifier tier", () => {
-  test("low risk launches a default applier, high risk a strong one, and both a default verifier", () => {
+describe("the normal preset routes its applier by slice risk", () => {
+  test("low risk launches a default applier and high risk a strong one", () => {
     const normal = mirroredReadingOf(NORMAL_MIRROR);
-    assert.deepEqual(launchTiersFor(normal, "low"), { applier: "default", verifier: "default" });
-    assert.deepEqual(launchTiersFor(normal, "high"), { applier: "strong", verifier: "default" });
-    assert.deepEqual(launchTiersFor(normal, undefined), { applier: "default", verifier: "default" });
+    assert.deepEqual(launchTiersFor(normal, "low"), { applier: "default" });
+    assert.deepEqual(launchTiersFor(normal, "high"), { applier: "strong" });
+    assert.deepEqual(launchTiersFor(normal, undefined), { applier: "default" });
   });
 
   test("an applier a custom pins launches on its own tier whatever the slice risk", () => {
@@ -579,30 +561,23 @@ describe("the normal preset routes its applier by slice risk, and every verifier
     }
   });
 
-  test("a verifier a custom names launches on its own tier whatever the slice risk", () => {
-    const custom = mirroredReadingOf("model_profile=custom\napplier.tier=strong\nverifier.tier=light\njudges.tier=strong\n");
-    for (const risk of ["low", "high", undefined] as const) {
-      assert.deepEqual(launchTiersFor(custom, risk), { applier: "strong", verifier: "light" });
-    }
-  });
-
-  test("the strong preset launches every applier and verifier strong whatever the slice risk", () => {
+  test("the strong preset launches every applier strong whatever the slice risk", () => {
     const strong = mirroredReadingOf(STRONG_MIRROR);
     for (const risk of ["low", "high", undefined] as const) {
-      assert.deepEqual(launchTiersFor(strong, risk), { applier: "strong", verifier: "strong" });
+      assert.deepEqual(launchTiersFor(strong, risk), { applier: "strong" });
     }
   });
 
-  test("show prints the applier and verifier tier each slice risk launches", () => {
+  test("show prints the applier tier each slice risk launches", () => {
     writeFileSync(mirror, NORMAL_MIRROR);
     const shown = runProfile("show");
     assert.equal(shown.status, 0);
     assert.ok(
       shown.stdout.includes(
         "launch tiers by slice risk:\n" +
-          "  low — applier default, verifier default\n" +
-          "  high — applier strong, verifier default\n" +
-          "  missing — applier default, verifier default\n",
+          "  low — applier default\n" +
+          "  high — applier strong\n" +
+          "  missing — applier default\n",
       ),
       shown.stdout,
     );
@@ -620,10 +595,10 @@ describe("the explorer role defaults to the default tier and reads from a mirror
       assert.equal(runProfile("set", preset).status, 0);
       assert.ok(readFileSync(mirror, "utf8").includes("explorer.tier=default\n"));
     }
-    const custom = runProfile("set", "custom", "--applier", "default", "--verifier", "default", "--judges", "strong", "--explorer", "light");
+    const custom = runProfile("set", "custom", "--applier", "default", "--judges", "strong", "--explorer", "light");
     assert.equal(custom.status, 0, custom.stderr);
     assert.ok(readFileSync(mirror, "utf8").includes("explorer.tier=light\n"));
-    assert.equal(runProfile("set", "custom", "--applier", "default", "--verifier", "default", "--judges", "strong").status, 0);
+    assert.equal(runProfile("set", "custom", "--applier", "default", "--judges", "strong").status, 0);
     assert.ok(readFileSync(mirror, "utf8").includes("explorer.tier=default\n"));
   });
 

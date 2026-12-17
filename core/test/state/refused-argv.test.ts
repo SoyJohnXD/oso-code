@@ -24,6 +24,7 @@ const REFUSED_ARGV: readonly RefusedArgv[] = [
   { refuses: "approve-plan with a second word", argv: ["--session", "s", "approve-plan", "a", "b"] },
   { refuses: "cancel-plan with no digest", argv: ["--session", "s", "cancel-plan"] },
   { refuses: "amend-plan with no slice id", argv: ["--session", "s", "amend-plan"] },
+  { refuses: "the retired recheck verb", argv: ["--session", "s", "recheck"] },
 ];
 
 provedTheStateSubjectIsMeasurable();

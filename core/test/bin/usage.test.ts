@@ -39,8 +39,7 @@ const APPLIER_LAUNCH_LINE =
 const REPORT_LINE = "       oso-state report [--json]\n";
 const APPLIER_PARAGRAPH =
   "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
-  "(low, medium, high, xhigh, max or default) and its risk (low, high or none), so\n" +
-  "report can cross each slice's first verdict with the model that built it. Its\n" +
+  "(low, medium, high, xhigh, max or default) and its risk (low, high or none). Its\n" +
   "route is inline when the orchestrator writes the slice itself, fresh (the\n" +
   "default) for a new child, and continued for a child resumed by its id, which a\n" +
   "continued launch must name. applier-done records the outcome of a child's\n" +
@@ -53,25 +52,18 @@ const APPLIER_PARAGRAPH =
   "refused for any other model.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result>\n" +
-  "       oso-state --session <id> recheck\n" +
   "       oso-state --session <id> verify\n" +
   "       oso-state --session <id> ready\n" +
   "       oso-state --session <id> env-report [--park] <text>\n" +
   "       oso-state --session <id> strong-launch <model> <reason>\n";
 const REPORT_PARAGRAPH =
-  "\nreport reads this repository's verdict records and prints the armed slice with\n" +
-  "its rounds since its arming and since its newest diagnosis, the first-fail\n" +
-  "rate, rounds per slice, escalated slices, verdicts by model, applier models by\n" +
-  "risk band, launches and first-fail rate by route, the launches since the\n" +
-  "armed slice's arming that no applier-done answers, malformed reports,\n" +
-  "unreceipted greens and the slices a recheck-pass closed; --json prints the same\n" +
-  "fields as one JSON object.\n";
+  "\nreport reads this repository's slice records and prints the armed slice, the\n" +
+  "escalated slices, launches by route, tokens by model and by role, the\n" +
+  "inline-written share and the launches since the armed slice's arming that no\n" +
+  "applier-done answers; --json prints the same fields as one JSON object.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
-  "armed slice, and is refused when no slice is armed.\n" +
-  "\nrecheck runs the recheck commands of the armed slice's newest fail verdict in\n" +
-  "the checkout it is run from, and records a recheck-pass only when every one\n" +
-  "exits 0; it is refused when a finding carries no recheck.\n";
+  "armed slice, and is refused when no slice is armed.\n";
 const ENV_REPORT_PARAGRAPH =
   "\nverify runs the armed slice's approved Verify commands (the backticked commands\n" +
   "before failing-check: in the approved plan) under thin execution\n" +
@@ -105,7 +97,7 @@ const TS_USAGE = BASH_USAGE.replace(
 
 test(
   "the CLI's usage text names the set, get, show, clear, event, plan and journal verbs " +
-    "plus close-slice, deny-pattern add, scan, close, watch, report, mark and recheck",
+    "plus close-slice, deny-pattern add, scan, close, watch, report and mark",
   () => {
     const result = spawnSync(
       process.execPath,
