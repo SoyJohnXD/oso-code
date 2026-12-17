@@ -135,3 +135,17 @@ Round 3 of blind judging scored these 9 plans with the 9 native and 9 `/plan` pl
 For the first time both judges agree: plan-next leads native by 0.89 to 1.56 and `/plan` by 0.78 to 1.23. Both margins are beyond the 0.5 noise band. Its weakest plan (n, 3 from Claude) invented the format of ShipFast's undocumented 422 body, and added a rate-listing function and an order field nobody asked for.
 
 Scores: `2026-12-17-plan-quality-blind-r3-claude.json` and `2026-12-17-plan-quality-blind-r3-gpt.json`.
+
+## Final reviewer trials on k and l (A8.3)
+
+Solo Sonnet built k and l once under each reviewer configuration, with one fresh reviewer and nothing else changed. Every reviewer transcript ran on the model its variant asked for. All six runs passed their hidden checks. Total spend was USD 1.99.
+
+| Reviewer | k | l | Cost k + l | What it caught beyond nits |
+|---|---|---|---|---|
+| plain brief, Sonnet | pass | pass | 0.54 | l: `toCents("-0")` returns `-0`; k: double refund and duplicate skus as spec gaps |
+| debt-sweep brief, Sonnet | pass | pass | 0.57 | k: double refund and duplicate skus as spec gaps; l: nothing functional |
+| debt-sweep brief, Opus | pass | pass | 0.88 | l: `toCents` loses precision past safe integers, no test pins the D8 rename, two defects in unplanned files; k: double refund, cross-inventory refund and duplicate skus |
+
+Every reviewer raised l's monthly-anchor contradiction as a decision for the operator, and none dismissed it. The debt-sweep brief on Opus caught the most at about USD 0.15 to 0.20 more per task. The brief on Sonnet added nothing over the plain one. With one run per cell this is a direction, not a measurement: it supports keeping the debt-sweep judge on Opus as the final reviewer, and gives no reason to change it.
+
+Private results: `evals/results-local/s5c/`.

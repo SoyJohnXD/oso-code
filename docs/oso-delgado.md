@@ -55,6 +55,20 @@ Build before the measurement is finished, one piece at a time, as reversible var
 5. S7 and S8 leave the critical path; S10 no longer waits for S7.
 6. D3, D5, D6, D10, D11, D12, D13, D16, D18, D19, A3, A5 and A6 are unchanged.
 
+### A8 (approved by the operator, 2026-12-17)
+
+1. D9 is settled on the [oso-next-02](../evals/measurements/oso-next-02.md) data: `plan-next` becomes oso's plan skill. The current `/plan` stays explicitly available until the promotion lands and is verified.
+2. The promotion is reviewed independently in parallel with the work: the S14 standards pass and a promotion-readiness review of every reference to the current `/plan`.
+3. D21 is decided by the reviewer trials, reduced from 12 to 6: k and l once each under `s5-plain-sonnet`, `s5-debt-sonnet` and `s5-debt-opus`.
+4. S11's cross matrix, S7, S8 and S10b leave this version for the backlog. S12 report, changelog and the close stay.
+
+### A9 (approved by the operator, 2026-12-17)
+
+1. Thin execution becomes the default everywhere: attended runs, AUTO, `/roadmap`, frontend changes and OpenCode all adopt it. Waves are no longer the default path for any surface.
+2. Under AUTO, a severe final-review finding left unresolved stops the run and waits for the operator; no PR opens. Minor findings go to the report.
+3. A change that spans several repositories is one plan that touches them all, not one plan per repository. Execution commits each slice in its own repository; the final review runs per repository, plus one cross-repository conformance check against the plan.
+4. D21 trial results (one run each on k and l, all pass): `s5-plain-sonnet` USD 0.54, `s5-debt-sonnet` USD 0.57, `s5-debt-opus` USD 0.88. All three caught the double refund and the duplicate sku; Opus also caught the unsafe-integer cents and two out-of-plan defects, plain Sonnet the `-0` cents bug. Differences sit within one-run noise; the final reviewer stays the debt-sweep on Sonnet.
+
 Planning intent, in the operator's words: plans equal or better, fluid and dynamic. The developer keeps control of what is built. Every implementation, architecture or form decision the model would take is proposed with its evidence and confirmed by the operator, never taken silently; the repository's own answers are cited, not asked. The depth valued most is finding what is related but not visible at first sight, so a change neither breaks something nor departs from the project's consistency.
 
 ## State, reconciled with git and the run journal
