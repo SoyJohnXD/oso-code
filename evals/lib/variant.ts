@@ -51,3 +51,10 @@ const WIRE_GIT_HOOKS = "wire-git-hooks";
 export function wiresGitHooks(overlayDir: string): boolean {
   return existsSync(path.join(overlayDir, WIRE_GIT_HOOKS));
 }
+
+const TASK_PROMPTS = "prompts";
+
+export function taskPromptsOf(overlayDir: string): string | undefined {
+  const dir = path.join(overlayDir, TASK_PROMPTS);
+  return existsSync(dir) ? dir : undefined;
+}

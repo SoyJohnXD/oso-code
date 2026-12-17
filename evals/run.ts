@@ -11,7 +11,7 @@ import { OPERATOR_KEY_FILE } from "./lib/operator.ts";
 import { summarizeRuns, type MeasurementSummary, type SummarizedRun } from "./lib/summary.ts";
 import { EvalSetupError, promptFileOf, runTask, SESSION_MODEL, type RunConfig, type RunRecord, type RunSettings } from "./lib/run-task.ts";
 import { renderTable } from "./lib/table.ts";
-import { assembleVariant, promptCommandOf, soloAppendix, wiresGitHooks } from "./lib/variant.ts";
+import { assembleVariant, promptCommandOf, soloAppendix, taskPromptsOf, wiresGitHooks } from "./lib/variant.ts";
 import { KNOB_NAMES, KNOB_VOCABULARIES } from "../core/src/verdict/wave.ts";
 
 const EVALS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -65,6 +65,7 @@ async function main(): Promise<void> {
   const promptAppendix = config.kind === "solo" && config.variant !== undefined ? soloAppendix(CHECKOUT_ROOT, path.join(VARIANTS_DIR, config.variant)) : undefined;
   const promptCommand = config.kind === "variant" ? promptCommandOf(path.join(VARIANTS_DIR, config.variant)) : undefined;
   const wireGitHooks = config.kind === "variant" && wiresGitHooks(path.join(VARIANTS_DIR, config.variant));
+  const taskPromptsDir = config.kind === "variant" ? taskPromptsOf(path.join(VARIANTS_DIR, config.variant)) : undefined;
   const comparison = values.compare === undefined ? undefined : readComparison(values.compare);
   if (values.baseline) refuseDirtyTree();
   const tasks = positionals.length > 0 ? positionals : defaultTasks(values.baseline);
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
     ...(promptAppendix !== undefined && { promptAppendix }),
     ...(promptCommand !== undefined && { promptCommand }),
     ...(wireGitHooks && { wireGitHooks }),
+    ...(taskPromptsDir !== undefined && { taskPromptsDir }),
     maxBudgetUsd: positiveNumber("--max-budget-usd", values["max-budget-usd"]),
     timeoutMs: positiveNumber("--timeout-ms", values["timeout-ms"]),
   };

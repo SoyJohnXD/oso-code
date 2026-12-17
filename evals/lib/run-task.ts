@@ -108,6 +108,7 @@ export type RunSettings = Readonly<{
   promptAppendix?: string;
   promptCommand?: string;
   wireGitHooks?: boolean;
+  taskPromptsDir?: string;
   semanticOperator?: boolean;
 }>;
 
@@ -339,7 +340,7 @@ function detachedEnv(): NodeJS.ProcessEnv {
 }
 
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
-  const taskPrompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8");
+  const taskPrompt = readFileSync(taskPromptFile(taskRun, settings), "utf8");
   const commanded = settings.promptCommand === undefined ? taskPrompt : withPromptCommand(taskPrompt, settings.promptCommand);
   const prompt = commanded + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
@@ -445,6 +446,11 @@ const PLAN_COMMAND = /^\/oso-code:plan(?=\s)/u;
 export function withPromptCommand(prompt: string, command: string): string {
   if (!PLAN_COMMAND.test(prompt)) throw new EvalSetupError(`the task prompt does not open with /oso-code:plan, so it cannot run as /oso-code:${command}; no run was launched`);
   return prompt.replace(PLAN_COMMAND, `/oso-code:${command}`);
+}
+
+export function taskPromptFile(taskRun: Pick<TaskRun, "task" | "taskDir">, settings: Pick<RunSettings, "config" | "taskPromptsDir">): string {
+  const own = settings.taskPromptsDir === undefined ? undefined : path.join(settings.taskPromptsDir, `${taskRun.task}.md`);
+  return own !== undefined && existsSync(own) ? own : path.join(taskRun.taskDir, promptFileOf(settings.config));
 }
 
 export function promptFileOf(config: RunConfig): string {

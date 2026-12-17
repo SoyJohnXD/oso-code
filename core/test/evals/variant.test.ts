@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { EvalSetupError, withPromptCommand } from "../../../evals/lib/run-task.ts";
-import { assembleVariant, overlayFiles, promptCommandOf, soloAppendix, wiresGitHooks } from "../../../evals/lib/variant.ts";
+import { EvalSetupError, taskPromptFile, withPromptCommand } from "../../../evals/lib/run-task.ts";
+import { assembleVariant, overlayFiles, promptCommandOf, soloAppendix, taskPromptsOf, wiresGitHooks } from "../../../evals/lib/variant.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 function tree(files: Readonly<Record<string, string>>): string {
@@ -104,4 +104,25 @@ test("a variant with no prompt-command keeps the task's command, and a prompt th
 test("only a variant that asks for it gets oso's git hook wired, as the installer wires it for thin execution", () => {
   assert.equal(wiresGitHooks(path.join(repositoryRoot, "evals", "variants", "plan-next")), true);
   assert.equal(wiresGitHooks(path.join(repositoryRoot, "evals", "variants", "solo-thin")), false);
+});
+
+test("a variant's own task prompt replaces the task's, and a task it does not carry keeps its own", () => {
+  const overlay = tree({ "prompts/k.md": "/oso-code:plan thin k" });
+  const prompts = taskPromptsOf(overlay);
+  const config = { kind: "variant", variant: "plan-next" } as const;
+  assert.equal(taskPromptFile({ task: "k", taskDir: "/tasks/k" }, { config, taskPromptsDir: prompts }), path.join(overlay, "prompts", "k.md"));
+  assert.equal(taskPromptFile({ task: "l", taskDir: "/tasks/l" }, { config, taskPromptsDir: prompts }), path.join("/tasks/l", "prompt.md"));
+  assert.equal(taskPromptsOf(tree({ "prompt-command": "plan-next" })), undefined);
+  rmSync(overlay, { recursive: true });
+});
+
+test("plan-next's thin prompts for k and l keep the task's ledger and drop every wave", () => {
+  const prompts = taskPromptsOf(path.join(repositoryRoot, "evals", "variants", "plan-next"));
+  assert.ok(prompts !== undefined);
+  for (const task of ["k", "l"]) {
+    const thin = readFileSync(path.join(prompts, `${task}.md`), "utf8");
+    assert.match(thin, /Execution: thin\./);
+    assert.match(thin, /Resume into thin execution at §7/);
+    assert.doesNotMatch(thin, /\bwaves?\b|worktree|oso-state integrate/i);
+  }
 });
