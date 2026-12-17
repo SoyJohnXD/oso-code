@@ -2874,6 +2874,81 @@ function mentionsASubject(text, subjects) {
   return subjects.some((subject) => text.includes(subject));
 }
 
+// core/src/gates/thin-commit-line.ts
+var GIT_OPTIONS_KEEPING_THE_CHECKOUT = /* @__PURE__ */ new Set(["-p", "-P", "--paginate", "--no-pager", "--no-optional-locks", "--no-advice"]);
+var SHORT_FLAGS = /* @__PURE__ */ new Set(["a", "s", "q", "v", "e"]);
+var SHORT_FLAGS_TAKING_A_VALUE = /* @__PURE__ */ new Set(["m", "F", "t", "c", "C"]);
+var SHORT_FLAGS_WITH_AN_ATTACHED_VALUE = /* @__PURE__ */ new Set(["S", "u"]);
+var LONG_FLAGS = /* @__PURE__ */ new Set([
+  "all",
+  "signoff",
+  "no-signoff",
+  "quiet",
+  "verbose",
+  "edit",
+  "no-edit",
+  "amend",
+  "allow-empty",
+  "allow-empty-message",
+  "no-gpg-sign",
+  "reset-author",
+  "only",
+  "include",
+  "status",
+  "no-status"
+]);
+var LONG_FLAGS_TAKING_A_VALUE = /* @__PURE__ */ new Set([
+  "message",
+  "file",
+  "author",
+  "date",
+  "template",
+  "cleanup",
+  "trailer",
+  "fixup",
+  "squash",
+  "reuse-message",
+  "reedit-message"
+]);
+var LONG_FLAGS_WITH_AN_OPTIONAL_ATTACHED_VALUE = /* @__PURE__ */ new Set(["gpg-sign", "untracked-files"]);
+var KEEP_IT_PLAIN = "a thin-execution commit is a plain git commit in the slice's own checkout, so its pre-commit hook runs: no git option before commit, no --no-verify or -n, no abbreviated option and no plumbing verb";
+function thinCommitLineRefusal(command) {
+  const { verb, at } = gitVerbAt(command);
+  if (verb !== "commit") return `${KEEP_IT_PLAIN}; it refused git ${verb === "" ? "fed by xargs" : verb}`;
+  const outsideTheVerb = command.tokens.slice(1, at).find((token) => !GIT_OPTIONS_KEEPING_THE_CHECKOUT.has(token));
+  if (outsideTheVerb !== void 0) return `${KEEP_IT_PLAIN}; it refused ${outsideTheVerb}`;
+  const refused2 = refusedCommitOption(command.tokens.slice(at + 1));
+  return refused2 === void 0 ? void 0 : `${KEEP_IT_PLAIN}; it refused ${refused2}`;
+}
+function refusedCommitOption(argv) {
+  for (let position = 0; position < argv.length; position += 1) {
+    const token = argv[position];
+    if (token === "--") return void 0;
+    if (!token.startsWith("-") || token === "-") continue;
+    const consumed = token.startsWith("--") ? longOptionWidth(token) : shortClusterWidth(token);
+    if (consumed === void 0) return token;
+    position += consumed;
+  }
+  return void 0;
+}
+function longOptionWidth(token) {
+  const equals = token.indexOf("=");
+  const name = token.slice(2, equals === -1 ? void 0 : equals);
+  if (LONG_FLAGS.has(name)) return equals === -1 ? 0 : void 0;
+  if (LONG_FLAGS_TAKING_A_VALUE.has(name)) return equals === -1 ? 1 : 0;
+  if (LONG_FLAGS_WITH_AN_OPTIONAL_ATTACHED_VALUE.has(name)) return 0;
+  return void 0;
+}
+function shortClusterWidth(token) {
+  for (let index = 1; index < token.length; index += 1) {
+    const flag = token[index];
+    if (SHORT_FLAGS_TAKING_A_VALUE.has(flag)) return index === token.length - 1 ? 1 : 0;
+    if (SHORT_FLAGS_WITH_AN_ATTACHED_VALUE.has(flag)) return 0;
+    if (!SHORT_FLAGS.has(flag)) return void 0;
+  }
+  return 0;
+}
+
 // core/src/shell/prefix-words.ts
 var COPROCESS_WORD = "coproc";
 var ENV_WORD = "env";
@@ -4414,22 +4489,32 @@ function namesAVerifyCheck(blockText) {
 
 // core/src/verdict/green-receipt.ts
 var GREEN_RECEIPT = "green-receipt";
-var BACKTICKED = /`([^`]*)`/gu;
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
+var WORD = /[\p{L}\p{N}]/u;
 function receiptsFileFor(stateFile) {
   return path12.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
-  if (field.startsWith(VERIFY_EXCEPTION)) {
-    const reason = field.slice(VERIFY_EXCEPTION.length).trim();
-    return reason === "" ? { kind: "missing", reason: "its Verify-exception states no reason" } : { kind: "exception", reason };
+  return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
+}
+function exceptionOf(reason) {
+  if (reason.includes("`")) return { kind: "missing", reason: "its Verify line mixes a Verify-exception with commands" };
+  const stated = reason.split(FAILING_CHECK)[0] ?? "";
+  return WORD.test(stated) ? { kind: "exception", reason } : { kind: "missing", reason: "its Verify-exception states no reason" };
+}
+function commandsOf(field) {
+  const parts = field.split("`");
+  if (parts.length % 2 === 0) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
+  const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
+  if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
+  const before = parts.slice(0, delimiter + 1).map((part, index) => index === delimiter ? part.split(FAILING_CHECK)[0] ?? "" : part);
+  if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
+    return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
-  const named = field.split(FAILING_CHECK)[0] ?? "";
-  if (named.includes(VERIFY_EXCEPTION)) return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
-  const commands = [...named.matchAll(BACKTICKED)].map((match) => match[1].trim());
+  const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
   return { kind: "commands", commands };
@@ -4458,8 +4543,11 @@ function workingTreeOf(cwd) {
 }
 function copyIndexKeepingItsTime(indexPath, scratchIndex) {
   copyFileSync(indexPath, scratchIndex);
-  const { atime, mtime } = statSync2(indexPath);
-  utimesSync(scratchIndex, atime, mtime);
+  const { atimeNs, mtimeNs } = statSync2(indexPath, { bigint: true });
+  utimesSync(scratchIndex, wholeSecondsOf(atimeNs), wholeSecondsOf(mtimeNs));
+}
+function wholeSecondsOf(nanoseconds) {
+  return Number(nanoseconds / 1000000000n);
 }
 function gitOutput(cwd, argv, env = process.env) {
   const run = spawnSync2("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
@@ -4467,7 +4555,14 @@ function gitOutput(cwd, argv, env = process.env) {
 }
 function newestReceiptOf(stateFile, session, slice) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
-  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.session === session && receipt.slice === slice).at(-1);
+  let newest = { kind: "none" };
+  for (const line of content.split("\n")) {
+    if (line.trim() === "") continue;
+    const receipt = parsedReceipt(line);
+    if (receipt === void 0) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
+    else if (receipt.session === session && receipt.slice === slice) newest = { kind: "found", receipt };
+  }
+  return newest;
 }
 function parsedReceipt(line) {
   if (line.trim() === "") return void 0;
@@ -4478,11 +4573,19 @@ function parsedReceipt(line) {
     return void 0;
   }
 }
+function isCommandRun(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { command, exit } = value;
+  return typeof command === "string" && typeof exit === "number";
+}
 function receiptMismatch(receipt, approved) {
-  if (receipt.passed !== true || typeof receipt.tree !== "string" || !Array.isArray(receipt.commands)) return "its newest verify did not pass";
+  if (receipt.passed !== true || typeof receipt.tree !== "string" || receipt.tree === "") return "its newest verify did not pass";
+  if (!Array.isArray(receipt.commands) || !receipt.commands.every(isCommandRun)) return "its command records are malformed";
+  if (receipt.exception !== null && typeof receipt.exception !== "string") return "its Verify-exception record is malformed";
   if ("refusal" in approved) return approved.refusal;
   if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
   const { verify } = approved;
+  if (verify.kind === "missing") return `the approved slice cannot be receipted: ${verify.reason}`;
   const expected = verify.kind === "commands" ? verify.commands : [];
   const ran = receipt.commands.map(({ command }) => command);
   if (ran.length !== expected.length || ran.some((command, index) => command !== expected[index])) return "it ran other commands than the approved Verify";
@@ -4492,8 +4595,10 @@ function receiptMismatch(receipt, approved) {
 }
 function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
-  const receipt = newestReceiptOf(stateFile, session, slice);
-  if (receipt === void 0) return `slice ${slice} has no green receipt; run oso-state verify`;
+  const newest = newestReceiptOf(stateFile, session, slice);
+  if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
+  if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
+  const { receipt } = newest;
   const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
   if (mismatch !== void 0) return `slice ${slice}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
   if (tree === void 0) return "git could not read the files this commit would record";
@@ -4770,17 +4875,18 @@ function judgeCommit({ envelope }) {
   const { session, stateFile, content } = state;
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   const repositoryOptions = [];
-  let bypassesTheHook = false;
+  const thinLineRefusals = [];
   const verdict = lineVerdict(envelope.commandLine, (command, soFar) => {
     if (isGatedGitCall(command)) {
       repositoryOptions.push(repositoryOptionsOf(command));
-      bypassesTheHook ||= command.tokens.some(isHookBypass);
+      const refusal = thinCommitLineRefusal(command);
+      if (refusal !== void 0) thinLineRefusals.push(refusal);
     }
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
   if (isThinExecution(content)) {
-    const refusal = thinLineRefusal(repositoryOptions, bypassesTheHook) ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
+    const refusal = thinLineRefusals[0] ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
     if (refusal === void 0) return ALLOWED;
     if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);
     return denied({ gate: "commit", message: `oso-code: ${refusal}.`, event: "commit-denied", session, detail: envelope.commandLine });
@@ -4801,17 +4907,6 @@ function judgeCommit({ envelope }) {
     session,
     detail: envelope.commandLine
   });
-}
-var HOOK_BYPASS = /^(?:--no-verify|-n|.*core\.hooksPath.*)$/iu;
-function isHookBypass(token) {
-  return HOOK_BYPASS.test(token);
-}
-function thinLineRefusal(repositoryOptions, bypassesTheHook) {
-  if (repositoryOptions.some((options) => options.length > 0)) {
-    return "a thin-execution commit runs in the slice's own checkout, without -C, --git-dir or --work-tree";
-  }
-  if (bypassesTheHook) return "a thin-execution commit keeps the git pre-commit hook: drop --no-verify, -n and any core.hooksPath override";
-  return void 0;
 }
 function commitWithoutState(envelope, settled, absentStateFile) {
   if (absentStateFile === void 0) return settled;

@@ -1,5 +1,6 @@
 import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
+import { thinCommitLineRefusal } from "./thin-commit-line.ts";
 import { gitVerb, gitVerbAt, isFedByXargs, isGitCall, isResidueCall, type LexedCommand } from "../shell/lexed-command.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import {
@@ -66,17 +67,18 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
 
   const repositoryOptions: Array<readonly string[]> = [];
-  let bypassesTheHook = false;
+  const thinLineRefusals: string[] = [];
   const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, (command, soFar) => {
     if (isGatedGitCall(command)) {
       repositoryOptions.push(repositoryOptionsOf(command));
-      bypassesTheHook ||= command.tokens.some(isHookBypass);
+      const refusal = thinCommitLineRefusal(command);
+      if (refusal !== undefined) thinLineRefusals.push(refusal);
     }
     return judgeCommitLine(command, soFar);
   });
   if (verdict === "clear") return ALLOWED;
   if (isThinExecution(content)) {
-    const refusal = thinLineRefusal(repositoryOptions, bypassesTheHook) ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
+    const refusal = thinLineRefusals[0] ?? thinCommitRefusal(envelope.cwd, thinPlaceOf(stateFile, content, session, workingTreeOf(envelope.cwd)));
     if (refusal === undefined) return ALLOWED;
     if (verdict === "residue" || verdict === "unread") return allowedWithResidueCounted(session, envelope.commandLine);
     return denied({ gate: "commit", message: `oso-code: ${refusal}.`, event: "commit-denied", session, detail: envelope.commandLine });
@@ -97,20 +99,6 @@ function judgeCommit({ envelope }: GateRequest): GateOutcome {
     session,
     detail: envelope.commandLine,
   });
-}
-
-const HOOK_BYPASS = /^(?:--no-verify|-n|.*core\.hooksPath.*)$/iu;
-
-function isHookBypass(token: string): boolean {
-  return HOOK_BYPASS.test(token);
-}
-
-function thinLineRefusal(repositoryOptions: readonly (readonly string[])[], bypassesTheHook: boolean): string | undefined {
-  if (repositoryOptions.some((options) => options.length > 0)) {
-    return "a thin-execution commit runs in the slice's own checkout, without -C, --git-dir or --work-tree";
-  }
-  if (bypassesTheHook) return "a thin-execution commit keeps the git pre-commit hook: drop --no-verify, -n and any core.hooksPath override";
-  return undefined;
 }
 
 function commitWithoutState(envelope: GateRequest["envelope"], settled: GateOutcome, absentStateFile: string | undefined): GateOutcome {

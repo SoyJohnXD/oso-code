@@ -672,22 +672,32 @@ function isTextOrNull(value) {
 
 // core/src/verdict/green-receipt.ts
 var GREEN_RECEIPT = "green-receipt";
-var BACKTICKED = /`([^`]*)`/gu;
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
+var WORD = /[\p{L}\p{N}]/u;
 function receiptsFileFor(stateFile) {
   return path4.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
-  if (field.startsWith(VERIFY_EXCEPTION)) {
-    const reason = field.slice(VERIFY_EXCEPTION.length).trim();
-    return reason === "" ? { kind: "missing", reason: "its Verify-exception states no reason" } : { kind: "exception", reason };
+  return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
+}
+function exceptionOf(reason) {
+  if (reason.includes("`")) return { kind: "missing", reason: "its Verify line mixes a Verify-exception with commands" };
+  const stated = reason.split(FAILING_CHECK)[0] ?? "";
+  return WORD.test(stated) ? { kind: "exception", reason } : { kind: "missing", reason: "its Verify-exception states no reason" };
+}
+function commandsOf(field) {
+  const parts = field.split("`");
+  if (parts.length % 2 === 0) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
+  const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
+  if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
+  const before = parts.slice(0, delimiter + 1).map((part, index) => index === delimiter ? part.split(FAILING_CHECK)[0] ?? "" : part);
+  if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
+    return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
-  const named = field.split(FAILING_CHECK)[0] ?? "";
-  if (named.includes(VERIFY_EXCEPTION)) return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
-  const commands = [...named.matchAll(BACKTICKED)].map((match) => match[1].trim());
+  const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
   return { kind: "commands", commands };
@@ -709,7 +719,14 @@ function gitOutput(cwd, argv, env = process.env) {
 }
 function newestReceiptOf(stateFile, session, slice) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
-  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.session === session && receipt.slice === slice).at(-1);
+  let newest = { kind: "none" };
+  for (const line of content.split("\n")) {
+    if (line.trim() === "") continue;
+    const receipt = parsedReceipt(line);
+    if (receipt === void 0) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
+    else if (receipt.session === session && receipt.slice === slice) newest = { kind: "found", receipt };
+  }
+  return newest;
 }
 function parsedReceipt(line) {
   if (line.trim() === "") return void 0;
@@ -720,11 +737,19 @@ function parsedReceipt(line) {
     return void 0;
   }
 }
+function isCommandRun(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const { command, exit } = value;
+  return typeof command === "string" && typeof exit === "number";
+}
 function receiptMismatch(receipt, approved) {
-  if (receipt.passed !== true || typeof receipt.tree !== "string" || !Array.isArray(receipt.commands)) return "its newest verify did not pass";
+  if (receipt.passed !== true || typeof receipt.tree !== "string" || receipt.tree === "") return "its newest verify did not pass";
+  if (!Array.isArray(receipt.commands) || !receipt.commands.every(isCommandRun)) return "its command records are malformed";
+  if (receipt.exception !== null && typeof receipt.exception !== "string") return "its Verify-exception record is malformed";
   if ("refusal" in approved) return approved.refusal;
   if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
   const { verify } = approved;
+  if (verify.kind === "missing") return `the approved slice cannot be receipted: ${verify.reason}`;
   const expected = verify.kind === "commands" ? verify.commands : [];
   const ran = receipt.commands.map(({ command }) => command);
   if (ran.length !== expected.length || ran.some((command, index) => command !== expected[index])) return "it ran other commands than the approved Verify";
@@ -734,8 +759,10 @@ function receiptMismatch(receipt, approved) {
 }
 function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
-  const receipt = newestReceiptOf(stateFile, session, slice);
-  if (receipt === void 0) return `slice ${slice} has no green receipt; run oso-state verify`;
+  const newest = newestReceiptOf(stateFile, session, slice);
+  if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
+  if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
+  const { receipt } = newest;
   const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
   if (mismatch !== void 0) return `slice ${slice}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
   if (tree === void 0) return "git could not read the files this commit would record";
@@ -1153,37 +1180,45 @@ function gateErrorText(subject) {
 import { spawnSync as spawnSync3 } from "node:child_process";
 import path7 from "node:path";
 var OUT_OF_PLAN = "out-of-plan";
-var BACKTICKED2 = /`([^`]+)`/gu;
+var BACKTICKED = /`([^`]+)`/gu;
 function scopeFileFor(stateFile) {
   return path7.join(runsDirectoryOf(stateFile), "scope.jsonl");
 }
 function plannedFilesOf(document) {
-  return sliceTextsOf(document).flatMap((text) => [...(sliceFieldOf(text, "Files") ?? "").matchAll(BACKTICKED2)].map((match) => match[1].trim()));
+  return sliceTextsOf(document).flatMap((text) => [...(sliceFieldOf(text, "Files") ?? "").matchAll(BACKTICKED)].map((match) => match[1].trim()));
 }
 function isPlanned(file, planned) {
   return planned.some((entry) => file === entry || file.startsWith(entry.endsWith("/") ? entry : `${entry}/`) || globMatches(entry, file));
 }
+var GLOB_PIECE = /\*\*\/|\*\*|\*|\?|[^*?]+/gu;
 function globMatches(entry, file) {
-  if (!entry.includes("*")) return false;
-  const pattern = entry.split("**").map((part) => part.split("*").map(escapeRegExp).join("[^/]*")).join(".*");
+  if (!/[*?]/u.test(entry)) return false;
+  const pattern = (entry.match(GLOB_PIECE) ?? []).map(globPieceAsRegExp).join("");
   return new RegExp(`^${pattern}$`, "u").test(file);
 }
-function escapeRegExp(text) {
-  return text.replace(/[.+?^${}()|[\]\\]/gu, "\\$&");
+function globPieceAsRegExp(piece) {
+  if (piece === "**/") return "(?:.*/)?";
+  if (piece === "**") return ".*";
+  if (piece === "*") return "[^/]*";
+  if (piece === "?") return "[^/]";
+  return piece.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
 }
 function stagedFilesOf(cwd) {
   const run2 = spawnSync3("git", ["-C", cwd, "diff", "--cached", "--name-only", "--no-renames", "-z"], { encoding: "utf8" });
-  return run2.status === 0 ? run2.stdout.split("\0").filter((file) => file !== "") : [];
+  return run2.status === 0 ? run2.stdout.split("\0").filter((file) => file !== "") : void 0;
 }
 function outOfPlanWarning(cwd, stateFile, session, slice) {
   const held = heldPlanOf(cwd);
   if (held.kind === "none") return void 0;
+  const staged = stagedFilesOf(cwd);
+  if (staged === void 0) return `oso-code: slice ${slice}'s staged files could not be listed, so this commit's scope was not checked`;
   const planned = plannedFilesOf(held.document);
-  const outside = stagedFilesOf(cwd).filter((file) => !isPlanned(file, planned));
+  const outside = staged.filter((file) => !isPlanned(file, planned));
   if (outside.length === 0) return void 0;
-  const record = { kind: OUT_OF_PLAN, slice, session, files: outside, time: isoTimestamp() };
-  appendJsonLine(scopeFileFor(stateFile), session, () => record);
-  return `oso-code: slice ${slice} commits files outside the approved plan, recorded for the final review: ${outside.join(", ")}`;
+  const record = { kind: OUT_OF_PLAN, slice, session, plan_digest: held.digest, files: outside, time: isoTimestamp() };
+  const recorded = appendJsonLine(scopeFileFor(stateFile), session, () => record);
+  const fate = recorded ? "recorded for the final review" : "NOT recorded, so the final review will not see them unless you report them";
+  return `oso-code: slice ${slice} commits files outside the approved plan, ${fate}: ${outside.join(", ")}`;
 }
 
 // core/src/bin/precommit.ts

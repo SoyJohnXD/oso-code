@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
 import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
 import { runApprovePlan, runCapturePlan } from "../../src/state/plan.ts";
 import { repositoryIdentityFor, sha256Hex } from "../../src/state/store.ts";
-import { approvedVerifyOf } from "../../src/verdict/green-receipt.ts";
+import { approvedSliceText } from "../../src/state/plan.ts";
+import { approvedVerifyOf, committedTreeOf, workingTreeOf } from "../../src/verdict/green-receipt.ts";
 import { plannedFilesOf } from "../../src/verdict/scope.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 import {
@@ -38,7 +39,7 @@ const EVERY_SLICE_NAMES_ITS_CHECK = readFileSync(
 
 const COUNTER_HOLDS_ONE = "`grep -q 1 counter.txt`; failing-check: the counter holds 1.";
 
-function planWithVerify(verify: string): string {
+function planWithVerify(verify: string, files = "`counter.txt`"): string {
   return [
     "# Repaso de cambios",
     "",
@@ -46,7 +47,7 @@ function planWithVerify(verify: string): string {
     "",
     "- **S1 — the counter.**",
     "  Goal: the counter counts.",
-    "  Files: `counter.txt`.",
+    `  Files: ${files}.`,
     `  Verify: ${verify}`,
     "  Depends-on: nothing.",
     "",
@@ -135,6 +136,26 @@ describe("the approved Verify line names the commands a green receipt runs", () 
   });
 });
 
+describe("the slice form plan-next prescribes is the form execution parses", () => {
+  const skill = readFileSync(path.join(repositoryRoot, "plugin", "skills", "plan-next", "SKILL.md"), "utf8");
+  const example = /```text\n([\s\S]*?)```/u.exec(skill)?.[1] ?? "";
+  const exception = /`(Verify: Verify-exception: [^`]+)`/u.exec(skill)?.[1] ?? "";
+
+  test("the example slice yields its commands and its planned files", () => {
+    const document = `# Repaso de cambios\n\n## Slices\n\n${example}`;
+    const slice = approvedSliceText(document, "S1");
+    assert.ok(slice !== undefined, "the example's header names no slice S1");
+    assert.deepEqual(approvedVerifyOf(slice), { kind: "commands", commands: ["npm test", "npm run typecheck"] });
+    assert.deepEqual(plannedFilesOf(document), ["src/rates/client.ts", "src/rates/"]);
+  });
+
+  test("the exception line yields a receipted exception with its reason", () => {
+    const document = `# Repaso de cambios\n\n## Slices\n\n${example.replace(/  Verify: .*\n/u, `  ${exception}\n`)}`;
+    const verify = approvedVerifyOf(approvedSliceText(document, "S1") ?? "");
+    assert.equal(verify.kind, "exception", exception);
+  });
+});
+
 describe("oso-state verify runs the approved commands with their real exit status", () => {
   test("a command that prints PASS and exits 7 behind a grep filter fails with exit 7, and the commit is refused", () => {
     withThinSlice(planWithVerify("`(echo PASS; exit 7) | grep PASS`; failing-check: the counter test."), ({ verify, commit, hook }) => {
@@ -196,10 +217,51 @@ describe("oso-state verify runs the approved commands with their real exit statu
     });
   });
 
-  test("another session can neither verify nor reuse this session's slice", () => {
-    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ verify }) => {
+  test("another session can neither verify nor reuse this session's slice, even when its commands would pass", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify, runsFile }) => {
+      writeFiles(repository, { "counter.txt": "1\n" });
       const run = verify({ session: OTHER_SESSION });
       assert.notEqual(run.exit, 0);
+      assert.doesNotMatch(run.stdout, /exited/u);
+      assert.throws(() => readFileSync(runsFile("receipts.jsonl"), "utf8"));
+      assert.equal(verify().exit, 0);
+    });
+  });
+
+  test("a missing bash at the configured path fails verify with exit 127 instead of passing", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, sandbox, commit }) => {
+      writeFiles(repository, { "counter.txt": "1\n" });
+      const run = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: repository, env: { CLAUDE_CODE_GIT_BASH_PATH: path.join(repository, "no-bash") } });
+      assert.equal(run.exit, 1);
+      assert.match(run.stdout, /exited 127/u);
+      assert.equal(commit(), "deny");
+    });
+  });
+
+  test("a verify killed mid-run withdraws the earlier green, even once the files are back", () => {
+    withThinSlice(planWithVerify("`test -f flag || kill -9 $PPID`; failing-check: the flag."), ({ repository, verify, commit, hook }) => {
+      writeFileSync(path.join(repository, ".git", "info", "exclude"), "flag\n");
+      writeFiles(repository, { flag: "" });
+      assert.equal(verify().exit, 0);
+      rmSync(path.join(repository, "flag"));
+      assert.throws(() => verify(), /SIGKILL/u);
+      writeFiles(repository, { flag: "" });
+      assert.equal(commit(), "deny");
+      assert.equal(hook().exit, 1);
+    });
+  });
+
+  test("a verify that cannot record its attempt runs nothing and says so", () => {
+    withThinSlice(planWithVerify("`touch ran`; failing-check: red."), ({ repository, verify, runsFile }) => {
+      writeFileSync(path.join(repository, ".git", "info", "exclude"), "ran\n");
+      verify();
+      rmSync(path.join(repository, "ran"), { force: true });
+      chmodSync(runsFile("receipts.jsonl"), 0o444);
+      const run = verify();
+      chmodSync(runsFile("receipts.jsonl"), 0o644);
+      assert.notEqual(run.exit, 0);
+      assert.match(run.stderr, /could not be recorded, so nothing ran/u);
+      assert.throws(() => readFileSync(path.join(repository, "ran")));
     });
   });
 });
@@ -234,6 +296,121 @@ describe("a receipt counts only while it matches the approved plan", () => {
   });
 });
 
+describe("a Verify line that does not parse whole is never receipted", () => {
+  for (const verify of [
+    "Verify-exception: docs; `false`; failing-check: red.",
+    "`true`; `false; failing-check: red.",
+    "Verify-exception: ; failing-check: red.",
+    "`true`; Verify-exception: also docs; failing-check: red.",
+  ]) {
+    test(verify, () => {
+      assert.equal(approvedVerifyOf(planWithVerify(verify)).kind, "missing");
+      withThinSlice(planWithVerify(verify), ({ verify: run, commit, hook }) => {
+        const outcome = run();
+        assert.notEqual(outcome.exit, 0);
+        assert.match(outcome.stderr, /cannot be receipted/u);
+        assert.equal(commit(), "deny");
+        assert.equal(hook().exit, 1);
+      });
+    });
+  }
+
+  test("a Verify line with no failing-check: outside its commands is refused", () => {
+    assert.equal(approvedVerifyOf(planWithVerify("`true`; the counter test passes.")).kind, "missing");
+  });
+
+  test("a backticked failing-check: inside a command stays part of that command, so it runs", () => {
+    const verify = "`true`; `false \"failing-check:\"`; failing-check: red.";
+    assert.deepEqual(approvedVerifyOf(planWithVerify(verify)), { kind: "commands", commands: ["true", "false \"failing-check:\""] });
+    withThinSlice(planWithVerify(verify), ({ verify: run, commit }) => {
+      const outcome = run();
+      assert.equal(outcome.exit, 1);
+      assert.match(outcome.stdout, /false "failing-check:" exited 1/u);
+      assert.equal(commit(), "deny");
+    });
+  });
+});
+
+describe("a receipt is checked whole before it counts", () => {
+  test("a fabricated receipt for a slice whose Verify cannot be receipted is refused by both layers", () => {
+    withThinSlice(planWithVerify("no check; failing-check: red."), ({ repository, verify, commit, hook, runsFile }) => {
+      assert.notEqual(verify().exit, 0);
+      git(repository, "add", "-A");
+      const digest = sha256Hex(planWithVerify("no check; failing-check: red."));
+      const forged = { kind: "green-receipt", slice: "S1", session: SESSION, plan_digest: digest, commands: [], exception: null, tree: git(repository, "write-tree"), passed: true, time: "t" };
+      mkdirSync(path.dirname(runsFile("receipts.jsonl")), { recursive: true });
+      appendFileSync(runsFile("receipts.jsonl"), `${JSON.stringify(forged)}\n`);
+      assert.equal(commit(), "deny");
+      assert.equal(hook().exit, 1);
+    });
+  });
+
+  test("a receipt naming another plan, another exception or malformed commands is refused by both layers", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify, commit, hook, runsFile }) => {
+      writeFiles(repository, { "counter.txt": "1\n" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      const receipts = runsFile("receipts.jsonl");
+      const newest = JSON.parse(readFileSync(receipts, "utf8").trim().split("\n").at(-1)!);
+      for (const forged of [
+        { ...newest, plan_digest: "0".repeat(64) },
+        { ...newest, exception: "no test needed" },
+        { ...newest, commands: ["grep -q 1 counter.txt"] },
+      ]) {
+        appendFileSync(receipts, `${JSON.stringify(forged)}\n`);
+        assert.equal(commit(), "deny", JSON.stringify(forged));
+        assert.equal(hook().exit, 1, JSON.stringify(forged));
+        appendFileSync(receipts, `${JSON.stringify(newest)}\n`);
+        assert.equal(commit(), "allow");
+      }
+    });
+  });
+
+  test("an unreadable record after the newest receipt withdraws it", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify, commit, hook, runsFile }) => {
+      writeFiles(repository, { "counter.txt": "1\n" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      appendFileSync(runsFile("receipts.jsonl"), '{"kind":"green-receipt","slice":"S1","sess\n');
+      assert.equal(commit(), "deny");
+      assert.equal(hook().exit, 1);
+    });
+  });
+});
+
+describe("the receipt sees a same-size edit git itself sees", () => {
+  const SECOND = 1_700_000_000;
+
+  function racyEdit(repository: string, indexSeconds: number): void {
+    git(repository, "config", "core.trustctime", "false");
+    const counter = path.join(repository, "counter.txt");
+    utimesSync(counter, SECOND + 0.5, SECOND + 0.5);
+    git(repository, "update-index", "--refresh");
+    utimesSync(path.join(repository, ".git", "index"), indexSeconds, indexSeconds);
+    writeFileSync(counter, "9\n");
+    utimesSync(counter, SECOND + 0.5, SECOND + 0.5);
+  }
+
+  test("an index written before the edit's timestamp", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository }) => {
+      racyEdit(repository, SECOND + 0.2);
+      assert.equal(git(repository, "diff", "--name-only"), "counter.txt");
+      assert.notEqual(workingTreeOf(repository), committedTreeOf(repository));
+    });
+  });
+
+  test("an index written late in the edit's own second", (context) => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository }) => {
+      racyEdit(repository, SECOND + 0.9999);
+      if (git(repository, "diff", "--name-only") !== "counter.txt") {
+        context.skip("this git compares index timestamps to the nanosecond, so it does not see the edit either");
+        return;
+      }
+      assert.notEqual(workingTreeOf(repository), committedTreeOf(repository));
+    });
+  });
+});
+
 describe("the thin path keeps the commit in its checkout and its hook", () => {
   test("redirected repositories and hook bypasses are refused even with a valid receipt", () => {
     withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify, commit }) => {
@@ -245,10 +422,24 @@ describe("the thin path keeps the commit in its checkout and its hook", () => {
         "git commit --no-verify -m unit",
         "git commit -n -m unit",
         "git -c core.hooksPath=/dev/null commit -m unit",
+        `git --work-tree=${repository} commit -m unit`,
+        "git commit -nm unit",
+        "git commit -anm unit",
+        "git commit --no-verif -m unit",
+        "git commit --pathspec-from-file=list -m unit",
+        "git commit-tree HEAD^{tree} -m unit",
+        "git update-ref refs/heads/main HEAD",
       ]) {
         assert.equal(commit(line), "deny", line);
       }
-      assert.equal(commit("git commit -am unit"), "allow");
+      for (const line of [
+        "git commit -am unit",
+        'git commit -m "document core.hooksPath and --no-verify"',
+        "git commit --message=unit --signoff",
+        "git commit -a -m unit -- counter.txt",
+      ]) {
+        assert.equal(commit(line), "allow", line);
+      }
     });
   });
 
@@ -298,6 +489,38 @@ describe("files outside the approved plan are warned and recorded at commit, nev
       assert.match(warned.stderr, /slice S1 commits files outside the approved plan, recorded for the final review: notes\.txt/u);
       const report = JSON.parse(oso("report", "--json").stdout);
       assert.deepEqual(report.thin.out_of_plan, [{ slice: "S1", files: ["notes.txt"] }]);
+    });
+  });
+
+  test("a ** glob plans files at any depth, the top level included", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE, "`counter.txt`, `src/**/*.ts`"), ({ repository, verify, hook }) => {
+      writeFiles(repository, { "counter.txt": "1\n", "src/item.ts": "", "src/deep/more.ts": "" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      assert.deepEqual(hook(), { exit: 0, stdout: "", stderr: "" });
+    });
+  });
+
+  test("a warning that cannot be recorded says so, and the commit still proceeds", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, verify, hook, runsFile }) => {
+      writeFiles(repository, { "counter.txt": "1\n", "notes.txt": "draft\n" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      writeFileSync(runsFile("scope.jsonl"), "");
+      chmodSync(runsFile("scope.jsonl"), 0o444);
+      const warned = hook();
+      chmodSync(runsFile("scope.jsonl"), 0o644);
+      assert.equal(warned.exit, 0);
+      assert.match(warned.stderr, /NOT recorded/u);
+    });
+  });
+
+  test("the report shows only the findings of the approved plan held now", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ oso, runsFile }) => {
+      mkdirSync(path.dirname(runsFile("scope.jsonl")), { recursive: true });
+      const elsewhere = { kind: "out-of-plan", slice: "S1", session: SESSION, plan_digest: "0".repeat(64), files: ["old.txt"], time: "t" };
+      writeFileSync(runsFile("scope.jsonl"), `${JSON.stringify(elsewhere)}\n`);
+      assert.equal(JSON.parse(oso("report", "--json").stdout).thin, undefined);
     });
   });
 

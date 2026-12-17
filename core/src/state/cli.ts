@@ -870,11 +870,20 @@ function runReport(remaining: readonly string[]): number {
     launchesRead,
     readUsage(usageFileFor(stateFile)),
   );
-  const thin = thinFindingsOf(stateFile);
+  const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}\n`);
   else process.stdout.write(renderReportTable(metrics) + renderThinFindings(thin));
   return 0;
+}
+
+function approvedPlanDigestOf(cwd: string): string | undefined {
+  try {
+    const held = plan.heldPlanOf(cwd);
+    return held.kind !== "none" && held.approval === "approved" ? held.digest : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function activeSliceIn(stateFile: string): string | null {

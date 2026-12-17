@@ -35,9 +35,9 @@ export type VerifyOutcome =
 
 type ApprovedSlice = Readonly<{ digest: string; verify: ApprovedVerify }> | Readonly<{ refusal: string }>;
 
-const BACKTICKED = /`([^`]*)`/gu;
 const FAILING_CHECK = /failing-check:/iu;
 const VERIFY_EXCEPTION = "Verify-exception:";
+const WORD = /[\p{L}\p{N}]/u;
 
 function receiptsFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "receipts.jsonl");
@@ -46,13 +46,25 @@ function receiptsFileFor(stateFile: string): string {
 export function approvedVerifyOf(sliceText: string): ApprovedVerify {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === undefined) return { kind: "missing", reason: "its approved block has no Verify line" };
-  if (field.startsWith(VERIFY_EXCEPTION)) {
-    const reason = field.slice(VERIFY_EXCEPTION.length).trim();
-    return reason === "" ? { kind: "missing", reason: "its Verify-exception states no reason" } : { kind: "exception", reason };
+  return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
+}
+
+function exceptionOf(reason: string): ApprovedVerify {
+  if (reason.includes("`")) return { kind: "missing", reason: "its Verify line mixes a Verify-exception with commands" };
+  const stated = reason.split(FAILING_CHECK)[0] ?? "";
+  return WORD.test(stated) ? { kind: "exception", reason } : { kind: "missing", reason: "its Verify-exception states no reason" };
+}
+
+function commandsOf(field: string): ApprovedVerify {
+  const parts = field.split("`");
+  if (parts.length % 2 === 0) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
+  const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
+  if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
+  const before = parts.slice(0, delimiter + 1).map((part, index) => (index === delimiter ? (part.split(FAILING_CHECK)[0] ?? "") : part));
+  if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
+    return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
-  const named = field.split(FAILING_CHECK)[0] ?? "";
-  if (named.includes(VERIFY_EXCEPTION)) return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
-  const commands = [...named.matchAll(BACKTICKED)].map((match) => match[1]!.trim());
+  const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
   if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
   if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
   return { kind: "commands", commands };
@@ -84,8 +96,12 @@ export function workingTreeOf(cwd: string): string | undefined {
 
 function copyIndexKeepingItsTime(indexPath: string, scratchIndex: string): void {
   copyFileSync(indexPath, scratchIndex);
-  const { atime, mtime } = statSync(indexPath);
-  utimesSync(scratchIndex, atime, mtime);
+  const { atimeNs, mtimeNs } = statSync(indexPath, { bigint: true });
+  utimesSync(scratchIndex, wholeSecondsOf(atimeNs), wholeSecondsOf(mtimeNs));
+}
+
+function wholeSecondsOf(nanoseconds: bigint): number {
+  return Number(nanoseconds / 1_000_000_000n);
 }
 
 export function stagedTreeOf(cwd: string): string | undefined {
@@ -118,6 +134,10 @@ export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): 
   if ("refusal" in approved) return { kind: "refused", reason: approved.refusal };
   const { digest, verify } = approved;
   if (verify.kind === "missing") return { kind: "refused", reason: `slice ${slice} cannot be receipted: ${verify.reason}` };
+  const pending: GreenReceiptRecord = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, commands: [], exception: null, tree: "", passed: false, time: isoTimestamp() };
+  if (!appendJsonLine(receiptsFileFor(stateFile), session, () => pending)) {
+    return { kind: "refused", reason: "the attempt could not be recorded, so nothing ran and no receipt changed" };
+  }
   const top = gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
   const before = top === undefined ? undefined : workingTreeOf(top);
   if (top === undefined || before === undefined) return { kind: "refused", reason: "git could not read the working tree" };
@@ -143,13 +163,18 @@ export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): 
   return { kind: "receipted", receipt };
 }
 
-function newestReceiptOf(stateFile: string, session: string, slice: string): GreenReceiptRecord | undefined {
+type NewestReceipt = Readonly<{ kind: "none" }> | Readonly<{ kind: "unreadable" }> | Readonly<{ kind: "found"; receipt: GreenReceiptRecord }>;
+
+function newestReceiptOf(stateFile: string, session: string, slice: string): NewestReceipt {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
-  return content
-    .split("\n")
-    .flatMap((line) => parsedReceipt(line) ?? [])
-    .filter((receipt) => receipt.session === session && receipt.slice === slice)
-    .at(-1);
+  let newest: NewestReceipt = { kind: "none" };
+  for (const line of content.split("\n")) {
+    if (line.trim() === "") continue;
+    const receipt = parsedReceipt(line);
+    if (receipt === undefined) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
+    else if (receipt.session === session && receipt.slice === slice) newest = { kind: "found", receipt };
+  }
+  return newest;
 }
 
 function parsedReceipt(line: string): GreenReceiptRecord | undefined {
@@ -162,20 +187,31 @@ function parsedReceipt(line: string): GreenReceiptRecord | undefined {
   }
 }
 
-export function verifyExceptionsOf(stateFile: string): readonly Readonly<{ slice: string; reason: string }>[] {
+export function verifyExceptionsOf(stateFile: string, planDigest: string): readonly Readonly<{ slice: string; reason: string }>[] {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   const reasons = new Map<string, string>();
   for (const receipt of content.split("\n").flatMap((line) => parsedReceipt(line) ?? [])) {
+    if (receipt.plan_digest !== planDigest) continue;
     if (receipt.passed === true && typeof receipt.exception === "string") reasons.set(receipt.slice, receipt.exception);
+    else reasons.delete(receipt.slice);
   }
   return [...reasons].map(([slice, reason]) => ({ slice, reason }));
 }
 
+function isCommandRun(value: unknown): value is CommandRun {
+  if (typeof value !== "object" || value === null) return false;
+  const { command, exit } = value as Partial<CommandRun>;
+  return typeof command === "string" && typeof exit === "number";
+}
+
 function receiptMismatch(receipt: GreenReceiptRecord, approved: ApprovedSlice): string | undefined {
-  if (receipt.passed !== true || typeof receipt.tree !== "string" || !Array.isArray(receipt.commands)) return "its newest verify did not pass";
+  if (receipt.passed !== true || typeof receipt.tree !== "string" || receipt.tree === "") return "its newest verify did not pass";
+  if (!Array.isArray(receipt.commands) || !receipt.commands.every(isCommandRun)) return "its command records are malformed";
+  if (receipt.exception !== null && typeof receipt.exception !== "string") return "its Verify-exception record is malformed";
   if ("refusal" in approved) return approved.refusal;
   if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
   const { verify } = approved;
+  if (verify.kind === "missing") return `the approved slice cannot be receipted: ${verify.reason}`;
   const expected = verify.kind === "commands" ? verify.commands : [];
   const ran = receipt.commands.map(({ command }) => command);
   if (ran.length !== expected.length || ran.some((command, index) => command !== expected[index])) return "it ran other commands than the approved Verify";
@@ -188,8 +224,10 @@ export type ThinCommitPlace = Readonly<{ stateFile: string; session: string; sli
 
 export function thinCommitRefusal(cwd: string, { stateFile, session, slice, tree }: ThinCommitPlace): string | undefined {
   if (slice === undefined) return "no slice is armed; arm the slice and run oso-state verify before committing";
-  const receipt = newestReceiptOf(stateFile, session, slice);
-  if (receipt === undefined) return `slice ${slice} has no green receipt; run oso-state verify`;
+  const newest = newestReceiptOf(stateFile, session, slice);
+  if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
+  if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
+  const { receipt } = newest;
   const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
   if (mismatch !== undefined) return `slice ${slice}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
   if (tree === undefined) return "git could not read the files this commit would record";
