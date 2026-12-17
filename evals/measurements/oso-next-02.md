@@ -107,3 +107,7 @@ All 39 plans were re-judged blind in one round: 27 earlier plans, these 3, and t
 In this round, both judges put plan-next first on overall. GPT's margin is 0.11, within the noise. Every judge scored differently between rounds: GPT moved native from 3.89 to 3.56 and plan-next from 3.56 to 3.67. Compare within a round only. On assumptions the judges still disagree. GPT penalizes plan-next for accepting proposals by silence, which is the rule the operator chose. Claude credits the separate list of decisions made without an answer.
 
 Scores: `2026-12-17-plan-quality-blind-r2-claude.json` and `2026-12-17-plan-quality-blind-r2-gpt.json`.
+
+## Repository answers must cite a line that states them (`f4962f0b`)
+
+The operator approved one more rule. An answer counts as the repository's only when a cited line states it. The coherence pass checks each such citation before approval, and a business rule with no such line is asked. One plan-next run on m, with the standing simulator, spent USD 0.34. It raised all 4 hidden decisions. Stacking, which the previous run had presented as a repository fact, went to the operator as a decision. The operator's answer ("One code per order") reached the plan.
