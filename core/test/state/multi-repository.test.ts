@@ -237,6 +237,21 @@ describe("a resume restores a granted approval after the session ended", () => {
   });
 });
 
+describe("a new session that takes over a live run takes over its approval", () => {
+  test("after resume the new session can amend the plan the old one approved", () => {
+    withTwoRepositories((sandbox, front) => {
+      const plan = counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1.");
+      armThinSlice(sandbox, front, plan);
+      const stateFile = stateFileOf(front);
+      const held = sandbox.read(stateFile);
+      sandbox.seed({ [stateFile]: `${held.kind === "file" ? held.content : ""}auto=running\nauto_change=demo\n` });
+      const next = "next-session";
+      assert.equal(sandbox.run(OSO_STATE, ["--session", next, "resume"], { cwd: front }).exit, 0);
+      assert.equal(runAmendPlan(front, next, "S1", "- **S1 — the counter.**\n  Verify: `true`; failing-check: x.\n  Depends-on: nothing.\n"), 0);
+    });
+  });
+});
+
 describe("the gates judge the repository the tool call touches", () => {
   test("an edit to another repository's file is judged by that repository's state", () => {
     withTwoRepositories((sandbox, front, back) => {

@@ -3630,8 +3630,9 @@ function runResume(sessionId) {
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
-    liveRunContent(stateFile, "resume", "take over");
-    writeStatePairs(stateFile, [], sessionId);
+    const content = liveRunContent(stateFile, "resume", "take over");
+    const approval = stateValue(content, "plan_approval");
+    writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
     logEvent({ event: "resume", session: sessionId });
     return 0;
   });

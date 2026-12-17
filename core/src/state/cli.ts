@@ -535,8 +535,9 @@ function runResume(sessionId: string): number {
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
-    liveRunContent(stateFile, "resume", "take over");
-    store.writeStatePairs(stateFile, [], sessionId);
+    const content = liveRunContent(stateFile, "resume", "take over");
+    const approval = store.stateValue(content, "plan_approval");
+    store.writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
     store.logEvent({ event: "resume", session: sessionId });
     return 0;
   });

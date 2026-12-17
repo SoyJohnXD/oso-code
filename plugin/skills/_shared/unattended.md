@@ -27,7 +27,7 @@ The continuation and re-anchor context carry a clock line — run start, session
 
 ## A session end, and a takeover
 
-A session end keeps a live AUTO's state. A new session of the repository gets the run's position from the re-anchor, with two routes: `oso-state resume` takes the run over and it continues, or `oso-state close` ends it after `resume` and `set auto=done`. With state missing and a live AUTO in the journal, commits and the production rail are denied until the re-anchor's own re-arm line is run; edits stay free.
+A session end keeps a live AUTO's state. A new session of the repository gets the run's position from the re-anchor, with two routes: `oso-state resume`, run in every repository the plan touches, takes the run over with its approval and it continues, or `oso-state close` ends it after `resume` and `set auto=done`. With state missing and a live AUTO in the journal, commits and the production rail are denied until the re-anchor's own re-arm line is run; edits stay free.
 
 ## The AUTO disposition
 

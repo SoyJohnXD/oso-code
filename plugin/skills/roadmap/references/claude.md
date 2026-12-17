@@ -12,7 +12,7 @@ The tool is `AskUserQuestion`, and one round holds 4 questions maximum — its p
 
 ## The approval gate
 
-`ExitPlanMode` is the gate, and §3's one document — §1's queue with §2's policy after it — is its `plan` argument, the same way `${CLAUDE_SKILL_DIR}/../plan/references/claude.md` hands it a change's own plan. §1 through §3 run inside Plan Mode: enter it before §1, stay until the document is delivered, and the operator's approval at that gate is what starts the chain.
+`ExitPlanMode` is the gate, and §3's one document — §1's queue with §2's policy after it — is its `plan` argument, the same way `${CLAUDE_SKILL_DIR}/../plan/references/claude.md` hands it a change's own plan. §1 through §3 run inside Plan Mode: enter it before §1, stay until the document is delivered, and the operator's approval at that gate is what starts the chain. On that approval, publish §3's document exactly as that file's **Publishing the plan** states, then `oso-state set roadmap={roadmap}`: that recorded approval is what every child's `child-plan` publishes under, as the grant records it on OpenCode.
 
 ## How far the chain runs unattended
 
