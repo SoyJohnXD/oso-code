@@ -90,7 +90,7 @@ export const OPENCODE_LOCAL_CHECK_ROWS: readonly LocalCheckRow[] = [
   { name: INSTALLED_EXTERNAL_DIRECTORY_REACH_ROW, kind: "config" },
   { name: "operator config keys survive an install", kind: "config" },
   { name: "agent model keys from the profile", kind: "config" },
-  { name: "five skill wrappers and the shared skill directory installed", kind: "artifact" },
+  { name: "six skill wrappers and the shared skill directory installed", kind: "artifact" },
   { name: "agent contracts installed", kind: "artifact" },
   { name: "owned MCP servers closed on every installed agent", kind: "artifact" },
   { name: "mode commands installed and routed", kind: "artifact" },
@@ -207,7 +207,7 @@ function checkInstalledTree(report: VerifyReport, input: VerifyOpenCodeInput, tr
   );
   for (const declared of modelsTheTierCannotRankIn(input.workingDirectory)) report.note(declared);
   for (const shared of applierTiersOnOneModelIn(configFile, input.workingDirectory)) report.note(shared);
-  report.check("five skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
+  report.check("six skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
   report.check("agent contracts installed", "exact", openCodeAgentStatus(input.repositoryRoot, tree.configHome));
   report.check("owned MCP servers closed on every installed agent", "closed", openCodeAgentMcpSurfaceStatus(tree.configHome));
   noteServersBeyondTheOwnedSet(report, configFile, tree.configHome);

@@ -58,7 +58,7 @@ State gone under a live-AUTO marker denies production deploys and commits until 
 
 ## Naming and invoking the harness's own skills
 
-The doubt-pass, debt-sweep and security-pass judges are `oso-code:doubt-pass`, `oso-code:debt-sweep` and `oso-code:security-pass`, reached with the Skill tool; each one's frontmatter forks it.
+The fix skill is `oso-code:fix`, which the operator or the model invokes. The doubt-pass, debt-sweep and security-pass judges are `oso-code:doubt-pass`, `oso-code:debt-sweep` and `oso-code:security-pass`, reached with the Skill tool; each one's frontmatter forks it.
 
 The `oso-applier` delegate is an agent, reached with the Agent tool, each launch carrying its own `model` parameter.
 

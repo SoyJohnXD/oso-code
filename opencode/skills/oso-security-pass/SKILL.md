@@ -1,6 +1,6 @@
 ---
 name: oso-security-pass
-description: "Fresh-context security judge of a change that has not shipped yet. Launched by the plan orchestrator on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's review path inside its dedicated agent over the invocation's selected scope. It judges only — never edits, never commits, never asks back."
+description: "Fresh-context security judge of a change that has not shipped yet. Launched by the plan orchestrator, or offered by the fix skill, on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's review path inside its dedicated agent over the invocation's selected scope. It judges only — never edits, never commits, never asks back."
 argument-hint: "[optional base ref for a branch range, e.g. main]"
 ---
 

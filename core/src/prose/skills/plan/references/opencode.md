@@ -72,10 +72,11 @@ The marker is the flow's to write, never a rail's: `"${OSO_STATE_BIN:-oso-state}
 
 ## Naming and invoking the harness's own skills
 
-Installed plugin skills carry NO namespace on this host: every skill auto-registers as a slash command under its own `name`, and the installed `opencode.json` carries `permission.skill` deny rules for the three operator-only modes, hiding them from the model while the slash command stays. Operator-invoked modes use that command spelling; an orchestrator opens and reads auxiliary `SKILL.md` files in the installed tree.
+Installed plugin skills carry NO namespace on this host: every skill auto-registers as a slash command under its own `name`, and the installed `opencode.json` carries `permission.skill` deny rules for the two operator-only modes, hiding them from the model while the slash command stays. Operator-invoked modes use that command spelling; an orchestrator opens and reads auxiliary `SKILL.md` files in the installed tree.
 
 | The body says | Here it is | Reached by |
 | --- | --- | --- |
+| the fix skill | `oso-fix` | the operator or the model invokes it |
 
 Forked judges and operational agents are the exception to inline reading: launch them by their `opencode/agents/` contracts, passing SKILL PATH and ARGUMENTS in the payload, under the wait rule below.
 

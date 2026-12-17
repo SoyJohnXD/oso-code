@@ -1,6 +1,6 @@
 ---
 name: security-pass
-description: Fresh-context security judge of a change that has not shipped yet. Launched by the /plan orchestrator on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's native review path inside its own isolated context and uses the shared hybrid fallback only when that host declares the native path absent. It judges only — never edits, never commits, never asks back.
+description: Fresh-context security judge of a change that has not shipped yet. Launched by the /plan orchestrator, or offered by the fix skill, on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's native review path inside its own isolated context and uses the shared hybrid fallback only when that host declares the native path absent. It judges only — never edits, never commits, never asks back.
 argument-hint: [optional base ref for a branch range, e.g. origin/HEAD]
 context: fork
 agent: general-purpose

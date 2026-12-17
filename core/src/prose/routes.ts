@@ -124,6 +124,13 @@ export const SKILL_STUBS: readonly SkillStub[] = [
     referenceHosts: [],
   },
   {
+    id: "fix",
+    description: { opencode: "Light skill for a small change or a bug outside oso-plan: restates the goal, reproduces a bug before touching code, fixes it with a regression check, then runs the project's checks at zero warnings and offers the debt-sweep review before a commit or push. Arms no state and blocks nothing; the operator decides. Use for a quick fix, a small adjustment, or diagnosing something that broke; recommends oso-plan when the change needs architecture or contract decisions." },
+    argumentHint: { opencode: "[what to change, or what broke]" },
+    disableModelInvocation: false,
+    referenceHosts: ["opencode"],
+  },
+  {
     id: "plan",
     description: { opencode: "Deep mode for substantial changes. Plans by the change's size and impact with operator-owned decisions, gets one Repaso-headed approval, then builds each slice itself under a verified receipt and its own commit, closed by one independent final review at a zero-warnings bar. Use for features, refactors, or architecture and contract decisions, in one repository or across several." },
     argumentHint: { opencode: "[change-name or what to build]" },
@@ -139,7 +146,7 @@ export const SKILL_STUBS: readonly SkillStub[] = [
   },
   {
     id: "security-pass",
-    description: { opencode: "Fresh-context security judge of a change that has not shipped yet. Launched by the plan orchestrator on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's review path inside its dedicated agent over the invocation's selected scope. It judges only — never edits, never commits, never asks back." },
+    description: { opencode: "Fresh-context security judge of a change that has not shipped yet. Launched by the plan orchestrator, or offered by the fix skill, on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's review path inside its dedicated agent over the invocation's selected scope. It judges only — never edits, never commits, never asks back." },
     argumentHint: { opencode: "[optional base ref for a branch range, e.g. main]" },
     disableModelInvocation: false,
     referenceHosts: ["opencode"],

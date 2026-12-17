@@ -3107,7 +3107,7 @@ function isEffort(value) {
 // core/src/install/opencode-install.ts
 var OWNER_INSTALLER = "installer";
 var OWNER_OPERATOR = "operator";
-var EXPECTED_SKILL_WRAPPER_COUNT = 5;
+var EXPECTED_SKILL_WRAPPER_COUNT = 6;
 var PRESERVED_KEYS_FILE = "operator-preserved-keys";
 var PRIVATE_FILE_MODE = 384;
 var EXECUTABLE_FILE_MODE = 448;
@@ -3809,7 +3809,7 @@ function checkInstalledTree(report2, input, tree) {
   );
   for (const declared of modelsTheTierCannotRankIn(input.workingDirectory)) report2.note(declared);
   for (const shared of applierTiersOnOneModelIn(configFile, input.workingDirectory)) report2.note(shared);
-  report2.check("five skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
+  report2.check("six skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
   report2.check("agent contracts installed", "exact", openCodeAgentStatus(input.repositoryRoot, tree.configHome));
   report2.check("owned MCP servers closed on every installed agent", "closed", openCodeAgentMcpSurfaceStatus(tree.configHome));
   noteServersBeyondTheOwnedSet(report2, configFile, tree.configHome);

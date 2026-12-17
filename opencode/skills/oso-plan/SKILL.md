@@ -70,7 +70,7 @@ Goal: what the operator wants, one level above code, and how much planning it ne
 
 When the request is clear and nothing in it is challenged, do not spend a turn on it alone: present the intent and size, §2's impact summary and §3's first round of decisions together in one plain-text message that ends the turn, as the reference file's delivery contract requires — the decisions written in it as numbered questions, each with its options and your recommendation, never as a question-tool call in the same turn. The operator's reply approves the intent and size unless it changes them, and answers the decisions it names; later rounds use the question tool. Present the intent alone first only when the request is unclear, a challenge applies, or a mock is needed.
 
-Show, at the operator's explanation depth, **Intent** (two or three sentences), **In-scope / Out-of-scope**, and **Visible outcome**. Apply the challenge rule to the request itself here, before any mapping.
+Show, at the operator's explanation depth, **Intent** (two or three sentences), **In-scope / Out-of-scope**, and **Visible outcome**. Apply the challenge rule to the request itself here, before any mapping. A bug rather than a change: offer the fix skill; the operator decides.
 
 **Teaching moment**, before iterating, as your global rules define it, by the adaptive-teaching preference: **always** adds a note each round (nothing rather than filler), **auto-detect** fires on its triggers, **off** stays silent.
 
@@ -78,7 +78,7 @@ Propose the **size** from the request and a first look at the repository, with t
 
 | Size | When | Phases that run |
 |---|---|---|
-| small | one module, no contract or data change, diff describable in a sentence | §2, §3, §5, §6 |
+| small | one module, no contract or data change, diff describable in a sentence | offer the fix skill; if the operator keeps planning: §2, §3, §5, §6 |
 | normal | several files in one project, at most one contract | §2, §3, §4 for the flows that change, §5, §6 |
 | complex | contracts, data, security, payments, migrations or a front surface | everything |
 | multi-project | the change crosses repositories or deployables | everything, with §2 step 4 |
