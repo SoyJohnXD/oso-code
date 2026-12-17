@@ -493,6 +493,8 @@ export const ROWS: readonly Row[] = [
           "`oso-state capture-plan <sha256 of that file> < <that file>`",
           "`oso-state set mode=plan active_slice=<current> verify_green=false execution=thin`",
           "`pending-operator`",
+          "when per-slice commits are off or the base ref is `none`, thin is not offered",
+          "copy `oso-state report`'s thin execution section into the ledger",
         ],
       },
     ],
