@@ -111,10 +111,11 @@ export function isLiveAutoValue(auto: string): boolean {
   return LIVE_AUTO_VALUES.includes(auto);
 }
 
-export function liveRunRepositoryOf(sessionId: string): string | undefined {
+// the repository of the session's running run, which a parked one never masks
+export function runningRunRepositoryOf(sessionId: string): string | undefined {
   for (const stateFile of stateFilesOfSession(sessionId)) {
     const read = readStateFile(stateFile);
-    if (read.kind !== "ok" || !isLiveAuto(read.content)) continue;
+    if (read.kind !== "ok" || stateValue(read.content, "auto") !== "running") continue;
     const repository = stateValue(read.content, "repo_path");
     if (repository !== "" && isDirectory(repository)) return repository;
   }

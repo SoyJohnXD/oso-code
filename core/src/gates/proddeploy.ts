@@ -75,7 +75,9 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
     const denial = denialByDenyPatterns(each, envelope.commandLine);
     if (denial !== undefined) return denial;
   }
-  return judgeCommandLine(boundary, envelope.commandLine);
+  // only a push reads the marker, and the strictest one any run carries is the one that answers
+  const strictest = boundaries.find((each) => each.runMarker === "armed") ?? boundaries.find((each) => each.runMarker === "orphaned") ?? boundary;
+  return judgeCommandLine(strictest, envelope.commandLine);
 }
 
 function denialByDenyPatterns(boundary: ProductionBoundary, command: string): GateOutcome | undefined {

@@ -249,13 +249,14 @@ async function cancelOnOperatorGrant(host: ToolHost, call: OsoToolContext): Prom
   const held = heldPlanOf(directory);
   const others = held.kind === "held" ? previousRepositoriesOf(directory, held) : [];
   await askOperator(host, call, PLAN_CANCEL_TOOL_ID, approved.digest, { digest: approved.digest, ...(others.length > 0 ? { repositories: others } : {}) });
+  // siblings first: once this repository reads cancelled, a retry of a cut-short cancel could no longer reach them
+  const abandoned = abandonIn(others, owner, approved.digest);
   abandonTheApprovedPlan(directory, owner, approved.digest);
-  abandonIn(others, owner, approved.digest);
   return {
     content: `The operator granted ${PLAN_CANCEL_TOOL_ID} for the approved plan whose digest is ${approved.digest}.`
       + " Its state now reads plan_approval=cancelled beside the disarmed triple, so no slice is armed, no commit"
       + " passes the green gate and no amendment lands; the approved document itself is untouched."
-      + (others.length === 0 ? "" : ` The same abandonment was recorded in ${others.join(", ")}.`),
+      + (abandoned.length === 0 ? "" : ` The same abandonment was recorded in ${abandoned.join(", ")}.`),
     metadata: { digest: approved.digest, session: call.sessionID },
   };
 }
@@ -343,8 +344,10 @@ function previousRepositoriesOf(directory: string, held: HeldDocument): readonly
   }
 }
 
-function abandonIn(repositories: readonly string[], owner: string, digest: string): void {
-  for (const repository of repositories.filter((one) => holdsApproved(one, digest))) abandonTheApprovedPlan(repository, owner, digest);
+function abandonIn(repositories: readonly string[], owner: string, digest: string): readonly string[] {
+  const holding = repositories.filter((one) => holdsApproved(one, digest));
+  for (const repository of holding) abandonTheApprovedPlan(repository, owner, digest);
+  return holding;
 }
 
 function publishInto(repositories: readonly string[], root: string, owner: string, digest: string, plan: string): void {

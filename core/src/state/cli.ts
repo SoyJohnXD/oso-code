@@ -540,18 +540,17 @@ function runClear(sessionId: string): number {
 function runResume(sessionId: string): number {
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
-  const previous = store.withLock(stateFile, sessionId, () => {
-    const content = liveRunContent(stateFile, "resume", "take over");
-    takeOverState(stateFile, content, sessionId);
-    return store.stateValue(content, "session");
-  });
-  if (previous === sessionId) return 0;
-  for (const sibling of store.stateFilesOfSession(previous)) {
-    store.withLock(sibling, sessionId, () => {
-      const read = store.readStateFile(sibling);
-      if (read.kind === "ok" && store.stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
-    });
+  const previous = store.stateValue(liveRunContent(stateFile, "resume", "take over"), "session");
+  // siblings first: the run's own repository changes hands last, so a resume cut short is retried from it as it was
+  if (previous !== sessionId) {
+    for (const sibling of store.stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
+      store.withLock(sibling, sessionId, () => {
+        const read = store.readStateFile(sibling);
+        if (read.kind === "ok" && store.stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
+      });
+    }
   }
+  store.withLock(stateFile, sessionId, () => takeOverState(stateFile, liveRunContent(stateFile, "resume", "take over"), sessionId));
   return 0;
 }
 

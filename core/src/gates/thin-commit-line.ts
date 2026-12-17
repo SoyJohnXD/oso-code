@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { gitVerbAt, type LexedCommand } from "../shell/lexed-command.ts";
 
@@ -38,12 +39,12 @@ const REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
 export function commitDirectoriesOf(command: LexedCommand, cwd: string): readonly string[] {
   const { at } = gitVerbAt(command);
   const options = command.tokens.slice(1, at);
-  let directory = cwd;
+  let directory = physicalPathOf(cwd);
   const named: string[] = [];
   for (let position = 0; position < options.length; position += 1) {
     const token = options[position] as string;
     if (token === "-C") {
-      directory = path.resolve(directory, options[position + 1] ?? "");
+      directory = physicalPathOf(path.resolve(directory, options[position + 1] ?? ""));
       position += 1;
       continue;
     }
@@ -52,7 +53,16 @@ export function commitDirectoriesOf(command: LexedCommand, cwd: string): readonl
     named.push(token === option ? (options[(position += 1)] ?? "") : token.slice(option.length + 1));
   }
   // git applies every -C before it reads --git-dir and --work-tree, so a relative value resolves against the last directory
-  return [directory, ...named.map((value) => path.resolve(directory, value))];
+  return [directory, ...named.map((value) => physicalPathOf(path.resolve(directory, value)))];
+}
+
+// git changes into each -C directory through the filesystem, so a symlink is followed before any later .. applies
+function physicalPathOf(target: string): string {
+  try {
+    return realpathSync(target);
+  } catch {
+    return target;
+  }
 }
 
 function refusedCommitOption(argv: readonly string[]): string | undefined {

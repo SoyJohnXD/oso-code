@@ -569,10 +569,10 @@ function isLiveAuto(content) {
 function isLiveAutoValue(auto) {
   return LIVE_AUTO_VALUES.includes(auto);
 }
-function liveRunRepositoryOf(sessionId) {
+function runningRunRepositoryOf(sessionId) {
   for (const stateFile of stateFilesOfSession(sessionId)) {
     const read = readStateFile(stateFile);
-    if (read.kind !== "ok" || !isLiveAuto(read.content)) continue;
+    if (read.kind !== "ok" || stateValue(read.content, "auto") !== "running") continue;
     const repository = stateValue(read.content, "repo_path");
     if (repository !== "" && isDirectory(repository)) return repository;
   }
@@ -1910,8 +1910,8 @@ ${host.order}` : host.order;
 }
 function runDirectoryOf(cwd, sessionId) {
   const here = ownRunState(stateFileFor(cwd), sessionId);
-  if (here !== void 0 && isLiveAuto(here)) return cwd;
-  return liveRunRepositoryOf(sessionId) ?? cwd;
+  if (here !== void 0 && stateValue(here, "auto") === "running") return cwd;
+  return runningRunRepositoryOf(sessionId) ?? cwd;
 }
 function textTurnEvent(stop) {
   if (!isLiveAuto(stop.content)) return void 0;
@@ -2182,6 +2182,7 @@ function tallyFileFor(journalFile) {
 import { existsSync as existsSync5 } from "node:fs";
 
 // core/src/gates/thin-commit-line.ts
+import { realpathSync as realpathSync2 } from "node:fs";
 import path11 from "node:path";
 
 // core/src/shell/lexed-word.ts
@@ -2381,12 +2382,12 @@ var REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
 function commitDirectoriesOf(command, cwd) {
   const { at } = gitVerbAt(command);
   const options = command.tokens.slice(1, at);
-  let directory = cwd;
+  let directory = physicalPathOf(cwd);
   const named2 = [];
   for (let position = 0; position < options.length; position += 1) {
     const token = options[position];
     if (token === "-C") {
-      directory = path11.resolve(directory, options[position + 1] ?? "");
+      directory = physicalPathOf(path11.resolve(directory, options[position + 1] ?? ""));
       position += 1;
       continue;
     }
@@ -2394,7 +2395,14 @@ function commitDirectoriesOf(command, cwd) {
     if (option === void 0) continue;
     named2.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
-  return [directory, ...named2.map((value) => path11.resolve(directory, value))];
+  return [directory, ...named2.map((value) => physicalPathOf(path11.resolve(directory, value)))];
+}
+function physicalPathOf(target) {
+  try {
+    return realpathSync2(target);
+  } catch {
+    return target;
+  }
 }
 function refusedCommitOption(argv) {
   for (let position = 0; position < argv.length; position += 1) {
@@ -3592,7 +3600,7 @@ import { tmpdir } from "node:os";
 import path13 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
+import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
 import path12 from "node:path";
 var PlanFailure = class extends Error {
 };
@@ -4339,7 +4347,8 @@ function judgeProductionBoundary({ envelope }) {
     const denial = denialByDenyPatterns(each, envelope.commandLine);
     if (denial !== void 0) return denial;
   }
-  return judgeCommandLine(boundary, envelope.commandLine);
+  const strictest = boundaries.find((each) => each.runMarker === "armed") ?? boundaries.find((each) => each.runMarker === "orphaned") ?? boundary;
+  return judgeCommandLine(strictest, envelope.commandLine);
 }
 function denialByDenyPatterns(boundary, command) {
   const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command);

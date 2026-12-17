@@ -79,7 +79,9 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
     if (existsSync(paths.currentFile) && !store.isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
-    writeOperationalPlan(paths, document, ".current.");
+    // a presented document is not approved yet, so it gets no recorded digest until approve-plan grants it
+    rmSync(paths.currentDigestFile, { force: true });
+    store.writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
     const arming = transitions.armPlan();
     store.writeStatePairs(
       stateFile,
@@ -272,6 +274,7 @@ export function runApprovePlan(cwd: string, sessionId: string, digest: string): 
       throw new PlanFailure("presented plan snapshot is missing");
     }
     rmSync(paths.cancelledFile, { force: true });
+    writeOperationalPlan(paths, readFileSync(paths.currentFile, "utf8"), ".current.");
     store.writeStatePairs(stateFile, ["plan_approval=approved", `plan_snapshot_file=${paths.approvedFile}`], sessionId);
     store.logEvent({ event: "plan-approval-approved", session: sessionId });
     return 0;
@@ -453,7 +456,9 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
 
 function childPlanRootPairOf(roadmapState: string, planning: string): readonly string[] {
   const root = store.readValue(roadmapState, "plan_root");
-  return root === undefined ? planRootPairOf(planning) : [`plan_root=${root}`];
+  if (root !== undefined) return [`plan_root=${root}`];
+  // a roadmap planned in a folder of repositories with no git of its own is rooted in that folder
+  return store.gitTopLevelOf(planning) === undefined && store.isDirectory(planning) ? planRootPairOf(planning, ".") : planRootPairOf(planning);
 }
 
 function planRootPairOf(cwd: string, root?: string): readonly string[] {

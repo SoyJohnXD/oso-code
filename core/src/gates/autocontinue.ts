@@ -14,7 +14,7 @@ import {
   isNameToken,
   jsonObjectOf,
   journalFileFor,
-  liveRunRepositoryOf,
+  runningRunRepositoryOf,
   readStateFile,
   runClockLine,
   sha256Hex,
@@ -157,8 +157,8 @@ function judgeAutocontinue({ envelope }: GateRequest): GateOutcome<StopVerdict> 
 
 function runDirectoryOf(cwd: string, sessionId: string): string {
   const here = ownRunState(stateFileFor(cwd), sessionId);
-  if (here !== undefined && isLiveAuto(here)) return cwd;
-  return liveRunRepositoryOf(sessionId) ?? cwd;
+  if (here !== undefined && stateValue(here, "auto") === "running") return cwd;
+  return runningRunRepositoryOf(sessionId) ?? cwd;
 }
 
 function textTurnEvent(stop: OwnedStop): LoggedEvent | undefined {

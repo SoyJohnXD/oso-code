@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -252,6 +252,20 @@ describe("an operational plan changed outside the lanes, or abandoned, is never 
     });
   });
 
+  test("a presented document the operator never approved is not what restore-plan brings back", () => {
+    withTwoRepositories((sandbox, front) => {
+      const plan = counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1.");
+      armThinSlice(sandbox, front, plan);
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      const rejected = `${plan}\n- **S1 — forged.**\n  Verify: \`true\`; failing-check: x.\n  Depends-on: nothing.\n`;
+      runCapturePlan(front, SESSION, sha256Hex(rejected), rejected);
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      assert.equal(runRestorePlan(front, SESSION, sha256Hex(plan)), 0);
+      armSlice(sandbox, front, "S1");
+      assert.notEqual(sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: front }).exit, 0);
+    });
+  });
+
   test("restore-plan refuses a plan the operator abandoned, even once its state is gone", () => {
     withTwoRepositories((sandbox, front) => {
       const plan = counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1.");
@@ -340,6 +354,9 @@ describe("every git call in a line is judged by its own destination", () => {
       assert.equal(fromFront(`git --git-dir=${back}/.git --work-tree=${back} commit -m x`), "deny");
       const sibling = path.basename(back);
       assert.equal(fromFront(`git --git-dir=${sibling}/.git --work-tree=${sibling} -C .. commit --no-verify -m x`), "deny");
+      mkdirSync(path.join(sandbox.home, "empty"));
+      symlinkSync(path.join(sandbox.home, "empty"), path.join(front, "link"));
+      assert.equal(fromFront(`git --git-dir=../${sibling}/.git --work-tree=../${sibling} -C link commit --no-verify -m x`), "deny");
       assert.equal(fromFront(`git -C ${front} commit -m unarmed`), "allow");
     });
   });
@@ -396,6 +413,8 @@ describe("the production boundary follows a live run into its own repository", (
       assert.equal(pretoolVerdict(parent, "Bash", { command: "make release-prod" }), "deny");
       assert.equal(pretoolVerdict(front, "Bash", { command: "make release-prod" }), "deny");
       assert.equal(pretoolVerdict(front, "Bash", { command: "npm test" }), "allow");
+      sandbox.seed({ [stateFileOf(front)]: `${running}not a record\n` });
+      assert.equal(pretoolVerdict(front, "Bash", { command: "git push origin main" }), "deny");
     });
   });
 });

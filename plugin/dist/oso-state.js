@@ -1950,7 +1950,8 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
     if (existsSync(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
-    writeOperationalPlan(paths, document, ".current.");
+    rmSync2(paths.currentDigestFile, { force: true });
+    writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
     const arming = armPlan();
     writeStatePairs(
       stateFile,
@@ -2045,6 +2046,7 @@ function runApprovePlan(cwd, sessionId, digest) {
       throw new PlanFailure("presented plan snapshot is missing");
     }
     rmSync2(paths.cancelledFile, { force: true });
+    writeOperationalPlan(paths, readFileSync3(paths.currentFile, "utf8"), ".current.");
     writeStatePairs(stateFile, ["plan_approval=approved", `plan_snapshot_file=${paths.approvedFile}`], sessionId);
     logEvent({ event: "plan-approval-approved", session: sessionId });
     return 0;
@@ -2191,7 +2193,8 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
 }
 function childPlanRootPairOf(roadmapState, planning) {
   const root = readValue(roadmapState, "plan_root");
-  return root === void 0 ? planRootPairOf(planning) : [`plan_root=${root}`];
+  if (root !== void 0) return [`plan_root=${root}`];
+  return gitTopLevelOf(planning) === void 0 && isDirectory(planning) ? planRootPairOf(planning, ".") : planRootPairOf(planning);
 }
 function planRootPairOf(cwd, root) {
   const named = root === void 0 ? cwd : path6.resolve(cwd, root);
@@ -3672,18 +3675,16 @@ function runClear(sessionId) {
 function runResume(sessionId) {
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
-  const previous = withLock(stateFile, sessionId, () => {
-    const content = liveRunContent(stateFile, "resume", "take over");
-    takeOverState(stateFile, content, sessionId);
-    return stateValue(content, "session");
-  });
-  if (previous === sessionId) return 0;
-  for (const sibling of stateFilesOfSession(previous)) {
-    withLock(sibling, sessionId, () => {
-      const read = readStateFile(sibling);
-      if (read.kind === "ok" && stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
-    });
+  const previous = stateValue(liveRunContent(stateFile, "resume", "take over"), "session");
+  if (previous !== sessionId) {
+    for (const sibling of stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
+      withLock(sibling, sessionId, () => {
+        const read = readStateFile(sibling);
+        if (read.kind === "ok" && stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
+      });
+    }
   }
+  withLock(stateFile, sessionId, () => takeOverState(stateFile, liveRunContent(stateFile, "resume", "take over"), sessionId));
   return 0;
 }
 function takeOverState(stateFile, content, sessionId) {
