@@ -6,16 +6,16 @@ import { AGENT_ROLES } from "../../src/prose/render.ts";
 import { provedSomething } from "../support/proved.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 import { readTrackedText, trackedRepositoryFiles } from "../support/tracked-files.ts";
-import { ROWS, APPLIER_BODY, DEBUG_FLOWS, FIX_ROUNDS, PLAN_FLOWS, REPORTING, RETIRED_FLOW_FILES, ROADMAP_SKILL, SHARED_CLAUDE_BINDING, VERIFIER_BODY, VERIFIER_CONTRACTS, type Target } from "./flow-clause-rows.ts";
+import { ROWS, APPLIER_BODY, PLAN_FLOWS, REPORTING, RETIRED_FLOW_FILES, ROADMAP_SKILL, SHARED_CLAUDE_BINDING, type Target } from "./flow-clause-rows.ts";
 
 const PLAN_OPENCODE_BINDINGS = ["core/src/prose/skills/plan/references/opencode.md", "opencode/skills/oso-plan/references/opencode.md"];
 const FRONT_SURFACE = "plugin/skills/_shared/front-surface.md";
-const ROADMAP_DEBUG_QUICK_FLOWS = ["roadmap", "debug", "quick"].flatMap((flow) => [
-  `plugin/skills/${flow}/SKILL.md`,
-  `plugin/skills/${flow}/references/claude.md`,
-  `core/src/prose/skills/${flow}/opencode.md`,
-  `core/src/prose/skills/${flow}/references/opencode.md`,
-]);
+const ROADMAP_FLOWS = [
+  "plugin/skills/roadmap/SKILL.md",
+  "plugin/skills/roadmap/references/claude.md",
+  "core/src/prose/skills/roadmap/opencode.md",
+  "core/src/prose/skills/roadmap/references/opencode.md",
+];
 
 function missingFrom(text: string, tokens: readonly string[]): string[] {
   return tokens.filter((token) => !text.includes(token));
@@ -84,7 +84,7 @@ describe("the plan flow builds slice by slice and names no execution mode", () =
     });
   }
 
-  for (const file of [...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", ...PLAN_OPENCODE_BINDINGS, ...ROADMAP_DEBUG_QUICK_FLOWS]) {
+  for (const file of [...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", ...PLAN_OPENCODE_BINDINGS, ...ROADMAP_FLOWS]) {
     test(`${file} carries no SEQUENTIAL or PARALLEL mode, no mode override and no unresolvable conflict`, () => {
       const text = readFromTree(file);
       assert.doesNotMatch(text, /\b(SEQUENTIAL|PARALLEL)\b|execution mode|NEVER RESOLVES/);
@@ -96,17 +96,8 @@ describe("the plan flow builds slice by slice and names no execution mode", () =
   });
 });
 
-describe("the verifier prose names no execution mode", () => {
-  const bodyAfterFrontMatter = (text: string): string => text.replace(/^---\n[\s\S]*?\n---\n/, "");
-  for (const file of VERIFIER_CONTRACTS) {
-    test(file, () => {
-      assert.doesNotMatch(bodyAfterFrontMatter(readFromTree(file)), /\b(sequential|parallel|modes?)\b/i);
-    });
-  }
-});
-
 describe("no flow prose keeps the retired writer and explorer bindings", () => {
-  for (const file of [...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", "plugin/skills/debug/references/claude.md", SHARED_CLAUDE_BINDING]) {
+  for (const file of [...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", SHARED_CLAUDE_BINDING]) {
     test(`${file} names neither the high-risk self-write rule nor the built-in explorer`, () => {
       const text = readFromTree(file);
       assert.doesNotMatch(text, /You write a high-risk slice yourself|you write a high-risk slice yourself|built-in `Explore`|passes no `model` and leaves/);
@@ -115,7 +106,7 @@ describe("no flow prose keeps the retired writer and explorer bindings", () => {
 });
 
 describe("no flow prose keeps the removed verification defaults", () => {
-  const OWNED = [REPORTING, FIX_ROUNDS, ROADMAP_SKILL, ...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", APPLIER_BODY, VERIFIER_BODY, FRONT_SURFACE, ...DEBUG_FLOWS];
+  const OWNED = [REPORTING, ROADMAP_SKILL, ...PLAN_FLOWS, "plugin/skills/plan/references/claude.md", APPLIER_BODY, FRONT_SURFACE];
   const REMOVED = [
     /never below its applier's/,
     /Every slice gets its OWN verifier verdict/,
@@ -173,5 +164,32 @@ describe("no shipped prose names the deleted wave machinery", () => {
   test("the scanner flags a planted wave reference and passes a lookalike", () => {
     assert.equal(waveMachineryHits("planted.md", "Run `oso-state integrate <change> wave-1`, then read `_shared/waves.md`.").length, 2);
     assert.deepEqual(waveMachineryHits("lookalike.md", "Narrow to the failing layer, then integrate the fix and verify it."), []);
+  });
+});
+
+const RETIRED_FLOW_ENTRY = /^(?:oso-)?(?:quick|debug|quality-pass|verifier)(?:\/|\.md$)/;
+const FLOW_SHIP_ROOTS = ["plugin/skills/", "plugin/agents/", "core/src/prose/skills/", "core/src/prose/agents/", "opencode/skills/", "opencode/agents/", "opencode/commands/"];
+
+function retiredFlowEntries(files: readonly string[]): string[] {
+  return files.filter((file) => {
+    const root = FLOW_SHIP_ROOTS.find((candidate) => file.startsWith(candidate));
+    return root !== undefined && RETIRED_FLOW_ENTRY.test(file.slice(root.length));
+  });
+}
+
+describe("no quick, debug, quality-pass or verifier flow ships on either host", () => {
+  const shipped = trackedRepositoryFiles().filter((file) => FLOW_SHIP_ROOTS.some((root) => file.startsWith(root)));
+
+  provedSomething("a shipped skill, agent or command was scanned for a retired flow", shipped.length > 0, "no shipped skill, agent or command was found to scan");
+
+  test("no skill, agent or command on either host is named quick, debug, quality-pass or verifier", () => {
+    const hits = retiredFlowEntries(shipped);
+    assert.deepEqual(hits, [], hits.join("\n"));
+  });
+
+  test("the scanner flags a planted retired flow and passes a lookalike", () => {
+    const planted = ["opencode/commands/oso-quick.md", "plugin/skills/debug/SKILL.md", "plugin/agents/oso-verifier.md", "core/src/prose/skills/quality-pass/opencode.md"];
+    const lookalikes = ["plugin/skills/plan/SKILL.md", "opencode/skills/oso-quickstart/SKILL.md", "plugin/skills/_shared/debugging.md"];
+    assert.deepEqual(retiredFlowEntries([...planted, ...lookalikes]), planted);
   });
 });

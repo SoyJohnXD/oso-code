@@ -1919,7 +1919,6 @@ import { readFileSync as readFileSync8 } from "node:fs";
 import path7 from "node:path";
 
 // core/src/prose/routes.ts
-var VERIFIER_AGENT = "oso-verifier";
 var EXPLORER_AGENT = "oso-explorer";
 var APPLIER_AGENT_BY_TIER = {
   light: "oso-applier-light",
@@ -1928,8 +1927,8 @@ var APPLIER_AGENT_BY_TIER = {
 };
 var APPLIER_ROLE = {
   id: APPLIER_AGENT_BY_TIER.default,
-  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
-  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, or judge findings. Launched by the /plan and /roadmap orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, or accepted judge findings. Launched by the plan and roadmap orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
 };
 var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
   id: APPLIER_AGENT_BY_TIER[tier],
@@ -1940,11 +1939,6 @@ var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
 var AGENT_ROLES = [
   APPLIER_ROLE,
   ...APPLIER_TIER_VARIANTS,
-  {
-    id: VERIFIER_AGENT,
-    claude: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /debug orchestrator after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
-    opencode: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  },
   {
     id: EXPLORER_AGENT,
     claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
@@ -1970,7 +1964,8 @@ var AGENT_ROLES = [
 // core/src/install/opencode-config.ts
 var OPENCODE_CONFIG_SCHEMA_URL = "https://opencode.ai/config.json";
 var CONTEXT7_MCP_URL = "https://mcp.context7.com/mcp";
-var OWNED_SKILL_MODES = ["oso-plan", "oso-quick", "oso-debug", "oso-roadmap"];
+var OWNED_SKILL_MODES = ["oso-plan", "oso-roadmap"];
+var RETIRED_SKILL_MODES = ["oso-quick", "oso-debug"];
 var OWNED_SKILL_VERDICT = "deny";
 var OWNED_SUBAGENT_PATTERN = "*";
 var OWNED_SUBAGENT_VERDICT = "allow";
@@ -2124,6 +2119,7 @@ function mergeOpenCodeConfig(existing, fallowCommand, profileRoles = {}) {
   const ownedPermissionContainers = [SKILL_KEY, SUBAGENT_KEY, EXTERNAL_DIRECTORY_KEY, EDIT_KEY];
   preservedKeys.push(...foreignKeysOf(permission, [PERMISSION_KEY], (name) => name in OWNED_PERMISSION_VALUES || ownedPermissionContainers.includes(name)));
   const skills = ownedContainer(permission, SKILL_KEY);
+  for (const retired of RETIRED_SKILL_MODES) delete skills[retired];
   preservedKeys.push(...foreignKeysOf(skills, [PERMISSION_KEY, SKILL_KEY], (name) => OWNED_SKILL_MODES.includes(name)));
   for (const mode of OWNED_SKILL_MODES) skills[mode] = OWNED_SKILL_VERDICT;
   const delegations = ownedContainer(permission, SUBAGENT_KEY);
@@ -3111,7 +3107,7 @@ function isEffort(value) {
 // core/src/install/opencode-install.ts
 var OWNER_INSTALLER = "installer";
 var OWNER_OPERATOR = "operator";
-var EXPECTED_SKILL_WRAPPER_COUNT = 8;
+var EXPECTED_SKILL_WRAPPER_COUNT = 5;
 var PRESERVED_KEYS_FILE = "operator-preserved-keys";
 var PRIVATE_FILE_MODE = 384;
 var EXECUTABLE_FILE_MODE = 448;
@@ -3732,7 +3728,7 @@ var OPERATOR_CONFIG_PROBE = {
   agentModel: "oso-verify/operator-pinned-model"
 };
 var OPERATOR_GLOBAL_PROSE = "oso-verify operator prose the installer must not touch";
-var EXPECTED_MODE_COMMAND_COUNT = 4;
+var EXPECTED_MODE_COMMAND_COUNT = 2;
 var MODE_COMMAND_AGENT_ROUTE = "build";
 var HARNESS_EXTERNAL_DIRECTORY_REACH_ROW = "harness external directories reach no auto-executed host surface the edit control leaves open";
 var INSTALLED_EXTERNAL_DIRECTORY_REACH_ROW = "the installed config's own external directory grants reach no auto-executed host surface the edit control leaves open";
@@ -3813,7 +3809,7 @@ function checkInstalledTree(report2, input, tree) {
   );
   for (const declared of modelsTheTierCannotRankIn(input.workingDirectory)) report2.note(declared);
   for (const shared of applierTiersOnOneModelIn(configFile, input.workingDirectory)) report2.note(shared);
-  report2.check("eight skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
+  report2.check("five skill wrappers and the shared skill directory installed", "exact", openCodeSkillStatus(input.repositoryRoot, tree.configHome));
   report2.check("agent contracts installed", "exact", openCodeAgentStatus(input.repositoryRoot, tree.configHome));
   report2.check("owned MCP servers closed on every installed agent", "closed", openCodeAgentMcpSurfaceStatus(tree.configHome));
   noteServersBeyondTheOwnedSet(report2, configFile, tree.configHome);

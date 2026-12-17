@@ -88,10 +88,10 @@ describe("every rendered shared-layer reference equals a fresh, deterministic re
   }
 });
 
-describe("plugin/agents/ holds exactly the applier, the explorer and the verifier", () => {
-  test("only those three roles carry a claude spec", () => {
+describe("plugin/agents/ holds exactly the applier and the explorer", () => {
+  test("only those two roles carry a claude spec", () => {
     const claudeRoles = AGENT_ROLES.filter((role) => role.claude !== null).map((role) => role.id);
-    assert.deepEqual(claudeRoles, ["oso-applier", "oso-verifier", "oso-explorer"]);
+    assert.deepEqual(claudeRoles, ["oso-applier", "oso-explorer"]);
   });
 });
 

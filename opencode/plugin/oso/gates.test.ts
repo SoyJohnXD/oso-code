@@ -163,8 +163,6 @@ const KNOWN_HARNESS_TOOLS = ["read", "grep", "engram_mem_search", "engram_mem_sa
 const PLAN_AWAITING_A_SLICE = ["mode=plan", "active_slice=none", "verify_green=false"];
 const MODES_WITH_WORK_UNDER_WAY: readonly (readonly string[])[] = [
   ["mode=plan", "active_slice=4", "verify_green=false"],
-  ["mode=quick"],
-  ["mode=debug"],
 ];
 
 function underState(pairs: readonly string[], check: (fixture: Fixture) => void): void {
@@ -202,7 +200,7 @@ function harnessWriteKinds(fixture: Fixture, target: string): Record<string, str
   };
 }
 
-test("an unlisted tool passes the armed unknown-tool gate while a slice is active or the mode is quick or debug", () => {
+test("an unlisted tool passes the armed unknown-tool gate while a slice is active", () => {
   for (const pairs of MODES_WITH_WORK_UNDER_WAY) {
     underState(pairs, (fixture) => {
       assert.deepEqual(unknownGateKinds(fixture, UNLISTED_TOOLS), everyToolJudged(UNLISTED_TOOLS, "allow"), pairs.join(" "));

@@ -19,7 +19,7 @@ Guided flow for a QUEUE of changes, decided once and run to the end without a se
 
 ## Ground rules for the whole flow
 
-- Every child is a PLAN-mode change — a sequence of substantial changes decided together, never a list of small fixes. An ask that belongs in QUICK or DEBUG belongs there whether or not it arrived beside four others.
+- Every child is a PLAN-mode change — a sequence of substantial changes decided together, never a list of small fixes. A small fix or a bug stays out of the queue whether or not it arrived beside four others.
 - The exchange with the operator is §1 through §3; everything after runs on what that exchange recorded, without coming back to ask again — the whole trade this mode offers.
 - ONE approval covers the whole roadmap — the planning behind it and the execution of every child in it. Where a host's own rail needs more than that one, the reference file states where the chain stops and what releases it.
 - Operator-facing content — the queue as it is planned, the approval document, the presence phase — is delivered under the reference file's delivery contract.
@@ -38,7 +38,7 @@ The exchange runs in question rounds shaped the way the PLAN mode's own decision
 **Each child carries three fields, and a child missing one is not queued yet.**
 
 - **Intent** — what that change delivers, one abstraction level above code. Settled HERE: the PLAN mode's §1 iterates an intent until the operator approves it, and a child planned unattended has nobody there to give that approval, so this exchange gives it and §3 is what approves it.
-- **Mode** — PLAN. The only mode this version queues; an ask that belongs in QUICK or DEBUG meets the answer the PLAN mode's own phase 1 gives it — say so, offer that mode, and the operator decides, rather than carrying it into the queue to be discovered when the chain reaches it.
+- **Mode** — PLAN. The only mode this version queues; a small fix or a bug is said so and left out of the queue, and the operator decides, rather than carrying it into the queue to be discovered when the chain reaches it.
 - **Whether it already carries an approved plan** — a child whose ledger was frozen, whose slices were cut and whose plan was approved in an earlier PLAN-mode run executes as approved; a child arriving with an intent alone is planned unattended under §3's approval. Recorded here, since which of the two a child is decides how much work stands in front of it.
 
 **The global ledger** holds a decision the operator would otherwise take again in every child's rounds: the same answer to the same core lens — Contracts, Architecture, Errors, Verification, Reuse, the PLAN mode's own §3 invariant core — across all or most of the children. An entry that applies to most of them names the ones it does not.
@@ -167,7 +167,7 @@ Everything the chain would have put to the operator is consolidated here and pre
 
 - **The roadmap is COMPLETE** — the chain has nothing left to arm and this phase has delivered.
 - **The presence queue is READY** — that delivery carries items, and they wait on the operator.
-- **The chain is BLOCKED** — it cannot go on and no set-aside disposes of it, because what stopped it was never a decision; a stall nobody is there to clear is the same moment. A verifier that cannot verify at all — a broken environment, a missing command — is the shape of it, and no tier of §2 substitutes for a tool that will not run. Say what stopped and where, then stop there: never loop over it, and never wait in silence for somebody who is not coming. The `roadmap` key stays armed, because §4 disarms a chain with nothing left to arm and this one still has children un-run, which is what lets a resumed session pick the run up where it stood. The child's own marker goes the other way in that same breath — `oso-state set auto=parked`, the value `_shared/unattended.md`'s park defines — for the reason `_shared/unattended.md`'s own park already gives.
+- **The chain is BLOCKED** — it cannot go on and no set-aside disposes of it, because what stopped it was never a decision; a stall nobody is there to clear is the same moment. A check that cannot run at all — a broken environment, a missing command — is the shape of it, and no tier of §2 substitutes for a tool that will not run. Say what stopped and where, then stop there: never loop over it, and never wait in silence for somebody who is not coming. The `roadmap` key stays armed, because §4 disarms a chain with nothing left to arm and this one still has children un-run, which is what lets a resumed session pick the run up where it stood. The child's own marker goes the other way in that same breath — `oso-state set auto=parked`, the value `_shared/unattended.md`'s park defines — for the reason `_shared/unattended.md`'s own park already gives.
 
 The first two land in the same breath whenever the queue is not empty, and that is ONE stop and one report rather than two — the report at the queue's head is where the operator reads which of them they got. A per-child CLOSE is none of the three, and neither is an arming, a verdict read or a judge's outcome: the chain arms the next child in the same breath, so nothing there waits on the operator. A push per close would turn a ten-child roadmap into ten interruptions that each say the same thing.
 

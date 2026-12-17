@@ -749,7 +749,6 @@ function launchClosedBy(open, read) {
 }
 
 // core/src/prose/routes.ts
-var VERIFIER_AGENT = "oso-verifier";
 var EXPLORER_AGENT = "oso-explorer";
 var APPLIER_AGENT_BY_TIER = {
   light: "oso-applier-light",
@@ -758,8 +757,8 @@ var APPLIER_AGENT_BY_TIER = {
 };
 var APPLIER_ROLE = {
   id: APPLIER_AGENT_BY_TIER.default,
-  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
-  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, or judge findings. Launched by the /plan and /roadmap orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, or accepted judge findings. Launched by the plan and roadmap orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
 };
 var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
   id: APPLIER_AGENT_BY_TIER[tier],
@@ -770,11 +769,6 @@ var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
 var AGENT_ROLES = [
   APPLIER_ROLE,
   ...APPLIER_TIER_VARIANTS,
-  {
-    id: VERIFIER_AGENT,
-    claude: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /debug orchestrator after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
-    opencode: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  },
   {
     id: EXPLORER_AGENT,
     claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },

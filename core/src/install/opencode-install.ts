@@ -59,7 +59,7 @@ import { isDirectory, isoTimestamp, isReadableRegularFile, stateValue, withOwner
 
 const OWNER_INSTALLER = "installer";
 const OWNER_OPERATOR = "operator";
-export const EXPECTED_SKILL_WRAPPER_COUNT = 8;
+export const EXPECTED_SKILL_WRAPPER_COUNT = 5;
 export const PRESERVED_KEYS_FILE = "operator-preserved-keys";
 
 const PRIVATE_FILE_MODE = 0o600;

@@ -4,7 +4,9 @@ import type { Role, RoleChoice, RoleChoices, Tier } from "./profile.ts";
 export const OPENCODE_CONFIG_SCHEMA_URL = "https://opencode.ai/config.json";
 const CONTEXT7_MCP_URL = "https://mcp.context7.com/mcp";
 
-export const OWNED_SKILL_MODES = ["oso-plan", "oso-quick", "oso-debug", "oso-roadmap"] as const;
+export const OWNED_SKILL_MODES = ["oso-plan", "oso-roadmap"] as const;
+
+const RETIRED_SKILL_MODES: readonly string[] = ["oso-quick", "oso-debug"];
 export const OWNED_SKILL_VERDICT = "deny";
 const OWNED_SUBAGENT_PATTERN = "*";
 const OWNED_SUBAGENT_VERDICT = "allow";
@@ -209,6 +211,7 @@ export function mergeOpenCodeConfig(existing: unknown, fallowCommand: string, pr
   preservedKeys.push(...foreignKeysOf(permission, [PERMISSION_KEY], (name) => name in OWNED_PERMISSION_VALUES || ownedPermissionContainers.includes(name)));
 
   const skills = ownedContainer(permission, SKILL_KEY);
+  for (const retired of RETIRED_SKILL_MODES) delete skills[retired];
   preservedKeys.push(...foreignKeysOf(skills, [PERMISSION_KEY, SKILL_KEY], (name) => (OWNED_SKILL_MODES as readonly string[]).includes(name)));
   for (const mode of OWNED_SKILL_MODES) skills[mode] = OWNED_SKILL_VERDICT;
 

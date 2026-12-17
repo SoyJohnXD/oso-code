@@ -28,7 +28,6 @@ const KEPT_TERMS = ["slice", "ola/wave", "launched model name"];
 const GLOSSARY: readonly (readonly [term: string, rendering: string])[] = [
   ["ledger", "decisiones acordadas"],
   ["applier", "subagente que implementa"],
-  ["verifier", "revisor"],
   ["gate", "control"],
   ["bar", "pruebas y chequeos"],
   ["arm a slice", "empezar"],
@@ -40,7 +39,7 @@ const GLOSSARY: readonly (readonly [term: string, rendering: string])[] = [
   ["worktree", "carpeta aparte"],
 ];
 
-const JUDGE_RENDERINGS = ["revisión de deuda", "revisión crítica", "revisión de seguridad", "revisión de calidad"];
+const JUDGE_RENDERINGS = ["revisión de deuda", "revisión crítica", "revisión de seguridad"];
 
 function flat(text: string): string {
   return text.replace(/\s+/g, " ");
@@ -100,7 +99,7 @@ for (const [file, level] of CLARITY_HOMES) {
       });
     }
 
-    test("maps the four judges by function to their Spanish renderings", () => {
+    test("maps the three judges by function to their Spanish renderings", () => {
       for (const rendering of JUDGE_RENDERINGS) assert.ok(prose.includes(`"${rendering}"`), `Clarity lacks "${rendering}"`);
     });
   });

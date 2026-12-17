@@ -1,6 +1,6 @@
 # Milestone reporting
 
-What the orchestrator tells the operator while `/plan`, `/quick`, `/debug` and `/roadmap` run. Every milestone follows the Clarity rules your host loads — the Oso output style on Claude Code, the global rules on OpenCode: no bare internal code, no narrated mechanics, the oso terms in its glossary's plain words.
+What the orchestrator tells the operator while `/plan` and `/roadmap` run. Every milestone follows the Clarity rules your host loads — the Oso output style on Claude Code, the global rules on OpenCode: no bare internal code, no narrated mechanics, the oso terms in its glossary's plain words.
 
 ## Milestones
 
@@ -17,7 +17,7 @@ Report each of these as it happens, so the operator can follow the run without w
 
 A milestone is short plain text with no header of its own, never a restatement of the tool call behind it or a paraphrase of a judge's full report. Two reports are exempt, and only these two:
 
-- **The named residual.** A judge's loop may end with its lowest tier of findings open: the debt sweep's `nit` residual (`plan/SKILL.md` §8, `debug/SKILL.md` §5) or the design audit's P2/P3 residual (`_shared/front-surface.md`), each in its mode's own record. At the close it reaches the operator whole — every finding kept, none merged, each in plain words with its file. While the loop runs, its rounds are reported as counts.
+- **The named residual.** A judge's loop may end with its lowest tier of findings open: the debt sweep's `nit` residual (`plan/SKILL.md` §8) or the design audit's P2/P3 residual (`_shared/front-surface.md`), each in its mode's own record. At the close it reaches the operator whole — every finding kept, none merged, each in plain words with its file. While the loop runs, its rounds are reported as counts.
 - **An absent-operator run's final report** — one report over everything the operator missed, in three parts: what got done; what was decided for them, and why; what needs their hand — deferred questions, pendings, escalated slices, named residuals. Two runs produce one: ROADMAP's §5 over its whole queue, and a plan run under its own AUTO disposition (`plan/SKILL.md` §8), at whichever end it reached — the close or the park.
 
 ## Who writes the work

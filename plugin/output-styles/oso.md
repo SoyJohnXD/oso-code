@@ -56,8 +56,7 @@ Applies only to oso-code's own harness terms, never to the same words used in an
 
 - ledger → "decisiones acordadas"
 - applier → "subagente que implementa"
-- verifier → "revisor" (the slice's verifier only)
-- judges by function → "revisión de deuda", "revisión crítica", "revisión de seguridad", "revisión de calidad"
+- judges by function → "revisión de deuda", "revisión crítica", "revisión de seguridad"
 - gate → "control"
 - bar → "pruebas y chequeos"
 - arm a slice → "empezar"; arm AUTO → "activar el modo auto"

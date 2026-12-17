@@ -1,6 +1,6 @@
 # oso-code rubric
 
-The shared quality bar for `quality-pass` and `debt-sweep`, derived from clean-code-standards (gentleman-programming, Apache-2.0). It applies to touched code only, never to untouched files.
+The shared quality bar for `debt-sweep` and every author it judges, derived from clean-code-standards (gentleman-programming, Apache-2.0). It applies to touched code only, never to untouched files.
 
 ## Judgment contract — read first, it overrides every rule below
 

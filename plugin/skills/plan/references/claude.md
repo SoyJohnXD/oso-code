@@ -58,7 +58,7 @@ State gone under a live-AUTO marker denies production deploys and commits until 
 
 ## Naming and invoking the harness's own skills
 
-The QUICK and DEBUG modes are `oso-code:quick` and `oso-code:debug`, invoked by the operator, never the model. The doubt-pass, debt-sweep and security-pass judges are `oso-code:doubt-pass`, `oso-code:debt-sweep` and `oso-code:security-pass`, reached with the Skill tool; each one's frontmatter forks it.
+The doubt-pass, debt-sweep and security-pass judges are `oso-code:doubt-pass`, `oso-code:debt-sweep` and `oso-code:security-pass`, reached with the Skill tool; each one's frontmatter forks it.
 
 The `oso-applier` delegate is an agent, reached with the Agent tool, each launch carrying its own `model` parameter.
 

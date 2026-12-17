@@ -213,7 +213,7 @@ describe("the local-check rows this half owns are named, and every other row is 
     assert.deepEqual(compared, COMPARED_ROWS.map((row) => row.name));
     assert.deepEqual(deferred, [
       "isolated fixture install",
-      "eight skill wrappers and the shared skill directory installed",
+      "five skill wrappers and the shared skill directory installed",
       "agent contracts installed",
       "owned MCP servers closed on every installed agent",
       "mode commands installed and routed",

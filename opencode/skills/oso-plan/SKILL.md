@@ -70,7 +70,7 @@ Goal: what the operator wants, one level above code, and how much planning it ne
 
 When the request is clear and nothing in it is challenged, do not spend a turn on it alone: present the intent and size, §2's impact summary and §3's first round of decisions together in one plain-text message that ends the turn, as the reference file's delivery contract requires — the decisions written in it as numbered questions, each with its options and your recommendation, never as a question-tool call in the same turn. The operator's reply approves the intent and size unless it changes them, and answers the decisions it names; later rounds use the question tool. Present the intent alone first only when the request is unclear, a challenge applies, or a mock is needed.
 
-Show, at the operator's explanation depth, **Intent** (two or three sentences), **In-scope / Out-of-scope**, and **Visible outcome**. Apply the challenge rule to the request itself here, before any mapping. A bug rather than a change: offer DEBUG; the operator decides.
+Show, at the operator's explanation depth, **Intent** (two or three sentences), **In-scope / Out-of-scope**, and **Visible outcome**. Apply the challenge rule to the request itself here, before any mapping.
 
 **Teaching moment**, before iterating, as your global rules define it, by the adaptive-teaching preference: **always** adds a note each round (nothing rather than filler), **auto-detect** fires on its triggers, **off** stays silent.
 
@@ -78,7 +78,7 @@ Propose the **size** from the request and a first look at the repository, with t
 
 | Size | When | Phases that run |
 |---|---|---|
-| small | one module, no contract or data change, diff describable in a sentence | offer QUICK; if the operator keeps planning: §2, §3, §5, §6 |
+| small | one module, no contract or data change, diff describable in a sentence | §2, §3, §5, §6 |
 | normal | several files in one project, at most one contract | §2, §3, §4 for the flows that change, §5, §6 |
 | complex | contracts, data, security, payments, migrations or a front surface | everything |
 | multi-project | the change crosses repositories or deployables | everything, with §2 step 4 |
@@ -232,7 +232,7 @@ You build in this conversation, holding the ledger, the impact map and the rubri
 
 Any edit to an approved slice after its receipt needs a fresh `oso-state verify` before its commit. Edits during §8 are not slices: they run the checks §8 names and commit on its green write. A material change to the plan goes back to the operator through the reference file's amendment lane.
 
-**Stop-the-line.** Breakage the slice did not cause — a pre-existing failure, a check that was green turning red for reasons outside the slice — is never fixed in passing: name it, stop the slice, and offer DEBUG; a decline is recorded in the ledger and the slice continues.
+**Stop-the-line.** Breakage the slice did not cause — a pre-existing failure, a check that was green turning red for reasons outside the slice — is never fixed in passing: name it, stop the slice, and bring it to the operator; their call is recorded in the ledger and the slice continues.
 
 **Compaction.** The plan record, `oso-state show`, `oso-state report` and `git log <base ref>..HEAD` hold the position; a file read before a compaction counts as unread. A long change compacts best between slices.
 

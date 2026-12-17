@@ -16,7 +16,7 @@ The `Agent` tool launches in the background and returns at once with the agent i
 
 ## The model a launch carries
 
-The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → default, `high` → strong, unless a custom profile pins it. The verifier runs on the verifier tier, the explorer on `sonnet`. A role the profile names a model for passes it as written, an effort as `effort`; otherwise none is passed.
+The `Agent` tool takes a `model` parameter and an `effort` parameter per launch, overriding the agent's frontmatter. The tier aliases are `light` → `haiku`, `default` → `sonnet` and `strong` → `opus`. An applier's tier is the one its slice's risk routes to through the profile: `low` → default, `high` → strong, unless a custom profile pins it. The explorer runs on `sonnet`. A role the profile names a model for passes it as written, an effort as `effort`; otherwise none is passed.
 
 Under an armed flow every launch passes an explicit `model`, never the session's: the gate refuses one without. With no profile, `sonnet`. An Opus-class model or `fork` needs its justification registered first: an open `applier-launch` on it, or `strong-launch <model> <reason>`.
 
@@ -24,7 +24,7 @@ Each applier launch is registered first: `"${OSO_STATE_BIN:-oso-state}" --sessio
 
 ## Front-surface binding
 
-- The mode labels are `/plan`, `/quick` and `/debug`.
+- The mode labels are `/plan` and `/roadmap`.
 - Invoke the installed `impeccable:impeccable` skill through the Skill tool, passing `init`, `document` or `audit <touched surfaces>` as the explicit argument.
 - The filesystem payload to an applier uses the installed Impeccable skill's `SKILL.md` and `reference/` playbook directory — read, never invoked.
 - Record the independent installed-plugin numeral from `claude plugin list`.

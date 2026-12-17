@@ -205,11 +205,11 @@ describe("the tool ids a block denies are the ones OpenCode 2 offers, never an i
 });
 
 describe("the owned-server row is red before it is believed green", () => {
-  test("a tree whose verifier block lets the engram server back through reads open, naming the agent and the server", () => {
+  test("a tree whose explorer block lets the engram server back through reads open, naming the agent and the server", () => {
     const configHome = agentTreeCopy("engram-reopened");
-    const contract = path.join(configHome, "agent", "oso-verifier.md");
+    const contract = path.join(configHome, "agent", "oso-explorer.md");
     writeFileSync(contract, readFileSync(contract, "utf8").replace(`  ${mcpServerWildcard("engram")}: deny\n`, ""));
-    assert.equal(openCodeAgentMcpSurfaceStatus(configHome), "open: oso-verifier.md:engram_*");
+    assert.equal(openCodeAgentMcpSurfaceStatus(configHome), "open: oso-explorer.md:engram_*");
   });
 
   test("a tree short one agent reads its count rather than the emptiness a shorter walk would report", () => {

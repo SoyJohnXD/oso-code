@@ -76,8 +76,6 @@ Installed plugin skills carry NO namespace on this host: every skill auto-regist
 
 | The body says | Here it is | Reached by |
 | --- | --- | --- |
-| the QUICK mode | `/oso-quick` | the operator invokes `/oso-quick` — a mode is never model-invoked |
-| the DEBUG mode | `/oso-debug` | the operator invokes `/oso-debug` — a mode is never model-invoked |
 
 Forked judges and operational agents are the exception to inline reading: launch them by their `opencode/agents/` contracts, passing SKILL PATH and ARGUMENTS in the payload, under the wait rule below.
 

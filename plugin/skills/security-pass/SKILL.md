@@ -1,6 +1,6 @@
 ---
 name: security-pass
-description: Fresh-context security judge of a change that has not shipped yet. Launched by the /plan, /quick, and /debug orchestrators on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's native review path inside its own isolated context and uses the shared hybrid fallback only when that host declares the native path absent. It judges only — never edits, never commits, never asks back.
+description: Fresh-context security judge of a change that has not shipped yet. Launched by the /plan orchestrator on operator acceptance before a commit, a push, or a PR, when the change touched auth, payments, or data-model surfaces. Runs the host's native review path inside its own isolated context and uses the shared hybrid fallback only when that host declares the native path absent. It judges only — never edits, never commits, never asks back.
 argument-hint: [optional base ref for a branch range, e.g. origin/HEAD]
 context: fork
 agent: general-purpose
@@ -29,7 +29,7 @@ Only this path acquires its own diff. Gather, in this order:
 
 - **Always** — `git diff HEAD`: everything staged and unstaged against the last commit.
 - **Always** — the full contents of every untracked file: enumerate with `git ls-files --others --exclude-standard`, then READ each one. A brand-new auth file is the commonest shape of "a change that touches auth" and no form of the diff can see it. NEVER `git add -N`, and never any other write to the index, to make it visible — a judge does not mutate the repository it is judging.
-- **Only when a base ref arrived in your arguments** — that range as well: `git diff <base-ref>...HEAD`. With no base ref there is NO range and you do not go looking for one: never discover a default branch, never assume a remote exists. The PLAN mode passes a base ref; the QUICK and DEBUG modes track no branch model and pass none, and against them the two mandatory sources above ARE the whole review surface.
+- **Only when a base ref arrived in your arguments** — that range as well: `git diff <base-ref>...HEAD`. With no base ref there is NO range and you do not go looking for one: never discover a default branch, never assume a remote exists. The PLAN mode passes a base ref; an invocation without one reviews only the two mandatory sources above, which are then the whole review surface.
 
 ### Fallback criteria
 

@@ -42,8 +42,8 @@ describe("plan's always-read prose and its shared files say each thing once", ()
     assert.doesNotMatch(plan, /waves\.md|fix-rounds\.md|\bwave\b/);
   });
 
-  test("an applier's blocked report is completed inline or by a fresh applier, as the reporting guidance says", () => {
-    assert.match(textOf(`${SKILLS}/_shared/fix-rounds.md`), /An applier's `blocked`[^\n]*the slice is completed — inline or by a fresh applier, as `_shared\/reporting\.md` guides/);
+  test("an applier's blocked report is completed inline or by a fresh applier once its answer comes back", () => {
+    assert.match(textOf("core/src/prose/agents/oso-applier/body.md"), /Once the answer comes back[^\n]*the orchestrator completes the slice, inline or by a fresh applier, on the updated ledger/);
   });
 
   test("the shared host file acknowledges that progress milestones ride the stream while children are in flight", () => {

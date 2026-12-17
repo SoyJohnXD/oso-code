@@ -62,12 +62,12 @@ describe("the checker reports a planted regression", () => {
   });
 
   test("an anchor on a shared file the flow's SKILL.md never names is reported", () => {
-    const quick: ScenarioEval = {
-      skills: ["quick"],
-      query: "make a small change",
-      expected_behavior: [{ behavior: "arms an unattended run", anchors: [{ file: "plugin/skills/_shared/unattended.md", pattern: "AUTO" }] }],
+    const roadmap: ScenarioEval = {
+      skills: ["roadmap"],
+      query: "run three changes in a row",
+      expected_behavior: [{ behavior: "offers a security review", anchors: [{ file: "plugin/skills/_shared/closing.md", pattern: "Security offer" }] }],
     };
-    assert.deepEqual(unresolvedAnchors(quick, readFromTree), ["arms an unattended run: plugin/skills/_shared/unattended.md is not loaded by quick"]);
+    assert.deepEqual(unresolvedAnchors(roadmap, readFromTree), ["offers a security review: plugin/skills/_shared/closing.md is not loaded by roadmap"]);
   });
 
   test("a shared file plan names through its SHARED alias counts as loaded, and stops counting when the alias is undefined", () => {
@@ -83,9 +83,9 @@ describe("the checker reports a planted regression", () => {
   test("an anchor pointing at a file the flow never loads is reported", () => {
     const foreign: ScenarioEval = {
       ...plan,
-      expected_behavior: [{ behavior: "reads a sibling flow", anchors: [{ file: "plugin/skills/debug/SKILL.md", pattern: "Reproduce" }] }],
+      expected_behavior: [{ behavior: "reads a sibling flow", anchors: [{ file: "plugin/skills/security-pass/SKILL.md", pattern: "Security Pass" }] }],
     };
-    assert.deepEqual(unresolvedAnchors(foreign, readFromTree), ["reads a sibling flow: plugin/skills/debug/SKILL.md is not loaded by plan"]);
+    assert.deepEqual(unresolvedAnchors(foreign, readFromTree), ["reads a sibling flow: plugin/skills/security-pass/SKILL.md is not loaded by plan"]);
   });
 });
 

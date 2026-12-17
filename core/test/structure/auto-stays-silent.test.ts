@@ -63,14 +63,6 @@ describe("an unattended run writes nothing to the screen mid-run", () => {
     assert.match(textOf(UNATTENDED), /a severe finding left open in any of them parks the whole run and nothing is pushed/);
   });
 
-  test("the verifier tier follows the risk of the slice, with no applier floor", () => {
-    for (const binding of [CLAUDE_BINDING, OPENCODE_BINDING]) {
-      assert.doesNotMatch(textOf(binding), /never below its applier's/, binding);
-    }
-    assert.match(textOf(CLAUDE_BINDING), /The verifier runs on the verifier tier/);
-    assert.match(textOf(OPENCODE_BINDING), /The verifier runs on the verifier tier/);
-  });
-
   test("no unattended paragraph still streams its milestones", () => {
     const streaming = UNATTENDED_CONTRACTS.flatMap((file) =>
       unattendedParagraphsOf(file)
