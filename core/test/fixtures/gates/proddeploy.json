@@ -6630,7 +6630,7 @@
       }
     },
     {
-      "name": "production boundary: pin: an off-branch push behind env --chdir is denied unread",
+      "name": "production boundary: pin: an off-branch push behind env --chdir is read and denied as a push",
       "argv": [],
       "env": {},
       "state_before": {
@@ -6642,13 +6642,13 @@
         "exit": 0,
         "stdout": {
           "contains": [
-            "past what the production boundary can read"
+            "pushes its own oso-run/* branch and nothing else"
           ]
         },
         "stderr": "",
         "events_appended": [
           {
-            "event": "prod-deploy-denied",
+            "event": "run-branch-push-denied",
             "command": "env --chdir=/tmp git push origin main"
           }
         ]

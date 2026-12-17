@@ -15,6 +15,7 @@ import {
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
+import { commandsWithTheirDirectory } from "../shell/working-directory.ts";
 import { isInsideGitRepository } from "../state/store.ts";
 import { receiptGovernsSlice, type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
 
@@ -103,24 +104,26 @@ function judgeCommitAt(envelope: GateRequest["envelope"], directory: string, cal
 
 type Destination = { refusals: string[] };
 
+const UNRESOLVED_DIRECTORY_REFUSAL =
+  "a thin-execution commit names its repository plainly; this line reaches git through a directory it cannot resolve without running it (an expansion, a cd hanging on a pipe, || or a background job, or CDPATH), so name it with git -C <the slice's repository>";
+
 function commitDestinationsIn(commandLine: string, cwd: string): Map<string, Destination> {
   const destinations = new Map<string, Destination>();
   const here = physicalPathOf(cwd);
-  lineVerdict<CommitJudgement>(commandLine, (command, soFar) => {
-    if (isGatedGitCall(command)) {
-      const refusal = thinCommitLineRefusal(command);
-      for (const named of commitDirectoriesOf(command, cwd)) {
-        // the session's own directory is judged as it always was; only a directory the line names must be a repository
-        const isRepository = named === here || (existsSync(named) && isInsideGitRepository(named));
-        const directory = isRepository ? named : cwd;
-        const destination = destinations.get(directory) ?? { refusals: [] };
-        if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named}, which is none`);
-        if (refusal !== undefined) destination.refusals.push(refusal);
-        destinations.set(directory, destination);
-      }
+  for (const { command, assignments, directory } of commandsWithTheirDirectory(commandLine, cwd)) {
+    if (!isGatedGitCall(command)) continue;
+    const refusal = thinCommitLineRefusal(command);
+    const reached = directory === undefined ? [undefined] : commitDirectoriesOf(command, directory, assignments);
+    for (const named of reached) {
+      const isRepository = named !== undefined && (named === here || (existsSync(named) && isInsideGitRepository(named)));
+      const judgedAt = isRepository ? named : cwd;
+      const destination = destinations.get(judgedAt) ?? { refusals: [] };
+      if (named === undefined) destination.refusals.push(UNRESOLVED_DIRECTORY_REFUSAL);
+      else if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named}, which is none`);
+      if (refusal !== undefined) destination.refusals.push(refusal);
+      destinations.set(judgedAt, destination);
     }
-    return judgeCommitLine(command, soFar);
-  });
+  }
   return destinations;
 }
 

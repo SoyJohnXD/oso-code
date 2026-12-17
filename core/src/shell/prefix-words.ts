@@ -51,8 +51,9 @@ const XARGS_DEFAULT_REPLACE_STRING = "{}";
 const XARGS_FLAG_DEFINING_A_REPLACE_STRING = /^-[^-]*[iI]/;
 const ENV_SPLIT_STRING_LONG_OPTION = "--split-string";
 const ENV_SPLIT_STRING_OPTIONS = ["-S", ENV_SPLIT_STRING_LONG_OPTION];
+const ENV_CHDIR_OPTIONS = ["-C", "--chdir"];
 const ENV_OPTIONS: OptionTable = {
-  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS],
+  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS, ...ENV_CHDIR_OPTIONS],
   takingAnAttachedValueOnly: [],
   standingAlone: ["-i", "-0", "-v", "-"],
   splitsFlagBundles: true,
@@ -219,6 +220,23 @@ function replaceStringOf(options: readonly OptionRead[]): string | undefined {
   if (replacing === undefined) return undefined;
   const defaulted = replacing.option === XARGS_DEFAULTED_REPLACE_OPTION && replacing.value === "";
   return defaulted ? XARGS_DEFAULT_REPLACE_STRING : replacing.value;
+}
+
+export type EnvDirectory = Readonly<{ kind: "none" }> | Readonly<{ kind: "directory"; value: string }> | Readonly<{ kind: "unread" }>;
+
+export function envDirectoryOf(prefixWords: readonly string[]): EnvDirectory {
+  let found: EnvDirectory = { kind: "none" };
+  prefixWords.forEach((word, at) => {
+    if (basenameOf(word) !== ENV_WORD) return;
+    const read = optionsRead(ENV_OPTIONS, prefixWords, at + 1);
+    if (read === undefined) {
+      found = { kind: "unread" };
+      return;
+    }
+    const chdir = read.options.filter(({ option }) => ENV_CHDIR_OPTIONS.includes(option)).at(-1);
+    if (chdir !== undefined && found.kind !== "unread") found = { kind: "directory", value: chdir.value };
+  });
+  return found;
 }
 
 function readEnvOptions(

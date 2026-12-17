@@ -2394,7 +2394,9 @@ function optionsBeforeTheVerb(tokens) {
   return tokens[0] === "-C" && tokens[1] !== void 0 ? tokens.slice(2) : tokens;
 }
 var REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
-function commitDirectoriesOf(command, cwd) {
+var REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
+var SPELLED_BY_AN_EXPANSION = /[$`]/;
+function commitDirectoriesOf(command, cwd, assignments = []) {
   const { at } = gitVerbAt(command);
   const options = command.tokens.slice(1, at);
   let directory = physicalPathOf(cwd);
@@ -2410,11 +2412,12 @@ function commitDirectoriesOf(command, cwd) {
     if (option === void 0) continue;
     named2.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
-  return [directory, ...named2.map((value) => physicalPathOf(path11.resolve(directory, value)))];
+  named2.push(...assignments.filter((assignment) => REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
+  return [directory, ...named2.map((value) => SPELLED_BY_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path11.resolve(directory, value)))];
 }
 function physicalPathOf(target) {
   try {
-    return realpathSync2(target);
+    return realpathSync2.native(target);
   } catch {
     return target;
   }
@@ -2532,8 +2535,9 @@ var XARGS_DEFAULT_REPLACE_STRING = "{}";
 var XARGS_FLAG_DEFINING_A_REPLACE_STRING = /^-[^-]*[iI]/;
 var ENV_SPLIT_STRING_LONG_OPTION = "--split-string";
 var ENV_SPLIT_STRING_OPTIONS = ["-S", ENV_SPLIT_STRING_LONG_OPTION];
+var ENV_CHDIR_OPTIONS = ["-C", "--chdir"];
 var ENV_OPTIONS = {
-  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS],
+  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS, ...ENV_CHDIR_OPTIONS],
   takingAnAttachedValueOnly: [],
   standingAlone: ["-i", "-0", "-v", "-"],
   splitsFlagBundles: true
@@ -2676,6 +2680,20 @@ function replaceStringOf(options) {
   const defaulted = replacing.option === XARGS_DEFAULTED_REPLACE_OPTION && replacing.value === "";
   return defaulted ? XARGS_DEFAULT_REPLACE_STRING : replacing.value;
 }
+function envDirectoryOf(prefixWords) {
+  let found = { kind: "none" };
+  prefixWords.forEach((word, at) => {
+    if (basenameOf(word) !== ENV_WORD) return;
+    const read = optionsRead(ENV_OPTIONS, prefixWords, at + 1);
+    if (read === void 0) {
+      found = { kind: "unread" };
+      return;
+    }
+    const chdir = read.options.filter(({ option }) => ENV_CHDIR_OPTIONS.includes(option)).at(-1);
+    if (chdir !== void 0 && found.kind !== "unread") found = { kind: "directory", value: chdir.value };
+  });
+  return found;
+}
 function readEnvOptions(words, from, spelledWithABackslashOrADollar) {
   const read = optionsRead(ENV_OPTIONS, words, from);
   if (read === void 0) return A_SHAPE_IT_DOES_NOT_KNOW;
@@ -2812,7 +2830,13 @@ var SHELL_WORDS_THIS_LEXER_READS = /* @__PURE__ */ new Set([
   "}"
 ]);
 function lexShellCommands(commandLine) {
-  return new CommandLineLexer(commandLine, 0, false).lex();
+  return new CommandLineLexer(commandLine, 0, false, false).lex().filter(isLexRecord);
+}
+function lexShellStructure(commandLine) {
+  return new CommandLineLexer(commandLine, 0, false, true).lex();
+}
+function isLexRecord(record) {
+  return record.kind === "commandWord" || record.kind === "argument" || record.kind === "stdinText" || record.kind === "unreadPayload";
 }
 function isShellInterpreter(word) {
   return SHELL_INTERPRETERS.has(basenameOf(word));
@@ -3062,6 +3086,7 @@ var CommandLineLexer = class _CommandLineLexer {
   rest;
   depth;
   wordsInheritABackslashOrADollar;
+  readsStructure;
   token = "";
   tokenOpen = false;
   tokenHoldsAQuote = false;
@@ -3074,14 +3099,16 @@ var CommandLineLexer = class _CommandLineLexer {
   commandTokens = [];
   commandTokensSpelledWithABackslashOrADollar = [];
   assignments = [];
+  strippedPrefixWords = [];
   leadingPrefixWords = 0;
   replaceString;
   records = [];
-  constructor(commandLine, depth, wordsInheritABackslashOrADollar) {
+  constructor(commandLine, depth, wordsInheritABackslashOrADollar, readsStructure) {
     this.rest = `${commandLine}
 `;
     this.depth = depth;
     this.wordsInheritABackslashOrADollar = wordsInheritABackslashOrADollar;
+    this.readsStructure = readsStructure;
   }
   lex() {
     if (Buffer.byteLength(this.rest, "utf8") > MAX_LEXED_INPUT_BYTES) return [UNREAD_PAYLOAD];
@@ -3153,17 +3180,21 @@ var CommandLineLexer = class _CommandLineLexer {
           this.endToken();
           this.takeRedirect();
         } else {
-          this.endCommand();
+          this.endCommandAt("&");
         }
         return;
       case "\n":
         this.endToken();
         this.takeHeredocBodies();
-        this.endCommand();
+        this.endCommandAt("\n");
         return;
       default:
-        this.endCommand();
+        this.endCommandAt(character);
     }
+  }
+  endCommandAt(separator) {
+    this.endCommand();
+    if (this.readsStructure) this.records.push({ kind: "separator", text: separator });
   }
   noteTheSpelling(source) {
     if (holdsABackslashOrADollar(source)) this.tokenSpelledWithABackslashOrADollar = true;
@@ -3219,6 +3250,7 @@ var CommandLineLexer = class _CommandLineLexer {
     this.commandTokens = [];
     this.commandTokensSpelledWithABackslashOrADollar = [];
     this.assignments = [];
+    this.strippedPrefixWords = [];
     this.leadingPrefixWords = 0;
     this.replaceString = void 0;
     this.nested = [];
@@ -3234,6 +3266,7 @@ var CommandLineLexer = class _CommandLineLexer {
     this.commandTokensSpelledWithABackslashOrADollar = this.commandTokensSpelledWithABackslashOrADollar.slice(cut.length);
     this.replaceString = cut.replaceString;
     this.assignments.push(...prefixWords.filter(isAssignment));
+    this.strippedPrefixWords = prefixWords;
     for (const prefixWord of prefixWords) if (namesAFileTheShellSources(prefixWord)) this.markUnread();
     if (this.commandTokens.length === 0) {
       if (cut.leavesTheCommandUnread || handsStdinAProgramToRun(prefixWords)) this.markUnread();
@@ -3369,12 +3402,15 @@ var CommandLineLexer = class _CommandLineLexer {
       this.markUnread();
       return;
     }
-    this.nested.push(...new _CommandLineLexer(payload, this.depth + 1, wordsInheritABackslashOrADollar).lex());
+    this.nested.push(...new _CommandLineLexer(payload, this.depth + 1, wordsInheritABackslashOrADollar, this.readsStructure).lex());
   }
   markUnread() {
     this.nested.push(UNREAD_PAYLOAD);
   }
   emitCommand() {
+    if (this.readsStructure && this.commandTokens.length > 0 && this.strippedPrefixWords.length > 0) {
+      this.records.push({ kind: "prefixWords", words: this.strippedPrefixWords });
+    }
     this.commandTokens.forEach((word, index) => {
       this.records.push(
         index === 0 ? { kind: "commandWord", word: withSpacesForNewlines(word), assignments: this.assignments } : { kind: "argument", word: withSpacesForNewlines(word) }
@@ -3383,7 +3419,8 @@ var CommandLineLexer = class _CommandLineLexer {
     if (this.unreadStdin !== "") {
       this.records.push({ kind: "stdinText", text: withSpacesForNewlines(this.unreadStdin) });
     }
-    this.records.push(...this.nested);
+    if (this.readsStructure && this.nested.length > 0) this.records.push({ kind: "nestedStart" }, ...this.nested, { kind: "nestedEnd" });
+    else this.records.push(...this.nested);
   }
   takeEscape() {
     if (this.rest.startsWith("\n")) {
@@ -3608,15 +3645,180 @@ function lineVerdict(commandLine, judge) {
   return judge({ tokens, stdin }, verdict);
 }
 
+// core/src/shell/working-directory.ts
+import { realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
+import path12 from "node:path";
+var DIRECTORY_CHANGING_WORDS = /* @__PURE__ */ new Set(["cd", "pushd"]);
+var DIRECTORY_STACK_WORDS = /* @__PURE__ */ new Set(["popd"]);
+var EXPORTING_WORDS = /* @__PURE__ */ new Set(["export", "declare", "typeset", "local", "readonly"]);
+var REPOSITORY_VARIABLE2 = /^GIT_(DIR|WORK_TREE)(=|$)/;
+var SPELLED_BY_AN_EXPANSION2 = /[$`*?[{]/;
+var RELATIVE_TO_HERE = /^\.\.?([\\/]|$)/;
+var CD_LOGICAL = "L";
+var CD_PHYSICAL = "P";
+var CD_FLAGS_KEEPING_THE_TARGET = /* @__PURE__ */ new Set([CD_LOGICAL, CD_PHYSICAL, "e", "@"]);
+function commandsWithTheirDirectory(commandLine, cwd, cdPath = process.env["CDPATH"]) {
+  const walk = new DirectoryWalk(cwd, cdPath);
+  for (const record of lexShellStructure(commandLine)) walk.take(record);
+  return walk.finish();
+}
+var DirectoryWalk = class {
+  frames;
+  cdPath;
+  commands = [];
+  open;
+  pendingChange;
+  separators = "";
+  prefixWords = [];
+  constructor(cwd, cdPath) {
+    this.frames = [cwd];
+    this.cdPath = cdPath === "" ? void 0 : cdPath;
+  }
+  take(record) {
+    switch (record.kind) {
+      case "prefixWords":
+        this.closeCommand();
+        this.prefixWords = record.words;
+        return;
+      case "commandWord":
+        this.closeCommand();
+        this.settleSeparators();
+        this.open = { tokens: [record.word], stdin: "", assignments: record.assignments, directory: this.startingDirectory() };
+        this.prefixWords = [];
+        return;
+      case "argument":
+        this.open?.tokens.push(record.word);
+        return;
+      case "stdinText":
+        if (this.open !== void 0) this.open.stdin += record.text;
+        return;
+      case "separator":
+        this.closeCommand();
+        this.separators += record.text;
+        return;
+      case "nestedStart":
+        this.closeCommand();
+        this.settleSeparators();
+        this.frames.push(this.top());
+        return;
+      case "nestedEnd":
+        this.closeCommand();
+        this.settleSeparators();
+        this.leaveFrame();
+        return;
+      case "unreadPayload":
+        return;
+    }
+  }
+  finish() {
+    this.closeCommand();
+    return this.commands;
+  }
+  startingDirectory() {
+    const env = envDirectoryOf(this.prefixWords);
+    if (env.kind === "none") return this.top();
+    if (env.kind === "unread") return void 0;
+    return resolvedTarget(this.top(), env.value, { physical: true, cdPath: void 0 });
+  }
+  closeCommand() {
+    const open = this.open;
+    if (open === void 0) return;
+    this.open = void 0;
+    this.commands.push({ command: { tokens: open.tokens, stdin: open.stdin }, assignments: open.assignments, directory: open.directory });
+    this.pendingChange = directoryChangeOf(open.tokens);
+  }
+  settleSeparators() {
+    const separators = this.separators;
+    this.separators = "";
+    const change = this.pendingChange;
+    this.pendingChange = void 0;
+    if (change !== void 0) this.replaceTop(takesEffectFor(separators) ? this.changedDirectory(change) : void 0);
+    for (const character of separators) {
+      if (character === "(") this.frames.push(this.top());
+      if (character === ")") this.leaveFrame();
+    }
+  }
+  changedDirectory(change) {
+    if (change === "unresolvable") return void 0;
+    return resolvedTarget(this.top(), change.operand, { physical: change.physical, cdPath: this.cdPath });
+  }
+  top() {
+    return this.frames[this.frames.length - 1];
+  }
+  replaceTop(directory) {
+    this.frames[this.frames.length - 1] = directory;
+  }
+  leaveFrame() {
+    if (this.frames.length > 1) this.frames.pop();
+  }
+};
+function takesEffectFor(separators) {
+  if (separators.startsWith("&&")) return true;
+  const first = separators[0];
+  return first === void 0 || first === ";" || first === "\n" || first === "(" || first === ")";
+}
+function directoryChangeOf(tokens) {
+  const [commandWord, ...operands] = tokens;
+  if (commandWord === void 0) return void 0;
+  const word = basenameOf(commandWord);
+  if (DIRECTORY_CHANGING_WORDS.has(word)) return cdChangeOf(operands);
+  if (DIRECTORY_STACK_WORDS.has(word)) return "unresolvable";
+  if (EXPORTING_WORDS.has(word) && operands.some((operand) => REPOSITORY_VARIABLE2.test(operand))) return "unresolvable";
+  return void 0;
+}
+function cdChangeOf(words) {
+  let physical = false;
+  let at = 0;
+  for (; at < words.length; at += 1) {
+    const word = words[at];
+    if (word === "--") {
+      at += 1;
+      break;
+    }
+    if (!word.startsWith("-") || word === "-") break;
+    const flags = [...word.slice(1)];
+    if (!flags.every((flag) => CD_FLAGS_KEEPING_THE_TARGET.has(flag))) return "unresolvable";
+    const lastMode = flags.filter((flag) => flag === CD_LOGICAL || flag === CD_PHYSICAL).at(-1);
+    if (lastMode !== void 0) physical = lastMode === CD_PHYSICAL;
+  }
+  const operands = words.slice(at);
+  const operand = operands[0];
+  if (operands.length !== 1 || operand === void 0 || operand === "-") return "unresolvable";
+  return { operand, physical };
+}
+function resolvedTarget(from, target, { physical, cdPath }) {
+  if (target === "" || target.startsWith("~") || SPELLED_BY_AN_EXPANSION2.test(target)) return void 0;
+  if (path12.isAbsolute(target)) return physical ? realPathOf(target) : existingDirectory(path12.resolve(target));
+  if (from === void 0 || cdPath !== void 0 && !RELATIVE_TO_HERE.test(target)) return void 0;
+  return physical ? realPathOf(`${from}${path12.sep}${target}`) : existingDirectory(path12.resolve(from, target));
+}
+function existingDirectory(target) {
+  return isDirectory2(target) ? target : void 0;
+}
+function realPathOf(target) {
+  try {
+    return realpathSync3.native(target);
+  } catch {
+    return void 0;
+  }
+}
+function isDirectory2(target) {
+  try {
+    return statSync2(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 // core/src/verdict/green-receipt.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync5, statSync as statSync2, utimesSync } from "node:fs";
+import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync5, statSync as statSync3, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
-import path12 from "node:path";
+import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync4, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
+import path13 from "node:path";
 var PlanFailure = class extends Error {
 };
 var PLAN_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
@@ -3624,16 +3826,16 @@ function isValidPlanDigest(value) {
   return PLAN_DIGEST_PATTERN.test(value);
 }
 function planPaths(stateFile, digest) {
-  const root = path12.join(stateRootDirectory(), "plans");
-  const dir = path12.join(root, repositoryIdFor(stateFile));
+  const root = path13.join(stateRootDirectory(), "plans");
+  const dir = path13.join(root, repositoryIdFor(stateFile));
   return {
     root,
     dir,
-    presentedFile: path12.join(dir, `presented-${digest}.md`),
-    approvedFile: path12.join(dir, `approved-${digest}.md`),
-    currentFile: path12.join(dir, "current.md"),
-    currentDigestFile: path12.join(dir, "current.sha256"),
-    cancelledFile: path12.join(dir, `cancelled-${digest}`)
+    presentedFile: path13.join(dir, `presented-${digest}.md`),
+    approvedFile: path13.join(dir, `approved-${digest}.md`),
+    currentFile: path13.join(dir, "current.md"),
+    currentDigestFile: path13.join(dir, "current.sha256"),
+    cancelledFile: path13.join(dir, `cancelled-${digest}`)
   };
 }
 function heldPlanOf(cwd) {
@@ -3669,7 +3871,7 @@ function sliceRepositoryOf(root, sliceText, here) {
   if (root === void 0) {
     return named2 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named2}, but the plan records no planning root; publish it again` };
   }
-  const target = gitTopLevelOf(path12.resolve(root, named2));
+  const target = gitTopLevelOf(path13.resolve(root, named2));
   if (target === void 0) return { kind: "unresolved", reason: `its Repo ${named2} is no git repository under ${root}` };
   return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
 }
@@ -3745,7 +3947,7 @@ var VERIFY_EXCEPTION = "Verify-exception:";
 var WORD = /[\p{L}\p{N}]/u;
 var COMMAND_SEPARATORS = /^[\s;,]*$/u;
 function receiptsFileFor(stateFile) {
-  return path13.join(runsDirectoryOf(stateFile), "receipts.jsonl");
+  return path14.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
@@ -3805,9 +4007,9 @@ function receiptGovernsSlice(cwd, slice) {
 function workingTreeOf(cwd) {
   const indexPath = gitOutput(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
   if (indexPath === void 0) return void 0;
-  const scratch = mkdtempSync(path13.join(tmpdir(), "oso-receipt-"));
+  const scratch = mkdtempSync(path14.join(tmpdir(), "oso-receipt-"));
   try {
-    const scratchIndex = path13.join(scratch, "index");
+    const scratchIndex = path14.join(scratch, "index");
     if (existsSync4(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
     const env = { ...process.env, GIT_INDEX_FILE: scratchIndex };
     if (gitOutput(cwd, ["add", "-A"], env) === void 0) return void 0;
@@ -3818,7 +4020,7 @@ function workingTreeOf(cwd) {
 }
 function copyIndexKeepingItsTime(indexPath, scratchIndex) {
   copyFileSync(indexPath, scratchIndex);
-  const { atimeNs, mtimeNs } = statSync2(indexPath, { bigint: true });
+  const { atimeNs, mtimeNs } = statSync3(indexPath, { bigint: true });
   utimesSync(scratchIndex, wholeSecondsOf(atimeNs), wholeSecondsOf(mtimeNs));
 }
 function wholeSecondsOf(nanoseconds) {
@@ -3956,23 +4158,24 @@ function judgeCommitAt(envelope, directory, callRefusals) {
     detail: envelope.commandLine
   });
 }
+var UNRESOLVED_DIRECTORY_REFUSAL = "a thin-execution commit names its repository plainly; this line reaches git through a directory it cannot resolve without running it (an expansion, a cd hanging on a pipe, || or a background job, or CDPATH), so name it with git -C <the slice's repository>";
 function commitDestinationsIn(commandLine, cwd) {
   const destinations = /* @__PURE__ */ new Map();
   const here = physicalPathOf(cwd);
-  lineVerdict(commandLine, (command, soFar) => {
-    if (isGatedGitCall(command)) {
-      const refusal = thinCommitLineRefusal(command);
-      for (const named2 of commitDirectoriesOf(command, cwd)) {
-        const isRepository = named2 === here || existsSync5(named2) && isInsideGitRepository(named2);
-        const directory = isRepository ? named2 : cwd;
-        const destination = destinations.get(directory) ?? { refusals: [] };
-        if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named2}, which is none`);
-        if (refusal !== void 0) destination.refusals.push(refusal);
-        destinations.set(directory, destination);
-      }
+  for (const { command, assignments, directory } of commandsWithTheirDirectory(commandLine, cwd)) {
+    if (!isGatedGitCall(command)) continue;
+    const refusal = thinCommitLineRefusal(command);
+    const reached = directory === void 0 ? [void 0] : commitDirectoriesOf(command, directory, assignments);
+    for (const named2 of reached) {
+      const isRepository = named2 !== void 0 && (named2 === here || existsSync5(named2) && isInsideGitRepository(named2));
+      const judgedAt = isRepository ? named2 : cwd;
+      const destination = destinations.get(judgedAt) ?? { refusals: [] };
+      if (named2 === void 0) destination.refusals.push(UNRESOLVED_DIRECTORY_REFUSAL);
+      else if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named2}, which is none`);
+      if (refusal !== void 0) destination.refusals.push(refusal);
+      destinations.set(judgedAt, destination);
     }
-    return judgeCommitLine(command, soFar);
-  });
+  }
   return destinations;
 }
 function commitWithoutState(envelope, settled, absentStateFile) {
@@ -4636,7 +4839,7 @@ function closingLines(unattendedRun) {
 }
 
 // core/src/gates/stale.ts
-import path14 from "node:path";
+import path15 from "node:path";
 var ROADMAP_DISARMED_SENTINEL = "none";
 var ROADMAP_PLACEHOLDER = "{roadmap}";
 var STALE_GATE = {
@@ -4668,7 +4871,7 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const skillPrefix = skillPrefixFor(caller.host);
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear`;
-  const leftByAnother = `oso-code: this repository's own runtime state (${path14.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
+  const leftByAnother = `oso-code: this repository's own runtime state (${path15.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
   const roadmapValue = stateValue(content, "roadmap");
   const roadmapInFlight = roadmapValue === ROADMAP_DISARMED_SENTINEL ? "" : roadmapValue;
   if (roadmapInFlight === "") {
@@ -4684,7 +4887,7 @@ function skillPrefixFor(host) {
 }
 function stateBinPath(caller) {
   if (caller.stateBin !== "") return caller.stateBin;
-  return path14.join(pluginRootDirectory(), "bin", "oso-state");
+  return path15.join(pluginRootDirectory(), "bin", "oso-state");
 }
 function quoted(value) {
   return `"${value}"`;
@@ -4692,7 +4895,7 @@ function quoted(value) {
 
 // core/src/gates/statebin.ts
 import { appendFileSync as appendFileSync4 } from "node:fs";
-import path15 from "node:path";
+import path16 from "node:path";
 var STATEBIN_GATE = {
   gate: "statebin",
   errorSubject: "the state-bin gate",
@@ -4701,15 +4904,15 @@ var STATEBIN_GATE = {
 function judgeStatebin(_request) {
   const envFile = process.env["CLAUDE_ENV_FILE"];
   if (envFile === void 0 || envFile === "") return NO_VERDICT;
-  const stateBin = path15.join(pluginRootDirectory(), "bin", "oso-state");
+  const stateBin = path16.join(pluginRootDirectory(), "bin", "oso-state");
   appendFileSync4(envFile, `export OSO_STATE_BIN=${stateBin}
 `);
   return NO_VERDICT;
 }
 
 // core/src/gates/teardown.ts
-import { existsSync as existsSync6, readdirSync as readdirSync2, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync3 } from "node:fs";
-import path16 from "node:path";
+import { existsSync as existsSync6, readdirSync as readdirSync2, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync4 } from "node:fs";
+import path17 from "node:path";
 var ABANDONED_STATE_DAYS = 7;
 var EVENTS_LOG_RETENTION_DAYS = 30;
 var SECONDS_PER_DAY = 86400;
@@ -4782,7 +4985,7 @@ function clearRoadmapInFlightOf(sessionId, retained) {
   }
 }
 function rotateAgedEventsLog() {
-  const eventsLog = path16.join(stateRootDirectory(), "events.jsonl");
+  const eventsLog = path17.join(stateRootDirectory(), "events.jsonl");
   if (!olderThanDays(eventsLog, EVENTS_LOG_RETENTION_DAYS)) return;
   renameSync3(eventsLog, `${eventsLog}.1`);
 }
@@ -4805,7 +5008,7 @@ function stateValueOf(stateFile, key) {
   return read.kind === "ok" ? stateValue(read.content, key) : "";
 }
 function stateFilesSorted() {
-  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path16.join(stateRootDirectory(), name)).filter((target) => isFile(target));
+  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path17.join(stateRootDirectory(), name)).filter((target) => isFile(target));
 }
 function directoryEntries(directory) {
   try {
@@ -4815,15 +5018,15 @@ function directoryEntries(directory) {
   }
 }
 function isFile(target) {
-  const stats = statSync3(target, { throwIfNoEntry: false });
+  const stats = statSync4(target, { throwIfNoEntry: false });
   return stats !== void 0 && stats.isFile();
 }
 
 // core/src/gates/unknown.ts
-import path19 from "node:path";
+import path20 from "node:path";
 
 // core/src/install/opencode.ts
-import path17 from "node:path";
+import path18 from "node:path";
 
 // core/src/install/backup.ts
 var DISK_BLOCK_SIZE_BYTES = 512;
@@ -4892,37 +5095,37 @@ function literalHeadOf(pattern) {
 
 // core/src/install/opencode.ts
 function opencodePathsFor(homeDirectory2, environment) {
-  const configHome = path17.join(environment["XDG_CONFIG_HOME"] ?? path17.join(homeDirectory2, ".config"), "opencode");
-  const stateRoot = path17.join(homeDirectory2, ".local", "state", "oso-code");
+  const configHome = path18.join(environment["XDG_CONFIG_HOME"] ?? path18.join(homeDirectory2, ".config"), "opencode");
+  const stateRoot = path18.join(homeDirectory2, ".local", "state", "oso-code");
   return {
     homeDirectory: homeDirectory2,
     configHome,
-    configFile: path17.join(configHome, "opencode.json"),
-    globalFile: path17.join(configHome, "AGENTS.md"),
+    configFile: path18.join(configHome, "opencode.json"),
+    globalFile: path18.join(configHome, "AGENTS.md"),
     stateRoot,
     backupsRoot: stateRoot
   };
 }
 
 // core/src/install/opencode-install-layout.ts
-import path18 from "node:path";
+import path19 from "node:path";
 function openCodeInstallTargets(paths) {
   return {
-    skills: path18.join(paths.configHome, "skill"),
-    agents: path18.join(paths.configHome, "agent"),
-    commands: path18.join(paths.configHome, "command"),
-    plugin: path18.join(paths.configHome, "plugin"),
-    hooks: path18.join(paths.configHome, "hooks"),
-    gitHooks: path18.join(paths.configHome, "git-hooks"),
-    stateBin: path18.join(paths.configHome, "bin"),
-    dist: path18.join(paths.configHome, "dist"),
-    engramPlugin: path18.join(paths.configHome, "plugins", "engram.ts"),
-    impeccableMount: path18.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
-    impeccableOptOut: path18.join(paths.stateRoot, "impeccable-opt-out"),
-    ownerRegistry: path18.join(paths.stateRoot, "opencode-install-registry"),
-    restoreExercisedMarker: path18.join(paths.stateRoot, ".install-restore-verified-opencode"),
-    planArtifactRoot: path18.join(paths.stateRoot, "plans"),
-    installRecord: path18.join(paths.configHome, "oso-code-install.json")
+    skills: path19.join(paths.configHome, "skill"),
+    agents: path19.join(paths.configHome, "agent"),
+    commands: path19.join(paths.configHome, "command"),
+    plugin: path19.join(paths.configHome, "plugin"),
+    hooks: path19.join(paths.configHome, "hooks"),
+    gitHooks: path19.join(paths.configHome, "git-hooks"),
+    stateBin: path19.join(paths.configHome, "bin"),
+    dist: path19.join(paths.configHome, "dist"),
+    engramPlugin: path19.join(paths.configHome, "plugins", "engram.ts"),
+    impeccableMount: path19.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
+    impeccableOptOut: path19.join(paths.stateRoot, "impeccable-opt-out"),
+    ownerRegistry: path19.join(paths.stateRoot, "opencode-install-registry"),
+    restoreExercisedMarker: path19.join(paths.stateRoot, ".install-restore-verified-opencode"),
+    planArtifactRoot: path19.join(paths.stateRoot, "plans"),
+    installRecord: path19.join(paths.configHome, "oso-code-install.json")
   };
 }
 function isOpenCodeInstallRecord(parsed) {
@@ -4981,7 +5184,7 @@ function deniedUntilASliceIsArmed(toolName, session) {
   });
 }
 function harnessTreeTargetOf(envelope) {
-  const targets = writeTargetsOf(envelope).map((target) => path19.resolve(envelope.cwd, target));
+  const targets = writeTargetsOf(envelope).map((target) => path20.resolve(envelope.cwd, target));
   if (targets.length === 0) return void 0;
   const harnessTree = installedHarnessTree();
   return targets.find((target) => harnessTree.some((directory) => liesWithin(directory, target)));
@@ -4992,8 +5195,8 @@ function installedHarnessTree() {
   return [targets.skills, targets.agents, targets.commands, targets.plugin, targets.hooks, paths.stateRoot];
 }
 function liesWithin(directory, target) {
-  const relative = path19.relative(directory, target);
-  const escapes = relative === ".." || relative.startsWith(`..${path19.sep}`) || path19.isAbsolute(relative);
+  const relative = path20.relative(directory, target);
+  const escapes = relative === ".." || relative.startsWith(`..${path20.sep}`) || path20.isAbsolute(relative);
   return !escapes;
 }
 function readAllowlist(argv) {
@@ -5019,16 +5222,16 @@ function allowlistCarries(allowlist, toolName) {
 
 // core/src/gates/version.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import path23 from "node:path";
+import path24 from "node:path";
 
 // core/src/install/opencode-host.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { mkdtempSync as mkdtempSync2, rmSync as rmSync7 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import path21 from "node:path";
+import path22 from "node:path";
 
 // core/src/install/verify-claude.ts
-import path20 from "node:path";
+import path21 from "node:path";
 function compareVersionsAscending(a, b) {
   const segmentsOf = (value) => value.split(/(\d+)/).filter((segment) => segment !== "");
   const left = segmentsOf(a);
@@ -5047,9 +5250,9 @@ function collapsedNewlines(text) {
   return text.replace(/\n+$/, "").replace(/\n/g, " ");
 }
 function firstExecutableOnPath(environment, binaryName) {
-  const entries = (environment["PATH"] ?? "").split(path20.delimiter).filter((entry) => entry !== "");
+  const entries = (environment["PATH"] ?? "").split(path21.delimiter).filter((entry) => entry !== "");
   for (const entry of entries) {
-    const candidate = path20.join(entry, binaryName);
+    const candidate = path21.join(entry, binaryName);
     if (isExecutableRegularFile(candidate)) return candidate;
   }
   return void 0;
@@ -5108,7 +5311,7 @@ function versionFieldOf(probeOutput) {
   return versionLineReadingOf(strippedPerLine, OPENCODE_VERSION_LINE);
 }
 function probedVersion(environment, binaryPath) {
-  const probeHome = mkdtempSync2(path21.join(environment["TMPDIR"] ?? tmpdir2(), PROBE_HOME_PREFIX));
+  const probeHome = mkdtempSync2(path22.join(environment["TMPDIR"] ?? tmpdir2(), PROBE_HOME_PREFIX));
   try {
     const run2 = spawnSync3(binaryPath, ["--version"], {
       env: probeEnvironment(environment, probeHome),
@@ -5126,15 +5329,15 @@ function probeEnvironment(environment, probeHome) {
     HOME: probeHome,
     USERPROFILE: probeHome,
     TMPDIR: probeHome,
-    XDG_CONFIG_HOME: path21.join(probeHome, ".config"),
-    XDG_STATE_HOME: path21.join(probeHome, ".local", "state"),
-    XDG_CACHE_HOME: path21.join(probeHome, ".cache"),
-    XDG_DATA_HOME: path21.join(probeHome, ".local", "share")
+    XDG_CONFIG_HOME: path22.join(probeHome, ".config"),
+    XDG_STATE_HOME: path22.join(probeHome, ".local", "state"),
+    XDG_CACHE_HOME: path22.join(probeHome, ".cache"),
+    XDG_DATA_HOME: path22.join(probeHome, ".local", "share")
   };
 }
 
 // core/src/install/opencode-trust.ts
-import path22 from "node:path";
+import path23 from "node:path";
 
 // core/src/install/trust.ts
 import { readFileSync as readFileSync4 } from "node:fs";
@@ -5160,11 +5363,11 @@ var INSTALLED_TREE_MAP = [
   { published: "plugin/bin/", installed: "bin/" }
 ];
 function openCodeTrustTargetUnder(rootKind, root, published) {
-  if (rootKind === "source") return path22.join(root, ...published.split("/"));
+  if (rootKind === "source") return path23.join(root, ...published.split("/"));
   const mapped = INSTALLED_TREE_MAP.find((row) => row.published === published || row.published.endsWith("/") && published.startsWith(row.published));
   if (mapped === void 0) return void 0;
   const relative = mapped.published.endsWith("/") ? `${mapped.installed}${published.slice(mapped.published.length)}` : mapped.installed;
-  return path22.join(root, ...relative.split("/"));
+  return path23.join(root, ...relative.split("/"));
 }
 
 // core/src/install/pins.ts
@@ -5260,10 +5463,10 @@ function judgeVersion({ envelope }) {
   return { verdict: { kind: "context", additionalContext: context }, events: [] };
 }
 function pluginManifestFile() {
-  return path23.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
+  return path24.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
 }
 function publishedReleaseCacheFile() {
-  return path23.join(stateRootDirectory(), "published-release");
+  return path24.join(stateRootDirectory(), "published-release");
 }
 function repositorySlugOf(repositoryUrl) {
   if (!repositoryUrl.startsWith(GITHUB_URL_PREFIX) || repositoryUrl.length === GITHUB_URL_PREFIX.length) {
@@ -5274,7 +5477,7 @@ function repositorySlugOf(repositoryUrl) {
 }
 function marketplaceServesRepository(repositorySlug) {
   const claudeDir = claudeConfigDirFrom(homeDirectoryFrom(process.platform, process.env), process.env);
-  const marketplacesFile = path23.join(claudeDir, "plugins", "known_marketplaces.json");
+  const marketplacesFile = path24.join(claudeDir, "plugins", "known_marketplaces.json");
   const registrations = readFileOrEmpty(marketplacesFile).replace(/\s/g, "");
   return registrations.includes(`"repo":"${repositorySlug}"`);
 }
@@ -5293,7 +5496,7 @@ function cachedPublishedRelease(cacheFile) {
 function refreshPublishedReleaseCache(cacheFile, repositorySlug) {
   try {
     writeFileAtomically(
-      path23.dirname(cacheFile),
+      path24.dirname(cacheFile),
       cacheFile,
       fetchedHighestReleaseVersion(repositorySlug),
       ".published-release."

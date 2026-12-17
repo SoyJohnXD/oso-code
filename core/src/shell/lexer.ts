@@ -16,6 +16,14 @@ export type LexRecord =
   | { readonly kind: "stdinText"; readonly text: string }
   | { readonly kind: "unreadPayload" };
 
+export type StructureRecord =
+  | { readonly kind: "separator"; readonly text: string }
+  | { readonly kind: "prefixWords"; readonly words: readonly string[] }
+  | { readonly kind: "nestedStart" }
+  | { readonly kind: "nestedEnd" };
+
+export type ShellRecord = LexRecord | StructureRecord;
+
 export const MAX_LEXED_INPUT_BYTES = 32768;
 
 const MAX_PAYLOAD_DEPTH = 3;
@@ -59,7 +67,15 @@ export const SHELL_WORDS_THIS_LEXER_READS: ReadonlySet<string> = new Set([
 ]);
 
 export function lexShellCommands(commandLine: string): readonly LexRecord[] {
-  return new CommandLineLexer(commandLine, 0, false).lex();
+  return new CommandLineLexer(commandLine, 0, false, false).lex().filter(isLexRecord);
+}
+
+export function lexShellStructure(commandLine: string): readonly ShellRecord[] {
+  return new CommandLineLexer(commandLine, 0, false, true).lex();
+}
+
+function isLexRecord(record: ShellRecord): record is LexRecord {
+  return record.kind === "commandWord" || record.kind === "argument" || record.kind === "stdinText" || record.kind === "unreadPayload";
 }
 
 function isShellInterpreter(word: string): boolean {
@@ -97,7 +113,7 @@ function handsStdinAProgramToRun(prefixWords: readonly string[]): boolean {
   return xargsAt !== -1 && prefixWords.slice(xargsAt + 1).some((word) => PREFIX_WORDS.has(basenameOf(word)));
 }
 
-function recordCarries(record: LexRecord, text: string): boolean {
+function recordCarries(record: ShellRecord, text: string): boolean {
   if (record.kind === "commandWord" || record.kind === "argument") return record.word.includes(text);
   return record.kind === "stdinText" && record.text.includes(text);
 }
@@ -352,6 +368,7 @@ class CommandLineLexer {
   private rest: string;
   private readonly depth: number;
   private readonly wordsInheritABackslashOrADollar: boolean;
+  private readonly readsStructure: boolean;
   private token = "";
   private tokenOpen = false;
   private tokenHoldsAQuote = false;
@@ -359,22 +376,24 @@ class CommandLineLexer {
   private redirectTargetPending = false;
   private herestringPending = false;
   private pendingHeredocs: PendingHeredoc[] = [];
-  private nested: LexRecord[] = [];
+  private nested: ShellRecord[] = [];
   private unreadStdin = "";
   private commandTokens: string[] = [];
   private commandTokensSpelledWithABackslashOrADollar: boolean[] = [];
   private assignments: string[] = [];
+  private strippedPrefixWords: readonly string[] = [];
   private leadingPrefixWords = 0;
   private replaceString: string | undefined;
-  private readonly records: LexRecord[] = [];
+  private readonly records: ShellRecord[] = [];
 
-  constructor(commandLine: string, depth: number, wordsInheritABackslashOrADollar: boolean) {
+  constructor(commandLine: string, depth: number, wordsInheritABackslashOrADollar: boolean, readsStructure: boolean) {
     this.rest = `${commandLine}\n`;
     this.depth = depth;
     this.wordsInheritABackslashOrADollar = wordsInheritABackslashOrADollar;
+    this.readsStructure = readsStructure;
   }
 
-  lex(): readonly LexRecord[] {
+  lex(): readonly ShellRecord[] {
     if (Buffer.byteLength(this.rest, "utf8") > MAX_LEXED_INPUT_BYTES) return [UNREAD_PAYLOAD];
     while (this.rest !== "") this.takeNext();
     this.endToken();
@@ -446,17 +465,22 @@ class CommandLineLexer {
           this.endToken();
           this.takeRedirect();
         } else {
-          this.endCommand();
+          this.endCommandAt("&");
         }
         return;
       case "\n":
         this.endToken();
         this.takeHeredocBodies();
-        this.endCommand();
+        this.endCommandAt("\n");
         return;
       default:
-        this.endCommand();
+        this.endCommandAt(character);
     }
+  }
+
+  private endCommandAt(separator: string): void {
+    this.endCommand();
+    if (this.readsStructure) this.records.push({ kind: "separator", text: separator });
   }
 
   private noteTheSpelling(source: string): void {
@@ -519,6 +543,7 @@ class CommandLineLexer {
     this.commandTokens = [];
     this.commandTokensSpelledWithABackslashOrADollar = [];
     this.assignments = [];
+    this.strippedPrefixWords = [];
     this.leadingPrefixWords = 0;
     this.replaceString = undefined;
     this.nested = [];
@@ -536,6 +561,7 @@ class CommandLineLexer {
       this.commandTokensSpelledWithABackslashOrADollar.slice(cut.length);
     this.replaceString = cut.replaceString;
     this.assignments.push(...prefixWords.filter(isAssignment));
+    this.strippedPrefixWords = prefixWords;
     for (const prefixWord of prefixWords) if (namesAFileTheShellSources(prefixWord)) this.markUnread();
     if (this.commandTokens.length === 0) {
       if (cut.leavesTheCommandUnread || handsStdinAProgramToRun(prefixWords)) this.markUnread();
@@ -683,7 +709,7 @@ class CommandLineLexer {
       this.markUnread();
       return;
     }
-    this.nested.push(...new CommandLineLexer(payload, this.depth + 1, wordsInheritABackslashOrADollar).lex());
+    this.nested.push(...new CommandLineLexer(payload, this.depth + 1, wordsInheritABackslashOrADollar, this.readsStructure).lex());
   }
 
   private markUnread(): void {
@@ -691,6 +717,9 @@ class CommandLineLexer {
   }
 
   private emitCommand(): void {
+    if (this.readsStructure && this.commandTokens.length > 0 && this.strippedPrefixWords.length > 0) {
+      this.records.push({ kind: "prefixWords", words: this.strippedPrefixWords });
+    }
     this.commandTokens.forEach((word, index) => {
       this.records.push(
         index === 0
@@ -701,7 +730,8 @@ class CommandLineLexer {
     if (this.unreadStdin !== "") {
       this.records.push({ kind: "stdinText", text: withSpacesForNewlines(this.unreadStdin) });
     }
-    this.records.push(...this.nested);
+    if (this.readsStructure && this.nested.length > 0) this.records.push({ kind: "nestedStart" }, ...this.nested, { kind: "nestedEnd" });
+    else this.records.push(...this.nested);
   }
 
   private takeEscape(): void {

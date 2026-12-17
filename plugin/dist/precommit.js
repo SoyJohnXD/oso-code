@@ -44,8 +44,9 @@ var PREFIX_WORDS = /* @__PURE__ */ new Set([
 ]);
 var ENV_SPLIT_STRING_LONG_OPTION = "--split-string";
 var ENV_SPLIT_STRING_OPTIONS = ["-S", ENV_SPLIT_STRING_LONG_OPTION];
+var ENV_CHDIR_OPTIONS = ["-C", "--chdir"];
 var ENV_OPTIONS = {
-  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS],
+  takingAValue: ["-u", ...ENV_SPLIT_STRING_OPTIONS, ...ENV_CHDIR_OPTIONS],
   takingAnAttachedValueOnly: [],
   standingAlone: ["-i", "-0", "-v", "-"],
   splitsFlagBundles: true
