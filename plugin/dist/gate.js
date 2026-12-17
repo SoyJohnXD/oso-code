@@ -569,6 +569,22 @@ function isLiveAuto(content) {
 function isLiveAutoValue(auto) {
   return LIVE_AUTO_VALUES.includes(auto);
 }
+function liveRunRepositoryOf(sessionId) {
+  for (const stateFile of stateFilesOfSession(sessionId)) {
+    const read = readStateFile(stateFile);
+    if (read.kind !== "ok" || !isLiveAuto(read.content)) continue;
+    const repository = stateValue(read.content, "repo_path");
+    if (repository !== "" && isDirectory(repository)) return repository;
+  }
+  return void 0;
+}
+function stateFilesOfSession(sessionId) {
+  if (sessionId === "") return [];
+  return entriesOfDirectory(stateRootDirectory()).filter((name) => name.endsWith(".state")).map((name) => path.join(stateRootDirectory(), name)).filter((stateFile) => {
+    const read = readStateFile(stateFile);
+    return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+  });
+}
 function liveAutoMarkerOf(stateFile) {
   return path.join(runsDirectoryOf(stateFile), "live-auto");
 }
@@ -1881,8 +1897,8 @@ function judgeAutocontinue({ envelope }) {
   const host = continuationHostOf(envelope.caller.host);
   const sessionId = hookSessionId(envelope);
   if (sessionId === "") return ALLOWED;
-  const projectDir = envelope.cwd;
-  if (!isDirectory(projectDir)) return ALLOWED;
+  if (!isDirectory(envelope.cwd)) return ALLOWED;
+  const projectDir = runDirectoryOf(envelope.cwd, sessionId);
   const content = ownRunState(stateFileFor(projectDir), sessionId);
   if (content === void 0) return ALLOWED;
   const stop = { envelope, sessionId, projectDir, content };
@@ -1891,6 +1907,11 @@ ${host.order}` : host.order;
   const outcome = host.delegationsReturnInTurn ? continueInTurnRun(stop, order) : continueNotifiedRun(stop, order);
   const turn = textTurnEvent(stop);
   return turn === void 0 ? outcome : { ...outcome, events: [turn, ...outcome.events] };
+}
+function runDirectoryOf(cwd, sessionId) {
+  const here = ownRunState(stateFileFor(cwd), sessionId);
+  if (here !== void 0 && isLiveAuto(here)) return cwd;
+  return liveRunRepositoryOf(sessionId) ?? cwd;
 }
 function textTurnEvent(stop) {
   if (!isLiveAuto(stop.content)) return void 0;
@@ -2371,10 +2392,9 @@ function commitDirectoriesOf(command, cwd) {
     }
     const option = REPOSITORY_OPTIONS.find((name) => token === name || token.startsWith(`${name}=`));
     if (option === void 0) continue;
-    const value = token === option ? options[position += 1] ?? "" : token.slice(option.length + 1);
-    named2.push(path11.resolve(directory, value));
+    named2.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
-  return [directory, ...named2];
+  return [directory, ...named2.map((value) => path11.resolve(directory, value))];
 }
 function refusedCommitOption(argv) {
   for (let position = 0; position < argv.length; position += 1) {
@@ -3588,7 +3608,9 @@ function planPaths(stateFile, digest) {
     dir,
     presentedFile: path12.join(dir, `presented-${digest}.md`),
     approvedFile: path12.join(dir, `approved-${digest}.md`),
-    currentFile: path12.join(dir, "current.md")
+    currentFile: path12.join(dir, "current.md"),
+    currentDigestFile: path12.join(dir, "current.sha256"),
+    cancelledFile: path12.join(dir, `cancelled-${digest}`)
   };
 }
 function heldPlanOf(cwd) {
@@ -4306,10 +4328,8 @@ var PROD_DEPLOY_GATE = {
 function judgeProductionBoundary({ envelope }) {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
-  const stateFile = stateFileFor(envelope.cwd);
-  const runMarker = runMarkerOf(stateFile, session);
-  if (runMarker === "unmarked") return ALLOWED;
-  const boundary = { runMarker, stateFile, session };
+  const boundary = productionBoundaryOf(stateFileFor(envelope.cwd), session);
+  if (boundary.runMarker === "unmarked") return ALLOWED;
   if (envelope.toolName.includes("deploy")) {
     return denyProductionBoundary(boundary, mcpDeployStaysWithTheOperator(session), envelope.toolName);
   }
@@ -4461,6 +4481,12 @@ function pushesOnlyRunBranchRefspecs(pushArguments) {
 }
 function isRunBranchRefspec(refspec) {
   return RUN_BRANCH_REF.test(refspec) || RUN_BRANCH_REFSPEC.test(refspec);
+}
+function productionBoundaryOf(here, session) {
+  const runMarker = runMarkerOf(here, session);
+  if (runMarker !== "unmarked") return { runMarker, stateFile: here, session };
+  const live = stateFilesOfSession(session).find((stateFile) => runMarkerOf(stateFile, session) === "armed");
+  return live === void 0 ? { runMarker, stateFile: here, session } : { runMarker: "armed", stateFile: live, session };
 }
 function runMarkerOf(stateFile, session) {
   const state = readArmedState(stateFile);

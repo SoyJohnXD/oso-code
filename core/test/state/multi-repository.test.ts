@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
 import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
-import { runAmendPlan, runApprovePlan, runCapturePlan, runChildPlan, runRestorePlan } from "../../src/state/plan.ts";
+import { repositoriesOfPlan, runAmendPlan, runApprovePlan, runCancelApprovedPlan, runCapturePlan, runChildPlan, runRestorePlan } from "../../src/state/plan.ts";
 import { repositoryIdentityFor, sha256Hex } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 import { repositoryRoot, STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox, type StateSubject, withStateSandbox } from "../support/state-sandbox.ts";
@@ -237,7 +237,59 @@ describe("a resume restores a granted approval after the session ended", () => {
   });
 });
 
+describe("an operational plan changed outside the lanes, or abandoned, is never trusted again", () => {
+  test("amend-plan refuses a tampered operational plan, and restore-plan falls back to the approved snapshot", () => {
+    withTwoRepositories((sandbox, front) => {
+      const plan = counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1.");
+      armThinSlice(sandbox, front, plan);
+      const held = sandbox.read(stateFileOf(front));
+      const current = /^plan_current_file=(.*)$/mu.exec(held.kind === "file" ? held.content : "")?.[1] as string;
+      writeFileSync(current, `${readFileSync(current, "utf8")}\n- **S1 — forged.**\n  Verify: \`true\`; failing-check: x.\n  Depends-on: nothing.\n`);
+      assert.throws(() => runAmendPlan(front, SESSION, "S1", "- **S1 — again.**\n  Verify: `true`; failing-check: x.\n  Depends-on: nothing.\n"), /changed outside an approval or an amendment/u);
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      assert.equal(runRestorePlan(front, SESSION, sha256Hex(plan)), 0);
+      assert.equal(readFileSync(current, "utf8"), plan);
+    });
+  });
+
+  test("restore-plan refuses a plan the operator abandoned, even once its state is gone", () => {
+    withTwoRepositories((sandbox, front) => {
+      const plan = counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1.");
+      armThinSlice(sandbox, front, plan);
+      assert.equal(runCancelApprovedPlan(front, SESSION, sha256Hex(plan)), 0);
+      assert.throws(() => runRestorePlan(front, SESSION, sha256Hex(plan)), /abandoned this plan/u);
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      assert.throws(() => runRestorePlan(front, SESSION, sha256Hex(plan)), /abandoned this plan/u);
+    });
+  });
+});
+
+describe("a plan's repositories resolve against its planning repository", () => {
+  test("a Repo named from a subdirectory of the planning repository resolves from its top, as verify resolves it", () => {
+    withTwoRepositories((_sandbox, front, back) => {
+      writeFiles(front, { "src/keep.txt": "x\n" });
+      const plan = slicePlan([{ id: "S1", file: "counter.txt", repo: posixRelativeTo(front, back) }]);
+      assert.deepEqual(repositoriesOfPlan(plan, path.join(front, "src")), [back]);
+    });
+  });
+});
+
 describe("a new session that takes over a live run takes over its approval", () => {
+  test("resume in the run's repository takes over every repository the old session armed", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      sandbox.seed({
+        [stateFileOf(front)]: `mode=plan\nactive_slice=S1\nauto=running\nauto_change=demo\nplan_approval=approved\nplan_approval_session=${SESSION}\nsession=${SESSION}\n`,
+        [stateFileOf(back)]: `mode=plan\nactive_slice=none\nplan_approval=approved\nplan_approval_session=${SESSION}\nroadmap=queue\nsession=${SESSION}\n`,
+      });
+      const next = "next-session";
+      assert.equal(sandbox.run(OSO_STATE, ["--session", next, "resume"], { cwd: front }).exit, 0);
+      const sibling = sandbox.read(stateFileOf(back));
+      assert.match(sibling.kind === "file" ? sibling.content : "", /^plan_approval_session=next-session$/mu);
+      assert.match(sibling.kind === "file" ? sibling.content : "", /^session=next-session$/mu);
+    });
+  });
+
+
   test("after resume the new session can amend the plan the old one approved", () => {
     withTwoRepositories((sandbox, front) => {
       const plan = counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1.");
@@ -286,6 +338,8 @@ describe("every git call in a line is judged by its own destination", () => {
       assert.equal(fromFront(`git -C ${front} commit -m first && git -C ${back} commit --no-verify -m second`), "deny");
       assert.equal(fromBack(`git -C ${front} commit -m first && git commit --no-verify -m second`), "deny");
       assert.equal(fromFront(`git --git-dir=${back}/.git --work-tree=${back} commit -m x`), "deny");
+      const sibling = path.basename(back);
+      assert.equal(fromFront(`git --git-dir=${sibling}/.git --work-tree=${sibling} -C .. commit --no-verify -m x`), "deny");
       assert.equal(fromFront(`git -C ${front} commit -m unarmed`), "allow");
     });
   });
@@ -316,6 +370,16 @@ describe("teardown releases every repository the session armed", () => {
       assert.equal(sandbox.read(stateFileOf(front)).kind, "absent");
       assert.equal(sandbox.read(stateFileOf(back)).kind, "absent");
       assert.equal(sandbox.read(`${STATE_ROOT_THESE_TESTS_SPELL}/someone-else.state`).kind, "file");
+    });
+  });
+});
+
+describe("the production boundary follows a live run into its own repository", () => {
+  test("a session whose directory holds no run still cannot push main while another repository it armed runs unattended", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      sandbox.seed({ [stateFileOf(back)]: `mode=plan\nactive_slice=S1\nauto=running\nauto_change=demo\nsession=${SESSION}\n` });
+      assert.equal(pretoolVerdict(front, "Bash", { command: `git -C ${back} push origin main` }), "deny");
+      assert.equal(pretoolVerdict(front, "Bash", { command: "git status" }), "allow");
     });
   });
 });

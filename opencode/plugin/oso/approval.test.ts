@@ -208,7 +208,7 @@ test("a folder holding several repositories and no git of its own approves a pla
   }
 });
 
-test("one grant publishes the approved plan into every repository its slices name, with the same digest", async () => {
+test("one grant publishes the approved plan into every repository its slices name, a retry repairs a repository that lost it, and a cancel reaches them all", async () => {
   const base = mkdtempSync(join(tmpdir(), "oso-approval-repos-"));
   const parent = join(base, "workspace");
   mkdirSync(parent);
@@ -240,6 +240,15 @@ test("one grant publishes the approved plan into every repository its slices nam
         assert.equal(readValue(stateFile, "plan_approval"), "approved", name);
         assert.equal(readValue(stateFile, "plan_approval_digest"), sha256Hex(plan), name);
         assert.equal(readValue(stateFile, "plan_approval_session"), deriveRootId(parent), name);
+      }
+      rmSync(stateFileFor(join(parent, "beta")), { force: true });
+      const retried = await planApprovalTool(toolHostFor(parent, granted)).execute({ plan }, CALL);
+      assert.match(String(retried.content), /published into .*beta, which lacked it/u);
+      assert.equal(readValue(stateFileFor(join(parent, "beta")), "plan_approval"), "approved");
+      const cancelled = await planCancelTool(toolHostFor(parent, granted)).execute({}, CALL);
+      assert.match(String(cancelled.content), /same abandonment was recorded in .*alpha.*beta/u);
+      for (const name of ["alpha", "beta"]) {
+        assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval"), "cancelled", name);
       }
     });
   } finally {

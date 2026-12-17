@@ -96,6 +96,13 @@ function isLiveAuto(content) {
 function isLiveAutoValue(auto) {
   return LIVE_AUTO_VALUES.includes(auto);
 }
+function stateFilesOfSession(sessionId) {
+  if (sessionId === "") return [];
+  return entriesOfDirectory(stateRootDirectory()).filter((name) => name.endsWith(".state")).map((name) => path.join(stateRootDirectory(), name)).filter((stateFile) => {
+    const read = readStateFile(stateFile);
+    return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+  });
+}
 function liveAutoMarkerOf(stateFile) {
   return path.join(runsDirectoryOf(stateFile), "live-auto");
 }
@@ -1899,7 +1906,9 @@ function planPaths(stateFile, digest) {
     dir,
     presentedFile: path6.join(dir, `presented-${digest}.md`),
     approvedFile: path6.join(dir, `approved-${digest}.md`),
-    currentFile: path6.join(dir, "current.md")
+    currentFile: path6.join(dir, "current.md"),
+    currentDigestFile: path6.join(dir, "current.sha256"),
+    cancelledFile: path6.join(dir, `cancelled-${digest}`)
   };
 }
 function ensurePlanDirectory(paths) {
@@ -1914,6 +1923,20 @@ function requireNonSymlinkDirectory(target, symlinkLabel, directoryLabel = symli
   mkdirSync3(target, { recursive: true, mode: 448 });
   if (!isDirectory(target)) throw new PlanFailure(`${directoryLabel} is not a directory: ${target}`);
 }
+function writeOperationalPlan(paths, document, suffix) {
+  const digest = sha256Hex(document);
+  writeFileAtomically(paths.dir, paths.currentFile, document, suffix);
+  writeFileAtomically(paths.dir, paths.currentDigestFile, `${digest}
+`, ".current-digest.");
+  return digest;
+}
+function refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, verb) {
+  const recorded = readValue(stateFile, "plan_current_digest");
+  if (recorded === void 0) return;
+  if (sha256Hex(readFileSync3(paths.currentFile, "utf8")) !== recorded) {
+    throw new PlanFailure(`${verb} is refused: the operational plan changed outside an approval or an amendment; publish it again through the approval gate`);
+  }
+}
 function runCapturePlan(cwd, sessionId, digest, document, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
   const stateFile = stateFileFor(cwd);
@@ -1927,7 +1950,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
     if (existsSync(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
-    writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
+    writeOperationalPlan(paths, document, ".current.");
     const arming = armPlan();
     writeStatePairs(
       stateFile,
@@ -2021,6 +2044,7 @@ function runApprovePlan(cwd, sessionId, digest) {
     } else if (!isPrivateRegularFile(paths.approvedFile)) {
       throw new PlanFailure("presented plan snapshot is missing");
     }
+    rmSync2(paths.cancelledFile, { force: true });
     writeStatePairs(stateFile, ["plan_approval=approved", `plan_snapshot_file=${paths.approvedFile}`], sessionId);
     logEvent({ event: "plan-approval-approved", session: sessionId });
     return 0;
@@ -2051,6 +2075,7 @@ function runCancelPlan(cwd, sessionId, digest) {
     }
     if (readValue(stateFile, "plan_current_file") === paths.currentFile) {
       rmSync2(paths.currentFile, { force: true });
+      rmSync2(paths.currentDigestFile, { force: true });
     }
     clearStateFile(stateFile);
     logEvent({ event: "plan-approval-cancelled", session: sessionId });
@@ -2095,6 +2120,7 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
     if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
     const nextRevision = Number(revisionText) + 1;
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, "amend-plan");
     const amended = `${readFileSync3(paths.currentFile, "utf8")}
 
 ## ${shape.heading} \u2014 ${sliceId}
@@ -2105,8 +2131,8 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
 
 ${document}
 `;
-    writeFileAtomically(paths.dir, paths.currentFile, amended, ".amended.");
-    writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${sha256Hex(amended)}`], sessionId);
+    const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
+    writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
     return 0;
   });
@@ -2136,7 +2162,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
     const paths = planPaths(stateFile, roadmapDigest);
     ensurePlanDirectory(paths);
     if (!isPrivateRegularFile(paths.approvedFile)) writeFileAtomically(paths.dir, paths.approvedFile, roadmapSnapshot, ".roadmap.");
-    writeFileAtomically(paths.dir, paths.currentFile, document, ".child.");
+    writeOperationalPlan(paths, document, ".child.");
     const arming = armPlan();
     writeStatePairs(
       stateFile,
@@ -2153,7 +2179,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
         "plan_revision=0",
         `plan_current_digest=${digest}`,
         `plan_child_digest=${digest}`,
-        ...planRootPairOf(planning),
+        ...childPlanRootPairOf(roadmapState, planning),
         `roadmap=${roadmap}`
       ],
       sessionId,
@@ -2162,6 +2188,10 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
     logEvent({ event: "plan-child-published", session: sessionId, command: digest });
     return 0;
   });
+}
+function childPlanRootPairOf(roadmapState, planning) {
+  const root = readValue(roadmapState, "plan_root");
+  return root === void 0 ? planRootPairOf(planning) : [`plan_root=${root}`];
 }
 function planRootPairOf(cwd, root) {
   const named = root === void 0 ? cwd : path6.resolve(cwd, root);
@@ -2188,15 +2218,17 @@ function runRestorePlan(cwd, sessionId, digest, root) {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const approval = readValue(stateFile, "plan_approval");
     if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
+    if (approval === "cancelled" || existsSync(paths.cancelledFile)) {
+      throw new PlanFailure("restore-plan is refused: the operator abandoned this plan; publish it again through the approval gate");
+    }
     if (!isPrivateRegularFile(paths.approvedFile)) {
       throw new PlanFailure("restore-plan is refused: no plan with this digest was ever approved here; publish it through the approval gate");
     }
     const snapshot = privatePlanText(paths.approvedFile, "the approved snapshot");
     if (sha256Hex(snapshot) !== digest) throw new PlanFailure("restore-plan is refused: the approved snapshot no longer hashes to its digest");
-    const kept = isPrivateRegularFile(paths.currentFile) ? readFileSync3(paths.currentFile, "utf8") : void 0;
-    const current = kept !== void 0 && kept.startsWith(snapshot) ? kept : snapshot;
+    const current = operationalPlanToRestore(paths, snapshot);
     ensurePlanDirectory(paths);
-    writeFileAtomically(paths.dir, paths.currentFile, current, ".restored.");
+    const currentDigest = writeOperationalPlan(paths, current, ".restored.");
     const arming = armPlan();
     writeStatePairs(
       stateFile,
@@ -2210,7 +2242,7 @@ function runRestorePlan(cwd, sessionId, digest, root) {
         `plan_snapshot_file=${paths.approvedFile}`,
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
-        `plan_current_digest=${sha256Hex(current)}`,
+        `plan_current_digest=${currentDigest}`,
         ...planRootPairOf(cwd, root)
       ],
       sessionId,
@@ -2219,6 +2251,12 @@ function runRestorePlan(cwd, sessionId, digest, root) {
     logEvent({ event: "plan-restored", session: sessionId, command: digest });
     return 0;
   });
+}
+function operationalPlanToRestore(paths, snapshot) {
+  if (!isPrivateRegularFile(paths.currentFile) || !isPrivateRegularFile(paths.currentDigestFile)) return snapshot;
+  const kept = readFileSync3(paths.currentFile, "utf8");
+  const recorded = readFileSync3(paths.currentDigestFile, "utf8").trim();
+  return kept.startsWith(snapshot) && sha256Hex(kept) === recorded ? kept : snapshot;
 }
 function byteIdentical(leftFile, rightFile) {
   return readFileSync3(leftFile).equals(readFileSync3(rightFile));
@@ -3396,7 +3434,7 @@ function runSet(sessionId, pairs) {
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = readValue(stateFile, "active_slice") ?? "none";
     const receipt = receiptOfGreen(stateFile, "set", preWriteSlice, written);
-    const content = writeStatePairs(stateFile, pairs, owner ?? sessionId);
+    const content = writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
     syncLiveAutoMarker(stateFile, content);
     logSet(sessionId, pairs);
     logUnreceiptedGreen(sessionId, receipt);
@@ -3404,6 +3442,11 @@ function runSet(sessionId, pairs) {
     process.stdout.write(content);
     return 0;
   });
+}
+function runRepositoryPairOf(written) {
+  if (written.get("auto") !== "running" || written.has("repo_path")) return [];
+  const repository = gitTopLevelOf(process.cwd());
+  return repository === void 0 ? [] : [`repo_path=${repository}`];
 }
 function refuseAutoWithoutAChange(stateFile, written) {
   if (written.get("auto") !== "running") return;
@@ -3629,13 +3672,24 @@ function runClear(sessionId) {
 function runResume(sessionId) {
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
-  return withLock(stateFile, sessionId, () => {
+  const previous = withLock(stateFile, sessionId, () => {
     const content = liveRunContent(stateFile, "resume", "take over");
-    const approval = stateValue(content, "plan_approval");
-    writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
-    logEvent({ event: "resume", session: sessionId });
-    return 0;
+    takeOverState(stateFile, content, sessionId);
+    return stateValue(content, "session");
   });
+  if (previous === sessionId) return 0;
+  for (const sibling of stateFilesOfSession(previous)) {
+    withLock(sibling, sessionId, () => {
+      const read = readStateFile(sibling);
+      if (read.kind === "ok" && stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
+    });
+  }
+  return 0;
+}
+function takeOverState(stateFile, content, sessionId) {
+  const approval = stateValue(content, "plan_approval");
+  writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+  logEvent({ event: "resume", session: sessionId, command: stateFile });
 }
 function liveRunContent(stateFile, verb, purpose) {
   const read = readStateFile(stateFile);

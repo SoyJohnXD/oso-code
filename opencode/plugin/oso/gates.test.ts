@@ -335,6 +335,13 @@ test("envelope: the shell command line becomes the command the lexer reads", () 
   assert.equal(envelope.toolName, "shell");
 });
 
+test("envelope: the shell's workdir is the directory the gates judge, the session's directory keeps the identity", () => {
+  const [input, output] = toolCall("shell", { command: "git commit -m x", workdir: "back" });
+  const envelope = composeEnvelope({ ...input, cwd: "/work/front" }, output);
+  assert.equal(envelope.cwd, "/work/front/back");
+  assert.equal(envelope.caller.agentSession, publishIdentity("/work/front").OSO_AGENT);
+});
+
 test("envelope: a command-bearing tool without a script keeps its command", () => {
   const envelope = composeEnvelope(...toolCall("shell", { command: "echo x" }));
   assert.equal(envelope.commandLine, "echo x");

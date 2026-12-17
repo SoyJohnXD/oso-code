@@ -14,7 +14,7 @@ import {
 import { lexShellCommands, type LexRecord } from "../shell/lexer.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import { toolNamesFor } from "../routes/routes.ts";
-import { denyPatternsFileFor, liveAutoRunWithoutState, readFileIfPresent, stateFileFor } from "../state/store.ts";
+import { denyPatternsFileFor, liveAutoRunWithoutState, readFileIfPresent, stateFileFor, stateFilesOfSession } from "../state/store.ts";
 import {
   allowedWithResidueCounted,
   denied,
@@ -63,10 +63,8 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
 
-  const stateFile = stateFileFor(envelope.cwd);
-  const runMarker = runMarkerOf(stateFile, session);
-  if (runMarker === "unmarked") return ALLOWED;
-  const boundary = { runMarker, stateFile, session };
+  const boundary = productionBoundaryOf(stateFileFor(envelope.cwd), session);
+  if (boundary.runMarker === "unmarked") return ALLOWED;
 
   if (envelope.toolName.includes("deploy")) {
     return denyProductionBoundary(boundary, mcpDeployStaysWithTheOperator(session), envelope.toolName);
@@ -273,6 +271,13 @@ function pushesOnlyRunBranchRefspecs(pushArguments: readonly string[]): boolean 
 
 function isRunBranchRefspec(refspec: string): boolean {
   return RUN_BRANCH_REF.test(refspec) || RUN_BRANCH_REFSPEC.test(refspec);
+}
+
+function productionBoundaryOf(here: string, session: string): ProductionBoundary {
+  const runMarker = runMarkerOf(here, session);
+  if (runMarker !== "unmarked") return { runMarker, stateFile: here, session };
+  const live = stateFilesOfSession(session).find((stateFile) => runMarkerOf(stateFile, session) === "armed");
+  return live === undefined ? { runMarker, stateFile: here, session } : { runMarker: "armed", stateFile: live, session };
 }
 
 function runMarkerOf(stateFile: string, session: string): RunMarker {

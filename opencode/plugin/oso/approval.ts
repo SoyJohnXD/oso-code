@@ -58,7 +58,7 @@ export function planApprovalTool(host: ToolHost): OsoTool {
 export function planCancelTool(host: ToolHost): OsoTool {
   return {
     name: PLAN_CANCEL_TOOL_ID,
-    description: "Abandons the approved plan this repository is executing, at the operator's explicit request and"
+    description: "Abandons the approved plan this repository is executing, in every repository its slices name, at the operator's explicit request and"
       + " never on your own reading of one. The operator's answer to the authorization prompt this raises IS the"
       + " abandonment. A grant writes mode=plan, active_slice=none, verify_green=false and plan_approval=cancelled,"
       + " which closes the edit and commit gates and leaves nothing for the amendment lane to amend; the approved"
@@ -90,7 +90,7 @@ async function approveOnOperatorGrant(host: ToolHost, plan: string, call: OsoToo
   if (held.kind === "unreadable") return approveTheWholePlan(presentation, held.cause);
   if (held.kind === "none") return approveTheWholePlan(presentation);
   if (held.digest === presentation.digest) {
-    return held.approval === "approved" ? alreadyApproved(presentation) : approveTheWholePlan(presentation);
+    return held.approval === "approved" ? alreadyApproved(presentation, otherRepositoriesOf(directory, plan)) : approveTheWholePlan(presentation);
   }
   const operatorTurn = await operatorTurnOf(host, call);
   const presented = presentedPlanOf(directory);
@@ -147,10 +147,14 @@ async function approveTheWholePlan(presentation: PlanPresentation, unavailableDe
   };
 }
 
-function alreadyApproved({ call, owner, digest }: PlanPresentation): ToolResult {
+function alreadyApproved({ call, directory, owner, digest, plan }: PlanPresentation, others: readonly string[]): ToolResult {
+  const missing = others.filter((repository) => !holdsApproved(repository, digest));
+  publishInto(missing, directory, owner, digest, plan);
+  const repaired = missing.length === 0
+    ? " approved plan, so nothing changed."
+    : ` approved plan; the grant it already carries was published into ${missing.join(", ")}, which lacked it.`;
   return {
-    content: `${PLAN_APPROVAL_TOOL_ID} raised no prompt: the plan document whose digest is ${digest} is already the`
-      + " approved plan, so nothing changed.",
+    content: `${PLAN_APPROVAL_TOOL_ID} raised no prompt: the plan document whose digest is ${digest} is already the${repaired}`,
     metadata: { digest, owner, session: call.sessionID },
   };
 }
@@ -198,6 +202,7 @@ async function supersedeOnOperatorGrant(presentation: PlanPresentation, held: He
   });
   supersedeTheHeldPlan(directory, owner, digest);
   publishInto(others, directory, owner, digest, plan);
+  abandonIn(previousRepositoriesOf(directory, held).filter((repository) => !others.includes(repository)), owner, held.digest);
   const through = delta.kind === "computed"
     ? `through the delta whose digest is ${delta.digest}`
     : `with no delta digest, because the delta could not be computed: ${delta.cause}`;
@@ -240,12 +245,16 @@ async function cancelOnOperatorGrant(host: ToolHost, call: OsoToolContext): Prom
   if (approved.kind !== "approved") {
     throw new Error(`${PLAN_CANCEL_TOOL_ID} has no approved plan to abandon: ${approved.detail}`);
   }
-  await askOperator(host, call, PLAN_CANCEL_TOOL_ID, approved.digest, { digest: approved.digest });
+  const held = heldPlanOf(directory);
+  const others = held.kind === "held" ? previousRepositoriesOf(directory, held) : [];
+  await askOperator(host, call, PLAN_CANCEL_TOOL_ID, approved.digest, { digest: approved.digest, ...(others.length > 0 ? { repositories: others } : {}) });
   abandonTheApprovedPlan(directory, owner, approved.digest);
+  abandonIn(others, owner, approved.digest);
   return {
     content: `The operator granted ${PLAN_CANCEL_TOOL_ID} for the approved plan whose digest is ${approved.digest}.`
       + " Its state now reads plan_approval=cancelled beside the disarmed triple, so no slice is armed, no commit"
-      + " passes the green gate and no amendment lands; the approved document itself is untouched.",
+      + " passes the green gate and no amendment lands; the approved document itself is untouched."
+      + (others.length === 0 ? "" : ` The same abandonment was recorded in ${others.join(", ")}.`),
     metadata: { digest: approved.digest, session: call.sessionID },
   };
 }
@@ -314,8 +323,31 @@ function otherRepositoriesOf(directory: string, plan: string): readonly string[]
   }
 }
 
+function holdsApproved(repository: string, digest: string): boolean {
+  try {
+    const held = heldPlanOf(repository);
+    return held.kind === "held" && held.approval === "approved" && held.digest === digest;
+  } catch (err) {
+    if (!(err instanceof PlanFailure)) throw err;
+    return false;
+  }
+}
+
+function previousRepositoriesOf(directory: string, held: HeldDocument): readonly string[] {
+  try {
+    return repositoriesOfPlan(held.document, held.root ?? directory);
+  } catch (err) {
+    if (!(err instanceof PlanFailure)) throw err;
+    return [];
+  }
+}
+
+function abandonIn(repositories: readonly string[], owner: string, digest: string): void {
+  for (const repository of repositories.filter((one) => holdsApproved(one, digest))) abandonTheApprovedPlan(repository, owner, digest);
+}
+
 function publishInto(repositories: readonly string[], root: string, owner: string, digest: string, plan: string): void {
-  for (const repository of repositories) {
+  for (const repository of repositories.filter((one) => !holdsApproved(one, digest))) {
     try {
       runCapturePlan(repository, owner, digest, plan, root);
       runApprovePlan(repository, owner, digest);

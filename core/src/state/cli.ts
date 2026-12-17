@@ -292,7 +292,7 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = store.readValue(stateFile, "active_slice") ?? "none";
     const receipt = receiptOfGreen(stateFile, "set", preWriteSlice, written);
-    const content = store.writeStatePairs(stateFile, pairs, owner ?? sessionId);
+    const content = store.writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
     store.syncLiveAutoMarker(stateFile, content);
     store.logSet(sessionId, pairs);
     logUnreceiptedGreen(sessionId, receipt);
@@ -300,6 +300,12 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
     process.stdout.write(content);
     return 0;
   });
+}
+
+function runRepositoryPairOf(written: ReadonlyMap<string, string>): readonly string[] {
+  if (written.get("auto") !== "running" || written.has("repo_path")) return [];
+  const repository = store.gitTopLevelOf(process.cwd());
+  return repository === undefined ? [] : [`repo_path=${repository}`];
 }
 
 function refuseAutoWithoutAChange(stateFile: string, written: ReadonlyMap<string, string>): void {
@@ -534,13 +540,25 @@ function runClear(sessionId: string): number {
 function runResume(sessionId: string): number {
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
-  return store.withLock(stateFile, sessionId, () => {
+  const previous = store.withLock(stateFile, sessionId, () => {
     const content = liveRunContent(stateFile, "resume", "take over");
-    const approval = store.stateValue(content, "plan_approval");
-    store.writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
-    store.logEvent({ event: "resume", session: sessionId });
-    return 0;
+    takeOverState(stateFile, content, sessionId);
+    return store.stateValue(content, "session");
   });
+  if (previous === sessionId) return 0;
+  for (const sibling of store.stateFilesOfSession(previous)) {
+    store.withLock(sibling, sessionId, () => {
+      const read = store.readStateFile(sibling);
+      if (read.kind === "ok" && store.stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
+    });
+  }
+  return 0;
+}
+
+function takeOverState(stateFile: string, content: string, sessionId: string): void {
+  const approval = store.stateValue(content, "plan_approval");
+  store.writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+  store.logEvent({ event: "resume", session: sessionId, command: stateFile });
 }
 
 function liveRunContent(stateFile: string, verb: string, purpose: string): string {

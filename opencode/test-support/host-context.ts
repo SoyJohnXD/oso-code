@@ -111,7 +111,7 @@ export function fakeHostContext({
         }
         return { id: sessionID, parentID: parentSessions[sessionID], location: { directory: known } };
       },
-      context: async ({ sessionID }: { sessionID: string }) => {
+      context: async () => {
         return transcriptOf(operatorTurns);
       },
     },

@@ -236,6 +236,7 @@ describe(
           [`presented-${LATER_DIGEST}.md`]: LATER,
           [`approved-${NEXT_DIGEST}.md`]: NEXT,
           "current.md": NEXT,
+          "current.sha256": `${NEXT_DIGEST}\n`,
         });
         assert.equal(
           after.state.replace(/^(session_started|run_started)=.*\n/gm, ""),

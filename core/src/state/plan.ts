@@ -19,6 +19,8 @@ type PlanPaths = {
   presentedFile: string;
   approvedFile: string;
   currentFile: string;
+  currentDigestFile: string;
+  cancelledFile: string;
 };
 
 function planPaths(stateFile: string, digest: string): PlanPaths {
@@ -30,6 +32,8 @@ function planPaths(stateFile: string, digest: string): PlanPaths {
     presentedFile: path.join(dir, `presented-${digest}.md`),
     approvedFile: path.join(dir, `approved-${digest}.md`),
     currentFile: path.join(dir, "current.md"),
+    currentDigestFile: path.join(dir, "current.sha256"),
+    cancelledFile: path.join(dir, `cancelled-${digest}`),
   };
 }
 
@@ -47,6 +51,21 @@ function requireNonSymlinkDirectory(target: string, symlinkLabel: string, direct
   if (!store.isDirectory(target)) throw new PlanFailure(`${directoryLabel} is not a directory: ${target}`);
 }
 
+function writeOperationalPlan(paths: PlanPaths, document: string, suffix: string): string {
+  const digest = store.sha256Hex(document);
+  store.writeFileAtomically(paths.dir, paths.currentFile, document, suffix);
+  store.writeFileAtomically(paths.dir, paths.currentDigestFile, `${digest}\n`, ".current-digest.");
+  return digest;
+}
+
+function refuseAnOperationalPlanChangedOutsideTheLanes(stateFile: string, paths: PlanPaths, verb: string): void {
+  const recorded = store.readValue(stateFile, "plan_current_digest");
+  if (recorded === undefined) return;
+  if (store.sha256Hex(readFileSync(paths.currentFile, "utf8")) !== recorded) {
+    throw new PlanFailure(`${verb} is refused: the operational plan changed outside an approval or an amendment; publish it again through the approval gate`);
+  }
+}
+
 export function runCapturePlan(cwd: string, sessionId: string, digest: string, document: string, root?: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
   const stateFile = store.stateFileFor(cwd);
@@ -60,7 +79,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
     if (existsSync(paths.currentFile) && !store.isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
-    store.writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
+    writeOperationalPlan(paths, document, ".current.");
     const arming = transitions.armPlan();
     store.writeStatePairs(
       stateFile,
@@ -186,7 +205,8 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
     const revisionText = store.readValue(stateFile, "plan_revision") ?? "0";
     if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
     promotePresentedSnapshot(paths, "the presented document");
-    store.writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
+    rmSync(paths.cancelledFile, { force: true });
+    writeOperationalPlan(paths, document, ".current.");
     const arming = transitions.armPlan();
     store.writeStatePairs(
       stateFile,
@@ -251,6 +271,7 @@ export function runApprovePlan(cwd: string, sessionId: string, digest: string): 
     } else if (!store.isPrivateRegularFile(paths.approvedFile)) {
       throw new PlanFailure("presented plan snapshot is missing");
     }
+    rmSync(paths.cancelledFile, { force: true });
     store.writeStatePairs(stateFile, ["plan_approval=approved", `plan_snapshot_file=${paths.approvedFile}`], sessionId);
     store.logEvent({ event: "plan-approval-approved", session: sessionId });
     return 0;
@@ -282,6 +303,7 @@ export function runCancelPlan(cwd: string, sessionId: string, digest: string): n
     }
     if (store.readValue(stateFile, "plan_current_file") === paths.currentFile) {
       rmSync(paths.currentFile, { force: true });
+      rmSync(paths.currentDigestFile, { force: true });
     }
     store.clearStateFile(stateFile);
     store.logEvent({ event: "plan-approval-cancelled", session: sessionId });
@@ -306,6 +328,9 @@ export function runCancelApprovedPlan(cwd: string, sessionId: string, digest: st
       throw new PlanApprovalError("approved plan digest changed before abandonment");
     }
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const paths = planPaths(stateFile, digest);
+    ensurePlanDirectory(paths);
+    store.writeFileAtomically(paths.dir, paths.cancelledFile, `${sessionId}\n`, ".cancelled.");
     const disarming = transitions.armPlan();
     store.writeStatePairs(
       stateFile,
@@ -361,12 +386,13 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
     if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
     const nextRevision = Number(revisionText) + 1;
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, "amend-plan");
     const amended =
       `${readFileSync(paths.currentFile, "utf8")}\n\n## ${shape.heading} — ${sliceId}\n\n` +
       `- Added-at: ${store.isoTimestamp()}\n- Requested-by: operator\n- Classification: ${shape.classification}\n\n` +
       `${document}\n`;
-    store.writeFileAtomically(paths.dir, paths.currentFile, amended, ".amended.");
-    store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${store.sha256Hex(amended)}`], sessionId);
+    const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
+    store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     store.logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
     return 0;
   });
@@ -397,7 +423,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
     const paths = planPaths(stateFile, roadmapDigest);
     ensurePlanDirectory(paths);
     if (!store.isPrivateRegularFile(paths.approvedFile)) store.writeFileAtomically(paths.dir, paths.approvedFile, roadmapSnapshot, ".roadmap.");
-    store.writeFileAtomically(paths.dir, paths.currentFile, document, ".child.");
+    writeOperationalPlan(paths, document, ".child.");
     const arming = transitions.armPlan();
     store.writeStatePairs(
       stateFile,
@@ -414,7 +440,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
         "plan_revision=0",
         `plan_current_digest=${digest}`,
         `plan_child_digest=${digest}`,
-        ...planRootPairOf(planning),
+        ...childPlanRootPairOf(roadmapState, planning),
         `roadmap=${roadmap}`,
       ],
       sessionId,
@@ -423,6 +449,11 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
     store.logEvent({ event: "plan-child-published", session: sessionId, command: digest });
     return 0;
   });
+}
+
+function childPlanRootPairOf(roadmapState: string, planning: string): readonly string[] {
+  const root = store.readValue(roadmapState, "plan_root");
+  return root === undefined ? planRootPairOf(planning) : [`plan_root=${root}`];
 }
 
 function planRootPairOf(cwd: string, root?: string): readonly string[] {
@@ -457,15 +488,17 @@ export function runRestorePlan(cwd: string, sessionId: string, digest: string, r
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     const approval = store.readValue(stateFile, "plan_approval");
     if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
+    if (approval === "cancelled" || existsSync(paths.cancelledFile)) {
+      throw new PlanFailure("restore-plan is refused: the operator abandoned this plan; publish it again through the approval gate");
+    }
     if (!store.isPrivateRegularFile(paths.approvedFile)) {
       throw new PlanFailure("restore-plan is refused: no plan with this digest was ever approved here; publish it through the approval gate");
     }
     const snapshot = privatePlanText(paths.approvedFile, "the approved snapshot");
     if (store.sha256Hex(snapshot) !== digest) throw new PlanFailure("restore-plan is refused: the approved snapshot no longer hashes to its digest");
-    const kept = store.isPrivateRegularFile(paths.currentFile) ? readFileSync(paths.currentFile, "utf8") : undefined;
-    const current = kept !== undefined && kept.startsWith(snapshot) ? kept : snapshot;
+    const current = operationalPlanToRestore(paths, snapshot);
     ensurePlanDirectory(paths);
-    store.writeFileAtomically(paths.dir, paths.currentFile, current, ".restored.");
+    const currentDigest = writeOperationalPlan(paths, current, ".restored.");
     const arming = transitions.armPlan();
     store.writeStatePairs(
       stateFile,
@@ -479,7 +512,7 @@ export function runRestorePlan(cwd: string, sessionId: string, digest: string, r
         `plan_snapshot_file=${paths.approvedFile}`,
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
-        `plan_current_digest=${store.sha256Hex(current)}`,
+        `plan_current_digest=${currentDigest}`,
         ...planRootPairOf(cwd, root),
       ],
       sessionId,
@@ -490,15 +523,23 @@ export function runRestorePlan(cwd: string, sessionId: string, digest: string, r
   });
 }
 
+function operationalPlanToRestore(paths: PlanPaths, snapshot: string): string {
+  if (!store.isPrivateRegularFile(paths.currentFile) || !store.isPrivateRegularFile(paths.currentDigestFile)) return snapshot;
+  const kept = readFileSync(paths.currentFile, "utf8");
+  const recorded = readFileSync(paths.currentDigestFile, "utf8").trim();
+  return kept.startsWith(snapshot) && store.sha256Hex(kept) === recorded ? kept : snapshot;
+}
+
 export function repositoriesOfPlan(document: string, root: string): readonly string[] {
+  const planning = store.gitTopLevelOf(root);
+  const base = planning ?? root;
   const repositories = new Set<string>();
   for (const text of sliceTextsOf(document)) {
     const named = sliceFieldOf(text, "Repo")?.replace(/`/gu, "").trim() || ".";
-    const top = store.gitTopLevelOf(path.resolve(root, named));
-    if (top === undefined) throw new PlanFailure(`the plan names Repo ${named}, which is no git repository under ${root}`);
+    const top = store.gitTopLevelOf(path.resolve(base, named));
+    if (top === undefined) throw new PlanFailure(`the plan names Repo ${named}, which is no git repository under ${base}`);
     repositories.add(top);
   }
-  const planning = store.gitTopLevelOf(root);
   if (planning !== undefined) repositories.delete(planning);
   return [...repositories];
 }

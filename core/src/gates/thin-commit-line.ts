@@ -49,10 +49,10 @@ export function commitDirectoriesOf(command: LexedCommand, cwd: string): readonl
     }
     const option = REPOSITORY_OPTIONS.find((name) => token === name || token.startsWith(`${name}=`));
     if (option === undefined) continue;
-    const value = token === option ? (options[(position += 1)] ?? "") : token.slice(option.length + 1);
-    named.push(path.resolve(directory, value));
+    named.push(token === option ? (options[(position += 1)] ?? "") : token.slice(option.length + 1));
   }
-  return [directory, ...named];
+  // git applies every -C before it reads --git-dir and --work-tree, so a relative value resolves against the last directory
+  return [directory, ...named.map((value) => path.resolve(directory, value))];
 }
 
 function refusedCommitOption(argv: readonly string[]): string | undefined {

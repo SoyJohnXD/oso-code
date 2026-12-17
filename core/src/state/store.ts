@@ -111,6 +111,27 @@ export function isLiveAutoValue(auto: string): boolean {
   return LIVE_AUTO_VALUES.includes(auto);
 }
 
+export function liveRunRepositoryOf(sessionId: string): string | undefined {
+  for (const stateFile of stateFilesOfSession(sessionId)) {
+    const read = readStateFile(stateFile);
+    if (read.kind !== "ok" || !isLiveAuto(read.content)) continue;
+    const repository = stateValue(read.content, "repo_path");
+    if (repository !== "" && isDirectory(repository)) return repository;
+  }
+  return undefined;
+}
+
+export function stateFilesOfSession(sessionId: string): readonly string[] {
+  if (sessionId === "") return [];
+  return entriesOfDirectory(stateRootDirectory())
+    .filter((name) => name.endsWith(".state"))
+    .map((name) => path.join(stateRootDirectory(), name))
+    .filter((stateFile) => {
+      const read = readStateFile(stateFile);
+      return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+    });
+}
+
 function liveAutoMarkerOf(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "live-auto");
 }

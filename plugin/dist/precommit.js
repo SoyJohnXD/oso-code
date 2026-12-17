@@ -407,7 +407,9 @@ function planPaths(stateFile, digest) {
     dir,
     presentedFile: path2.join(dir, `presented-${digest}.md`),
     approvedFile: path2.join(dir, `approved-${digest}.md`),
-    currentFile: path2.join(dir, "current.md")
+    currentFile: path2.join(dir, "current.md"),
+    currentDigestFile: path2.join(dir, "current.sha256"),
+    cancelledFile: path2.join(dir, `cancelled-${digest}`)
   };
 }
 function heldPlanOf(cwd) {

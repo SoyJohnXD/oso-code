@@ -14,6 +14,7 @@ import {
   isNameToken,
   jsonObjectOf,
   journalFileFor,
+  liveRunRepositoryOf,
   readStateFile,
   runClockLine,
   sha256Hex,
@@ -142,9 +143,8 @@ function judgeAutocontinue({ envelope }: GateRequest): GateOutcome<StopVerdict> 
   const sessionId = hookSessionId(envelope);
   if (sessionId === "") return ALLOWED;
 
-  const projectDir = envelope.cwd;
-  if (!isDirectory(projectDir)) return ALLOWED;
-
+  if (!isDirectory(envelope.cwd)) return ALLOWED;
+  const projectDir = runDirectoryOf(envelope.cwd, sessionId);
   const content = ownRunState(stateFileFor(projectDir), sessionId);
   if (content === undefined) return ALLOWED;
 
@@ -153,6 +153,12 @@ function judgeAutocontinue({ envelope }: GateRequest): GateOutcome<StopVerdict> 
   const outcome = host.delegationsReturnInTurn ? continueInTurnRun(stop, order) : continueNotifiedRun(stop, order);
   const turn = textTurnEvent(stop);
   return turn === undefined ? outcome : { ...outcome, events: [turn, ...outcome.events] };
+}
+
+function runDirectoryOf(cwd: string, sessionId: string): string {
+  const here = ownRunState(stateFileFor(cwd), sessionId);
+  if (here !== undefined && isLiveAuto(here)) return cwd;
+  return liveRunRepositoryOf(sessionId) ?? cwd;
 }
 
 function textTurnEvent(stop: OwnedStop): LoggedEvent | undefined {
