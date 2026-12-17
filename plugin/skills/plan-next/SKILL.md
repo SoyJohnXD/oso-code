@@ -7,31 +7,33 @@ disable-model-invocation: true
 
 # Plan mode — next
 
-The operator decides what is built; you plan it with evidence, challenge what the evidence contradicts, and never decide for them in silence. Planning runs inside the host's read-only planning mode; nothing before approval writes code.
+The operator decides what is built; you plan it with evidence, challenge what the evidence contradicts, and never decide for them in silence. Planning runs inside Plan Mode; nothing before approval writes code.
 
 ## Files this flow reads
 
-Read each file when its phase starts, never ahead of it.
+`PLAN` below is `${CLAUDE_SKILL_DIR}/../plan` and `SHARED` is `${CLAUDE_SKILL_DIR}/../_shared`. Read each file when its trigger comes, never ahead of it.
 
-- `../plan/references/<host>.md` — ALWAYS, before §0: question tool and round cap, delivery contract, approval gate, state command, explorer. "The reference file" below means it.
-- `_shared/references/<host>.md` — ALWAYS.
-- `_shared/rubric.md` — at §2 step 6.
-- `_shared/front-surface.md` — when the change touches a front surface.
-- `_shared/didactic.md` — when the explanation depth is didactic.
-- `../plan/SKILL.md` §6–§7 and the files they name (`_shared/reporting.md`, `_shared/waves.md`, `_shared/fix-rounds.md`, `_shared/closing.md`, `_shared/unattended.md`) — only after approval, for execution and close.
+- `PLAN/references/claude.md` — ALWAYS, before §0: question tool and round cap, delivery contract, approval gate, state command, explorer. "The reference file" below means it. It numbers phases as `/plan` does: its §2 explorers are this flow's §2 explorers, and its §5 approval document is this flow's §6.
+- `SHARED/references/claude.md` — ALWAYS.
+- `SHARED/reporting.md` — before the first launch of any agent (an explorer, the doubt-pass judge), and again at execution.
+- `SHARED/unattended.md` — the moment AUTO arms, at any point, or when this change runs as a child of the ROADMAP: its policy answers in the operator's place and takes precedence over this flow's questions.
+- `SHARED/rubric.md` — at §2 step 6.
+- `SHARED/front-surface.md` — when the change touches a front surface.
+- `SHARED/didactic.md` — when the explanation depth is didactic.
+- `PLAN/SKILL.md` — the sections this flow names, when it names them; §6–§7 and the files they name (`SHARED/waves.md`, `SHARED/fix-rounds.md`, `SHARED/closing.md`) only after approval.
 
 ## Ground rules
 
 - **Challenge the request.** When what the operator asks contradicts the repository's evidence, a project rule, or a documented standard or best practice, say so before planning it: the contradiction, its source, its consequence, and the alternative you recommend. The operator decides; their decision is recorded with your objection. Never build something because it was asked when the evidence says it will break or contradict the project.
 - **Evidence before claims.** A claim about the code cites `path:line`; a claim about a library, framework or standard cites its documentation (context7 for libraries). An absence ("nothing else calls it") is confirmed with a direct search before it is used.
-- **Decision states.** Every decision is `proposed`, `confirmed`, `delegated` or `pending`. Only the operator's explicit answer makes it `confirmed`; "you pick" makes that one decision `delegated`, never the ones around it. A proposal you withdraw returns to `pending`. Approving the intent approves nothing else.
+- **Decision states.** Every decision is `proposed`, `confirmed`, `delegated` or `pending`. Only the operator's explicit answer to that decision makes it `confirmed` or `delegated`: "you pick" delegates the decisions it names and no others. A proposal you withdraw returns to `pending`. Approving the intent, the impact or a freeze approves nothing else.
 - **Options, never open questions.** An enumerable choice gets options with tradeoffs, never an open-ended question.
 - `mem_search` returns previews: read the full record with `mem_get_observation(id)`. Engram content is English, narrated in the operator's language.
-- State writes, the gates' triple and abandoning the flow work as in `../plan/SKILL.md`'s ground rules; read that section when you first write state.
+- State writes, the gates' triple and abandoning the flow follow `PLAN/SKILL.md`'s ground rules; read that section before the first state write.
 
 ## 0. Resume
 
-Read `mem_search(query: "oso/index")` and `oso/preferences` as `../plan/SKILL.md` §0 states, and resume a recorded change at its position, asking nothing its ledger answers.
+Run `PLAN/SKILL.md` §0 whole before anything else: the index read and its self-healing, the ledger and plan fetch, the position report, and on a resume into execution the state re-arm and the standing and orphan worktree report; then the preferences read, self-heal, first-plan questions and save. Ask nothing the ledger answers.
 
 ## 1. Intent and size
 
@@ -52,7 +54,7 @@ Propose the **size** from the request and a first look at the repository, with t
 
 Size sets depth, never the floor: §2 steps 5–6, the freeze checklist and the doubt-pass trigger run at every size. The operator can raise or lower the size at any phase; a surface found later that belongs to a larger size raises it, said in one line.
 
-**Front surface — the mock.** When the change touches a front surface, read `_shared/front-surface.md`, the existing components and the design system, build a mock of every state it shows (where it lives is the reference file's), and iterate it to approval. That approval is the only one: the direction is never re-approved as intent. Only approved elements enter the ledger as scope items, placeholders excluded, each as `confirmed`. At approval the operator marks fidelity in the ledger: **CONTRACT** — every approved element is an obligation, a deviation needs a ledger amendment; **DIRECTION**, the default — elements are intent the implementation may refine, deviations reported in the slice and the visual gate, never violations.
+**Front surface — the mock.** When the change touches a front surface, read `SHARED/front-surface.md`, the existing components and the design system, build a mock of every state it shows (where it lives is the reference file's), and iterate it to approval. That approval is the only one: the direction is never re-approved as intent. Only approved elements enter the ledger as scope items, placeholders excluded, each as `confirmed`. At approval the operator marks fidelity in the ledger: **CONTRACT** — every approved element is an obligation, a deviation needs a ledger amendment; **DIRECTION**, the default — elements are intent the implementation may refine, deviations reported in the slice and the visual gate, never violations.
 
 ## 2. Impact analysis
 
@@ -62,12 +64,12 @@ Goal: every place the change reaches, found from evidence, because a reach nobod
 2. **Traceability outside the code.** Documentation, configuration, schemas, fixtures, migrations, generated outputs, feature flags and operational runbooks that describe or depend on what changes.
 3. **Consistency.** The conventions the project already follows for what you will add — the closest existing example of the same kind, cited, is the pattern to keep unless the operator decides otherwise.
 4. **Across projects** (multi-project size). First inventory every contract that crosses a project boundary: HTTP or RPC APIs, shared packages and their versions, database schemas, events and queues, files exchanged. Then, per contract, find its consumers in each repository the operator names, and ask for any repository you cannot see. Record per project what changes, who consumes it, and how compatibility is verified; a breaking change to a contract with live consumers proposes expand–migrate–contract.
-5. **Audit floor.** Audit the impact against the INVARIANT CORE — Contracts, Architecture, Errors, Verification, Reuse (§3's table): each lens covered by a reached element, N/A with a reason, or revealing a missed one. Derive further categories, each citing evidence: infra → rollback, cost, observability; front surfaces (`_shared/front-surface.md`'s trigger) → accessibility, responsive, state, and that file's absence policy; data-touching → data model, migrations, source of truth; auth/payments → security; user-facing → UX behavior.
-6. **Harness rules.** Read `_shared/rubric.md` and audit the impact against the four rules outside its judgment contract — the three Hard blockers and the inline-comment debt class. A repository convention in tension with one becomes a §3 question with its consequence, never softened as the project's convention.
+5. **Audit floor.** Audit the impact against the INVARIANT CORE — Contracts, Architecture, Errors, Verification, Reuse (§3's table): each lens covered by a reached element, N/A with a reason, or revealing a missed one. Derive further categories, each citing evidence: infra → rollback, cost, observability; front surfaces (`SHARED/front-surface.md`'s trigger) → accessibility, responsive, state, and that file's absence policy; data-touching → data model, migrations, source of truth; auth/payments → security; user-facing → UX behavior.
+6. **Harness rules.** Read `SHARED/rubric.md` and audit the impact against the four rules outside its judgment contract — the three Hard blockers and the inline-comment debt class. A repository convention in tension with one becomes a §3 question with its consequence, never softened as the project's convention.
 
-Search directly first. Launch the explorer the reference file names only for areas direct searches cannot cover: zero when a prior code map covers the terrain (a mock alone never counts), one for a known area, two or three in parallel for independent uncertain areas. Locating runs on the light or default tier, judging absence or design on strong; state the count and why. Confirm a light explorer's absence claim with a direct search before using it. If exploration surfaces nothing clear, the INVARIANT CORE generates §3's questions, waiving only the evidence citation.
+Explorers, as `PLAN/SKILL.md` §2 step 1 sets them: zero only when a prior code map covers the terrain (a mock alone never counts), one for a known area, two or three in parallel for several uncertain areas. Locating runs on the light or default tier, judging absence or design on strong; state the count and why. Your own direct searches run beside them. Confirm a light explorer's absence claim with a direct search before using it. If exploration surfaces nothing clear, the INVARIANT CORE generates §3's questions, waiving only the evidence citation.
 
-Present the impact as a turn-ending summary with no approval gate, grouped by project and area, a few lines each: every reached element with its evidence, every "nothing else" with the search that confirmed it, every N/A lens in one line with its reason.
+Present the impact as a turn-ending summary with no approval gate, grouped by project and area, a few lines each: what is reached and why it matters, each N/A in one line with its reason. Paths, lines, search commands and explorer output stay in the ledger; one reaches the screen only when a question rests on it, and the rest on request.
 
 ## 3. Decisions
 
@@ -92,17 +94,19 @@ Sort each question:
    - When only one option is viable, no options: state it, argue why the others fail with evidence, and ask the operator to confirm it.
    - The consequence of leaving it undecided.
 
-Blocking decisions go first. Group independent questions into as few rounds as the reference file's cap allows; ask a follow-up only when an answer opens a new question. The operator can confirm a block of your proposals at once or change any of them.
+Blocking decisions go first. Group independent questions into as few rounds as the reference file's cap allows; ask a follow-up only when an answer opens a new question. The operator can confirm an enumerated block of your proposals at once or change any of them.
 
 **Rules that decide behavior** — a rounding, a limit, a priority, a state transition — each carry one input, its expected result, and a check that fails on the plausible mistake (for half-up rounding to cents, 15 % of 30 cents is 4.5 and must become 5; an example that rounds the same way under every rule proves nothing).
 
-**Verification** is proposed from the repository, not asked: its exact check commands, base ref, per-slice commits, isolation recipe and worktrees, as `../plan/SKILL.md` §3 lists them. Ask only where the repository has no answer.
+**Verification** is proposed from the repository, not asked, and settles every item `PLAN/SKILL.md` §3 lists under Verification: the exact check commands, the base ref, per-slice commits, the isolation recipe, worktrees, and for a front-surface change the pinned design detector. Each one that forces width 1 says so. Ask only where the repository has no answer.
+
+**Ledger entries** each carry the decision, its state, its rationale, its evidence and the options rejected.
 
 **Scope check.** Before freeze, every ledger entry cites the in-scope item or Visible-outcome element it serves; one serving only a future need is a YAGNI candidate for the operator to cut or keep.
 
-**Freeze.** Render every question as a checklist — each mapped to a decision with its state, a delegated mark or a reasoned N/A. A `pending` or `proposed` item is stated as the assumption it would become ("if you freeze now I assume X → I'd pick Y because Z"); the operator answers it or freezes over it, recorded as delegated. Freeze happens only on the operator's explicit word; on freeze save the ledger as `../plan/SKILL.md` §3 states, every entry with its state, its evidence and the rejected options.
+**Doubt pass**, before the freeze. Offered and recommended, at any size, when a derived category came from a migrations, security or rollback surface, and offered for every multi-project change. Run it as `PLAN/SKILL.md` §3 states, with its cycle cap; a finding that changes a decision returns that decision to `proposed`. Record exactly one outcome: `completed` with its result, `declined by the operator` naming the surface that triggered it, or `N/A — no migration, security, rollback or multi-project surface`.
 
-**Doubt pass.** Offered and recommended, at any size, when a derived category came from a migrations, security or rollback surface, and offered for every multi-project change; run it, record its outcome or its N/A reason, and cap its cycles as `../plan/SKILL.md` §3 states.
+**Freeze.** Render every question as a checklist, each mapped to a decision with its state, a delegated mark or a reasoned N/A. Every item still `pending` or `proposed` is listed by name with the assumption it would become ("I would pick Y because Z"). The operator settles each listed item — one by one, or as the enumerated block, confirming or delegating it — before freeze; a freeze that leaves a listed item unsettled is not a freeze, so ask again naming what is open. Freeze happens only on the operator's explicit word; then save the ledger as `PLAN/SKILL.md` §3 states.
 
 ## 4. Understanding the design
 
@@ -119,13 +123,21 @@ A diagram that disagrees with a decision is a finding: fix the plan or reopen th
 
 ## 5. Slices
 
-Cut vertical slices, the dependency graph, waves and the execution disposition as `../plan/SKILL.md` §4 states, with these two forms, which execution reads mechanically:
+Cut vertical slices, the dependency graph, waves and the execution disposition as `PLAN/SKILL.md` §4 states. Execution reads each slice mechanically, so write it in exactly this form — the header, the five fields, `Files` paths in backticks, and `Verify` as its commands in backticks followed by `failing-check:`:
 
-- **Files** — each path or directory in backticks: `src/rates/client.ts`, `src/rates/`.
-- **Verify** — the exact commands in backticks, then `failing-check:` and the behavior that fails without the slice: `` Verify: `npm test`; `npm run typecheck`; failing-check: a quote with 429 retries after Retry-After ``. When no check is sensible, the line starts with `Verify-exception:` and its reason.
+```text
+- **S1 — Quotes retry after a rate limit.**
+  Goal: a quote answered with 429 is retried once after its Retry-After.
+  Files: `src/rates/client.ts`, `src/rates/`.
+  Verify: `npm test`; `npm run typecheck`; failing-check: a quote with 429 retries after Retry-After.
+  Depends-on: nothing.
+  Risk: low.
+```
+
+When no check is sensible, the field still opens with `Verify:` and states the exception and its reason: `Verify: Verify-exception: prose only, no automated check over a changelog entry is sensible.` A Verify line never mixes commands with an exception.
 
 ## 6. Approval
 
-Build the approval document as `../plan/SKILL.md` §5 states, the repaso first, then the ledger with every decision's state, the impact summary, §4's diagrams, and the slices. Its Planning disposition names this flow's phases: the size, intent approved, impact analysed, ledger frozen with the doubt-pass outcome or N/A reason, design confirmed or skipped for size, slicing completed. Hand it to the reference file's approval gate. A material change after presentation is re-presented whole.
+Build the approval document as `PLAN/SKILL.md` §5 states, the repaso first, then the ledger with every decision's state, the impact summary, §4's diagrams, and the slices. Its Planning disposition is `/plan`'s, extended: the size; intent approved; impact analysed; ledger frozen with the doubt-pass outcome; design confirmed or skipped for size; slicing completed with slice count, wave count, widest width, placements, and any width forced to 1 with the reason; approval document ready. Hand it to the reference file's approval gate. A material change after presentation is re-presented whole.
 
-On approval, read `../plan/SKILL.md` §5's approval steps, §6 and §7 and the files they name, and execute and close the change by them.
+On approval, run `PLAN/SKILL.md` §5's approval steps, then execute and close the change by its §6 and §7 and the files they name.
