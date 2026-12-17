@@ -10,7 +10,7 @@ import { approvedSliceText } from "../../src/state/plan.ts";
 import { approvedVerifyOf, committedTreeOf, workingTreeOf } from "../../src/verdict/green-receipt.ts";
 import { plannedFilesOf } from "../../src/verdict/scope.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
-import { skipUnlessChmodChangesFileMode } from "../support/win32-skip-guards.ts";
+import { skipUnlessChmodChangesFileMode, skipUnlessKillReachesTheParentProcess } from "../support/win32-skip-guards.ts";
 import {
   repositoryRoot,
   STATE_ROOT_THESE_TESTS_SPELL,
@@ -241,7 +241,7 @@ describe("oso-state verify runs the approved commands with their real exit statu
     });
   });
 
-  test("a verify killed mid-run withdraws the earlier green, even once the files are back", () => {
+  test("a verify killed mid-run withdraws the earlier green, even once the files are back", { skip: skipUnlessKillReachesTheParentProcess() }, () => {
     withThinSlice(planWithVerify("`test -f flag || kill -9 $PPID`; failing-check: the flag."), ({ repository, verify, commit, hook }) => {
       writeFileSync(path.join(repository, ".git", "info", "exclude"), "flag\n");
       writeFiles(repository, { flag: "" });

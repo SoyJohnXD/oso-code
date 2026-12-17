@@ -8,6 +8,14 @@ export function skipUnlessChmodMakesFilesUnreadable(): false | string {
   return skipOnWin32("win32 ignores the POSIX read bit chmod clears, so a file chmod'd unreadable here still reads back readable");
 }
 
+export function skipUnlessKillReachesTheParentProcess(): false | string {
+  return skipOnWin32("win32 has no POSIX signals, so kill -9 $PPID from Git Bash never reports the verifying process as killed by SIGKILL");
+}
+
+export function skipUnlessSymlinksNeedNoPrivilege(): false | string {
+  return skipOnWin32("win32 refuses to create a symlink without developer mode or an elevated token, so a test that plants one cannot run here");
+}
+
 export function skipUnlessChmodChangesFileMode(): false | string {
   return skipOnWin32("win32 synthesises its own mode bits, so a file chmod'd here reads back with the mode it already had");
 }

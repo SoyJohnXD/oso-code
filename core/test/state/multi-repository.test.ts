@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -7,6 +7,7 @@ import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
 import { repositoriesOfPlan, runAmendPlan, runApprovePlan, runCancelApprovedPlan, runCapturePlan, runChildPlan, runRestorePlan } from "../../src/state/plan.ts";
 import { repositoryIdentityFor, sha256Hex } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
+import { skipUnlessSymlinksNeedNoPrivilege } from "../support/win32-skip-guards.ts";
 import { repositoryRoot, STATE_ROOT_THESE_TESTS_SPELL, type StateSandbox, type StateSubject, withStateSandbox } from "../support/state-sandbox.ts";
 import { git, writeFiles } from "../support/repository-files.ts";
 import { posixRelativeTo } from "../support/repository-paths.ts";
@@ -283,7 +284,7 @@ describe("a plan's repositories resolve against its planning repository", () => 
     withTwoRepositories((_sandbox, front, back) => {
       writeFiles(front, { "src/keep.txt": "x\n" });
       const plan = slicePlan([{ id: "S1", file: "counter.txt", repo: posixRelativeTo(front, back) }]);
-      assert.deepEqual(repositoriesOfPlan(plan, path.join(front, "src")), [back]);
+      assert.deepEqual(repositoriesOfPlan(plan, path.join(front, "src")), [realpathSync.native(back)]);
     });
   });
 });
@@ -332,7 +333,7 @@ describe("the gates judge the repository the tool call touches", () => {
     withTwoRepositories((sandbox, front, back) => {
       armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
       writeFiles(back, { "counter.txt": "1\n" });
-      const commit = () => pretoolVerdict(front, "Bash", { command: `git -C ${back} add -A && git -C ${back} commit -m unit` });
+      const commit = () => pretoolVerdict(front, "Bash", { command: `git -C "${back}" add -A && git -C "${back}" commit -m unit` });
       assert.equal(commit(), "deny");
       const verified = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: back });
       assert.equal(verified.exit, 0, verified.stderr);
@@ -348,16 +349,24 @@ describe("every git call in a line is judged by its own destination", () => {
       writeFiles(back, { "counter.txt": "1\n" });
       const fromFront = (command: string) => pretoolVerdict(front, "Bash", { command });
       const fromBack = (command: string) => pretoolVerdict(back, "Bash", { command });
-      assert.equal(fromFront(`git -C ${front} -C ${back} commit --no-verify -m m`), "deny");
-      assert.equal(fromFront(`git -C ${front} commit -m first && git -C ${back} commit --no-verify -m second`), "deny");
-      assert.equal(fromBack(`git -C ${front} commit -m first && git commit --no-verify -m second`), "deny");
-      assert.equal(fromFront(`git --git-dir=${back}/.git --work-tree=${back} commit -m x`), "deny");
+      assert.equal(fromFront(`git -C "${front}" -C "${back}" commit --no-verify -m m`), "deny");
+      assert.equal(fromFront(`git -C "${front}" commit -m first && git -C "${back}" commit --no-verify -m second`), "deny");
+      assert.equal(fromBack(`git -C "${front}" commit -m first && git commit --no-verify -m second`), "deny");
+      assert.equal(fromFront(`git --git-dir="${back}/.git" --work-tree="${back}" commit -m x`), "deny");
       const sibling = path.basename(back);
       assert.equal(fromFront(`git --git-dir=${sibling}/.git --work-tree=${sibling} -C .. commit --no-verify -m x`), "deny");
+      assert.equal(fromFront(`git -C "${front}" commit -m unarmed`), "allow");
+    });
+  });
+
+  test("a -C through a symlink resolves the later --git-dir from where the link leads, as git does", { skip: skipUnlessSymlinksNeedNoPrivilege() }, () => {
+    withTwoRepositories((sandbox, front, back) => {
+      armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      const sibling = path.basename(back);
       mkdirSync(path.join(sandbox.home, "empty"));
       symlinkSync(path.join(sandbox.home, "empty"), path.join(front, "link"));
-      assert.equal(fromFront(`git --git-dir=../${sibling}/.git --work-tree=../${sibling} -C link commit --no-verify -m x`), "deny");
-      assert.equal(fromFront(`git -C ${front} commit -m unarmed`), "allow");
+      const command = `git --git-dir=../${sibling}/.git --work-tree=../${sibling} -C link commit --no-verify -m x`;
+      assert.equal(pretoolVerdict(front, "Bash", { command }), "deny");
     });
   });
 });
@@ -395,7 +404,7 @@ describe("the production boundary follows a live run into its own repository", (
   test("a session whose directory holds no run still cannot push main while another repository it armed runs unattended", () => {
     withTwoRepositories((sandbox, front, back) => {
       sandbox.seed({ [stateFileOf(back)]: `mode=plan\nactive_slice=S1\nauto=running\nauto_change=demo\nsession=${SESSION}\n` });
-      assert.equal(pretoolVerdict(front, "Bash", { command: `git -C ${back} push origin main` }), "deny");
+      assert.equal(pretoolVerdict(front, "Bash", { command: `git -C "${back}" push origin main` }), "deny");
       assert.equal(pretoolVerdict(front, "Bash", { command: "git status" }), "allow");
     });
   });

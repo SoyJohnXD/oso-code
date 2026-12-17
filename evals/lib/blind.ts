@@ -64,12 +64,12 @@ export function filesUnder(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)))
+    .map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
     .sort();
 }
 
 function changedFiles(work: string, fixture: string): string[] {
-  return JUDGED_DIRECTORIES.flatMap((directory) => filesUnder(path.join(work, directory)).map((file) => path.join(directory, file))).filter(
+  return JUDGED_DIRECTORIES.flatMap((directory) => filesUnder(path.join(work, directory)).map((file) => path.posix.join(directory, file))).filter(
     (file) => !existsSync(path.join(fixture, file)) || !readFileSync(path.join(fixture, file)).equals(readFileSync(path.join(work, file))),
   );
 }

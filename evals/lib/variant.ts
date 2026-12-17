@@ -7,7 +7,7 @@ export function overlayFiles(overlayDir: string): string[] {
   if (!existsSync(overlayDir)) throw new EvalSetupError(`variant overlay ${overlayDir} does not exist; no run was launched`);
   const files = readdirSync(overlayDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(overlayDir, path.join(entry.parentPath, entry.name)));
+    .map((entry) => path.relative(overlayDir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
   if (files.length === 0) throw new EvalSetupError(`variant overlay ${overlayDir} holds no files; no run was launched`);
   return files.sort();
 }

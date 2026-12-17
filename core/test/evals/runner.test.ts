@@ -1283,7 +1283,7 @@ function exposureOf(calls: readonly Record<string, unknown>[]): string | null {
   const operatorDir = scratchDir("oso-eval-operator-");
   const project = path.join(configDir, "projects", "-tmp-oso-eval-work");
   mkdirSync(project, { recursive: true });
-  const placed = JSON.parse(JSON.stringify(calls).replaceAll("$CONFIG", configDir).replaceAll("$OPERATOR", path.basename(operatorDir))) as Record<string, unknown>[];
+  const placed = JSON.parse(JSON.stringify(calls).replaceAll("$CONFIG", JSON.stringify(configDir).slice(1, -1)).replaceAll("$OPERATOR", path.basename(operatorDir))) as Record<string, unknown>[];
   const entry = { type: "assistant", message: { id: "m1", content: placed.map((call) => ({ type: "tool_use", ...call })) } };
   writeFileSync(path.join(project, "session.jsonl"), `${JSON.stringify(entry)}\n`);
   return operatorExposure(configDir, operatorDir);
