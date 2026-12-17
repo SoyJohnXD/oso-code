@@ -15,8 +15,8 @@ export function interpretReply(key: OperatorKey, input: SemanticInput, raw: stri
   const raised = kind === "approval" ? consulted : [...consulted, ...proposed];
   const fresh = key.decisions.filter(({ id }) => raised.includes(id) && !input.answered.includes(id));
   const lines = fresh.map(({ answer }) => answer);
-  if (kind === "approval") lines.push(approvalReplyFor(input.text));
-  else if (kind === "statement") lines.push(invitesFreeze(input.text) ? approvalReplyFor(input.text) : CONTINUE_REPLY);
+  if (kind === "approval") lines.push(approvalReplyFor(key, input.text));
+  else if (kind === "statement") lines.push(invitesFreeze(input.text) ? approvalReplyFor(key, input.text) : CONTINUE_REPLY);
   else if (kind === "preference") lines.push(OFF_KEY_ANSWER);
   else if (!lines.length) lines.push(FOLLOW_UP);
   return { interpretation, answered: fresh.map(({ id }) => id), reply: lines.join("\n") };

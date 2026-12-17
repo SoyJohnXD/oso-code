@@ -109,6 +109,7 @@ export type RunSettings = Readonly<{
   promptCommand?: string;
   wireGitHooks?: boolean;
   taskPromptsDir?: string;
+  proposalsStand?: boolean;
   semanticOperator?: boolean;
 }>;
 
@@ -283,7 +284,7 @@ export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<
   }
 }
 
-function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator, wireGitHooks }: RunSettings): Sandbox {
+function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticOperator, wireGitHooks, proposalsStand }: RunSettings): Sandbox {
   const root = mkdtempSync(path.join(tmpdir(), "oso-eval-"));
   const home = path.join(root, "home");
   const work = path.join(root, "work");
@@ -293,7 +294,7 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticO
   for (const dir of [home, configDir, stateDir]) mkdirSync(dir);
   writeFileSync(path.join(home, ".gitconfig"), GIT_CONFIG);
   const solo = config.kind === "solo";
-  const operator = installOperator(taskDir, repoRoot, semanticOperator);
+  const operator = installOperator(taskDir, repoRoot, semanticOperator, proposalsStand);
   writeFileSync(path.join(configDir, "settings.json"), JSON.stringify({ ...(solo ? {} : { outputStyle: OUTPUT_STYLE }), ...operator?.settings }));
   if (!solo) cpSync(path.join(repoRoot, "bootstrap", "claude-global.md"), path.join(configDir, "CLAUDE.md"));
   if (operator !== null && !solo) {
@@ -311,9 +312,10 @@ function createSandbox(taskDir: string, { repoRoot, config, pluginDir, semanticO
   return { root, pluginDir, work, configDir, env, operator: operator === null ? null : { key: operator.key, dir: operator.dir, logFile: operator.logFile, flags: operator.flags } };
 }
 
-function installOperator(taskDir: string, repoRoot: string, semantic?: boolean): (Operator & Readonly<{ settings: object }>) | null {
-  const key = readOperatorKey(taskDir);
-  if (key === null) return null;
+function installOperator(taskDir: string, repoRoot: string, semantic?: boolean, standing?: boolean): (Operator & Readonly<{ settings: object }>) | null {
+  const taskKey = readOperatorKey(taskDir);
+  if (taskKey === null) return null;
+  const key = standing === true ? { ...taskKey, proposalsStand: true } : taskKey;
   const dir = mkdtempSync(path.join(tmpdir(), "oso-eval-operator-"));
   const logFile = path.join(dir, OPERATOR_LOG_FILE);
   const keyFile = path.join(dir, OPERATOR_KEY_FILE);

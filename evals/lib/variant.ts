@@ -52,6 +52,12 @@ export function wiresGitHooks(overlayDir: string): boolean {
   return existsSync(path.join(overlayDir, WIRE_GIT_HOOKS));
 }
 
+const PROPOSALS_STAND = "operator-proposals-stand";
+
+export function proposalsStand(overlayDir: string): boolean {
+  return existsSync(path.join(overlayDir, PROPOSALS_STAND));
+}
+
 const TASK_PROMPTS = "prompts";
 
 export function taskPromptsOf(overlayDir: string): string | undefined {

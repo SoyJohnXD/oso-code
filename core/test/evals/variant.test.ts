@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { EvalSetupError, taskPromptFile, withPromptCommand } from "../../../evals/lib/run-task.ts";
-import { assembleVariant, overlayFiles, promptCommandOf, soloAppendix, taskPromptsOf, wiresGitHooks } from "../../../evals/lib/variant.ts";
+import { assembleVariant, overlayFiles, promptCommandOf, proposalsStand, soloAppendix, taskPromptsOf, wiresGitHooks } from "../../../evals/lib/variant.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 function tree(files: Readonly<Record<string, string>>): string {
@@ -125,4 +125,9 @@ test("plan-next's thin prompts for k and l keep the task's ledger and drop every
     assert.match(thin, /Resume into thin execution at §7/);
     assert.doesNotMatch(thin, /\bwaves?\b|worktree|oso-state integrate/i);
   }
+});
+
+test("only plan-next's simulator lets proposals the operator leaves unanswered stand, as its freeze rule says", () => {
+  assert.equal(proposalsStand(path.join(repositoryRoot, "evals", "variants", "plan-next")), true);
+  assert.equal(proposalsStand(path.join(repositoryRoot, "evals", "variants", "solo-thin")), false);
 });

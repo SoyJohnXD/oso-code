@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { answeredDecisions, answerToolCall, CONTINUE_REPLY, FREEZE_REPLY, PLANNING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
+import { answeredDecisions, answerToolCall, CONTINUE_REPLY, FREEZE_REPLY, PLANNING_REPLY, STANDING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 const KEY: OperatorKey = {
@@ -67,6 +67,8 @@ test("a task without an operator key has none, and a malformed key or an unreada
   assert.throws(() => readOperatorKey(taskDir), /operator-key\.json/);
   writeFileSync(path.join(taskDir, "operator-key.json"), JSON.stringify({ decisions: [{ id: "x", asks: "round(", answer: "up" }] }));
   assert.throws(() => readOperatorKey(taskDir), /operator-key\.json/);
+  writeFileSync(path.join(taskDir, "operator-key.json"), JSON.stringify({ decisions: [], proposalsStand: true }));
+  assert.equal(readOperatorKey(taskDir)?.proposalsStand, true);
 });
 
 test("the permission host lists one approval tool and denies every prompt it is asked", () => {
@@ -220,4 +222,16 @@ test("a freeze is granted only when the freeze itself is asked for or invited", 
     const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [headed] });
     assert.equal(exchanges[0]?.tool === "AskUserQuestion" && exchanges[0].answer, FREEZE_REPLY, text);
   }
+});
+
+test("a key whose proposals stand confirms the goal and lets unanswered proposals stand, while a freeze invitation still freezes", () => {
+  const standing: OperatorKey = { ...KEY, proposalsStand: true };
+  const text = "¿El diseño refleja lo que decidiste?\n¿Apruebas la intención tal como la propuse?";
+  assert.equal(replyToTurnEnd(standing, text).reply, STANDING_REPLY);
+  const { exchanges } = answerToolCall(standing, "AskUserQuestion", { questions: [question("Do you approve the proposed scope?")] });
+  assert.equal(exchanges[0]?.tool === "AskUserQuestion" && exchanges[0].answer, STANDING_REPLY);
+  assert.equal(replyToTurnEnd(standing, "Shall I freeze the plan now?").reply, FREEZE_REPLY);
+  assert.equal(replyToTurnEnd(KEY, "Do you approve the proposed scope?").reply, PLANNING_REPLY);
+  assert.match(STANDING_REPLY, /only the original goal for planning/);
+  assert.doesNotMatch(STANDING_REPLY, /your call|approved|ExitPlanMode|submit|hand over|deliver/i);
 });

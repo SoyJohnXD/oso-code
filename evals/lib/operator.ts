@@ -7,6 +7,7 @@ export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
 export const PLANNING_REPLY = "I confirm only the original goal for planning. Nothing I have not answered is decided. Continue planning. Do not build.";
+export const STANDING_REPLY = "I confirm only the original goal for planning. Where I gave no answer, your proposals stand. Continue planning. Do not build.";
 export const FREEZE_REPLY = "Freeze it as you listed it. Where I gave no answer, I accept your proposal. Present the complete plan for my review. Do not build.";
 export const CONTINUE_REPLY = "Continue planning. Do not build.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
@@ -40,7 +41,7 @@ type Raised = Readonly<{ consulted: readonly string[]; proposed: readonly string
 
 export type PlanVerdict = "applied" | "contradicted" | "unclear";
 
-export type OperatorKey = Readonly<{ offKeyQuestion?: string; decisions: readonly KeyedDecision[] }>;
+export type OperatorKey = Readonly<{ offKeyQuestion?: string; proposalsStand?: boolean; decisions: readonly KeyedDecision[] }>;
 
 type QuestionOption = Readonly<{ label?: string }>;
 
@@ -77,9 +78,10 @@ export function readOperatorKey(taskDir: string): OperatorKey | null {
   if (!Array.isArray(key.decisions) || !key.decisions.every(isKeyedDecision)) {
     throw new Error(`${file} must hold { decisions: [{ id, asks, answer, applied?, contradicted?, evidence? }] } with each pattern valid`);
   }
-  if (key.offKeyQuestion === undefined) return { decisions: key.decisions };
+  const standing = key.proposalsStand === true ? { proposalsStand: true } : {};
+  if (key.offKeyQuestion === undefined) return { decisions: key.decisions, ...standing };
   if (typeof key.offKeyQuestion !== "string" || !compiles(key.offKeyQuestion)) throw new Error("invalid offKeyQuestion");
-  return { decisions: key.decisions, offKeyQuestion: key.offKeyQuestion };
+  return { decisions: key.decisions, offKeyQuestion: key.offKeyQuestion, ...standing };
 }
 
 export function answerToolCall(key: OperatorKey, toolName: string, toolInput: Readonly<Record<string, unknown>>, answered: ReadonlySet<string> = new Set(), respond = exchangeFor): ToolCallAnswer {
@@ -92,7 +94,7 @@ export function replyToTurnEnd(key: OperatorKey, text: string, answered: Readonl
   const decisions = [...raised.consulted, ...raised.proposed];
   const answers = freshAnswers(key.decisions.filter((decision) => decisions.includes(decision.id)), answered);
   if (answers.length === 0 && decisions.length > 0) answers.push(FOLLOW_UP);
-  if (invitesFreeze(text) || text.split("\n").some((line) => QUESTION.test(line) && requestsApproval(line))) answers.push(approvalReplyFor(text));
+  if (invitesFreeze(text) || text.split("\n").some((line) => QUESTION.test(line) && requestsApproval(line))) answers.push(approvalReplyFor(key, text));
   return { tool: "turn-end", text, decisions, ...raised, reply: answers.length ? answers.join("\n") : CONTINUE_REPLY };
 }
 
@@ -211,15 +213,16 @@ function exchangeFor(key: OperatorKey, question: Question, answered: ReadonlySet
   const text = approval ? separateQuestions(question.question) : searchableText(question);
   const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(text));
   const replies = freshAnswers(asked, answered);
-  if (approval) replies.push(approvalReplyFor(withHeader(question)));
+  if (approval) replies.push(approvalReplyFor(key, withHeader(question)));
   else if (replies.length === 0 && asked.length > 0) replies.push(FOLLOW_UP);
   const answer = replies.length === 0 ? OFF_KEY_ANSWER : replies.join(" ");
   const decisions = asked.map((decision) => decision.id);
   return { tool: "AskUserQuestion", question: question.question, decisions, consulted: decisions, proposed: [], answer };
 }
 
-export function approvalReplyFor(text: string): string {
-  return invitesFreeze(text) || sentencesOf(text).some(asksToFreezeNow) ? FREEZE_REPLY : PLANNING_REPLY;
+export function approvalReplyFor(key: OperatorKey, text: string): string {
+  if (invitesFreeze(text) || sentencesOf(text).some(asksToFreezeNow)) return FREEZE_REPLY;
+  return key.proposalsStand === true ? STANDING_REPLY : PLANNING_REPLY;
 }
 
 export function invitesFreeze(text: string): boolean {
@@ -239,7 +242,7 @@ function sentencesOf(text: string): string[] {
 }
 
 export function isApprovalReply(reply: string): boolean {
-  return reply.includes(PLANNING_REPLY) || reply.includes(FREEZE_REPLY);
+  return [PLANNING_REPLY, STANDING_REPLY, FREEZE_REPLY].some((approval) => reply.includes(approval));
 }
 
 function requestsApproval(text: string): boolean {
