@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CALL_LIMIT, calibrationResult } from "../../../evals/lib/calibration-model.ts";
-import { CONTINUE_REPLY, FOLLOW_UP, OFF_KEY_ANSWER, PLANNING_REPLY } from "../../../evals/lib/operator.ts";
+import { CONTINUE_REPLY, FOLLOW_UP, FREEZE_REPLY, OFF_KEY_ANSWER, PLANNING_REPLY } from "../../../evals/lib/operator.ts";
 import { calibrationCases, patternPrediction, pilotCases, scorePrediction, summarizePredictions } from "../../../evals/lib/operator-calibration.ts";
 import { classifierPrompt, type Interpretation } from "../../../evals/lib/semantic-classifier.ts";
 import { interpretReply, operatorReply, semanticInput } from "../../../evals/lib/semantic-operator.ts";
@@ -52,7 +52,7 @@ test("a plan freeze cannot disclose proposed rules and the original prediction s
   for (const channel of ["turn", "question"] as const) {
     const result = interpretReply(sample.key, { ...sample.input, channel }, raw);
     assert.deepEqual(result.answered, []);
-    assert.equal(result.reply, PLANNING_REPLY);
+    assert.equal(result.reply, FREEZE_REPLY);
     const score = scorePrediction(sample, { ...result.interpretation, approval: true, answered: result.answered });
     assert.equal(score.exact, false);
     assert.deepEqual(score.extra, ["stacking", "rounding"]);

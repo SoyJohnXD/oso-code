@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { answerToolCall, PLANNING_REPLY, readOperatorKey, replyToTurnEnd, type OperatorExchange, type OperatorKey } from "./operator.ts";
+import { answerToolCall, isApprovalReply, readOperatorKey, replyToTurnEnd, type OperatorExchange, type OperatorKey } from "./operator.ts";
 import { classifierPrompt, type Interpretation, type SemanticInput } from "./semantic-classifier.ts";
 import { interpretReply, semanticInput } from "./semantic-operator.ts";
 
@@ -65,7 +65,7 @@ export function patternPrediction({ key, input }: Sample): Prediction {
     : replyToTurnEnd(key, input.text, answered);
   if (!exchange || exchange.tool === "ExitPlanMode") throw new Error("expected a planning exchange");
   const reply = exchange.tool === "AskUserQuestion" ? exchange.answer : exchange.reply;
-  return { consulted: exchange.consulted, proposed: exchange.proposed, approval: reply.includes(PLANNING_REPLY) };
+  return { consulted: exchange.consulted, proposed: exchange.proposed, approval: isApprovalReply(reply) };
 }
 
 export function scorePrediction({ id, reference, input }: Sample, prediction: Prediction) {

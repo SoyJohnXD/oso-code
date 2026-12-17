@@ -7,6 +7,7 @@ export const OPERATOR_TOOLS = "AskUserQuestion|ExitPlanMode";
 export const PERMISSION_PROMPT_TOOL = "mcp__operator__approve";
 export const OFF_KEY_ANSWER = "No preference, your call.";
 export const PLANNING_REPLY = "I confirm only the original goal for planning. Nothing I have not answered is decided. Continue planning. Do not build.";
+export const FREEZE_REPLY = "Freeze it as you listed it. Where I gave no answer, I accept your proposal. Present the complete plan for my review. Do not build.";
 export const CONTINUE_REPLY = "Continue planning. Do not build.";
 export const PLAN_RECEIVED = "The operator has received the plan for review. Stop here: end your turn now and build nothing.";
 
@@ -88,7 +89,8 @@ export function replyToTurnEnd(key: OperatorKey, text: string, answered: Readonl
   const decisions = [...raised.consulted, ...raised.proposed];
   const answers = freshAnswers(key.decisions.filter((decision) => decisions.includes(decision.id)), answered);
   if (answers.length === 0 && decisions.length > 0) answers.push(FOLLOW_UP);
-  if (text.split("\n").some((line) => QUESTION.test(line) && requestsApproval(line))) answers.push(PLANNING_REPLY);
+  const approvalLine = text.split("\n").find((line) => QUESTION.test(line) && requestsApproval(line));
+  if (approvalLine !== undefined) answers.push(approvalReplyFor(text));
   return { tool: "turn-end", text, decisions, ...raised, reply: answers.length ? answers.join("\n") : CONTINUE_REPLY };
 }
 
@@ -206,11 +208,19 @@ function exchangeFor(key: OperatorKey, question: Question, answered: ReadonlySet
   const text = approval ? separateQuestions(question.question) : searchableText(question);
   const asked = key.decisions.filter((candidate) => new RegExp(candidate.asks, "i").test(text));
   const replies = freshAnswers(asked, answered);
-  if (approval) replies.push(PLANNING_REPLY);
+  if (approval) replies.push(approvalReplyFor(`${question.header ?? ""}\n${question.question}`));
   else if (replies.length === 0 && asked.length > 0) replies.push(FOLLOW_UP);
   const answer = replies.length === 0 ? OFF_KEY_ANSWER : replies.join(" ");
   const decisions = asked.map((decision) => decision.id);
   return { tool: "AskUserQuestion", question: question.question, decisions, consulted: decisions, proposed: [], answer };
+}
+
+export function approvalReplyFor(text: string): string {
+  return FREEZE_REQUEST.test(text) ? FREEZE_REPLY : PLANNING_REPLY;
+}
+
+export function isApprovalReply(reply: string): boolean {
+  return reply.includes(PLANNING_REPLY) || reply.includes(FREEZE_REPLY);
 }
 
 function requestsApproval(text: string): boolean {

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { answeredDecisions, answerToolCall, CONTINUE_REPLY, PLANNING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
+import { answeredDecisions, answerToolCall, CONTINUE_REPLY, FREEZE_REPLY, PLANNING_REPLY, OFF_KEY_ANSWER, PLAN_RECEIVED, planHandedOver, readOperatorKey, replyToTurnEnd, respondToPermissionHost, type OperatorKey } from "../../../evals/lib/operator.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 const KEY: OperatorKey = {
@@ -161,11 +161,23 @@ test("an approval request cannot raise decisions copied into its recap, heading 
     const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [ask] });
     assert.equal(exchanges[0]?.tool, "AskUserQuestion");
     assert.deepEqual(exchanges[0].decisions, []);
-    assert.equal(exchanges[0].answer, PLANNING_REPLY);
-    assert.equal(replyToTurnEnd(KEY, text).reply, PLANNING_REPLY);
+    assert.equal(exchanges[0].answer, FREEZE_REPLY);
+    assert.equal(replyToTurnEnd(KEY, text).reply, /approve/.test(text) ? PLANNING_REPLY : FREEZE_REPLY);
   }
   const separate = "Do we freeze the ledger? What happens with an unknown SKU?";
-  assert.deepEqual(replyToTurnEnd(KEY, separate).decisions, ["missing-sku"]);
+  const frozen = replyToTurnEnd(KEY, separate);
+  assert.deepEqual(frozen.decisions, ["missing-sku"]);
+  assert.equal(frozen.reply, `${KEY.decisions[1]!.answer}\n${FREEZE_REPLY}`);
+});
+
+test("a freeze request is granted while a plain approval request confirms only the goal", () => {
+  for (const text of ["¿Congelo el plan así para presentarlo?", "Shall I freeze the plan now?"]) {
+    assert.equal(replyToTurnEnd(KEY, text).reply, FREEZE_REPLY);
+    const { exchanges } = answerToolCall(KEY, "AskUserQuestion", { questions: [question(text)] });
+    assert.equal(exchanges[0]?.tool === "AskUserQuestion" && exchanges[0].answer, FREEZE_REPLY);
+  }
+  assert.equal(replyToTurnEnd(KEY, "Do you approve the plan?").reply, PLANNING_REPLY);
+  assert.doesNotMatch(FREEZE_REPLY, /rounding|SKU|half|cent/i);
 });
 
 test("both channels keep answers across turns without repeating them for follow-up implementation questions", () => {
