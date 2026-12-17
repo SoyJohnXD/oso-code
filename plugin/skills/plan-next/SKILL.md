@@ -29,6 +29,7 @@ The operator decides what is built; you plan it with evidence, challenge what th
 - **Evidence before claims.** A claim about the code cites `path:line`; a claim about a library, framework or standard cites its documentation (context7 for libraries). An absence ("nothing else calls it") is confirmed with a direct search before it is used.
 - **Decision states.** Every decision is `proposed`, `confirmed`, `delegated`, `accepted` or `pending`. The operator's explicit answer to a decision makes it `confirmed` or `delegated`: "you pick" delegates the decisions it names and no others. A proposal shown in the freeze list that the operator's reply does not change or reopen becomes `accepted`: reading it is the operator's responsibility, so it is never asked again. A proposal you withdraw returns to `pending`. Approving the intent or the impact approves nothing else.
 - **Options, never open questions.** An enumerable choice gets options with tradeoffs, never an open-ended question.
+- **How you talk to the operator.** Concise, solid and well explained: each message opens with what the operator must know or decide, then why in a sentence or two with its evidence, and nothing else. Say each thing once; after the first presentation, show only what changed since the operator last read it. Every question stands alone in plain words — what is decided, the options, your recommendation and the consequence of leaving it open. Everything the operator reads — prose, questions, options, recaps, the approval document — is in the operator's language; only the slice fields execution parses keep their fixed English labels.
 - `mem_search` returns previews: read the full record with `mem_get_observation(id)`. Engram content is English, narrated in the operator's language.
 - State writes, the gates' triple and abandoning the flow follow `PLAN/SKILL.md`'s ground rules; read that section before the first state write.
 
@@ -41,6 +42,8 @@ A resume into thin execution first publishes the approved plan again from its fi
 ## 1. Intent and size
 
 Goal: what the operator wants, one level above code, and how much planning it needs. Done when the operator approves the intent and the size.
+
+When the request is clear and nothing in it is challenged, do not spend a turn on it alone: present the intent and size, §2's impact summary and §3's first round of decisions together in one message, and the operator's reply approves the intent and size unless it changes them. Present the intent alone first only when the request is unclear, a challenge applies, or a mock is needed.
 
 Show, at the operator's explanation depth, **Intent** (two or three sentences), **In-scope / Out-of-scope**, and **Visible outcome**. Apply the challenge rule to the request itself here, before any mapping. A bug rather than a change: offer DEBUG; the operator decides.
 
@@ -78,7 +81,9 @@ Present the impact as a turn-ending summary with no approval gate, grouped by pr
 
 Goal: execution with no decision the operator did not make or see. Done when every core lens and derived category is decided, delegated, accepted or N/A with a reason, and the ledger is frozen.
 
-Generate the questions from §2 — each one citing its evidence and its consequence if undecided — and use this table as the audit floor beside the derived categories:
+**Boundary cases first.** Before proposing any contract — a signature, a type, an endpoint, an error shape, a data model — list the boundary inputs the request and §2 imply: empty, missing or malformed input, repeated input, more than one where one is expected, quantities above one, simultaneous failures and which one wins, precision and rounding limits, date, time-zone and expiry edges, limits and timeouts, and the order in which validations run. Each becomes a behavior rule or a question below. A contract option that cannot express every listed case is not viable.
+
+Generate the questions from §2 and the boundary cases — each one citing its evidence and its consequence if undecided — and use this table as the audit floor beside the derived categories:
 
 | Category | Covers |
 |---|---|
@@ -140,6 +145,8 @@ Cut vertical slices, the dependency graph and the execution disposition as `PLAN
 When no check is sensible, the field still opens with `Verify:` and states the exception and its reason: `Verify: Verify-exception: prose only, no automated check over a changelog entry is sensible.` A Verify line never mixes commands with an exception.
 
 ## 6. Approval
+
+**Coherence pass**, yours, before the document is shown — no agent. Read the whole plan once as the operator will and make it agree with itself: the recap, every decision and its state, the contracts, the scope and out-of-scope lists, the diagrams, the behavior rules and the slices say the same thing; every number is recomputed (retry budgets, timeouts, totals, counts); every assumption about a vendor, library or standard cites its documentation or is marked unverified; every boundary case listed in §3 is covered by a rule and a slice's check; and a decision whose wording changed after the operator saw it is shown again as changed, never carried as accepted. Fix each disagreement before presenting.
 
 Build the approval document as `PLAN/SKILL.md` §5 states, the repaso first, then the ledger with every decision's state, the impact summary, §4's diagrams, and the slices. Its Planning disposition is `/plan`'s, extended: the size; intent approved; impact analysed; ledger frozen with the doubt-pass outcome; design confirmed or skipped for size; slicing completed with slice count, wave count, widest width, placements, and any width forced to 1 with the reason; approval document ready. Hand it to the reference file's approval gate. A material change after presentation is re-presented whole.
 
