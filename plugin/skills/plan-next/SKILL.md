@@ -36,6 +36,8 @@ The operator decides what is built; you plan it with evidence, challenge what th
 
 Run `PLAN/SKILL.md` §0 whole before anything else: the index read and its self-healing, the ledger and plan fetch, the position report, and on a resume into execution the state re-arm and the standing and orphan worktree report; then the preferences read, self-heal, first-plan questions and save. Ask nothing the ledger answers.
 
+A resume into thin execution first publishes the approved plan again from its file, as §6 does, then re-arms with `execution=thin` in the same write: `oso-state set mode=plan active_slice=<current> verify_green=false execution=thin`. A slice's receipt belongs to the session that ran it, so the resumed slice runs `oso-state verify` again before its commit.
+
 ## 1. Intent and size
 
 Goal: what the operator wants, one level above code, and how much planning it needs. Done when the operator approves the intent and the size.
@@ -124,7 +126,7 @@ A diagram that disagrees with a decision is a finding: fix the plan or reopen th
 
 ## 5. Slices
 
-Cut vertical slices, the dependency graph and the execution disposition as `PLAN/SKILL.md` §4 states, with one more answer in the disposition: **thin**, this flow's default and the recommendation — you build each slice yourself in order, §7 — or **waves**, worth it only when several slices are large and independent, cut and run as `PLAN/SKILL.md` §4 and §6 state. Execution reads each slice mechanically, so write it in exactly this form — the header, the five fields, `Files` paths in backticks, and `Verify` as its commands in backticks followed by `failing-check:`:
+Cut vertical slices, the dependency graph and the execution disposition as `PLAN/SKILL.md` §4 states, with one more answer in the disposition: **thin**, this flow's default and the recommendation — you build each slice yourself in order, §7, which needs per-slice commits on and a base ref other than `none`; when the Verification row has either, thin is not offered — or **waves**, worth it only when several slices are large and independent, cut and run as `PLAN/SKILL.md` §4 and §6 state. Execution reads each slice mechanically, so write it in exactly this form — the header, the five fields, `Files` paths in backticks, and `Verify` as its commands in backticks followed by `failing-check:`:
 
 ```text
 - **S1 — Quotes retry after a rate limit.**
@@ -141,7 +143,7 @@ When no check is sensible, the field still opens with `Verify:` and states the e
 
 Build the approval document as `PLAN/SKILL.md` §5 states, the repaso first, then the ledger with every decision's state, the impact summary, §4's diagrams, and the slices. Its Planning disposition is `/plan`'s, extended: the size; intent approved; impact analysed; ledger frozen with the doubt-pass outcome; design confirmed or skipped for size; slicing completed with slice count, wave count, widest width, placements, and any width forced to 1 with the reason; approval document ready. Hand it to the reference file's approval gate. A material change after presentation is re-presented whole.
 
-On approval, run `PLAN/SKILL.md` §5's approval steps, with `execution=thin` added to its state write when the disposition is thin: `oso-state set mode=plan active_slice=none verify_green=false execution=thin`, reading the echo. With waves, leave `execution` out and run `PLAN/SKILL.md` §6, then §8 below.
+On approval, run `PLAN/SKILL.md` §5's approval steps. When the disposition is thin, publish the approved plan before its state write, since every receipt reads it: write the approved document, byte for byte, to the file `git rev-parse --path-format=absolute --git-path oso-approved-plan.md` names, then run `oso-state capture-plan <sha256 of that file> < <that file>` and `oso-state approve-plan <the same sha256>`. Its state write then adds `execution=thin`: `oso-state set mode=plan active_slice=none verify_green=false execution=thin`, reading the echo. A plan amended later is published again the same way. With waves, leave `execution` out and run `PLAN/SKILL.md` §6, then §8 below.
 
 ## 7. Execution — thin, slice by slice
 
@@ -155,7 +157,7 @@ You build in this conversation, holding the ledger, the impact map and the rubri
 4. **Commit** — `git add -A && git commit -m "<conventional commit>"`, no option before `commit`, never `--no-verify`, no AI attribution or `Co-Authored-By` trailer, never push. A refusal that files changed after the receipt means verify again on the final files. A warning about files outside the plan lets the commit stand; the final review judges each file.
 5. **Close the slice** — `oso-state close-slice S<n>`, mark it `[x]` in the plan record (`mem_update`), and report it in one line.
 
-Any edit after a slice's receipt, a review fix included, needs a fresh `oso-state verify` before the commit. A material change to the plan goes back to the operator through the reference file's amendment lane.
+Any edit to an approved slice after its receipt needs a fresh `oso-state verify` before its commit. Edits during §8 are not slices: they run the checks §8 names and commit on its green write. A material change to the plan goes back to the operator through the reference file's amendment lane.
 
 ## 8. Close
 
@@ -163,4 +165,4 @@ Goal: the change judged fresh, every finding fixed or in the operator's hands, r
 
 1. **The full bar, once** — arm `oso-state set mode=plan active_slice=close verify_green=false`, run every check command of the Verification row, fix what is red, and run them again until all are green at zero warnings. Commit those fixes once the bar is green: `oso-state set verify_green=true`, then commit as §7 step 4.
 2. **What thin execution recorded** — `oso-state report` lists each Verify-exception and each file committed outside the plan. Both go to the final reviewer with the change, and to the operator's final report.
-3. **The final review** — run `PLAN/SKILL.md` §7 whole, its waves teardown skipped, with two changes. You fix findings yourself, or through the `oso-applier` agent where the fix is large and separable. You never dismiss a finding: each one is fixed or left pending for the operator with its evidence; a pending finding never parks AUTO and always reaches the final report. Its step 7 green write keeps a slice armed so the commit after it runs on the green rail: `oso-state set mode=plan active_slice=close verify_green=true`.
+3. **The final review** — run `PLAN/SKILL.md` §7 whole, its waves teardown skipped, with two changes. You fix findings yourself, or through the `oso-applier` agent where the fix is large and separable. You never dismiss a finding: each one is fixed, or recorded in the ledger as `pending-operator` with its evidence. A `pending-operator` finding is neither clean nor dismissed: the exit bar is met when every other finding is closed, the pending ones are listed first in the operator's final report, and under AUTO they never park the run nor become an amendment. After any fix, run the Verification row's checks again before the green write. Its step 7 green write keeps a slice armed so the commit after it runs on the green rail: `oso-state set mode=plan active_slice=close verify_green=true`.
