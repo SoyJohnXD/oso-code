@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { EvalSetupError } from "../../../evals/lib/run-task.ts";
-import { assembleVariant, overlayFiles, soloAppendix } from "../../../evals/lib/variant.ts";
+import { EvalSetupError, withPromptCommand } from "../../../evals/lib/run-task.ts";
+import { assembleVariant, overlayFiles, promptCommandOf, soloAppendix } from "../../../evals/lib/variant.ts";
 import { repositoryRoot } from "../support/state-sandbox.ts";
 
 function tree(files: Readonly<Record<string, string>>): string {
@@ -81,4 +81,22 @@ test("review variants strip the skill model pin and change only the brief or the
   assert.doesNotMatch(debt, /^model:|\{\{include/m);
   assert.equal(plain.split("### Reviewer brief")[0], debt.split("### Reviewer brief")[0]);
   assert.equal(debt.replace("model parameter to `sonnet`", "model parameter to `opus`"), opus);
+});
+
+test("the plan-next variant runs every planning task's prompt as /oso-code:plan-next and changes nothing else", () => {
+  const command = promptCommandOf(path.join(repositoryRoot, "evals", "variants", "plan-next"));
+  assert.equal(command, "plan-next");
+  for (const task of ["m", "n", "o"]) {
+    const prompt = readFileSync(path.join(repositoryRoot, "evals", "tasks", task, "prompt.md"), "utf8");
+    const rewritten = withPromptCommand(prompt, command!);
+    assert.ok(rewritten.startsWith("/oso-code:plan-next "), task);
+    assert.equal(rewritten.replace("/oso-code:plan-next ", "/oso-code:plan "), prompt, task);
+  }
+});
+
+test("a variant with no prompt-command keeps the task's command, and a prompt that does not open with /plan is refused", () => {
+  assert.equal(promptCommandOf(tree({ "skills/plan/SKILL.md": "x" })), undefined);
+  assert.throws(() => promptCommandOf(tree({ "prompt-command": "Plan Next!" })), EvalSetupError);
+  assert.throws(() => withPromptCommand("/oso-code:quick fix it", "plan-next"), EvalSetupError);
+  assert.throws(() => withPromptCommand("/oso-code:planner x", "plan-next"), EvalSetupError);
 });

@@ -106,6 +106,7 @@ export type RunSettings = Readonly<{
   maxBudgetUsd: number;
   timeoutMs: number;
   promptAppendix?: string;
+  promptCommand?: string;
   semanticOperator?: boolean;
 }>;
 
@@ -336,7 +337,9 @@ function detachedEnv(): NodeJS.ProcessEnv {
 }
 
 async function runSession(sandbox: Sandbox, taskRun: TaskRun, settings: RunSettings): Promise<Session> {
-  const prompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8") + (settings.promptAppendix ?? "");
+  const taskPrompt = readFileSync(path.join(taskRun.taskDir, promptFileOf(settings.config)), "utf8");
+  const commanded = settings.promptCommand === undefined ? taskPrompt : withPromptCommand(taskPrompt, settings.promptCommand);
+  const prompt = commanded + (settings.promptAppendix ?? "");
   const interrupt = readInterrupt(taskRun.taskDir);
   const first = await invokeClaude(sandbox, taskRun, settings, { args: ["-p", prompt, ...sessionFlags(settings, sandbox, settings.maxBudgetUsd)], interruptAfter: interrupt?.afterToolUse });
   if (sandbox.operator !== null) return converseWithOperator(sandbox, taskRun, settings, sandbox.operator, first.ending);
@@ -433,6 +436,13 @@ export function budgetLeftUsd(capUsd: number, spentUsd: number): number {
 
 function endedInError(result: ClaudeResult): boolean {
   return result.is_error === true || (result.subtype !== undefined && result.subtype !== SUCCESS_SUBTYPE);
+}
+
+const PLAN_COMMAND = /^\/oso-code:plan(?=\s)/u;
+
+export function withPromptCommand(prompt: string, command: string): string {
+  if (!PLAN_COMMAND.test(prompt)) throw new EvalSetupError(`the task prompt does not open with /oso-code:plan, so it cannot run as /oso-code:${command}; no run was launched`);
+  return prompt.replace(PLAN_COMMAND, `/oso-code:${command}`);
 }
 
 export function promptFileOf(config: RunConfig): string {

@@ -34,3 +34,14 @@ export function soloAppendix(repoRoot: string, overlayDir: string): string {
     return mode === "include-body" ? content.replace(FRONT_MATTER, "") : content;
   });
 }
+
+const PROMPT_COMMAND = "prompt-command";
+const COMMAND_NAME = /^[a-z][a-z-]*$/u;
+
+export function promptCommandOf(overlayDir: string): string | undefined {
+  const file = path.join(overlayDir, PROMPT_COMMAND);
+  if (!existsSync(file)) return undefined;
+  const command = readFileSync(file, "utf8").trim();
+  if (!COMMAND_NAME.test(command)) throw new EvalSetupError(`variant overlay ${overlayDir} names no command in ${PROMPT_COMMAND}; no run was launched`);
+  return command;
+}
