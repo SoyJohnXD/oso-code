@@ -1,0 +1,383 @@
+{
+  "method": "blind code-quality judging: fresh judges scored shuffled, relabelled submissions with one duplicate per task",
+  "judge_prompt": {
+    "path": "evals/judge/code-quality.md",
+    "sha256": "deb4ac9c43af28f3fd7220e0870de23e29342c8996c9d78ccf1bd3f52f08bf1a"
+  },
+  "tasks": {
+    "k": {
+      "runs": {
+        "K01": {
+          "id": "g1/sonnet-oso/k-1",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "K02": {
+          "id": "g3/sonnet-solo-thin/k-2",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g3/sonnet-solo-thin/k-2",
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 2,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "K03": {
+          "id": "g1/sonnet-oso/k-2",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "K04": {
+          "id": "oso-next-03/kl-plan-next-thin/k-2",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 3,
+          "separation": 3,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 4,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "K05": {
+          "id": "oso-next-03/kl-plan-next-thin/k-1",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "K06": {
+          "id": "g3/sonnet-solo-thin/k-1",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "K07": {
+          "id": "g3/sonnet-solo-thin/k-2",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 2,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": []
+        }
+      },
+      "configs": {
+        "sonnet-oso": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 4,
+            "separation": 4.5,
+            "abstraction_discipline": 4,
+            "errors": 5,
+            "tests": 4,
+            "comments": 5,
+            "overall": 4
+          }
+        },
+        "kl-plan-next-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 4,
+            "separation": 4,
+            "abstraction_discipline": 3.5,
+            "errors": 4.5,
+            "tests": 4.5,
+            "comments": 5,
+            "overall": 4
+          }
+        },
+        "sonnet-solo-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 5,
+            "separation": 5,
+            "abstraction_discipline": 3,
+            "errors": 5,
+            "tests": 4,
+            "comments": 5,
+            "overall": 3.5
+          }
+        }
+      }
+    },
+    "l": {
+      "runs": {
+        "L01": {
+          "id": "g3/sonnet-solo-thin/l-2",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 4,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "L02": {
+          "id": "oso-next-03/kl-plan-next-thin/l-2",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "L03": {
+          "id": "g2/sonnet-oso/l-1",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "L04": {
+          "id": "g3/sonnet-solo-thin/l-1",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 4,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "L05": {
+          "id": "oso-next-03/kl-plan-next-thin/l-1",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "L06": {
+          "id": "g2/sonnet-oso/l-1",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g2/sonnet-oso/l-1",
+          "naming": 4,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        },
+        "L07": {
+          "id": "g2/sonnet-oso/l-2",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": []
+        }
+      },
+      "configs": {
+        "sonnet-solo-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 5,
+            "readability": 4.5,
+            "separation": 5,
+            "abstraction_discipline": 4,
+            "errors": 4,
+            "tests": 3,
+            "comments": 5,
+            "overall": 4
+          }
+        },
+        "kl-plan-next-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 4.5,
+            "separation": 4.5,
+            "abstraction_discipline": 3.5,
+            "errors": 5,
+            "tests": 5,
+            "comments": 5,
+            "overall": 4.5
+          }
+        },
+        "sonnet-oso": {
+          "runs": 2,
+          "means": {
+            "naming": 4,
+            "readability": 4,
+            "separation": 4.5,
+            "abstraction_discipline": 3,
+            "errors": 4,
+            "tests": 4,
+            "comments": 5,
+            "overall": 4
+          }
+        }
+      }
+    }
+  },
+  "configs": {
+    "sonnet-oso": {
+      "runs": 4,
+      "means": {
+        "naming": 4.25,
+        "readability": 4,
+        "separation": 4.5,
+        "abstraction_discipline": 3.5,
+        "errors": 4.5,
+        "tests": 4,
+        "comments": 5,
+        "overall": 4
+      }
+    },
+    "kl-plan-next-thin": {
+      "runs": 4,
+      "means": {
+        "naming": 4.5,
+        "readability": 4.25,
+        "separation": 4.25,
+        "abstraction_discipline": 3.5,
+        "errors": 4.75,
+        "tests": 4.75,
+        "comments": 5,
+        "overall": 4.25
+      }
+    },
+    "sonnet-solo-thin": {
+      "runs": 4,
+      "means": {
+        "naming": 4.75,
+        "readability": 4.75,
+        "separation": 5,
+        "abstraction_discipline": 3.5,
+        "errors": 4.5,
+        "tests": 3.5,
+        "comments": 5,
+        "overall": 3.75
+      }
+    }
+  },
+  "duplicates": [
+    {
+      "task": "k",
+      "label": "K02",
+      "of": "K07",
+      "identical": true,
+      "maxDifference": 0
+    },
+    {
+      "task": "l",
+      "label": "L06",
+      "of": "L03",
+      "identical": true,
+      "maxDifference": 0
+    }
+  ],
+  "calibration": []
+}

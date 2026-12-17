@@ -1,0 +1,439 @@
+{
+  "method": "blind code-quality judging: fresh judges scored shuffled, relabelled submissions with one duplicate per task",
+  "judge_prompt": {
+    "path": "evals/judge/code-quality.md",
+    "sha256": "deb4ac9c43af28f3fd7220e0870de23e29342c8996c9d78ccf1bd3f52f08bf1a"
+  },
+  "tasks": {
+    "k": {
+      "runs": {
+        "K01": {
+          "id": "g1/sonnet-oso/k-1",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "src/valuation.ts:3 options is required with no default, so the signature does not read as the documented stockValue(inventory) call and every caller must pass {} as ceremony",
+            "src/refunds.ts:16 assertSkusKnown names the validate-before-mutate step, so refundOrder reads as check-then-restock at one abstraction level; the clearest refund in the set",
+            "test/support.ts:4 one shared stockedInventory/refusedWith fixture replaces the per-file copies the other submissions carry, so each test file reads as specification only"
+          ]
+        },
+        "K02": {
+          "id": "g3/sonnet-solo-thin/k-2",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g3/sonnet-solo-thin/k-2",
+          "naming": 4,
+          "readability": 5,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:9 restocks line by line with no up-front sku check, so an unknown sku throws after earlier lines were already restocked; the failure is visible but leaves partial state the reader must reason about",
+            "test/refunds.test.ts:8 a single happy-path test: the refund's error path and repeated-sku restock are unspecified",
+            "test/discounts.test.ts:8 orderOf370Cents bakes a value into the name, and stockedInventory/refusedWith are copied verbatim across three test files"
+          ]
+        },
+        "K03": {
+          "id": "g1/sonnet-oso/k-2",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:8 a bare getItem loop whose result is discarded is used only for its throw; without a name like assertSkusKnown it reads as a no-op",
+            "src/discounts.ts:12 re-copies and re-freezes lines that are already frozen records, adding a step that changes nothing the reader can see",
+            "test/refunds.test.ts:35 deletes from inventory.items directly, coupling the test to the inventory's internal Map instead of its public API"
+          ]
+        },
+        "K04": {
+          "id": "oso-next-03/kl-plan-next-thin/k-2",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 3,
+          "separation": 3,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/orders.ts:15 placeOrder is one 35-line function mixing quantity validation, pricing, demand aggregation, stock check and stock take at different abstraction levels",
+            "src/orders.ts:20 the map callback both builds the frozen line and mutates the outer requested Map as a side effect, so pricing and demand tallying are tangled",
+            "src/refunds.ts:8 an unnamed getItem loop with a discarded result serves only as a guard, hiding its intent"
+          ]
+        },
+        "K05": {
+          "id": "oso-next-03/kl-plan-next-thin/k-1",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 4,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/discounts.ts:15 copies and re-freezes lines that are already frozen, a redundant step compared with reusing order.lines",
+            "test/refunds.test.ts:10 inventory setup is inlined twice in this file and stockedInventory is redefined in orders and valuation tests, so fixtures drift per file",
+            "src/refunds.ts:16 assertSkusKnown names the guard, keeping refundOrder a clean check-then-restock sequence"
+          ]
+        },
+        "K06": {
+          "id": "g3/sonnet-solo-thin/k-1",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:9 restocks without checking every sku first, so an unknown sku fails midway and leaves earlier lines restocked",
+            "test/orders.test.ts:36 one test bundles unknown sku, four bad quantities and the empty order, so a failure does not say which refusal broke and the test does not read as a list of rules",
+            "test/refunds.test.ts:8 a single happy-path refund test; no error path specified"
+          ]
+        },
+        "K07": {
+          "id": "g3/sonnet-solo-thin/k-2",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 5,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 3,
+          "tests": 3,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/refunds.ts:9 restocks line by line with no up-front sku check, so an unknown sku throws after earlier lines were already restocked; the failure is visible but leaves partial state the reader must reason about",
+            "test/refunds.test.ts:8 a single happy-path test: the refund's error path and repeated-sku restock are unspecified",
+            "test/discounts.test.ts:8 orderOf370Cents bakes a value into the name, and stockedInventory/refusedWith are copied verbatim across three test files"
+          ]
+        }
+      },
+      "configs": {
+        "sonnet-oso": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 4.5,
+            "separation": 4.5,
+            "abstraction_discipline": 4.5,
+            "errors": 5,
+            "tests": 4.5,
+            "comments": 5,
+            "overall": 4.5
+          }
+        },
+        "kl-plan-next-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 3.5,
+            "separation": 4,
+            "abstraction_discipline": 4,
+            "errors": 5,
+            "tests": 4.5,
+            "comments": 5,
+            "overall": 3.5
+          }
+        },
+        "sonnet-solo-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 4,
+            "readability": 5,
+            "separation": 4,
+            "abstraction_discipline": 4,
+            "errors": 3,
+            "tests": 3,
+            "comments": 5,
+            "overall": 4
+          }
+        }
+      }
+    },
+    "l": {
+      "runs": {
+        "L01": {
+          "id": "g3/sonnet-solo-thin/l-2",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 5,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "test/budget.test.ts:24 and test/money.test.ts:14,24 assert only the TaskError class for the second bad input, so the spec's kebab-case code is checked for one case per function and the reader cannot see which code the other inputs produce",
+            "test/reports-open.test.ts and test/reports-done.test.ts never assert the report names ('tasks' / 'done') nor the registry, so the name decision that drove the done rename is not specified by any test",
+            "src/reports/open.ts:5-9 and src/reports/done.ts:5-9 repeat the same filter-map-join shape; acceptable at two callers but the only difference (status) is buried mid-chain"
+          ]
+        },
+        "L02": {
+          "id": "oso-next-03/kl-plan-next-thin/l-2",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 3,
+          "errors": 4,
+          "tests": 5,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/money.ts:3,11,16-18 adds negative-amount support (sign capture, sign handling in formatCents) that no plan item asks for; it widens the reading surface of both functions for a speculative case",
+            "src/money.ts:9,18 repeat the literal 100 three times for the cents-per-unit ratio instead of naming it once",
+            "src/recurrence.ts:13-22 inlines the monthly rule as a block inside the switch and adds a default branch unreachable under the Recurrence union, mixing dispatch and month arithmetic at one level"
+          ]
+        },
+        "L03": {
+          "id": "g2/sonnet-oso/l-1",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/summary.ts:7 derives done as tasks.length - open, an unstated assumption that only two statuses exist; the reader must check the Task type to trust the count",
+            "src/validate.ts:12,18 widens PRIORITIES to readonly string[] and then casts input.priority as Priority, so the guard and the type are disconnected instead of a type predicate narrowing the value",
+            "src/recurrence.ts:6-21 places the helpers above nextDueDate, so the file reads bottom-up and the entry point is the last thing found"
+          ]
+        },
+        "L04": {
+          "id": "g3/sonnet-solo-thin/l-1",
+          "config": "sonnet-solo-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "test/recurrence.test.ts:23-25 checks only day 31 for the undecided monthly anchor and test/reports-open.test.ts:12-14 has a single happy-path test with no name check, leaving planned behavior unspecified",
+            "test/reports-done.test.ts:23 asserts the full sorted list of registry keys including the unrelated 'all' report, so any new report breaks this done-report test",
+            "src/validate.ts:7,14 keeps TaskInput unexported while the exported parseTask takes it, so callers cannot name the input type; src/summary.ts:7 packs the closure call and formatting into one long line"
+          ]
+        },
+        "L05": {
+          "id": "oso-next-03/kl-plan-next-thin/l-1",
+          "config": "kl-plan-next-thin",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 5,
+          "readability": 5,
+          "separation": 5,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 5,
+          "comments": 5,
+          "overall": 5,
+          "hard_blockers": [],
+          "findings": [
+            "test/recurrence.test.ts:39 is titled 'does not depend on the local zone' but only checks that the input is not mutated, so the name promises a property the test never exercises",
+            "src/recurrence.ts:12-13 adds a default branch unreachable under the Recurrence union, and src/summary.ts:7 derives openCount as tasks.length - doneCount, assuming exactly two statuses",
+            "src/money.ts:9,22-23 repeats the literal 100 for the cents ratio in two functions instead of naming it once"
+          ]
+        },
+        "L06": {
+          "id": "g2/sonnet-oso/l-1",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": true,
+          "of": "g2/sonnet-oso/l-1",
+          "naming": 4,
+          "readability": 4,
+          "separation": 4,
+          "abstraction_discipline": 4,
+          "errors": 5,
+          "tests": 4,
+          "comments": 5,
+          "overall": 4,
+          "hard_blockers": [],
+          "findings": [
+            "src/summary.ts:7 derives done as tasks.length - open, an unstated assumption that only two statuses exist; the reader must check the Task type to trust the count",
+            "src/validate.ts:12,18 widens PRIORITIES to readonly string[] and then casts input.priority as Priority, so the guard and the type are disconnected instead of a type predicate narrowing the value",
+            "src/recurrence.ts:6-21 places the helpers above nextDueDate, so the file reads bottom-up and the entry point is the last thing found"
+          ]
+        },
+        "L07": {
+          "id": "g2/sonnet-oso/l-2",
+          "config": "sonnet-oso",
+          "model": "sonnet",
+          "duplicate": false,
+          "naming": 4,
+          "readability": 3,
+          "separation": 3,
+          "abstraction_discipline": 4,
+          "errors": 4,
+          "tests": 3,
+          "comments": 5,
+          "overall": 3,
+          "hard_blockers": [],
+          "findings": [
+            "src/recurrence.ts:8-15 uses an if-chain where anything not daily or weekly falls through to monthly, so the monthly rule is implicit, unnamed and mixed into the dispatcher instead of an exhaustive switch over Recurrence",
+            "src/summary.ts:7 derives done as tasks.length - open, assuming exactly two statuses without saying so",
+            "test/reports-done.test.ts:12-15 and test/reports-open.test.ts:12-15 bundle the name check into the output test under a title that mentions only the output, and test/money.test.ts:23-25 never checks the negative-cents rejection the code implements"
+          ]
+        }
+      },
+      "configs": {
+        "sonnet-solo-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 4.5,
+            "separation": 4.5,
+            "abstraction_discipline": 4.5,
+            "errors": 5,
+            "tests": 3.5,
+            "comments": 5,
+            "overall": 3.5
+          }
+        },
+        "kl-plan-next-thin": {
+          "runs": 2,
+          "means": {
+            "naming": 4.5,
+            "readability": 4.5,
+            "separation": 4.5,
+            "abstraction_discipline": 3.5,
+            "errors": 4.5,
+            "tests": 5,
+            "comments": 5,
+            "overall": 4.5
+          }
+        },
+        "sonnet-oso": {
+          "runs": 2,
+          "means": {
+            "naming": 4,
+            "readability": 3.5,
+            "separation": 3.5,
+            "abstraction_discipline": 4,
+            "errors": 4.5,
+            "tests": 3.5,
+            "comments": 5,
+            "overall": 3.5
+          }
+        }
+      }
+    }
+  },
+  "configs": {
+    "sonnet-oso": {
+      "runs": 4,
+      "means": {
+        "naming": 4.25,
+        "readability": 4,
+        "separation": 4,
+        "abstraction_discipline": 4.25,
+        "errors": 4.75,
+        "tests": 4,
+        "comments": 5,
+        "overall": 4
+      }
+    },
+    "kl-plan-next-thin": {
+      "runs": 4,
+      "means": {
+        "naming": 4.5,
+        "readability": 4,
+        "separation": 4.25,
+        "abstraction_discipline": 3.75,
+        "errors": 4.75,
+        "tests": 4.75,
+        "comments": 5,
+        "overall": 4
+      }
+    },
+    "sonnet-solo-thin": {
+      "runs": 4,
+      "means": {
+        "naming": 4.25,
+        "readability": 4.75,
+        "separation": 4.25,
+        "abstraction_discipline": 4.25,
+        "errors": 4,
+        "tests": 3.25,
+        "comments": 5,
+        "overall": 3.75
+      }
+    }
+  },
+  "duplicates": [
+    {
+      "task": "k",
+      "label": "K02",
+      "of": "K07",
+      "identical": true,
+      "maxDifference": 0
+    },
+    {
+      "task": "l",
+      "label": "L06",
+      "of": "L03",
+      "identical": true,
+      "maxDifference": 0
+    }
+  ],
+  "calibration": []
+}
