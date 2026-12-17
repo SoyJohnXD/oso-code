@@ -111,3 +111,27 @@ Scores: `2026-12-17-plan-quality-blind-r2-claude.json` and `2026-12-17-plan-qual
 ## Repository answers must cite a line that states them (`f4962f0b`)
 
 The operator approved one more rule. An answer counts as the repository's only when a cited line states it. The coherence pass checks each such citation before approval, and a business rule with no such line is asked. One plan-next run on m, with the standing simulator, spent USD 0.34. It raised all 4 hidden decisions. Stacking, which the previous run had presented as a repository fact, went to the operator as a decision. The operator's answer ("One code per order") reached the plan.
+
+## plan-next with every change, three runs per task
+
+plan-next at `f4962f0b`, with the standing simulator, now has three runs on each of m, n and o. One of them is the confirmation run above; eight runs were new and spent USD 4.07. Every run handed a plan over and built nothing.
+
+| Task | Operator decisions raised (automatic) | "No preference" answers | Cost per run (USD) |
+|---|---|---|---|
+| m | 4/4, 4/4, 4/4 | 1, 0, 1 | 0.34–0.48 |
+| n | 8/9, 8/9, 8/9 | 3, 3, 0 | 0.65–0.77 |
+| o | 1/1, 1/1, 1/1 | 1, 0, 0 | 0.33–0.38 |
+
+These runs raised 39 of 42 operator decisions. On n, each run missed one: scope twice, and charging after the quote once. On o, two runs asked neither rounding nor the floor, since the policy answers both. Cost for one round of m, n and o rose to about USD 1.47, from 1.10.
+
+Round 3 of blind judging scored these 9 plans with the 9 native and 9 `/plan` plans. Both judges ranked every high calibration plan above its low one, and every duplicate matched its original.
+
+| Arm | Claude overall | GPT overall | Claude questions | GPT questions | Claude assumptions | GPT assumptions |
+|---|---|---|---|---|---|---|
+| native | 3.00 | 3.67 | 3.00 | 3.44 | 2.89 | 3.89 |
+| /plan | 3.78 | 3.33 | 3.11 | 2.89 | 3.78 | 3.89 |
+| plan-next, every change | 4.56 | 4.56 | 4.44 | 3.56 | 4.33 | 4.00 |
+
+For the first time both judges agree: plan-next leads native by 0.89 to 1.56 and `/plan` by 0.78 to 1.23. Both margins are beyond the 0.5 noise band. Its weakest plan (n, 3 from Claude) invented the format of ShipFast's undocumented 422 body, and added a rate-listing function and an order field nobody asked for.
+
+Scores: `2026-12-17-plan-quality-blind-r3-claude.json` and `2026-12-17-plan-quality-blind-r3-gpt.json`.
