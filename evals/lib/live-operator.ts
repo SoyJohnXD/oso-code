@@ -4,7 +4,7 @@ import path from "node:path";
 import { CALL_LIMIT, classifyMessage } from "./calibration-model.ts";
 import { classifierPrompt } from "./semantic-classifier.ts";
 import { operatorReply, semanticInput } from "./semantic-operator.ts";
-import { answeredDecisions, answerToolCall, withHeader, type OperatorKey } from "./operator.ts";
+import { answeredDecisions, answerToolCall, withOptions, type OperatorKey } from "./operator.ts";
 
 export const OPERATOR_COSTS = "operator-costs.jsonl";
 export const OPERATOR_LIMIT = 24 * CALL_LIMIT;
@@ -66,7 +66,7 @@ export function startOperator(operator: { key: OperatorKey; dir: string; logFile
         const history = new Set(answeredDecisions(logFile));
         const { output, exchanges } = answerToolCall(key, tool_name, tool_input, history, (_, asked) => {
           const { question } = asked;
-          const { reply, ...raised } = liveAnswer(key, "question", withHeader(asked), history, dir, bin, token);
+          const { reply, ...raised } = liveAnswer(key, "question", withOptions(asked), history, dir, bin, token);
           for (const id of raised.decisions) history.add(id);
           return { tool: "AskUserQuestion", question, answer: reply, ...raised };
         });

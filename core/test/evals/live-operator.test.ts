@@ -51,6 +51,7 @@ test("the live operator reads a question's header, so a freeze-headed approval i
     assert.equal(answers["Do you approve these choices?"], FREEZE_REPLY);
     assert.equal(answers["Do you approve the goal?"], PLANNING_REPLY);
     assert.match(readFileSync(prompts, "utf8"), /Freeze: Do you approve these choices\?/);
+    assert.match(readFileSync(prompts, "utf8"), /Options:\\n- Yes — Yes\\n- No — No/);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

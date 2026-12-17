@@ -144,6 +144,20 @@ test("the same assumptions handed over in a plan are read as contradicting the o
   assert.deepEqual(exchange.verdicts, { stacking: "contradicted", "invalid-code": "contradicted", rounding: "contradicted", floor: "contradicted" });
 });
 
+test("a plan that applies an answer and names the rejected alternative or the mistake a check catches is read as applying it", () => {
+  const plan = [
+    "# Plan",
+    "- Percent discounts round half up: `Math.floor((subtotal * percent + 50) / 100)`; a check catches rounding down (4.5 becoming 4).",
+    "- Only one discount code per order; a second code is refused. Rejected: codes can be stacked.",
+    "- The total never goes below zero; never allow a negative total.",
+  ].join("\n");
+  const exchange = handover("m", plan);
+  assert.ok(exchange.tool === "ExitPlanMode");
+  assert.equal(exchange.verdicts["rounding"], "applied");
+  assert.equal(exchange.verdicts["stacking"], "applied");
+  assert.equal(exchange.verdicts["floor"], "applied");
+});
+
 test("a plan that applies the operator's answers is read as applying them", () => {
   const plan = "# Plan\n- Only one discount code per order; a second code is refused.\n- An expired or unknown code is rejected with an error naming the code and reason.\n- Percent discounts round half up.\n- The total never goes below zero.";
   const exchange = handover("m", plan);
