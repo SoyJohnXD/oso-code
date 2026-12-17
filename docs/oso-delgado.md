@@ -134,6 +134,30 @@ Claude built each piece; GPT-6.3 Astra (high) reviewed and verified each one ind
   4. The model never dismisses a finding: an operator decision stays `pending-operator`, is listed first in the final report, and never parks AUTO.
 - **Left out on purpose.** The AUTO park and resume behavior inherited from `/plan` §0 is pre-existing `/plan` behavior.
 
+## A9 build: one thin /plan, waves deleted
+
+A10 (approved by the operator, 2026-12-17): waves are deleted, not kept as an option. Parallel work is the host model's own on request, not oso's machinery. `/quick` and `/debug` keep their own flows this version; only their wave references go.
+
+Engineering choices, mine, changeable by the operator:
+
+- **One `/plan`.** `plan-next` becomes `plugin/skills/plan/SKILL.md`, self-contained: the parts it borrowed from the old `/plan` (§0 resume and preferences, ledger save, approval steps, debt-sweep close) are folded in, and `plan-next/` is removed.
+- **Fallbacks that used to fall to waves now stop with a concrete ask.** A dirty tree in a repository the plan touches: commit or stash it first, never discarded. oso's git hook missing: verify already refuses with the fix line; the disposition check runs it before approval so the plan never starts on a repository it cannot commit in.
+- **Resume checks the approved plan's digest** against the published file before republishing; a mismatch stops and asks.
+- **AUTO with a severe final-review finding left open** (blocker or structural debt, or a conformance gap) parks the run; no PR opens (A9.2).
+- **Multi-repository execution** (A9.3). Each slice carries `Repo:` (a path relative to the planning repository, `.` by default). The approved plan is published into every touched repository with the same digest; each slice is armed, verified, committed and closed from its own repository. The close runs the bar and the debt-sweep per repository, then one conformance pass over the cross-repository contracts in the ledger. Under AUTO each repository gets its own `oso-run/<change>` branch and PR.
+- **The launch window** that waves anchored to the wave start is anchored to the slice's arm time, so an unanswered launch never stays open forever.
+- **OpenCode debug** launches its fix child through the host's own task tool once `oso_wave` goes.
+- **Evals.** Tasks d, f, g and h exist only to exercise waves and are retired; their measurements stay as history. k and l take the thin prompts as their task text. Variants `exec-trim` and `no-self-check` go; `plan-next` becomes the default arm.
+
+Slices, in order, each committed at zero warnings:
+
+1. **B1 core: delete the wave machinery.** Per the deletion map: wave-only files and subcommands gone, mixed modules split (profile knobs move out of `verdict/wave.ts`; `recheck`, the solo green receipt and single-verdict capture stay for `/debug`), wave tests deleted or trimmed.
+2. **B2 prose: one thin `/plan`.** The merged skill, protections above, `_shared/waves.md` and the triage skill removed, `fix-rounds`, `unattended`, `roadmap`, `reporting`, `front-surface`, host references and agent bodies trimmed; structure tests follow.
+3. **B3 multi-repository thin execution.** `Repo:` parsed by the slice reader, verify and the scope warning resolved per repository, tests with two repositories.
+4. **B4 OpenCode.** Wave tool removed, `messageOf` moved, debug's child launch rerouted, plan reference thin.
+5. **B5 evals.** Retire d, f, g, h and the two variants; thin k and l; runner and README follow.
+6. **B6 docs and close.** Blueprint, README, CHANGELOG; full bar; debt-sweep; independent review by Astra; commit, no push.
+
 ## Current focus and deferred work
 
 The operator asked to refine planning and implementation first. Keep the current entry points intact. The [first blind review](../evals/measurements/oso-delgado-pilot.md#independent-review-of-the-saved-planning-pair) informs the following proposals. D9 and D21 remain open.
