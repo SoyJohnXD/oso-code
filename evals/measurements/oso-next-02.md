@@ -74,3 +74,11 @@ Scores: `2026-12-16-code-quality-thin-claude.json` and `2026-12-16-code-quality-
 - Three runs per planning arm and two per execution task. Run-to-run variance is large: native moved from 2 to 3 decisions raised on m, and /plan from 2 to 6 on n.
 - The raised counts for planning runs 2 and 3 are automatic. On oso-next-01, the hand check moved one native count and confirmed the rest.
 - The `/plan` waves and solo-thin execution runs come from the ablation branch on 2026-12-15, with a different plugin build. Only their code was re-scored.
+
+## Confirmation at `e51456ed`
+
+The operator approved two changes to plan-next after this stage. First, the final review is always the fresh debt-sweep judge: a self-review does not count, and close waits for its two verdicts. Second, operator-owned decisions accepted without an answer are listed apart at approval. One run each on k, l and m spent USD 3.08.
+
+- **k and l (thin):** both passed every check, at USD 1.47 and 1.13. Both ran the debt-sweep judge through repeated rounds. Each final report quotes the last round's verdicts: `Debt Sweep: findings` with one open nit, and `Conformance: clean`.
+- **m (planning):** the plan was handed over and nothing was built. Before approval, plan-next named the operator-owned decisions it had decided without an answer. The approval document lists the undecided proposals apart, as not decided. Stacking was not raised in this run: 3 of 4.
+- **Simulator effect on questions:** after the freeze, the simulator replies by A5 that nothing unanswered is decided. plan-next then asked four operator-owned items one at a time, each answered "no preference". The question padding the judges scored is at least partly this reply, which contradicts the freeze rule the operator chose for plan-next.
