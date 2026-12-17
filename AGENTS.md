@@ -1,6 +1,6 @@
 # oso-code
 
-A team harness for Claude Code and OpenCode: the `/plan`, `/quick`, `/debug` and `/roadmap` orchestrators, their subagents, and the gates that hold them to a zero-warnings bar. This file is a map. The rules live in the files it points to.
+A team harness for Claude Code and OpenCode: the `/plan` and `/roadmap` orchestrators, the light `fix` skill, their subagents, and the gates that hold them to a zero-warnings bar. This file is a map. The rules live in the files it points to.
 
 ## Commands
 

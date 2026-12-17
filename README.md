@@ -1,19 +1,18 @@
 # OsoCode
 
-Team engineering harness for Claude Code and OpenCode. OsoCode keeps the operator in charge of decisions, delegates implementation and independent verification, and closes every change against explicit quality gates.
+Team engineering harness for Claude Code and OpenCode. OsoCode keeps the operator in charge of decisions, delegates separable implementation, and closes every change against explicit quality gates.
 
 Codex support now lives in the separate `oso-code-codex` fork. This repository no longer installs, configures, verifies, or ships Codex runtime surfaces.
 
 ## Workflows
 
-- **Plan** — `/oso-code:plan` on Claude Code or `/oso-plan` on OpenCode: intent, surface mapping, decision rounds, slicing, then an apply/verify loop with a zero-warning bar.
-- **Quick** — `/oso-code:quick` or `/oso-quick`: small, bounded iteration followed by a quality pass.
-- **Debug** — `/oso-code:debug` or `/oso-debug`: reproduce, localize and reduce before a delegated fix and regression evidence.
+- **Plan** — `/oso-code:plan` on Claude Code or `/oso-plan` on OpenCode: intent, surface mapping, decision rounds, slicing, then thin execution with a zero-warning bar.
+- **Fix** — `/oso-code:fix`, or the `oso-fix` skill on OpenCode: a small change or a bug outside `/plan`, with no state. A bug is reproduced before any code changes and gets a regression check that fails first. The project's checks close it at zero warnings, and the debt-sweep review is offered before the commit or push. The installed global rules make the same offer for any change made without `/plan`.
 - **Roadmap** — `/oso-code:roadmap` or `/oso-roadmap`: approve a queue and its autonomy policy once, then execute its plan changes in order.
 - **Debt sweep** — judges code debt and conformance to the frozen decision ledger after functionality is complete.
 - **Security pass** — reviews changes involving authentication, authorization, payments, or sensitive data before they ship.
 
-Plan execution is thin: the orchestrator builds each slice itself, `oso-state verify` runs the slice's approved checks and records a receipt bound to the files, and the commit goes through only under that receipt. One plan may touch several repositories; each slice names its repository and commits there. The finished change is judged fresh by a separate reviewer, per repository.
+Plan execution is thin: the orchestrator builds each slice itself, `oso-state verify` runs the slice's approved checks and records a receipt bound to the files, and the commit goes through only under that receipt. One plan may touch several repositories; each slice names its repository and commits there. A session opened in a folder that holds several repositories and is no repository itself works the same way: the folder is never armed, and every slice names its repository. The finished change is judged fresh by a separate reviewer, per repository.
 
 ## Repository layout
 
@@ -45,7 +44,7 @@ The installer provisions the plugin, MCP integrations, optional Impeccable suppo
 powershell -ExecutionPolicy Bypass -File bootstrap\install.ps1
 ```
 
-Restart Claude Code after installation. Daily commands are `/oso-code:plan`, `/oso-code:quick`, `/oso-code:debug` and `/oso-code:roadmap`.
+Restart Claude Code after installation. Daily commands are `/oso-code:plan`, `/oso-code:roadmap` and `/oso-code:fix`.
 
 ### OpenCode
 
@@ -56,7 +55,7 @@ node bootstrap/oso.js install --host opencode --yes
 node bootstrap/oso.js verify --host opencode
 ```
 
-The installer preserves unrelated `opencode.json` keys while installing OsoCode's plugin, commands, agents, skill wrappers, MCP wiring, global guidance and git gate. Daily commands are `/oso-plan`, `/oso-quick`, `/oso-debug` and `/oso-roadmap`.
+The installer preserves unrelated `opencode.json` keys while installing OsoCode's plugin, commands, agents, skill wrappers, MCP wiring, global guidance and git gate. Daily commands are `/oso-plan`, `/oso-roadmap` and the `oso-fix` skill.
 
 ## Runtime discipline
 
