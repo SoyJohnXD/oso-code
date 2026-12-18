@@ -20,7 +20,6 @@ const LINES_THE_SHELL_SETTLES = [
   "(cd a); git",
   "cd a && (cd b && git)",
   "{ cd a; } && git",
-  "if cd a; then git; fi",
   'cd "a" && git',
   "cd a/ && git",
   "cd -- a && git",
@@ -32,6 +31,7 @@ const LINES_THE_SHELL_SETTLES = [
   "env -C link/.. git",
   "cd ./a && git",
   "true && cd a && git",
+  "env -C a env -C b git",
 ] as const;
 
 const LINES_IT_CANNOT_SETTLE = [
@@ -58,6 +58,10 @@ const LINES_WITH_MORE_THAN_ONE_DIRECTORY = [
   "CDPATH=cdroot; cd a && git",
   "export CDPATH=cdroot; cd a && git",
   "env -C a sh -c git",
+  "if cd a; then git; fi",
+  "if false; then cd a; fi; git",
+  "while false; do cd a; done; git",
+  "f() { cd a; }; git",
 ] as const;
 
 function withTree<T>(use: (root: string) => T): T {

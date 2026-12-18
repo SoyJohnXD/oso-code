@@ -3,7 +3,7 @@ import path from "node:path";
 import type { LexedCommand } from "./lexed-command.ts";
 import { basenameOf } from "./lexed-word.ts";
 import { lexShellStructure, type ShellRecord } from "./lexer.ts";
-import { envDirectoryOf } from "./prefix-words.ts";
+import { envDirectoriesOf } from "./prefix-words.ts";
 
 export type Directories = readonly (string | undefined)[];
 
@@ -17,7 +17,7 @@ type DirectoryChange = Readonly<{ operand: string; physical: boolean }> | "unres
 
 type ListPosition = "first" | "afterAnd" | "afterOther";
 
-type Frame = { directories: Directories; position: ListPosition; atListEnd: Directories };
+type Frame = { directories: Directories; position: ListPosition; atListEnd: Directories; assignments: readonly string[] };
 
 type PendingChange = Readonly<{ change: DirectoryChange; position: ListPosition }>;
 
@@ -34,6 +34,8 @@ const CHANGE_TAKES_EFFECT_BEFORE = new Set([undefined, ";", "\n", "&&", "(", ")"
 const CDPATH_ASSIGNMENT = /(?:^|[\s;&|(])CDPATH=("[^"]*"|'[^']*'|[^\s;&|()<>]*)/g;
 const CDPATH_NAMED_OTHERWISE = /CDPATH(?!=)/;
 const CDPATH_UNREAD = "$CDPATH";
+const COMPOUND_WORDS = new Set(["if", "then", "elif", "else", "while", "until", "for", "select", "do", "case", "function"]);
+const FUNCTION_DEFINITION = "()";
 const CD_LOGICAL = "L";
 const CD_PHYSICAL = "P";
 const CD_FLAGS_KEEPING_THE_TARGET = new Set([CD_LOGICAL, CD_PHYSICAL, "e", "@"]);
@@ -41,7 +43,8 @@ const CD_FLAGS_KEEPING_THE_TARGET = new Set([CD_LOGICAL, CD_PHYSICAL, "e", "@"])
 /**
  * Each command of a shell line with every directory it may start in. A directory change whose
  * effect hangs on how an earlier command ends (`false && cd x; git`, `cd x | true`, a background
- * job) keeps both the directory before and the one after; a CDPATH named on the line adds each
+ * job, a branch or loop body that may not run, a function body) keeps both the directory before
+ * and the one after; a CDPATH named on the line adds each
  * lookup it may make. An undefined entry is a directory no reading can tell: a cd through an
  * expansion, `cd -`, popd, or GIT_DIR exported.
  */
@@ -81,9 +84,10 @@ class DirectoryWalk {
   private pendingChange: PendingChange | undefined;
   private separators = "";
   private prefixWords: readonly string[] = [];
+  private insideACompound = false;
 
   constructor(cwd: string, cdPaths: readonly (string | undefined)[]) {
-    this.frames = [freshFrame([cwd])];
+    this.frames = [freshFrame([cwd], [])];
     this.cdPaths = cdPaths;
   }
 
@@ -92,14 +96,16 @@ class DirectoryWalk {
       case "prefixWords":
         this.closeCommand();
         this.prefixWords = record.words;
+        if (record.words.some((word) => COMPOUND_WORDS.has(word))) this.insideACompound = true;
         return;
       case "commandWord":
         this.closeCommand();
         this.settleSeparators();
+        if (COMPOUND_WORDS.has(record.word)) this.insideACompound = true;
         this.open = {
           tokens: [record.word],
           stdin: "",
-          assignments: record.assignments,
+          assignments: [...this.top().assignments, ...record.assignments],
           directories: this.startingDirectories(),
           position: this.top().position,
         };
@@ -116,10 +122,11 @@ class DirectoryWalk {
         this.separators += record.text;
         return;
       case "nestedStart": {
-        const invoking = this.open?.directories ?? [];
+        const invoking = this.open;
         this.closeCommand();
         this.settleSeparators();
-        this.frames.push(freshFrame(union(this.top().directories, invoking)));
+        const frame = this.top();
+        this.frames.push(freshFrame(union(frame.directories, invoking?.directories ?? []), invoking?.assignments ?? frame.assignments));
         return;
       }
       case "nestedEnd":
@@ -138,11 +145,12 @@ class DirectoryWalk {
   }
 
   private startingDirectories(): Directories {
-    const env = envDirectoryOf(this.prefixWords);
-    const here = this.top().directories;
-    if (env.kind === "none") return here;
-    if (env.kind === "unread") return [undefined];
-    return union(here.map((from) => resolvedTarget(from, env.value, { physical: true, cdPath: undefined })), []);
+    const changes = envDirectoriesOf(this.prefixWords);
+    if (changes === "unread") return [undefined];
+    return changes.reduce<Directories>(
+      (here, change) => union(here.map((from) => resolvedTarget(from, change, { physical: true, cdPath: undefined })), []),
+      this.top().directories,
+    );
   }
 
   private closeCommand(): void {
@@ -156,6 +164,7 @@ class DirectoryWalk {
 
   private settleSeparators(): void {
     const tokens = this.separators.match(SEPARATOR_TOKEN) ?? [];
+    if (this.separators.includes(FUNCTION_DEFINITION)) this.insideACompound = true;
     this.separators = "";
     const pending = this.pendingChange;
     this.pendingChange = undefined;
@@ -167,7 +176,8 @@ class DirectoryWalk {
     const frame = this.top();
     const before = frame.directories;
     const after = this.changedDirectories(change, before);
-    if (position === "first" && CHANGE_TAKES_EFFECT_BEFORE.has(next)) frame.directories = after;
+    if (this.insideACompound) frame.directories = union(before, after);
+    else if (position === "first" && CHANGE_TAKES_EFFECT_BEFORE.has(next)) frame.directories = after;
     else if (position === "afterAnd" && next === "&&") {
       frame.directories = after;
       frame.atListEnd = union(frame.atListEnd, before);
@@ -178,7 +188,7 @@ class DirectoryWalk {
     const frame = this.top();
     if (token === "&&") frame.position = frame.position === "first" ? "afterAnd" : frame.position;
     else if (token === "||" || token === "|") frame.position = "afterOther";
-    else if (token === "(") this.frames.push(freshFrame(frame.directories));
+    else if (token === "(") this.frames.push(freshFrame(frame.directories, frame.assignments));
     else if (token === ")") this.leaveFrame();
     else {
       frame.directories = union(frame.directories, frame.atListEnd);
@@ -204,8 +214,8 @@ class DirectoryWalk {
   }
 }
 
-function freshFrame(directories: Directories): Frame {
-  return { directories, position: "first", atListEnd: [] };
+function freshFrame(directories: Directories, assignments: readonly string[]): Frame {
+  return { directories, position: "first", atListEnd: [], assignments };
 }
 
 function directoryChangeOf(tokens: readonly string[]): DirectoryChange | undefined {

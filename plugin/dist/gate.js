@@ -2504,19 +2504,16 @@ function replaceStringOf(options) {
   const defaulted = replacing.option === XARGS_DEFAULTED_REPLACE_OPTION && replacing.value === "";
   return defaulted ? XARGS_DEFAULT_REPLACE_STRING : replacing.value;
 }
-function envDirectoryOf(prefixWords) {
-  let found = { kind: "none" };
-  prefixWords.forEach((word, at) => {
-    if (basenameOf(word) !== ENV_WORD) return;
+function envDirectoriesOf(prefixWords) {
+  const directories = [];
+  for (const [at, word] of prefixWords.entries()) {
+    if (basenameOf(word) !== ENV_WORD) continue;
     const read = optionsRead(ENV_OPTIONS, prefixWords, at + 1);
-    if (read === void 0) {
-      found = { kind: "unread" };
-      return;
-    }
+    if (read === void 0) return "unread";
     const chdir = read.options.filter(({ option }) => ENV_CHDIR_OPTIONS.includes(option)).at(-1);
-    if (chdir !== void 0 && found.kind !== "unread") found = { kind: "directory", value: chdir.value };
-  });
-  return found;
+    if (chdir !== void 0) directories.push(chdir.value);
+  }
+  return directories;
 }
 function readEnvOptions(words, from, spelledWithABackslashOrADollar) {
   const read = optionsRead(ENV_OPTIONS, words, from);
@@ -3483,6 +3480,8 @@ var CHANGE_TAKES_EFFECT_BEFORE = /* @__PURE__ */ new Set([void 0, ";", "\n", "&&
 var CDPATH_ASSIGNMENT = /(?:^|[\s;&|(])CDPATH=("[^"]*"|'[^']*'|[^\s;&|()<>]*)/g;
 var CDPATH_NAMED_OTHERWISE = /CDPATH(?!=)/;
 var CDPATH_UNREAD = "$CDPATH";
+var COMPOUND_WORDS = /* @__PURE__ */ new Set(["if", "then", "elif", "else", "while", "until", "for", "select", "do", "case", "function"]);
+var FUNCTION_DEFINITION = "()";
 var CD_LOGICAL = "L";
 var CD_PHYSICAL = "P";
 var CD_FLAGS_KEEPING_THE_TARGET = /* @__PURE__ */ new Set([CD_LOGICAL, CD_PHYSICAL, "e", "@"]);
@@ -3514,8 +3513,9 @@ var DirectoryWalk = class {
   pendingChange;
   separators = "";
   prefixWords = [];
+  insideACompound = false;
   constructor(cwd, cdPaths) {
-    this.frames = [freshFrame([cwd])];
+    this.frames = [freshFrame([cwd], [])];
     this.cdPaths = cdPaths;
   }
   take(record) {
@@ -3523,14 +3523,16 @@ var DirectoryWalk = class {
       case "prefixWords":
         this.closeCommand();
         this.prefixWords = record.words;
+        if (record.words.some((word) => COMPOUND_WORDS.has(word))) this.insideACompound = true;
         return;
       case "commandWord":
         this.closeCommand();
         this.settleSeparators();
+        if (COMPOUND_WORDS.has(record.word)) this.insideACompound = true;
         this.open = {
           tokens: [record.word],
           stdin: "",
-          assignments: record.assignments,
+          assignments: [...this.top().assignments, ...record.assignments],
           directories: this.startingDirectories(),
           position: this.top().position
         };
@@ -3547,10 +3549,11 @@ var DirectoryWalk = class {
         this.separators += record.text;
         return;
       case "nestedStart": {
-        const invoking = this.open?.directories ?? [];
+        const invoking = this.open;
         this.closeCommand();
         this.settleSeparators();
-        this.frames.push(freshFrame(union(this.top().directories, invoking)));
+        const frame = this.top();
+        this.frames.push(freshFrame(union(frame.directories, invoking?.directories ?? []), invoking?.assignments ?? frame.assignments));
         return;
       }
       case "nestedEnd":
@@ -3567,11 +3570,12 @@ var DirectoryWalk = class {
     return this.commands;
   }
   startingDirectories() {
-    const env = envDirectoryOf(this.prefixWords);
-    const here = this.top().directories;
-    if (env.kind === "none") return here;
-    if (env.kind === "unread") return [void 0];
-    return union(here.map((from) => resolvedTarget(from, env.value, { physical: true, cdPath: void 0 })), []);
+    const changes = envDirectoriesOf(this.prefixWords);
+    if (changes === "unread") return [void 0];
+    return changes.reduce(
+      (here, change) => union(here.map((from) => resolvedTarget(from, change, { physical: true, cdPath: void 0 })), []),
+      this.top().directories
+    );
   }
   closeCommand() {
     const open = this.open;
@@ -3583,6 +3587,7 @@ var DirectoryWalk = class {
   }
   settleSeparators() {
     const tokens = this.separators.match(SEPARATOR_TOKEN) ?? [];
+    if (this.separators.includes(FUNCTION_DEFINITION)) this.insideACompound = true;
     this.separators = "";
     const pending = this.pendingChange;
     this.pendingChange = void 0;
@@ -3593,7 +3598,8 @@ var DirectoryWalk = class {
     const frame = this.top();
     const before = frame.directories;
     const after = this.changedDirectories(change, before);
-    if (position === "first" && CHANGE_TAKES_EFFECT_BEFORE.has(next)) frame.directories = after;
+    if (this.insideACompound) frame.directories = union(before, after);
+    else if (position === "first" && CHANGE_TAKES_EFFECT_BEFORE.has(next)) frame.directories = after;
     else if (position === "afterAnd" && next === "&&") {
       frame.directories = after;
       frame.atListEnd = union(frame.atListEnd, before);
@@ -3603,7 +3609,7 @@ var DirectoryWalk = class {
     const frame = this.top();
     if (token === "&&") frame.position = frame.position === "first" ? "afterAnd" : frame.position;
     else if (token === "||" || token === "|") frame.position = "afterOther";
-    else if (token === "(") this.frames.push(freshFrame(frame.directories));
+    else if (token === "(") this.frames.push(freshFrame(frame.directories, frame.assignments));
     else if (token === ")") this.leaveFrame();
     else {
       frame.directories = union(frame.directories, frame.atListEnd);
@@ -3625,8 +3631,8 @@ var DirectoryWalk = class {
     if (this.frames.length > 1) this.frames.pop();
   }
 };
-function freshFrame(directories) {
-  return { directories, position: "first", atListEnd: [] };
+function freshFrame(directories, assignments) {
+  return { directories, position: "first", atListEnd: [], assignments };
 }
 function directoryChangeOf(tokens) {
   const [commandWord, ...operands] = tokens;

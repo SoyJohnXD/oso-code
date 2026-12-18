@@ -222,21 +222,17 @@ function replaceStringOf(options: readonly OptionRead[]): string | undefined {
   return defaulted ? XARGS_DEFAULT_REPLACE_STRING : replacing.value;
 }
 
-export type EnvDirectory = Readonly<{ kind: "none" }> | Readonly<{ kind: "directory"; value: string }> | Readonly<{ kind: "unread" }>;
-
-export function envDirectoryOf(prefixWords: readonly string[]): EnvDirectory {
-  let found: EnvDirectory = { kind: "none" };
-  prefixWords.forEach((word, at) => {
-    if (basenameOf(word) !== ENV_WORD) return;
+/** The directories each `env -C` among the prefix words changes to, in order, or "unread" when an env's options cannot be read. */
+export function envDirectoriesOf(prefixWords: readonly string[]): readonly string[] | "unread" {
+  const directories: string[] = [];
+  for (const [at, word] of prefixWords.entries()) {
+    if (basenameOf(word) !== ENV_WORD) continue;
     const read = optionsRead(ENV_OPTIONS, prefixWords, at + 1);
-    if (read === undefined) {
-      found = { kind: "unread" };
-      return;
-    }
+    if (read === undefined) return "unread";
     const chdir = read.options.filter(({ option }) => ENV_CHDIR_OPTIONS.includes(option)).at(-1);
-    if (chdir !== undefined && found.kind !== "unread") found = { kind: "directory", value: chdir.value };
-  });
-  return found;
+    if (chdir !== undefined) directories.push(chdir.value);
+  }
+  return directories;
 }
 
 function readEnvOptions(
