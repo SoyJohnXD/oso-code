@@ -31,6 +31,7 @@ const LINES_THE_SHELL_SETTLES = [
   "cd -P link/.. && git",
   "env -C link/.. git",
   "cd ./a && git",
+  "true && cd a && git",
 ] as const;
 
 const LINES_IT_CANNOT_SETTLE = [
@@ -39,19 +40,31 @@ const LINES_IT_CANNOT_SETTLE = [
   "cd && git",
   "cd ~ && git",
   "cd a* && git",
-  "cd a | true; git",
-  "cd a || exit 1; git",
-  "cd a & git",
   "popd; git",
   "export GIT_DIR=a/.git; git",
   "cd missing && git",
   "cd a b && git",
 ] as const;
 
+const LINES_WITH_MORE_THAN_ONE_DIRECTORY = [
+  "cd a | true; git",
+  "cd a || exit 1; git",
+  "cd a & git",
+  "false && cd a; git",
+  "true && cd a; git",
+  "true || cd a && git",
+  "true && cd a && true; git",
+  "CDPATH=cdroot cd a && git",
+  "CDPATH=cdroot; cd a && git",
+  "export CDPATH=cdroot; cd a && git",
+  "env -C a sh -c git",
+] as const;
+
 function withTree<T>(use: (root: string) => T): T {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "oso-cd-")));
   try {
     mkdirSync(path.join(root, "a", "b"), { recursive: true });
+    mkdirSync(path.join(root, "cdroot", "a"), { recursive: true });
     mkdirSync(path.join(root, "bin"));
     symlinkSync(path.join(root, "a", "b"), path.join(root, "link"));
     writeFileSync(path.join(root, "bin", PROBE), "#!/bin/sh\npwd -P\n");
@@ -67,13 +80,19 @@ function directoryTheShellRunsGitIn(root: string, line: string, cdPath?: string)
   delete environment["CDPATH"];
   if (cdPath !== undefined) environment["CDPATH"] = cdPath;
   const run = spawnSync("bash", ["-c", line], { cwd: root, env: environment, encoding: "utf8" });
-  return run.stdout.trim();
+  return run.stdout.trim().split("\n").at(-1) ?? "";
 }
 
-function directoryTheReadingJudges(root: string, line: string, cdPath?: string): string | undefined | "no git call" {
+function directoriesTheReadingJudges(root: string, line: string, cdPath?: string): readonly (string | undefined)[] {
   const git = commandsWithTheirDirectory(line, root, cdPath).find(({ command }) => command.tokens[0] === PROBE);
-  if (git === undefined) return "no git call";
-  return git.directory === undefined ? undefined : physicalPathOf(git.directory);
+  assert.ok(git !== undefined, `no git call read in ${line}`);
+  return git.directories.map((directory) => (directory === undefined ? undefined : physicalPathOf(directory)));
+}
+
+function directoryTheReadingJudges(root: string, line: string, cdPath?: string): string | undefined {
+  const directories = directoriesTheReadingJudges(root, line, cdPath);
+  assert.equal(directories.length, 1, `${line} was read as ${directories.join(", ")}`);
+  return directories[0];
 }
 
 describe("the directory a command starts in, read against the real shell", () => {
@@ -101,17 +120,39 @@ describe("the directory a command starts in, read against the real shell", () =>
 
   test(`${LINES_IT_CANNOT_SETTLE.length} lines whose directory needs running them are left unresolved`, { skip: skipUnlessSymlinksNeedNoPrivilege() }, () => {
     withTree((root) => {
-      const settled = LINES_IT_CANNOT_SETTLE.filter((line) => directoryTheReadingJudges(root, line) !== undefined);
+      const settled = LINES_IT_CANNOT_SETTLE.filter((line) => !directoriesTheReadingJudges(root, line).includes(undefined));
       assert.deepEqual(settled, []);
     });
   });
 
-  test("with CDPATH set, a bare relative cd is unresolved while ./ and absolute targets still resolve", { skip: skipUnlessSymlinksNeedNoPrivilege() || skipUnlessKernelRunsScriptFixtures() }, () => {
+  test(
+    `${LINES_WITH_MORE_THAN_ONE_DIRECTORY.length} lines whose directory hangs on how a command ends keep every directory, bash's among them`,
+    { skip: skipUnlessSymlinksNeedNoPrivilege() || skipUnlessKernelRunsScriptFixtures() },
+    () => {
+      withTree((root) => {
+        const misread = LINES_WITH_MORE_THAN_ONE_DIRECTORY.map((line) => ({
+          line,
+          shell: directoryTheShellRunsGitIn(root, line),
+          reading: directoriesTheReadingJudges(root, line),
+        })).filter(({ shell, reading }) => shell === "" || reading.length < 2 || !reading.includes(shell));
+        assert.deepEqual(misread, []);
+      });
+    },
+  );
+
+  test("under CDPATH, a bare relative cd lands where bash lands, in the entry holding it or beside the start", { skip: skipUnlessSymlinksNeedNoPrivilege() || skipUnlessKernelRunsScriptFixtures() }, () => {
     withTree((root) => {
-      assert.equal(directoryTheReadingJudges(root, "cd a && git", ELSEWHERE_CDPATH), undefined);
-      assert.equal(directoryTheReadingJudges(root, "cd ./a && git", ELSEWHERE_CDPATH), directoryTheShellRunsGitIn(root, "cd ./a && git", ELSEWHERE_CDPATH));
-      const absolute = `cd ${path.join(root, "a")} && git`;
-      assert.equal(directoryTheReadingJudges(root, absolute, ELSEWHERE_CDPATH), directoryTheShellRunsGitIn(root, absolute, ELSEWHERE_CDPATH));
+      const cdPath = path.join(root, "cdroot");
+      for (const [line, onPath] of [
+        ["cd a && git", ELSEWHERE_CDPATH],
+        ["cd a && git", cdPath],
+        ["cd ./a && git", cdPath],
+        [`cd ${path.join(root, "a")} && git`, cdPath],
+      ] as const) {
+        const shell = directoryTheShellRunsGitIn(root, line, onPath);
+        assert.notEqual(shell, "");
+        assert.equal(directoryTheReadingJudges(root, line, onPath), shell, `${line} under CDPATH=${onPath}`);
+      }
     });
   });
 

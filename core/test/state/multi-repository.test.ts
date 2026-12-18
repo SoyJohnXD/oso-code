@@ -412,6 +412,20 @@ describe("a commit reached through a directory change is judged where it lands",
       assert.equal(pretoolVerdict(path.dirname(back), "Bash", { command: `cd "$ELSEWHERE" && git commit -m x` }), "allow");
     });
   });
+
+  test("a cd that may not run, a shell started by env -C and a CDPATH set on the line are judged in every repository the commit may land in", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      const sibling = path.basename(back);
+      writeFiles(front, { [`${sibling}/keep.txt`]: "" });
+      assert.equal(pretoolVerdict(back, "Bash", { command: `false && cd ${front}; git commit -n --allow-empty -m x` }), "deny");
+      const fromFront = (command: string) => pretoolVerdict(front, "Bash", { command });
+      assert.equal(fromFront(`env -C ${back} sh -c 'git commit -n --allow-empty -m x'`), "deny");
+      assert.equal(fromFront(`CDPATH=${path.dirname(back)} cd ${sibling} && git commit -n --allow-empty -m x`), "deny");
+      assert.equal(fromFront(`CDPATH=${path.dirname(back)}; cd ${sibling} && git commit -n --allow-empty -m x`), "deny");
+      assert.equal(fromFront(`cd ${sibling} && git commit -n --allow-empty -m unarmed`), "allow");
+    });
+  });
 });
 
 describe("teardown releases every repository the session armed", () => {

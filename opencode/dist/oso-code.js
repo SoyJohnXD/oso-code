@@ -3601,25 +3601,45 @@ var EXPORTING_WORDS = /* @__PURE__ */ new Set(["export", "declare", "typeset", "
 var REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)(=|$)/;
 var SPELLED_BY_AN_EXPANSION = /[$`*?[{]/;
 var RELATIVE_TO_HERE = /^\.\.?([\\/]|$)/;
+var SEPARATOR_TOKEN = /&&|\|\||[;&|\n()]/g;
+var CHANGE_TAKES_EFFECT_BEFORE = /* @__PURE__ */ new Set([void 0, ";", "\n", "&&", "(", ")"]);
+var CDPATH_ASSIGNMENT = /(?:^|[\s;&|(])CDPATH=("[^"]*"|'[^']*'|[^\s;&|()<>]*)/g;
+var CDPATH_NAMED_OTHERWISE = /CDPATH(?!=)/;
+var CDPATH_UNREAD = "$CDPATH";
 var CD_LOGICAL = "L";
 var CD_PHYSICAL = "P";
 var CD_FLAGS_KEEPING_THE_TARGET = /* @__PURE__ */ new Set([CD_LOGICAL, CD_PHYSICAL, "e", "@"]);
 function commandsWithTheirDirectory(commandLine, cwd, cdPath = process.env["CDPATH"]) {
-  const walk = new DirectoryWalk(cwd, cdPath);
+  const walk = new DirectoryWalk(cwd, cdPathsOf(commandLine, cdPath));
   for (const record of lexShellStructure(commandLine)) walk.take(record);
   return walk.finish();
 }
+function cdPathsOf(commandLine, ambient) {
+  const paths = [ambient === "" ? void 0 : ambient];
+  if (!commandLine.includes("CDPATH")) return paths;
+  paths.push(void 0);
+  for (const [, value] of commandLine.matchAll(CDPATH_ASSIGNMENT)) paths.push(unquoted(value ?? "") || void 0);
+  if (CDPATH_NAMED_OTHERWISE.test(commandLine)) paths.push(CDPATH_UNREAD);
+  return union(paths, []);
+}
+function unquoted(value) {
+  const quote = value[0];
+  return (quote === '"' || quote === "'") && value.endsWith(quote) && value.length > 1 ? value.slice(1, -1) : value;
+}
+function union(first, second) {
+  return [.../* @__PURE__ */ new Set([...first, ...second])];
+}
 var DirectoryWalk = class {
   frames;
-  cdPath;
+  cdPaths;
   commands = [];
   open;
   pendingChange;
   separators = "";
   prefixWords = [];
-  constructor(cwd, cdPath) {
-    this.frames = [cwd];
-    this.cdPath = cdPath === "" ? void 0 : cdPath;
+  constructor(cwd, cdPaths) {
+    this.frames = [freshFrame([cwd])];
+    this.cdPaths = cdPaths;
   }
   take(record) {
     switch (record.kind) {
@@ -3630,7 +3650,13 @@ var DirectoryWalk = class {
       case "commandWord":
         this.closeCommand();
         this.settleSeparators();
-        this.open = { tokens: [record.word], stdin: "", assignments: record.assignments, directory: this.startingDirectory() };
+        this.open = {
+          tokens: [record.word],
+          stdin: "",
+          assignments: record.assignments,
+          directories: this.startingDirectories(),
+          position: this.top().position
+        };
         this.prefixWords = [];
         return;
       case "argument":
@@ -3643,11 +3669,13 @@ var DirectoryWalk = class {
         this.closeCommand();
         this.separators += record.text;
         return;
-      case "nestedStart":
+      case "nestedStart": {
+        const invoking = this.open?.directories ?? [];
         this.closeCommand();
         this.settleSeparators();
-        this.frames.push(this.top());
+        this.frames.push(freshFrame(union(this.top().directories, invoking)));
         return;
+      }
       case "nestedEnd":
         this.closeCommand();
         this.settleSeparators();
@@ -3661,48 +3689,67 @@ var DirectoryWalk = class {
     this.closeCommand();
     return this.commands;
   }
-  startingDirectory() {
+  startingDirectories() {
     const env = envDirectoryOf(this.prefixWords);
-    if (env.kind === "none") return this.top();
-    if (env.kind === "unread") return void 0;
-    return resolvedTarget(this.top(), env.value, { physical: true, cdPath: void 0 });
+    const here = this.top().directories;
+    if (env.kind === "none") return here;
+    if (env.kind === "unread") return [void 0];
+    return union(here.map((from) => resolvedTarget(from, env.value, { physical: true, cdPath: void 0 })), []);
   }
   closeCommand() {
     const open = this.open;
     if (open === void 0) return;
     this.open = void 0;
-    this.commands.push({ command: { tokens: open.tokens, stdin: open.stdin }, assignments: open.assignments, directory: open.directory });
-    this.pendingChange = directoryChangeOf(open.tokens);
+    this.commands.push({ command: { tokens: open.tokens, stdin: open.stdin }, assignments: open.assignments, directories: open.directories });
+    const change = directoryChangeOf(open.tokens);
+    this.pendingChange = change === void 0 ? void 0 : { change, position: open.position };
   }
   settleSeparators() {
-    const separators = this.separators;
+    const tokens = this.separators.match(SEPARATOR_TOKEN) ?? [];
     this.separators = "";
-    const change = this.pendingChange;
+    const pending = this.pendingChange;
     this.pendingChange = void 0;
-    if (change !== void 0) this.replaceTop(takesEffectFor(separators) ? this.changedDirectory(change) : void 0);
-    for (const character of separators) {
-      if (character === "(") this.frames.push(this.top());
-      if (character === ")") this.leaveFrame();
+    if (pending !== void 0) this.applyChange(pending, tokens[0]);
+    for (const token of tokens) this.takeSeparator(token);
+  }
+  applyChange({ change, position }, next) {
+    const frame = this.top();
+    const before = frame.directories;
+    const after = this.changedDirectories(change, before);
+    if (position === "first" && CHANGE_TAKES_EFFECT_BEFORE.has(next)) frame.directories = after;
+    else if (position === "afterAnd" && next === "&&") {
+      frame.directories = after;
+      frame.atListEnd = union(frame.atListEnd, before);
+    } else frame.directories = union(before, after);
+  }
+  takeSeparator(token) {
+    const frame = this.top();
+    if (token === "&&") frame.position = frame.position === "first" ? "afterAnd" : frame.position;
+    else if (token === "||" || token === "|") frame.position = "afterOther";
+    else if (token === "(") this.frames.push(freshFrame(frame.directories));
+    else if (token === ")") this.leaveFrame();
+    else {
+      frame.directories = union(frame.directories, frame.atListEnd);
+      frame.atListEnd = [];
+      frame.position = "first";
     }
   }
-  changedDirectory(change) {
-    if (change === "unresolvable") return void 0;
-    return resolvedTarget(this.top(), change.operand, { physical: change.physical, cdPath: this.cdPath });
+  changedDirectories(change, from) {
+    if (change === "unresolvable") return [void 0];
+    const landings = from.flatMap(
+      (directory) => this.cdPaths.map((cdPath) => resolvedTarget(directory, change.operand, { physical: change.physical, cdPath }))
+    );
+    return union(landings, []);
   }
   top() {
     return this.frames[this.frames.length - 1];
-  }
-  replaceTop(directory) {
-    this.frames[this.frames.length - 1] = directory;
   }
   leaveFrame() {
     if (this.frames.length > 1) this.frames.pop();
   }
 };
-function takesEffectFor(separators) {
-  if (separators.startsWith("&&")) return true;
-  const first = separators[0];
-  return first === void 0 || first === ";" || first === "\n" || first === "(" || first === ")";
+function freshFrame(directories) {
+  return { directories, position: "first", atListEnd: [] };
 }
 function directoryChangeOf(tokens) {
   const [commandWord, ...operands] = tokens;
@@ -3736,8 +3783,17 @@ function cdChangeOf(words) {
 function resolvedTarget(from, target, { physical, cdPath }) {
   if (target === "" || target.startsWith("~") || SPELLED_BY_AN_EXPANSION.test(target)) return void 0;
   if (path12.isAbsolute(target)) return physical ? realPathOf(target) : existingDirectory(path12.resolve(target));
-  if (from === void 0 || cdPath !== void 0 && !RELATIVE_TO_HERE.test(target)) return void 0;
-  return physical ? realPathOf(`${from}${path12.sep}${target}`) : existingDirectory(path12.resolve(from, target));
+  if (from === void 0) return void 0;
+  if (cdPath === void 0 || RELATIVE_TO_HERE.test(target)) return landing(from, target, physical);
+  if (SPELLED_BY_AN_EXPANSION.test(cdPath)) return void 0;
+  for (const entry of cdPath.split(":")) {
+    const found = landing(entry === "" ? from : path12.resolve(from, entry), target, physical);
+    if (found !== void 0) return found;
+  }
+  return landing(from, target, physical);
+}
+function landing(base, target, physical) {
+  return physical ? realPathOf(`${base}${path12.sep}${target}`) : existingDirectory(path12.resolve(base, target));
 }
 function existingDirectory(target) {
   return isDirectory2(target) ? target : void 0;
@@ -4503,10 +4559,12 @@ function refusalsReaching(named, isRepository) {
 function commitDestinationsIn(commandLine, cwd) {
   const destinations = /* @__PURE__ */ new Map();
   const here = physicalPathOf(cwd);
-  for (const { command, assignments, directory } of commandsWithTheirDirectory(commandLine, cwd)) {
+  for (const { command, assignments, directories } of commandsWithTheirDirectory(commandLine, cwd)) {
     if (!isGatedGitCall(command)) continue;
     const refusal = thinCommitLineRefusal(command);
-    const reached = directory === void 0 ? [void 0] : commitDirectoriesOf(command, directory, assignments);
+    const reached = new Set(
+      directories.flatMap((directory) => directory === void 0 ? [void 0] : commitDirectoriesOf(command, directory, assignments))
+    );
     for (const named of reached) {
       const isRepository = named !== void 0 && (named === here || existsSync5(named) && isInsideGitRepository(named));
       const judgedAt = isRepository ? named : cwd;

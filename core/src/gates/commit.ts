@@ -112,10 +112,12 @@ function refusalsReaching(named: string | undefined, isRepository: boolean): str
 function commitDestinationsIn(commandLine: string, cwd: string): Map<string, Destination> {
   const destinations = new Map<string, Destination>();
   const here = physicalPathOf(cwd);
-  for (const { command, assignments, directory } of commandsWithTheirDirectory(commandLine, cwd)) {
+  for (const { command, assignments, directories } of commandsWithTheirDirectory(commandLine, cwd)) {
     if (!isGatedGitCall(command)) continue;
     const refusal = thinCommitLineRefusal(command);
-    const reached = directory === undefined ? [undefined] : commitDirectoriesOf(command, directory, assignments);
+    const reached = new Set(
+      directories.flatMap((directory) => (directory === undefined ? [undefined] : commitDirectoriesOf(command, directory, assignments))),
+    );
     for (const named of reached) {
       const isRepository = named !== undefined && (named === here || (existsSync(named) && isInsideGitRepository(named)));
       const judgedAt = isRepository ? named : cwd;
