@@ -4,7 +4,7 @@ export const SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "au
 
 export const RETIRED_MODES: ReadonlySet<string> = new Set(["quick", "debug"]);
 
-export const KEYS_CLOSE_REMOVES: readonly string[] = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id"];
+export const KEYS_CLOSE_REMOVES: readonly string[] = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices"];
 
 const ENUM_VALUES: Readonly<Record<string, readonly string[]>> = {
   mode: ["plan"],

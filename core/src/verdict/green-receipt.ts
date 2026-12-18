@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { approvedSliceText, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
-import { gitTopLevelOf, isoTimestamp, readFileIfPresent, runsDirectoryOf, sha256Hex } from "../state/store.ts";
+import { gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
 const GREEN_RECEIPT = "green-receipt";
@@ -16,6 +16,7 @@ export type GreenReceiptRecord = Readonly<{
   slice: string;
   session: string;
   plan_digest: string;
+  plan_revision: string;
   commands: readonly CommandRun[];
   exception: string | null;
   tree: string;
@@ -33,7 +34,7 @@ export type VerifyOutcome =
   | Readonly<{ kind: "failed"; runs: readonly CommandRun[] }>
   | Readonly<{ kind: "receipted"; receipt: GreenReceiptRecord }>;
 
-type ApprovedSlice = Readonly<{ digest: string; verify: ApprovedVerify }> | Readonly<{ refusal: string }>;
+type ApprovedSlice = Readonly<{ digest: string; revision: string; verify: ApprovedVerify }> | Readonly<{ refusal: string }>;
 
 const FAILING_CHECK = /failing-check:/iu;
 const VERIFY_EXCEPTION = "Verify-exception:";
@@ -87,7 +88,7 @@ function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
   const repository = here === undefined ? { kind: "unresolved" as const, reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
-  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify: approvedVerifyOf(sliceText) };
 }
 
 function planIntegrityRefusal(held: Extract<HeldPlan, { kind: "held" }>): string | undefined {
@@ -175,9 +176,9 @@ export type VerifyRequest = Readonly<{ cwd: string; stateFile: string; session: 
 export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): VerifyOutcome {
   const approved = approvedSliceOf(cwd, slice);
   if ("refusal" in approved) return { kind: "refused", reason: approved.refusal };
-  const { digest, verify } = approved;
+  const { digest, revision, verify } = approved;
   if (verify.kind === "missing") return { kind: "refused", reason: `slice ${slice} cannot be receipted: ${verify.reason}` };
-  const pending: GreenReceiptRecord = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, commands: [], exception: null, tree: "", passed: false, time: isoTimestamp() };
+  const pending: GreenReceiptRecord = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, plan_revision: revision, commands: [], exception: null, tree: "", passed: false, time: isoTimestamp() };
   if (!appendJsonLine(receiptsFileFor(stateFile), session, () => pending)) {
     return { kind: "refused", reason: "the attempt could not be recorded, so nothing ran and no receipt changed" };
   }
@@ -192,6 +193,7 @@ export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): 
     slice,
     session,
     plan_digest: digest,
+    plan_revision: revision,
     commands: runs,
     exception: verify.kind === "exception" ? verify.reason : null,
     tree: after ?? before,
@@ -253,6 +255,7 @@ function receiptMismatch(receipt: GreenReceiptRecord, approved: ApprovedSlice): 
   if (receipt.exception !== null && typeof receipt.exception !== "string") return "its Verify-exception record is malformed";
   if ("refusal" in approved) return approved.refusal;
   if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
+  if (receipt.plan_revision !== approved.revision) return "it was recorded under an earlier version of the plan";
   const { verify } = approved;
   if (verify.kind === "missing") return `the approved slice cannot be receipted: ${verify.reason}`;
   const expected = verify.kind === "commands" ? verify.commands : [];

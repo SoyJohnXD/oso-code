@@ -34,6 +34,7 @@ import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } 
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
+import { closedSlicesOf, closedValueWith, headCommitOf, isAncestorOfHead, startedSlicesOf, startedValueWith, startedValueWithout } from "./slice-ledger.ts";
 import * as store from "./store.ts";
 import * as transitions from "./transitions.ts";
 import { watchInFlight } from "./watch.ts";
@@ -221,6 +222,8 @@ function dispatch(argv: readonly string[]): number {
       return runClose(sessionId);
     case "close-slice":
       return runCloseSlice(sessionId, remaining);
+    case "reopen-slice":
+      return runReopenSlice(sessionId, remaining);
     case "event":
       return runEvent(sessionId, remaining);
     case "journal":
@@ -306,13 +309,34 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
     const written = new Map(pairs.map(store.splitPair));
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = store.readValue(stateFile, "active_slice") ?? "none";
-    const content = store.writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
+    const armed = newlyArmedSliceOf(preWriteSlice, written);
+    const tracking = armed === undefined ? [] : trackedArmingOf(stateFile, written, armed);
+    const content = store.writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written), ...tracking], owner ?? sessionId);
     store.syncLiveAutoMarker(stateFile, content);
     store.logSet(sessionId, pairs);
-    markArming(stateFile, sessionId, newlyArmedSliceOf(preWriteSlice, written), content);
+    markArming(stateFile, sessionId, armed, content);
     process.stdout.write(content);
     return 0;
   });
+}
+
+const CLOSING_SLICE = "close";
+
+function thinExecutionOf(stateFile: string, written: ReadonlyMap<string, string>): boolean {
+  return (written.get("execution") ?? store.readValue(stateFile, "execution")) === "thin";
+}
+
+function trackedArmingOf(stateFile: string, written: ReadonlyMap<string, string>, slice: string): readonly string[] {
+  if (slice === CLOSING_SLICE || !thinExecutionOf(stateFile, written)) return [];
+  const closed = closedSlicesOf(stateFile);
+  if (closed.some((entry) => plan.namesTheSameSlice(entry.slice, slice))) {
+    throw new RefusedError("set", `slice ${slice} is closed; a closed slice is never armed again`);
+  }
+  const lost = closed.find((entry) => entry.sha !== "" && !isAncestorOfHead(process.cwd(), entry.sha));
+  if (lost !== undefined) {
+    throw new RefusedError("set", `slice ${lost.slice} was closed at ${lost.sha}, which is no longer in this branch; explain the difference before arming another slice`);
+  }
+  return [`started_slices=${startedValueWith(stateFile, slice)}`];
 }
 
 function runRepositoryPairOf(written: ReadonlyMap<string, string>): readonly string[] {
@@ -457,9 +481,28 @@ function runReport(remaining: readonly string[]): number {
   const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
   const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
-  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}\n`);
-  else process.stdout.write(renderReportTable(metrics) + renderThinFindings(thin));
+  const progress = sliceProgressOf(stateFile);
+  const withProgress = progress === undefined ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...withProgress, thin } : withProgress)}\n`);
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin));
   return 0;
+}
+
+function sliceProgressOf(stateFile: string): Readonly<{ closed: number; planned: number }> | undefined {
+  const closed = closedSlicesOf(stateFile).length;
+  if (closed === 0 && startedSlicesOf(stateFile).length === 0) return undefined;
+  let planned = 0;
+  try {
+    planned = plan.plannedSliceCountOf(process.cwd());
+  } catch {
+    planned = 0;
+  }
+  return { closed, planned };
+}
+
+function renderSliceProgress(progress: Readonly<{ closed: number; planned: number }> | undefined): string {
+  if (progress === undefined) return "";
+  return `closed slices  ${progress.closed} of ${progress.planned === 0 ? "?" : progress.planned}\n`;
 }
 
 function approvedPlanDigestOf(cwd: string): string | undefined {
@@ -575,12 +618,33 @@ function runCloseSlice(sessionId: string, remaining: readonly string[]): number 
     const thin = store.readValue(stateFile, "mode") === "plan" && store.readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = transitions.closeSlice();
+    const closedRecord = thin ? [`closed_slices=${closedValueWith(stateFile, sliceId, headCommitOf(process.cwd()))}`] : [];
     store.writeStatePairs(
       stateFile,
-      Object.entries(patch).map(([key, value]) => `${key}=${value}`),
+      [...Object.entries(patch).map(([key, value]) => `${key}=${value}`), ...closedRecord],
       sessionId,
     );
     store.logEvent({ event: "close-slice", session: sessionId, command: sliceId });
+    return 0;
+  });
+}
+
+function runReopenSlice(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length !== 1) throw new UsageError();
+  const sliceId = remaining[0] as string;
+  const stateFile = store.armableStateFileFor(process.cwd());
+  mkdirSync(store.stateRootDirectory(), { recursive: true });
+  return store.withLock(stateFile, sessionId, () => {
+    store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    if (closedSlicesOf(stateFile).some((entry) => entry.slice === sliceId)) {
+      throw new RefusedError(`reopen-slice ${sliceId}`, "a closed slice is never reopened; add a new slice instead");
+    }
+    if (!startedSlicesOf(stateFile).includes(sliceId)) throw new RefusedError(`reopen-slice ${sliceId}`, "that slice was never started, so nothing needs reopening");
+    const revision = store.readValue(stateFile, "plan_revision") ?? "";
+    if (!/^[0-9]+$/.test(revision)) throw new RefusedError(`reopen-slice ${sliceId}`, "no plan is held");
+    const disarm = store.readValue(stateFile, "active_slice") === sliceId ? ["active_slice=none"] : [];
+    store.writeStatePairs(stateFile, [`started_slices=${startedValueWithout(stateFile, sliceId)}`, `plan_revision=${Number(revision) + 1}`, "verify_green=false", ...disarm], sessionId);
+    store.logEvent({ event: "slice-reopened", session: sessionId, command: sliceId });
     return 0;
   });
 }

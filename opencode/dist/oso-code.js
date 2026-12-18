@@ -3907,6 +3907,25 @@ import path14 from "node:path";
 import { chmodSync, existsSync as existsSync4, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync4, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
 import path13 from "node:path";
 
+// core/src/state/slice-ledger.ts
+var LIST_SEPARATOR = ",";
+var SHA_SEPARATOR = "@";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var SLICE_LEDGER_KEYS = [STARTED_SLICES_KEY, CLOSED_SLICES_KEY];
+function listOf(stateFile, key) {
+  return (readValue(stateFile, key) ?? "").split(LIST_SEPARATOR).filter((entry) => entry !== "");
+}
+function startedSlicesOf(stateFile) {
+  return listOf(stateFile, STARTED_SLICES_KEY);
+}
+function closedSlicesOf(stateFile) {
+  return listOf(stateFile, CLOSED_SLICES_KEY).map((entry) => {
+    const at = entry.indexOf(SHA_SEPARATOR);
+    return at === -1 ? { slice: entry, sha: "" } : { slice: entry.slice(0, at), sha: entry.slice(at + 1) };
+  });
+}
+
 // core/src/state/transitions.ts
 function armPlan() {
   return { mode: "plan", active_slice: "none", verify_green: "false" };
@@ -3964,6 +3983,11 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
   refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const republishing = holdsAPlan(stateFile);
+    if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
+      const held = heldPlanOf(cwd);
+      if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
+    }
     writePresentedSnapshot(paths, document);
     if (existsSync4(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
@@ -3987,7 +4011,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
         ...planRootPairOf(planRoot)
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...planRoot === void 0 ? ["plan_root"] : []]
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...republishing ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -4070,8 +4094,10 @@ function runSupersedePlan(cwd, sessionId, digest) {
     if (sha256Hex(document) !== digest) {
       throw new PlanFailure("supersede-plan requires the presented snapshot to hash to its digest");
     }
-    if (heldPlanOf(cwd).kind === "none") throw new PlanFailure("supersede-plan requires a held plan");
+    const heldBeforeSupersede = heldPlanOf(cwd);
+    if (heldBeforeSupersede.kind === "none") throw new PlanFailure("supersede-plan requires a held plan");
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "supersede-plan");
+    refuseRedefiningAStartedOrClosedSlice(stateFile, "supersede-plan", document, heldBeforeSupersede.current);
     const revisionText = readValue(stateFile, "plan_revision") ?? "0";
     if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
     promotePresentedSnapshot(paths, "the presented document");
@@ -4357,6 +4383,37 @@ var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:
 var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
+var FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+function holdsAPlan(stateFile) {
+  const approval = readValue(stateFile, "plan_approval");
+  return approval !== void 0 && approval !== "cancelled";
+}
+function sliceLedgerHoldsAnySlice(stateFile) {
+  return startedSlicesOf(stateFile).length > 0 || closedSlicesOf(stateFile).length > 0;
+}
+function withoutLineTrailingSpace(text) {
+  return text.split("\n").map((line) => line.trimEnd()).join("\n").trim();
+}
+function refuseRedefiningAStartedOrClosedSlice(stateFile, verb, incoming, effective, named) {
+  const closed = closedSlicesOf(stateFile).map(({ slice }) => slice);
+  const started = startedSlicesOf(stateFile);
+  const guarded = [.../* @__PURE__ */ new Set([...closed, ...started])];
+  const stateOf = (slice) => closed.includes(slice) ? "closed" : "started";
+  const namedGuard = named === void 0 ? void 0 : guarded.find((slice) => namesTheSameSlice(named, slice));
+  if (namedGuard !== void 0) throw new PlanFailure(refusalForGuardedSlice(verb, namedGuard, stateOf(namedGuard)));
+  for (const block of sliceBlocksIn(incoming)) {
+    const guard = guarded.find((slice) => namesTheSameSlice(block.label, slice));
+    if (guard === void 0) continue;
+    const before = approvedSliceText(effective, guard);
+    if (before === void 0 || withoutLineTrailingSpace(before) !== withoutLineTrailingSpace(block.text)) {
+      throw new PlanFailure(refusalForGuardedSlice(verb, guard, stateOf(guard)));
+    }
+  }
+}
+function refusalForGuardedSlice(verb, slice, state) {
+  const way = state === "closed" ? "a closed slice is never redefined; add a new slice instead" : `reopen it first with oso-state reopen-slice ${slice}`;
+  return `${verb} is refused: slice ${slice} is ${state}, so its definition cannot change; ${way}`;
+}
 function refuseASliceNamingNoCheck(verb, document) {
   const uncheckedSlice = firstSliceNamingNoCheck(document);
   if (uncheckedSlice === void 0) return;
@@ -4477,7 +4534,7 @@ function approvedSliceOf(cwd, slice) {
   const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
-  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify: approvedVerifyOf(sliceText) };
 }
 function planIntegrityRefusal(held) {
   if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
@@ -4549,6 +4606,7 @@ function receiptMismatch(receipt, approved) {
   if (receipt.exception !== null && typeof receipt.exception !== "string") return "its Verify-exception record is malformed";
   if ("refusal" in approved) return approved.refusal;
   if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
+  if (receipt.plan_revision !== approved.revision) return "it was recorded under an earlier version of the plan";
   const { verify } = approved;
   if (verify.kind === "missing") return `the approved slice cannot be receipted: ${verify.reason}`;
   const expected = verify.kind === "commands" ? verify.commands : [];
@@ -4575,7 +4633,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 

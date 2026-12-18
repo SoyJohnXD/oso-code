@@ -1869,7 +1869,7 @@ function asJsLiteral(character) {
 }
 
 // core/src/verdict/green-receipt.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
+import { spawnSync as spawnSync3 } from "node:child_process";
 import { copyFileSync, existsSync as existsSync3, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path7 from "node:path";
@@ -1877,6 +1877,44 @@ import path7 from "node:path";
 // core/src/state/plan.ts
 import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path6 from "node:path";
+
+// core/src/state/slice-ledger.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+var LIST_SEPARATOR = ",";
+var SHA_SEPARATOR = "@";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var SLICE_LEDGER_KEYS = [STARTED_SLICES_KEY, CLOSED_SLICES_KEY];
+function listOf(stateFile, key) {
+  return (readValue(stateFile, key) ?? "").split(LIST_SEPARATOR).filter((entry) => entry !== "");
+}
+function startedSlicesOf(stateFile) {
+  return listOf(stateFile, STARTED_SLICES_KEY);
+}
+function closedSlicesOf(stateFile) {
+  return listOf(stateFile, CLOSED_SLICES_KEY).map((entry) => {
+    const at = entry.indexOf(SHA_SEPARATOR);
+    return at === -1 ? { slice: entry, sha: "" } : { slice: entry.slice(0, at), sha: entry.slice(at + 1) };
+  });
+}
+function startedValueWith(stateFile, slice) {
+  const started = startedSlicesOf(stateFile);
+  return (started.includes(slice) ? started : [...started, slice]).join(LIST_SEPARATOR);
+}
+function startedValueWithout(stateFile, slice) {
+  return startedSlicesOf(stateFile).filter((entry) => entry !== slice).join(LIST_SEPARATOR);
+}
+function closedValueWith(stateFile, slice, sha) {
+  const kept = closedSlicesOf(stateFile).filter((entry) => entry.slice !== slice);
+  return [...kept.map(({ slice: id, sha: at }) => `${id}${SHA_SEPARATOR}${at}`), `${slice}${SHA_SEPARATOR}${sha}`].join(LIST_SEPARATOR);
+}
+function headCommitOf(cwd) {
+  const run = spawnSync2("git", ["-C", cwd, "rev-parse", "--verify", "-q", "HEAD"], { encoding: "utf8" });
+  return run.status === 0 ? run.stdout.trim() : "";
+}
+function isAncestorOfHead(cwd, sha) {
+  return spawnSync2("git", ["-C", cwd, "merge-base", "--is-ancestor", sha, "HEAD"], { stdio: "ignore" }).status === 0;
+}
 
 // core/src/state/transitions.ts
 function closeSlice() {
@@ -1945,6 +1983,11 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
   refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const republishing = holdsAPlan(stateFile);
+    if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
+      const held = heldPlanOf(cwd);
+      if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
+    }
     writePresentedSnapshot(paths, document);
     if (existsSync2(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
@@ -1968,7 +2011,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
         ...planRootPairOf(planRoot)
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...planRoot === void 0 ? ["plan_root"] : []]
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...republishing ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -2122,6 +2165,7 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
     const nextRevision = Number(revisionText) + 1;
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, "amend-plan");
+    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, readFileSync3(paths.currentFile, "utf8"), sliceId);
     const amended = `${readFileSync3(paths.currentFile, "utf8")}
 
 ## ${shape.heading} \u2014 ${sliceId}
@@ -2190,7 +2234,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
         `roadmap=${roadmap}`
       ],
       sessionId,
-      PRESENTED_PLAN_KEYS
+      [...PRESENTED_PLAN_KEYS, ...FIRST_PLAN_KEYS_TO_DROP]
     );
     logEvent({ event: "plan-child-published", session: sessionId, command: digest });
     return 0;
@@ -2350,6 +2394,42 @@ var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:
 var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
+var FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+function holdsAPlan(stateFile) {
+  const approval = readValue(stateFile, "plan_approval");
+  return approval !== void 0 && approval !== "cancelled";
+}
+function sliceLedgerHoldsAnySlice(stateFile) {
+  return startedSlicesOf(stateFile).length > 0 || closedSlicesOf(stateFile).length > 0;
+}
+function withoutLineTrailingSpace(text) {
+  return text.split("\n").map((line) => line.trimEnd()).join("\n").trim();
+}
+function refuseRedefiningAStartedOrClosedSlice(stateFile, verb, incoming, effective, named) {
+  const closed = closedSlicesOf(stateFile).map(({ slice }) => slice);
+  const started = startedSlicesOf(stateFile);
+  const guarded = [.../* @__PURE__ */ new Set([...closed, ...started])];
+  const stateOf = (slice) => closed.includes(slice) ? "closed" : "started";
+  const namedGuard = named === void 0 ? void 0 : guarded.find((slice) => namesTheSameSlice(named, slice));
+  if (namedGuard !== void 0) throw new PlanFailure(refusalForGuardedSlice(verb, namedGuard, stateOf(namedGuard)));
+  for (const block of sliceBlocksIn(incoming)) {
+    const guard = guarded.find((slice) => namesTheSameSlice(block.label, slice));
+    if (guard === void 0) continue;
+    const before = approvedSliceText(effective, guard);
+    if (before === void 0 || withoutLineTrailingSpace(before) !== withoutLineTrailingSpace(block.text)) {
+      throw new PlanFailure(refusalForGuardedSlice(verb, guard, stateOf(guard)));
+    }
+  }
+}
+function refusalForGuardedSlice(verb, slice, state) {
+  const way = state === "closed" ? "a closed slice is never redefined; add a new slice instead" : `reopen it first with oso-state reopen-slice ${slice}`;
+  return `${verb} is refused: slice ${slice} is ${state}, so its definition cannot change; ${way}`;
+}
+function plannedSliceCountOf(cwd) {
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none") return 0;
+  return new Set(sliceBlocksIn(held.current).map(({ label }) => /\d+$/.exec(label)?.[0] ?? label)).size;
+}
 function refuseASliceNamingNoCheck(verb, document) {
   const uncheckedSlice = firstSliceNamingNoCheck(document);
   if (uncheckedSlice === void 0) return;
@@ -2470,7 +2550,7 @@ function approvedSliceOf(cwd, slice) {
   const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
-  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify: approvedVerifyOf(sliceText) };
 }
 function planIntegrityRefusal(held) {
   if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
@@ -2524,12 +2604,12 @@ function committedTreeOf(cwd) {
   return gitOutput2(cwd, ["rev-parse", "HEAD^{tree}"]);
 }
 function gitOutput2(cwd, argv, env = process.env) {
-  const run = spawnSync2("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
+  const run = spawnSync3("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
   return run.status === 0 ? run.stdout.trim() : void 0;
 }
 function exitOf(command, cwd) {
   const bash = process.env["CLAUDE_CODE_GIT_BASH_PATH"] || "bash";
-  const run = spawnSync2(bash, ["-o", "pipefail", "-c", command], { cwd, stdio: ["ignore", 2, 2] });
+  const run = spawnSync3(bash, ["-o", "pipefail", "-c", command], { cwd, stdio: ["ignore", 2, 2] });
   if (run.error !== void 0) {
     process.stderr.write(`oso-state: verify could not launch ${bash}: ${run.error.message}
 `);
@@ -2540,9 +2620,9 @@ function exitOf(command, cwd) {
 function verifySlice({ cwd, stateFile, session, slice }) {
   const approved = approvedSliceOf(cwd, slice);
   if ("refusal" in approved) return { kind: "refused", reason: approved.refusal };
-  const { digest, verify } = approved;
+  const { digest, revision, verify } = approved;
   if (verify.kind === "missing") return { kind: "refused", reason: `slice ${slice} cannot be receipted: ${verify.reason}` };
-  const pending = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, commands: [], exception: null, tree: "", passed: false, time: isoTimestamp() };
+  const pending = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, plan_revision: revision, commands: [], exception: null, tree: "", passed: false, time: isoTimestamp() };
   if (!appendJsonLine(receiptsFileFor(stateFile), session, () => pending)) {
     return { kind: "refused", reason: "the attempt could not be recorded, so nothing ran and no receipt changed" };
   }
@@ -2557,6 +2637,7 @@ function verifySlice({ cwd, stateFile, session, slice }) {
     slice,
     session,
     plan_digest: digest,
+    plan_revision: revision,
     commands: runs,
     exception: verify.kind === "exception" ? verify.reason : null,
     tree: after ?? before,
@@ -2611,6 +2692,7 @@ function receiptMismatch(receipt, approved) {
   if (receipt.exception !== null && typeof receipt.exception !== "string") return "its Verify-exception record is malformed";
   if ("refusal" in approved) return approved.refusal;
   if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
+  if (receipt.plan_revision !== approved.revision) return "it was recorded under an earlier version of the plan";
   const { verify } = approved;
   if (verify.kind === "missing") return `the approved slice cannot be receipted: ${verify.reason}`;
   const expected = verify.kind === "commands" ? verify.commands : [];
@@ -2634,7 +2716,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 }
 
 // core/src/verdict/readiness.ts
-import { spawnSync as spawnSync3 } from "node:child_process";
+import { spawnSync as spawnSync4 } from "node:child_process";
 function readinessOf(cwd) {
   const root = gitOutput3(cwd, ["rev-parse", "--show-toplevel"]);
   if (root === void 0) return { kind: "refused", reasons: ["this directory is not inside a git repository"] };
@@ -2655,7 +2737,7 @@ function changedPathsOf(status) {
   return paths.length > 5 ? `${shown} and ${paths.length - 5} more` : shown;
 }
 function gitOutput3(cwd, argv) {
-  const run = spawnSync3("git", ["-C", cwd, ...argv], { encoding: "utf8" });
+  const run = spawnSync4("git", ["-C", cwd, ...argv], { encoding: "utf8" });
   return run.status === 0 ? run.stdout.replace(/\n$/u, "") : void 0;
 }
 
@@ -2833,7 +2915,7 @@ function pendingLaunchesText(pending) {
 // core/src/state/known-keys.ts
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices"];
 var ENUM_VALUES = {
   mode: ["plan"],
   verify_green: ["true", "false"],
@@ -3199,6 +3281,8 @@ function dispatch(argv) {
       return runClose(sessionId);
     case "close-slice":
       return runCloseSlice(sessionId, remaining);
+    case "reopen-slice":
+      return runReopenSlice(sessionId, remaining);
     case "event":
       return runEvent(sessionId, remaining);
     case "journal":
@@ -3278,13 +3362,31 @@ function runSet(sessionId, pairs) {
     const written = new Map(pairs.map(splitPair));
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = readValue(stateFile, "active_slice") ?? "none";
-    const content = writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
+    const armed = newlyArmedSliceOf(preWriteSlice, written);
+    const tracking = armed === void 0 ? [] : trackedArmingOf(stateFile, written, armed);
+    const content = writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written), ...tracking], owner ?? sessionId);
     syncLiveAutoMarker(stateFile, content);
     logSet(sessionId, pairs);
-    markArming(stateFile, sessionId, newlyArmedSliceOf(preWriteSlice, written), content);
+    markArming(stateFile, sessionId, armed, content);
     process.stdout.write(content);
     return 0;
   });
+}
+var CLOSING_SLICE = "close";
+function thinExecutionOf(stateFile, written) {
+  return (written.get("execution") ?? readValue(stateFile, "execution")) === "thin";
+}
+function trackedArmingOf(stateFile, written, slice) {
+  if (slice === CLOSING_SLICE || !thinExecutionOf(stateFile, written)) return [];
+  const closed = closedSlicesOf(stateFile);
+  if (closed.some((entry) => namesTheSameSlice(entry.slice, slice))) {
+    throw new RefusedError("set", `slice ${slice} is closed; a closed slice is never armed again`);
+  }
+  const lost = closed.find((entry) => entry.sha !== "" && !isAncestorOfHead(process.cwd(), entry.sha));
+  if (lost !== void 0) {
+    throw new RefusedError("set", `slice ${lost.slice} was closed at ${lost.sha}, which is no longer in this branch; explain the difference before arming another slice`);
+  }
+  return [`started_slices=${startedValueWith(stateFile, slice)}`];
 }
 function runRepositoryPairOf(written) {
   if (written.get("auto") !== "running" || written.has("repo_path")) return [];
@@ -3424,10 +3526,28 @@ function runReport(remaining) {
   const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
   const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
-  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}
+  const progress = sliceProgressOf(stateFile);
+  const withProgress = progress === void 0 ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...withProgress, thin } : withProgress)}
 `);
-  else process.stdout.write(renderReportTable(metrics) + renderThinFindings(thin));
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin));
   return 0;
+}
+function sliceProgressOf(stateFile) {
+  const closed = closedSlicesOf(stateFile).length;
+  if (closed === 0 && startedSlicesOf(stateFile).length === 0) return void 0;
+  let planned = 0;
+  try {
+    planned = plannedSliceCountOf(process.cwd());
+  } catch {
+    planned = 0;
+  }
+  return { closed, planned };
+}
+function renderSliceProgress(progress) {
+  if (progress === void 0) return "";
+  return `closed slices  ${progress.closed} of ${progress.planned === 0 ? "?" : progress.planned}
+`;
 }
 function approvedPlanDigestOf(cwd) {
   try {
@@ -3535,12 +3655,32 @@ function runCloseSlice(sessionId, remaining) {
     const thin = readValue(stateFile, "mode") === "plan" && readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = closeSlice();
+    const closedRecord = thin ? [`closed_slices=${closedValueWith(stateFile, sliceId, headCommitOf(process.cwd()))}`] : [];
     writeStatePairs(
       stateFile,
-      Object.entries(patch).map(([key, value]) => `${key}=${value}`),
+      [...Object.entries(patch).map(([key, value]) => `${key}=${value}`), ...closedRecord],
       sessionId
     );
     logEvent({ event: "close-slice", session: sessionId, command: sliceId });
+    return 0;
+  });
+}
+function runReopenSlice(sessionId, remaining) {
+  if (remaining.length !== 1) throw new UsageError();
+  const sliceId = remaining[0];
+  const stateFile = armableStateFileFor(process.cwd());
+  mkdirSync5(stateRootDirectory(), { recursive: true });
+  return withLock(stateFile, sessionId, () => {
+    refuseGateWritesByAForeignSession(stateFile, sessionId);
+    if (closedSlicesOf(stateFile).some((entry) => entry.slice === sliceId)) {
+      throw new RefusedError(`reopen-slice ${sliceId}`, "a closed slice is never reopened; add a new slice instead");
+    }
+    if (!startedSlicesOf(stateFile).includes(sliceId)) throw new RefusedError(`reopen-slice ${sliceId}`, "that slice was never started, so nothing needs reopening");
+    const revision = readValue(stateFile, "plan_revision") ?? "";
+    if (!/^[0-9]+$/.test(revision)) throw new RefusedError(`reopen-slice ${sliceId}`, "no plan is held");
+    const disarm = readValue(stateFile, "active_slice") === sliceId ? ["active_slice=none"] : [];
+    writeStatePairs(stateFile, [`started_slices=${startedValueWithout(stateFile, sliceId)}`, `plan_revision=${Number(revision) + 1}`, "verify_green=false", ...disarm], sessionId);
+    logEvent({ event: "slice-reopened", session: sessionId, command: sliceId });
     return 0;
   });
 }
