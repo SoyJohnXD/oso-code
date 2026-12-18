@@ -10,6 +10,7 @@ import {
   accessSync,
   appendFileSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -1813,12 +1814,12 @@ function asJsLiteral(character) {
 
 // core/src/verdict/green-receipt.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { copyFileSync, existsSync as existsSync2, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
+import { copyFileSync, existsSync as existsSync3, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path7 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path6 from "node:path";
 
 // core/src/state/transitions.ts
@@ -1889,7 +1890,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     writePresentedSnapshot(paths, document);
-    if (existsSync(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
+    if (existsSync2(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
     rmSync2(paths.currentDigestFile, { force: true });
@@ -2198,7 +2199,7 @@ function runRestorePlan(cwd, sessionId, digest, root) {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const approval = readValue(stateFile, "plan_approval");
     if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
-    if (approval === "cancelled" || existsSync(paths.cancelledFile)) {
+    if (approval === "cancelled" || existsSync2(paths.cancelledFile)) {
       throw new PlanFailure("restore-plan is refused: the operator abandoned this plan; publish it again through the approval gate");
     }
     if (!isPrivateRegularFile(paths.approvedFile)) {
@@ -2243,7 +2244,7 @@ function byteIdentical(leftFile, rightFile) {
   return readFileSync3(leftFile).equals(readFileSync3(rightFile));
 }
 function writePresentedSnapshot(paths, document) {
-  if (!existsSync(paths.presentedFile)) {
+  if (!existsSync2(paths.presentedFile)) {
     writeFileAtomically(paths.dir, paths.presentedFile, document, ".snapshot.");
     return;
   }
@@ -2255,7 +2256,7 @@ function writePresentedSnapshot(paths, document) {
   }
 }
 function promotePresentedSnapshot(paths, promotedLabel) {
-  if (!existsSync(paths.approvedFile)) {
+  if (!existsSync2(paths.approvedFile)) {
     renameSync2(paths.presentedFile, paths.approvedFile);
     return;
   }
@@ -2444,7 +2445,7 @@ function workingTreeOf(cwd) {
   const scratch = mkdtempSync(path7.join(tmpdir(), "oso-receipt-"));
   try {
     const scratchIndex = path7.join(scratch, "index");
-    if (existsSync2(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
+    if (existsSync3(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
     const env = { ...process.env, GIT_INDEX_FILE: scratchIndex };
     if (gitOutput2(cwd, ["add", "-A"], env) === void 0) return void 0;
     return gitOutput2(cwd, ["write-tree"], env);

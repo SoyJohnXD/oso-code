@@ -443,6 +443,22 @@ describe("teardown releases every repository the session armed", () => {
     });
   });
 
+  test("a session that ends and is resumed under the same id gets its states back; another session never sees them", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const armed = `mode=plan\nactive_slice=S2\nverify_green=false\nexecution=thin\nsession=${SESSION}\n`;
+      sandbox.seed({ [stateFileOf(front)]: armed, [stateFileOf(back)]: armed });
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      assert.equal(sandbox.read(stateFileOf(back)).kind, "absent");
+      runGate(["reanchor"], spawnedEnvelope(JSON.stringify({ session_id: "another-session", source: "startup", cwd: back }), process.env));
+      assert.equal(sandbox.read(stateFileOf(back)).kind, "absent");
+      runGate(["reanchor"], spawnedEnvelope(JSON.stringify({ session_id: SESSION, source: "resume", cwd: back }), process.env));
+      for (const repository of [front, back]) {
+        const restored = sandbox.read(stateFileOf(repository));
+        assert.equal(restored.kind === "file" ? restored.content : restored.kind, armed);
+      }
+    });
+  });
+
   test("each state file the session owns is dropped, another session's is kept", () => {
     withTwoRepositories((sandbox, front, back) => {
       sandbox.seed({

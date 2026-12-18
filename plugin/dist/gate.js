@@ -496,6 +496,7 @@ import {
   accessSync,
   appendFileSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -611,6 +612,26 @@ function liveAutoRunWithoutState(stateFile) {
 }
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
+}
+function parkedStatesDirectoryOf(sessionId) {
+  return path.join(stateRootDirectory(), "parked", sessionId);
+}
+function parkState(stateFile, sessionId) {
+  const parked = parkedStatesDirectoryOf(sessionId);
+  mkdirSync(parked, { recursive: true, mode: 448 });
+  renameSync(stateFile, path.join(parked, path.basename(stateFile)));
+}
+function restoreParkedStates(sessionId) {
+  const parked = parkedStatesDirectoryOf(sessionId);
+  const restored = [];
+  for (const name of entriesOfDirectory(parked)) {
+    const live = path.join(stateRootDirectory(), name);
+    if (existsSync(live)) continue;
+    renameSync(path.join(parked, name), live);
+    restored.push(live);
+  }
+  rmSync(parked, { recursive: true, force: true });
+  return restored;
 }
 function runsDirectoryOf(stateFile) {
   return path.join(runsRootDirectory(), repositoryIdFor(stateFile));
@@ -1113,7 +1134,7 @@ function strongLaunchRecordOf(fields) {
 }
 
 // core/src/gates/preflight.ts
-import { existsSync } from "node:fs";
+import { existsSync as existsSync2 } from "node:fs";
 import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 var RUN_ARMED = "running";
@@ -1229,7 +1250,7 @@ function pluginRootAbove(moduleDirectory) {
   while (true) {
     for (const wrapper of PLUGIN_ROOT_WRAPPERS) {
       const root = path5.join(candidate, ...wrapper);
-      if (existsSync(path5.join(root, "bin", "oso-state")) && isVerifiedOsoCodeRoot(root)) return root;
+      if (existsSync2(path5.join(root, "bin", "oso-state")) && isVerifiedOsoCodeRoot(root)) return root;
     }
     const parent = path5.dirname(candidate);
     if (parent === candidate) {
@@ -1255,7 +1276,7 @@ function writeTargetsOf({ toolName, filePath, patchText }) {
 function repositoryDirectoryOfFile(cwd, file) {
   if (file === "") return cwd;
   let directory = path5.dirname(path5.resolve(cwd, file));
-  while (!existsSync(directory)) {
+  while (!existsSync2(directory)) {
     const parent = path5.dirname(directory);
     if (parent === directory) return cwd;
     directory = parent;
@@ -1326,7 +1347,7 @@ function theStrongLaunchIsUnjustified(envelope, session, strongClass) {
 
 // core/src/gates/autocontinue.ts
 import { spawnSync } from "node:child_process";
-import { closeSync as closeSync2, existsSync as existsSync2, fstatSync, mkdirSync as mkdirSync4, openSync as openSync2, readSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { closeSync as closeSync2, existsSync as existsSync3, fstatSync, mkdirSync as mkdirSync4, openSync as openSync2, readSync, writeFileSync as writeFileSync2 } from "node:fs";
 import path10 from "node:path";
 
 // core/src/install/report.ts
@@ -1787,7 +1808,7 @@ function textBlocksOf(message) {
   });
 }
 function transcriptTailOf(file) {
-  if (!existsSync2(file)) return { kind: "read", text: "" };
+  if (!existsSync3(file)) return { kind: "read", text: "" };
   let descriptor;
   try {
     descriptor = openSync2(file, "r");
@@ -2018,7 +2039,7 @@ function tallyFileFor(journalFile) {
 }
 
 // core/src/gates/commit.ts
-import { existsSync as existsSync5 } from "node:fs";
+import { existsSync as existsSync6 } from "node:fs";
 
 // core/src/gates/thin-commit-line.ts
 import { realpathSync as realpathSync2 } from "node:fs";
@@ -3698,12 +3719,12 @@ function isDirectory2(target) {
 
 // core/src/verdict/green-receipt.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync5, statSync as statSync3, utimesSync } from "node:fs";
+import { copyFileSync, existsSync as existsSync5, mkdtempSync, rmSync as rmSync5, statSync as statSync3, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path14 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync4, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
+import { chmodSync, existsSync as existsSync4, mkdirSync as mkdirSync5, readFileSync as readFileSync2, realpathSync as realpathSync4, renameSync as renameSync2, rmSync as rmSync4 } from "node:fs";
 import path13 from "node:path";
 var PlanFailure = class extends Error {
 };
@@ -3919,7 +3940,7 @@ function workingTreeOf(cwd) {
   const scratch = mkdtempSync(path14.join(tmpdir(), "oso-receipt-"));
   try {
     const scratchIndex = path14.join(scratch, "index");
-    if (existsSync4(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
+    if (existsSync5(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
     const env = { ...process.env, GIT_INDEX_FILE: scratchIndex };
     if (gitOutput(cwd, ["add", "-A"], env) === void 0) return void 0;
     return gitOutput(cwd, ["write-tree"], env);
@@ -4087,7 +4108,7 @@ function commitDestinationsIn(commandLine, cwd) {
       directories.flatMap((directory) => directory === void 0 ? [void 0] : commitDirectoriesOf(command, directory, assignments))
     );
     for (const named2 of reached) {
-      const isRepository = named2 !== void 0 && (named2 === here || existsSync5(named2) && isInsideGitRepository(named2));
+      const isRepository = named2 !== void 0 && (named2 === here || existsSync6(named2) && isInsideGitRepository(named2));
       const judgedAt = isRepository ? named2 : cwd;
       const destination = destinations.get(judgedAt) ?? { refusals: [] };
       destination.refusals.push(...refusalsReaching(named2, isRepository));
@@ -4682,13 +4703,14 @@ var OPENING_BY_SOURCE = /* @__PURE__ */ new Map([
   ]
 ]);
 function judgeReanchor({ envelope }) {
-  const opening = OPENING_BY_SOURCE.get(envelope.source);
-  if (opening === void 0) return ALLOWED;
   const sessionId = hookSessionId(envelope);
-  if (sessionId === "") return ALLOWED;
-  if (!isDirectory(envelope.cwd)) return ALLOWED;
+  const restored = sessionId === "" ? [] : restoreParkedStates(sessionId);
+  const events = restored.map((stateFile) => ({ event: "state-restored-on-resume", session: sessionId, command: stateFile }));
+  const opening = OPENING_BY_SOURCE.get(envelope.source);
+  if (opening === void 0 || sessionId === "" || !isDirectory(envelope.cwd)) return { ...ALLOWED, events };
   const stateFiles = stateFilesSeenFrom(envelope.cwd, sessionId);
-  return contextsJoined(stateFiles.map((stateFile) => reanchoredOn({ envelope, sessionId, opening, stateFile })));
+  const joined = contextsJoined(stateFiles.map((stateFile) => reanchoredOn({ envelope, sessionId, opening, stateFile })));
+  return { ...joined, events: [...events, ...joined.events] };
 }
 function reanchoredOn({ envelope, sessionId, opening, stateFile }) {
   const content = readFileIfPresent(stateFile, "skip");
@@ -4843,7 +4865,7 @@ function judgeStatebin(_request) {
 }
 
 // core/src/gates/teardown.ts
-import { existsSync as existsSync6, readdirSync as readdirSync2, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync7, readdirSync as readdirSync2, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync4 } from "node:fs";
 import path17 from "node:path";
 var ABANDONED_STATE_DAYS = 7;
 var EVENTS_LOG_RETENTION_DAYS = 30;
@@ -4863,7 +4885,7 @@ function judgeTeardown({ envelope }) {
     for (const stateFile of liveStates) keepLiveRun(sessionId, stateFile);
   } else {
     dropInFlightRegistriesOf(sessionId);
-    for (const stateFile of ownStates) dropStateFile(stateFile);
+    for (const stateFile of ownStates) parkOwnState(sessionId, stateFile);
   }
   clearOrphanedPendingOf(sanitizeSession(envelope.sessionId), retained);
   clearRoadmapInFlightOf(sessionId, retained);
@@ -4890,6 +4912,11 @@ function dropInFlightRegistriesOf(sessionId) {
   for (const repository of entriesOfDirectory(runsRootDirectory())) {
     rmSync6(sessionRunDirectoryOf(repository, sessionId), { recursive: true, force: true });
   }
+}
+function parkOwnState(sessionId, stateFile) {
+  parkState(stateFile, sessionId);
+  rmSync6(`${stateFile}.lock`, { recursive: true, force: true });
+  logEvent({ event: "teardown-parked-state", session: sessionId, command: stateFile });
 }
 function dropStateFile(stateFile) {
   rmSync6(stateFile, { force: true });
@@ -4923,9 +4950,14 @@ function rotateAgedEventsLog() {
 }
 function pruneAbandonedState(sessionId, ownStates) {
   if (sessionId === "") return;
+  const parkedRoot = path17.dirname(parkedStatesDirectoryOf(sessionId));
+  for (const session of entriesOfDirectory(parkedRoot)) {
+    const parked = path17.join(parkedRoot, session);
+    if (olderThanDays(parked, ABANDONED_STATE_DAYS)) rmSync6(parked, { recursive: true, force: true });
+  }
   for (const stateFile of stateFilesSorted()) {
     if (ownStates.includes(stateFile)) continue;
-    if (existsSync6(`${stateFile}.lock`)) continue;
+    if (existsSync7(`${stateFile}.lock`)) continue;
     if (!olderThanDays(stateFile, ABANDONED_STATE_DAYS)) continue;
     rmSync6(stateFile, { force: true });
     clearLiveAutoMarker(stateFile);

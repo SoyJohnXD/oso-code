@@ -6,6 +6,7 @@ import {
   journalFileOf,
   liveAutoRunWithoutState,
   readFileIfPresent,
+  restoreParkedStates,
   runClockLine,
   stateFilesSeenFrom,
 } from "../state/store.ts";
@@ -46,15 +47,15 @@ const OPENING_BY_SOURCE: ReadonlyMap<string, string> = new Map([
 type Reanchoring = Readonly<{ envelope: HookEnvelope; sessionId: string; opening: string; stateFile: string }>;
 
 function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdict> {
-  const opening = OPENING_BY_SOURCE.get(envelope.source);
-  if (opening === undefined) return ALLOWED;
-
   const sessionId = hookSessionId(envelope);
-  if (sessionId === "") return ALLOWED;
-  if (!isDirectory(envelope.cwd)) return ALLOWED;
+  const restored = sessionId === "" ? [] : restoreParkedStates(sessionId);
+  const events = restored.map((stateFile) => ({ event: "state-restored-on-resume", session: sessionId, command: stateFile }));
+  const opening = OPENING_BY_SOURCE.get(envelope.source);
+  if (opening === undefined || sessionId === "" || !isDirectory(envelope.cwd)) return { ...ALLOWED, events };
 
   const stateFiles = stateFilesSeenFrom(envelope.cwd, sessionId);
-  return contextsJoined(stateFiles.map((stateFile) => reanchoredOn({ envelope, sessionId, opening, stateFile })));
+  const joined = contextsJoined(stateFiles.map((stateFile) => reanchoredOn({ envelope, sessionId, opening, stateFile })));
+  return { ...joined, events: [...events, ...joined.events] };
 }
 
 function reanchoredOn({ envelope, sessionId, opening, stateFile }: Reanchoring): GateOutcome<SessionStartVerdict> {

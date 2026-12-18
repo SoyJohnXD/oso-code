@@ -6,6 +6,8 @@ import {
   entriesOfDirectory,
   isLiveAuto,
   logEvent,
+  parkedStatesDirectoryOf,
+  parkState,
   readStateFile,
   runsRootDirectory,
   secondsSinceModified,
@@ -37,7 +39,7 @@ function judgeTeardown({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict>
     for (const stateFile of liveStates) keepLiveRun(sessionId, stateFile);
   } else {
     dropInFlightRegistriesOf(sessionId);
-    for (const stateFile of ownStates) dropStateFile(stateFile);
+    for (const stateFile of ownStates) parkOwnState(sessionId, stateFile);
   }
   clearOrphanedPendingOf(sanitizeSession(envelope.sessionId), retained);
   clearRoadmapInFlightOf(sessionId, retained);
@@ -68,6 +70,12 @@ function dropInFlightRegistriesOf(sessionId: string): void {
   for (const repository of entriesOfDirectory(runsRootDirectory())) {
     rmSync(sessionRunDirectoryOf(repository, sessionId), { recursive: true, force: true });
   }
+}
+
+function parkOwnState(sessionId: string, stateFile: string): void {
+  parkState(stateFile, sessionId);
+  rmSync(`${stateFile}.lock`, { recursive: true, force: true });
+  logEvent({ event: "teardown-parked-state", session: sessionId, command: stateFile });
 }
 
 function dropStateFile(stateFile: string): void {
@@ -106,6 +114,11 @@ function rotateAgedEventsLog(): void {
 
 function pruneAbandonedState(sessionId: string, ownStates: readonly string[]): void {
   if (sessionId === "") return;
+  const parkedRoot = path.dirname(parkedStatesDirectoryOf(sessionId));
+  for (const session of entriesOfDirectory(parkedRoot)) {
+    const parked = path.join(parkedRoot, session);
+    if (olderThanDays(parked, ABANDONED_STATE_DAYS)) rmSync(parked, { recursive: true, force: true });
+  }
   for (const stateFile of stateFilesSorted()) {
     if (ownStates.includes(stateFile)) continue;
     if (existsSync(`${stateFile}.lock`)) continue;

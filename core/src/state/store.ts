@@ -4,6 +4,7 @@ import {
   accessSync,
   appendFileSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -186,6 +187,31 @@ export function holdsLiveAutoRun(stateFile: string): boolean {
 
 export function runsRootDirectory(): string {
   return path.join(stateRootDirectory(), "runs");
+}
+
+/** Where session end parks the states a session armed, so that same session, resumed, gets them back. */
+export function parkedStatesDirectoryOf(sessionId: string): string {
+  return path.join(stateRootDirectory(), "parked", sessionId);
+}
+
+export function parkState(stateFile: string, sessionId: string): void {
+  const parked = parkedStatesDirectoryOf(sessionId);
+  mkdirSync(parked, { recursive: true, mode: 0o700 });
+  renameSync(stateFile, path.join(parked, path.basename(stateFile)));
+}
+
+/** Moves each parked state of the session back to its live path; a live state another session armed meanwhile wins. */
+export function restoreParkedStates(sessionId: string): readonly string[] {
+  const parked = parkedStatesDirectoryOf(sessionId);
+  const restored: string[] = [];
+  for (const name of entriesOfDirectory(parked)) {
+    const live = path.join(stateRootDirectory(), name);
+    if (existsSync(live)) continue;
+    renameSync(path.join(parked, name), live);
+    restored.push(live);
+  }
+  rmSync(parked, { recursive: true, force: true });
+  return restored;
 }
 
 export function runsDirectoryOf(stateFile: string): string {

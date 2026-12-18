@@ -139,6 +139,7 @@ import {
   accessSync,
   appendFileSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -407,7 +408,7 @@ import { spawnSync } from "node:child_process";
 import path4 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync, mkdirSync as mkdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path2 from "node:path";
 var PlanFailure = class extends Error {
 };
