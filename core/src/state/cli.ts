@@ -153,7 +153,11 @@ function report(error: unknown, verb: string): number {
     process.stderr.write(`oso-state: ${error.verb} refused: ${error.message}\n`);
     return 1;
   }
-  if (error instanceof store.GatesOwnedElsewhereError || error instanceof store.FolderNeverArmedError) {
+  if (
+    error instanceof store.GatesOwnedElsewhereError ||
+    error instanceof store.FolderNeverArmedError ||
+    error instanceof store.StateClaimedByAnotherWorktreeError
+  ) {
     process.stderr.write(`oso-state: ${verb} refused: ${error.message}\n`);
     return 1;
   }
@@ -294,6 +298,7 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
   if (rejection !== undefined) throw new RefusedError("set", rejection);
   if (knownKeys.pairsArm(pairs)) store.refuseArmingOutsideARepository(process.cwd());
   const stateFile = store.stateFileFor(process.cwd());
+  if (knownKeys.pairsArm(pairs)) store.refuseAStateClaimedByAnotherWorktree(stateFile, process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const owner = store.foreignGateOwner(stateFile, sessionId);
@@ -387,7 +392,7 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
     throw new UsageError();
   }
   const stateFile = store.stateFileFor(process.cwd());
-  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
+  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile, process.cwd()));
   if (refusal !== undefined) throw new RefusedError("applier-launch", refusal);
   const log = readLaunchLog(launchesFileFor(stateFile));
   const capRefusal = fixLaunchRefusal(log, readVerdicts(verdictsFileFor(stateFile)).entries, slice);
@@ -592,7 +597,7 @@ function runDenyPattern(sessionId: string, remaining: readonly string[]): number
     throw new RefusedError("deny-pattern add", `this pattern is past what the production boundary can read: ${pattern}`);
   }
   const stateFile = store.stateFileFor(process.cwd());
-  const patternsFile = store.denyPatternsFileFor(stateFile);
+  const patternsFile = store.denyPatternsFileFor(stateFile, process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const read = store.readStateFile(patternsFile);

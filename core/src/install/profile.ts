@@ -5,8 +5,8 @@ import {
   MODEL_TOKEN_SHAPE,
   profileFileFor,
   readStateFile,
-  repositoryIdFor,
-  repositoryIdentityFor,
+  repositorySettingsIdentityFor,
+  repositorySettingsIdFor,
   StateFileUnreadableError,
   stateFileFor,
   stateRecords,
@@ -108,8 +108,8 @@ export function readProfile(workingDirectory: string): ProfileReading {
   return { kind: "mirrored", mirror, content, name, roles, knobs: knobsOfMirror(mirror.file, content) };
 }
 
-export function readProfileKnobs(stateFile: string): ProfileKnobs {
-  const file = profileFileFor(stateFile);
+export function readProfileKnobs(stateFile: string, workingDirectory?: string): ProfileKnobs {
+  const file = profileFileFor(stateFile, workingDirectory);
   const content = mirrorContentAt(file);
   return content === undefined ? DEFAULT_KNOBS : knobsOfMirror(file, content);
 }
@@ -135,7 +135,11 @@ export function profileRolesOf(reading: ProfileReading): RoleChoices {
 
 function mirrorFor(workingDirectory: string): ProfileMirror {
   const stateFile = stateFileFor(workingDirectory);
-  return { file: profileFileFor(stateFile), repository: repositoryIdentityFor(workingDirectory), digest: repositoryIdFor(stateFile) };
+  return {
+    file: profileFileFor(stateFile, workingDirectory),
+    repository: repositorySettingsIdentityFor(workingDirectory),
+    digest: repositorySettingsIdFor(workingDirectory),
+  };
 }
 
 function mirrorSection(profile: ProfileReading): string {

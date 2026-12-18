@@ -171,12 +171,32 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
-function repositoryIdentityFor(cwd) {
-  const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
+var NO_CLAIM = { worktree: "", settingsId: "" };
+var claimOfStateFile = /* @__PURE__ */ new Map();
+function stateFileOfIdentity(identity) {
+  return path.join(stateRootDirectory(), `${sha256Hex(identity)}.state`);
 }
 function stateFileFor(cwd) {
-  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+  const directory = cwd.replace(/\r$/, "");
+  const location = gitLocation(directory);
+  const own = stateFileOfIdentity(location?.gitDir || directory);
+  if (location === void 0) return own;
+  const settingsId = sha256Hex(location.commonDir);
+  const linked = location.gitDir !== location.commonDir;
+  const shared = linked || existsSync(path.join(location.commonDir, "worktrees"));
+  const claim = shared ? { worktree: location.topLevel, settingsId } : NO_CLAIM;
+  claimOfStateFile.set(own, claim);
+  if (!linked || existsSync(own)) return own;
+  const inherited = stateFileOfIdentity(location.commonDir);
+  if (!holdsUnclaimedOrOwnActivePlan(inherited, location.topLevel)) return own;
+  claimOfStateFile.set(inherited, claim);
+  return inherited;
+}
+function holdsUnclaimedOrOwnActivePlan(stateFile, worktree) {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !holdsMode(read.content)) return false;
+  const claimed = stateValue(read.content, "worktree");
+  return claimed === "" || claimed === worktree;
 }
 function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
@@ -277,23 +297,29 @@ function gitTopLevelOf(directory) {
     return void 0;
   }
 }
-var commonDirectoryOf = /* @__PURE__ */ new Map();
-function gitCommonDirectory(cwd) {
-  const known = commonDirectoryOf.get(cwd);
+var locationOfDirectory = /* @__PURE__ */ new Map();
+function gitLocation(cwd) {
+  const known = locationOfDirectory.get(cwd);
   if (known !== void 0) return known;
-  const found = spawnedGitCommonDirectory(cwd);
-  if (found !== "") commonDirectoryOf.set(cwd, found);
+  const found = spawnedGitLocation(cwd);
+  if (found !== void 0) locationOfDirectory.set(cwd, found);
   return found;
 }
-function spawnedGitCommonDirectory(cwd) {
+function spawnedGitLocation(cwd) {
+  const lines = gitRevParseLines(cwd, ["--git-dir", "--git-common-dir", "--show-toplevel"]) ?? gitRevParseLines(cwd, ["--git-dir", "--git-common-dir"]);
+  const [gitDir = "", commonDir = "", topLevel = ""] = lines ?? [];
+  if (gitDir === "" || commonDir === "") return void 0;
+  return { gitDir: canonicalPathOf(gitDir), commonDir: canonicalPathOf(commonDir), topLevel: topLevel === "" ? "" : canonicalPathOf(topLevel) };
+}
+function gitRevParseLines(cwd, questions) {
   try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...questions], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return canonicalPathOf(output.replace(/\n+$/, ""));
+    return output.replace(/\n+$/, "").split("\n");
   } catch {
-    return "";
+    return void 0;
   }
 }
 function canonicalPathOf(target) {
@@ -706,7 +732,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 

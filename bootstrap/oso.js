@@ -40,18 +40,49 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
-function repositoryIdentityFor(cwd) {
+function repositorySettingsIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
+  return gitLocation(directory)?.commonDir || directory;
+}
+function repositorySettingsIdFor(cwd) {
+  return sha256Hex(repositorySettingsIdentityFor(cwd));
+}
+var NO_CLAIM = { worktree: "", settingsId: "" };
+var claimOfStateFile = /* @__PURE__ */ new Map();
+function stateFileOfIdentity(identity) {
+  return path.join(stateRootDirectory(), `${sha256Hex(identity)}.state`);
 }
 function stateFileFor(cwd) {
-  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+  const directory = cwd.replace(/\r$/, "");
+  const location = gitLocation(directory);
+  const own = stateFileOfIdentity(location?.gitDir || directory);
+  if (location === void 0) return own;
+  const settingsId = sha256Hex(location.commonDir);
+  const linked = location.gitDir !== location.commonDir;
+  const shared = linked || existsSync(path.join(location.commonDir, "worktrees"));
+  const claim = shared ? { worktree: location.topLevel, settingsId } : NO_CLAIM;
+  claimOfStateFile.set(own, claim);
+  if (!linked || existsSync(own)) return own;
+  const inherited = stateFileOfIdentity(location.commonDir);
+  if (!holdsUnclaimedOrOwnActivePlan(inherited, location.topLevel)) return own;
+  claimOfStateFile.set(inherited, claim);
+  return inherited;
+}
+function holdsUnclaimedOrOwnActivePlan(stateFile, worktree) {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !holdsMode(read.content)) return false;
+  const claimed = stateValue(read.content, "worktree");
+  return claimed === "" || claimed === worktree;
 }
 function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
 }
-function profileFileFor(stateFile) {
-  return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
+function settingsIdOf(stateFile, cwd) {
+  if (cwd !== void 0) return repositorySettingsIdFor(cwd);
+  return readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile);
+}
+function profileFileFor(stateFile, cwd) {
+  return path.join(stateRootDirectory(), "profiles", `${settingsIdOf(stateFile, cwd)}.profile`);
 }
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function isModelToken(value) {
@@ -64,6 +95,14 @@ function stateRecords(content, key) {
 function stateValue(content, key) {
   return stateRecords(content, key).join("\n");
 }
+function holdsMode(content) {
+  return stateRecords(content, "mode").length > 0;
+}
+function readValue(stateFile, key) {
+  const content = readFileIfPresent(stateFile, "skip");
+  if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
+  return stateValue(content, key);
+}
 function readStateFile(stateFile) {
   try {
     if (!statSync(stateFile).isFile()) return { kind: "unreadable", cause: `not a regular file: ${stateFile}` };
@@ -72,6 +111,11 @@ function readStateFile(stateFile) {
     if (isErrnoException(error) && error.code === "ENOENT") return { kind: "absent" };
     return { kind: "unreadable", cause: causeOf(error) };
   }
+}
+function readFileIfPresent(file, whenUnreadable = "throw") {
+  const read = readStateFile(file);
+  if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
+  return read.kind === "ok" ? read.content : void 0;
 }
 function isSymlink(target) {
   const stats = lstatOrUndefined(target);
@@ -156,23 +200,29 @@ function resolvedClientConfigFile(file) {
 function homeDirectory() {
   return homeDirectoryFrom(process.platform, process.env);
 }
-var commonDirectoryOf = /* @__PURE__ */ new Map();
-function gitCommonDirectory(cwd) {
-  const known = commonDirectoryOf.get(cwd);
+var locationOfDirectory = /* @__PURE__ */ new Map();
+function gitLocation(cwd) {
+  const known = locationOfDirectory.get(cwd);
   if (known !== void 0) return known;
-  const found = spawnedGitCommonDirectory(cwd);
-  if (found !== "") commonDirectoryOf.set(cwd, found);
+  const found = spawnedGitLocation(cwd);
+  if (found !== void 0) locationOfDirectory.set(cwd, found);
   return found;
 }
-function spawnedGitCommonDirectory(cwd) {
+function spawnedGitLocation(cwd) {
+  const lines = gitRevParseLines(cwd, ["--git-dir", "--git-common-dir", "--show-toplevel"]) ?? gitRevParseLines(cwd, ["--git-dir", "--git-common-dir"]);
+  const [gitDir = "", commonDir = "", topLevel = ""] = lines ?? [];
+  if (gitDir === "" || commonDir === "") return void 0;
+  return { gitDir: canonicalPathOf(gitDir), commonDir: canonicalPathOf(commonDir), topLevel: topLevel === "" ? "" : canonicalPathOf(topLevel) };
+}
+function gitRevParseLines(cwd, questions) {
   try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...questions], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return canonicalPathOf(output.replace(/\n+$/, ""));
+    return output.replace(/\n+$/, "").split("\n");
   } catch {
-    return "";
+    return void 0;
   }
 }
 function canonicalPathOf(target) {
@@ -2813,7 +2863,11 @@ function profileRolesOf(reading) {
 }
 function mirrorFor(workingDirectory) {
   const stateFile = stateFileFor(workingDirectory);
-  return { file: profileFileFor(stateFile), repository: repositoryIdentityFor(workingDirectory), digest: repositoryIdFor(stateFile) };
+  return {
+    file: profileFileFor(stateFile, workingDirectory),
+    repository: repositorySettingsIdentityFor(workingDirectory),
+    digest: repositorySettingsIdFor(workingDirectory)
+  };
 }
 function mirrorSection(profile) {
   if (profile.kind === "unmirrored") return `no profile at ${profile.mirror.file} \u2014 every role runs on its host's session model

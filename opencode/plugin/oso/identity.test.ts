@@ -142,7 +142,7 @@ test("a stray .git directory inside a real repository still resolves to the encl
   }
 });
 
-test("the identity published for a worktree is the marker the shared pre-commit hook arms on", () => {
+test("the identity published for a worktree is the marker the shared pre-commit hook arms on, on the state that worktree holds", () => {
   const fixture = makeRepo();
   const home = join(fixture.base, "home");
   try {
@@ -151,7 +151,7 @@ test("the identity published for a worktree is the marker the shared pre-commit 
     const marker = publishIdentity(fixture.child).OSO_AGENT;
     assert.equal(marker, fixture.rootId);
 
-    armStateUnder(home, fixture.root, marker, ["mode=plan", "verify_green=false"]);
+    armStateUnder(home, fixture.child, marker, ["mode=plan", "verify_green=false"]);
     const denied = commitInto(fixture.child, home, marker, "red-agent.txt");
     assert.equal(denied.status, 1, denied.stdout ?? "");
     assert.match(denied.stderr ?? "", /the session verify is not green/);
@@ -159,7 +159,7 @@ test("the identity published for a worktree is the marker the shared pre-commit 
     const unmarked = commitInto(fixture.child, home, "", "red-unmarked.txt");
     assert.equal(unmarked.status, 0, unmarked.stderr ?? "");
 
-    armStateUnder(home, fixture.root, marker, ["verify_green=true"]);
+    armStateUnder(home, fixture.child, marker, ["verify_green=true"]);
     const allowed = commitInto(fixture.child, home, marker, "green-agent.txt");
     assert.equal(allowed.status, 0, allowed.stderr ?? "");
   } finally {

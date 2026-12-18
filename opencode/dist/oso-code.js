@@ -402,12 +402,39 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
-function repositoryIdentityFor(cwd) {
+function repositorySettingsIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
+  return gitLocation(directory)?.commonDir || directory;
+}
+function repositorySettingsIdFor(cwd) {
+  return sha256Hex(repositorySettingsIdentityFor(cwd));
+}
+var NO_CLAIM = { worktree: "", settingsId: "" };
+var claimOfStateFile = /* @__PURE__ */ new Map();
+function stateFileOfIdentity(identity) {
+  return path.join(stateRootDirectory(), `${sha256Hex(identity)}.state`);
 }
 function stateFileFor(cwd) {
-  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+  const directory = cwd.replace(/\r$/, "");
+  const location = gitLocation(directory);
+  const own = stateFileOfIdentity(location?.gitDir || directory);
+  if (location === void 0) return own;
+  const settingsId = sha256Hex(location.commonDir);
+  const linked = location.gitDir !== location.commonDir;
+  const shared = linked || existsSync(path.join(location.commonDir, "worktrees"));
+  const claim = shared ? { worktree: location.topLevel, settingsId } : NO_CLAIM;
+  claimOfStateFile.set(own, claim);
+  if (!linked || existsSync(own)) return own;
+  const inherited = stateFileOfIdentity(location.commonDir);
+  if (!holdsUnclaimedOrOwnActivePlan(inherited, location.topLevel)) return own;
+  claimOfStateFile.set(inherited, claim);
+  return inherited;
+}
+function holdsUnclaimedOrOwnActivePlan(stateFile, worktree) {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !holdsMode(read.content)) return false;
+  const claimed = stateValue(read.content, "worktree");
+  return claimed === "" || claimed === worktree;
 }
 function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
@@ -521,8 +548,12 @@ function watchPidFileOf(stateFile, sessionId) {
 function sessionRunEntryOf(stateFile, sessionId, entry) {
   return path.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
 }
-function denyPatternsFileFor(stateFile) {
-  return path.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
+function settingsIdOf(stateFile, cwd) {
+  if (cwd !== void 0) return repositorySettingsIdFor(cwd);
+  return readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile);
+}
+function denyPatternsFileFor(stateFile, cwd) {
+  return path.join(stateRootDirectory(), "deploy-deny", `${settingsIdOf(stateFile, cwd)}.patterns`);
 }
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function collapsedWhitespace(text) {
@@ -561,9 +592,24 @@ function refuseGateWritesByAForeignSession(stateFile, sessionId) {
 function refuseArmingOutsideARepository(directory) {
   if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
 }
+var StateClaimedByAnotherWorktreeError = class extends Error {
+  constructor(worktree) {
+    super(`this plan state is held by the worktree ${worktree}; work from that worktree, or close its plan there first`);
+    this.name = "StateClaimedByAnotherWorktreeError";
+  }
+};
+function refuseAStateClaimedByAnotherWorktree(stateFile, directory) {
+  const here = gitLocation(directory.replace(/\r$/, ""))?.topLevel ?? "";
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !holdsMode(read.content) || here === "") return;
+  const claimed = stateValue(read.content, "worktree");
+  if (claimed !== "" && claimed !== here) throw new StateClaimedByAnotherWorktreeError(claimed);
+}
 function armableStateFileFor(directory) {
   refuseArmingOutsideARepository(directory);
-  return stateFileFor(directory);
+  const stateFile = stateFileFor(directory);
+  refuseAStateClaimedByAnotherWorktree(stateFile, directory);
+  return stateFile;
 }
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
@@ -603,6 +649,11 @@ function writeStatePairs(stateFile, pairs, ownerSession, removedKeys = []) {
   const existing = read.kind === "ok" ? read.content : "";
   const staleKeys = [...removedKeys, ...RETIRED_STATE_KEYS];
   let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
+  const claim = claimOfStateFile.get(stateFile);
+  if (claim !== void 0) {
+    if (claim.worktree !== "" && !lines.some((line) => line.key === "worktree")) lines.push({ key: "worktree", value: claim.worktree });
+    if (claim.settingsId !== "" && !lines.some((line) => line.key === "settings_id")) lines.push({ key: "settings_id", value: claim.settingsId });
+  }
   for (const pair of [...pairs, ...runClockPairs(existing, pairs, ownerSession), `session=${ownerSession}`]) {
     const [key, value] = splitPair(pair);
     lines = lines.filter((line) => line.key !== key);
@@ -763,25 +814,31 @@ function gitTopLevelOf(directory) {
   }
 }
 function isInsideGitRepository(directory) {
-  return gitCommonDirectory(directory) !== "";
+  return gitLocation(directory) !== void 0;
 }
-var commonDirectoryOf = /* @__PURE__ */ new Map();
-function gitCommonDirectory(cwd) {
-  const known = commonDirectoryOf.get(cwd);
+var locationOfDirectory = /* @__PURE__ */ new Map();
+function gitLocation(cwd) {
+  const known = locationOfDirectory.get(cwd);
   if (known !== void 0) return known;
-  const found = spawnedGitCommonDirectory(cwd);
-  if (found !== "") commonDirectoryOf.set(cwd, found);
+  const found = spawnedGitLocation(cwd);
+  if (found !== void 0) locationOfDirectory.set(cwd, found);
   return found;
 }
-function spawnedGitCommonDirectory(cwd) {
+function spawnedGitLocation(cwd) {
+  const lines = gitRevParseLines(cwd, ["--git-dir", "--git-common-dir", "--show-toplevel"]) ?? gitRevParseLines(cwd, ["--git-dir", "--git-common-dir"]);
+  const [gitDir = "", commonDir = "", topLevel = ""] = lines ?? [];
+  if (gitDir === "" || commonDir === "") return void 0;
+  return { gitDir: canonicalPathOf(gitDir), commonDir: canonicalPathOf(commonDir), topLevel: topLevel === "" ? "" : canonicalPathOf(topLevel) };
+}
+function gitRevParseLines(cwd, questions) {
   try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...questions], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return canonicalPathOf(output.replace(/\n+$/, ""));
+    return output.replace(/\n+$/, "").split("\n");
   } catch {
-    return "";
+    return void 0;
   }
 }
 function canonicalPathOf(target) {
@@ -4518,7 +4575,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 
@@ -7162,10 +7219,14 @@ function isLive(marker) {
 }
 function staleMarkers(commonDir) {
   const markers = listMarkers(commonDir);
-  if (markers.length === 0 || holdsLiveAutoRun(stateFileFor(dirname3(commonDir)))) {
+  if (markers.length === 0 || holdsLiveAutoRunAmong(commonDir, markers)) {
     return [];
   }
   return markers.filter((marker) => !isLive(marker));
+}
+function holdsLiveAutoRunAmong(commonDir, markers) {
+  const roots = [dirname3(commonDir), ...markers.flatMap((marker) => marker.worktrees)];
+  return roots.some((root) => holdsLiveAutoRun(stateFileFor(root)));
 }
 function listStale(commonDir) {
   const orphans = [];
