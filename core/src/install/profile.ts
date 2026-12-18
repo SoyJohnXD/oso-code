@@ -18,7 +18,7 @@ import { JsonParseError, readJsonFile } from "./json.ts";
 import { installedAgentModels, openCodeAgentModels, OPENCODE_AGENTS_THE_PROFILE_DRIVES, remainingPromptsOf } from "./opencode-config.ts";
 import type { CommandOutcome } from "./report.ts";
 
-const ROLES = ["applier", "verifier", "judges", "explorer"] as const;
+const ROLES = ["applier", "judges", "explorer"] as const;
 const TIERS = ["light", "default", "strong"] as const;
 const PROFILE_NAMES = ["normal", "strong", "custom"] as const;
 
@@ -33,7 +33,7 @@ export type RoleChoice = Readonly<{ tier: Tier; model: string | undefined; effor
 type RolesOfProfile = Readonly<Record<Role, RoleChoice>>;
 export type RoleChoices = Partial<Record<Role, RoleChoice>>;
 type Profile = Readonly<{ name: ProfileName; roles: RolesOfProfile; knobs: ProfileKnobs }>;
-type LaunchTiers = Readonly<{ applier: Tier; verifier: Tier }>;
+type LaunchTiers = Readonly<{ applier: Tier }>;
 type TierFloorBreach = Readonly<{ reason: string; role: Role; floor: Tier }>;
 
 const BLOCK_INDENT = "  ";
@@ -52,8 +52,8 @@ const ON_DEFAULT: RoleChoice = { tier: "default", model: undefined, effort: unde
 const ON_STRONG: RoleChoice = { tier: "strong", model: undefined, effort: undefined };
 
 const PRESETS: Readonly<Record<PresetName, RolesOfProfile>> = {
-  normal: { applier: ON_DEFAULT, verifier: ON_DEFAULT, judges: ON_STRONG, explorer: ON_DEFAULT },
-  strong: { applier: ON_STRONG, verifier: ON_STRONG, judges: ON_STRONG, explorer: ON_DEFAULT },
+  normal: { applier: ON_DEFAULT, judges: ON_STRONG, explorer: ON_DEFAULT },
+  strong: { applier: ON_STRONG, judges: ON_STRONG, explorer: ON_DEFAULT },
 };
 
 const TIER_RANK: Readonly<Record<Tier, number>> = { light: 0, default: 1, strong: 2 };
@@ -121,7 +121,7 @@ function mirrorContentAt(file: string): string | undefined {
 }
 
 export function launchTiersFor(profile: Profile, risk: SliceRisk | undefined): LaunchTiers {
-  return { applier: applierTierFor(profile, risk), verifier: profile.roles.verifier.tier };
+  return { applier: applierTierFor(profile, risk) };
 }
 
 function applierTierFor(profile: Profile, risk: SliceRisk | undefined): Tier {
@@ -165,8 +165,8 @@ function unrankableModelSection(roles: RoleChoices): string {
 function launchTierSection(profile: ProfileReading): string {
   if (profile.kind === "unmirrored") return "";
   const lines = RISKS_A_LAUNCH_READS.map((risk) => {
-    const { applier, verifier } = launchTiersFor(profile, risk);
-    return `${BLOCK_INDENT}${risk ?? "missing"} — applier ${applier}, verifier ${verifier}\n`;
+    const { applier } = launchTiersFor(profile, risk);
+    return `${BLOCK_INDENT}${risk ?? "missing"} — applier ${applier}\n`;
   });
   return `launch tiers by slice risk:\n${lines.join("")}`;
 }
@@ -235,7 +235,6 @@ function roleChoicesOfMirror(mirror: string, content: string): RolesOfProfile {
   });
   const chosen: RolesOfProfile = {
     applier: choiceOf("applier"),
-    verifier: choiceOf("verifier"),
     judges: choiceOf("judges"),
     explorer: choiceOf("explorer"),
   };
@@ -329,15 +328,14 @@ function presetRoles(name: PresetName, chosen: RoleChoices): RolesOfProfile {
 }
 
 function customRoles(chosen: RoleChoices): RolesOfProfile {
-  const { applier, verifier, judges, explorer = ON_DEFAULT } = chosen;
+  const { applier, judges, explorer = ON_DEFAULT } = chosen;
   if (applier === undefined) throw missingRole("applier");
-  if (verifier === undefined) throw missingRole("verifier");
   if (judges === undefined) throw missingRole("judges");
   const breach = tierFloorBreachOf(chosen);
   if (breach !== undefined) {
     throw new ProfileRefusedError(`${breach.reason} — ${roleFlag(breach.role)} ${breach.floor} would have passed`);
   }
-  return { applier, verifier, judges, explorer };
+  return { applier, judges, explorer };
 }
 
 function tierFloorBreachOf(chosen: RoleChoices): TierFloorBreach | undefined {
@@ -386,7 +384,10 @@ function knobWordFrom(knob: KnobName, flag: string, value: string | undefined): 
   return value;
 }
 
+const RETIRED_ROLE_FLAGS: readonly string[] = ["--verifier"];
+
 function roleOf(flag: string): Role {
+  if (RETIRED_ROLE_FLAGS.includes(flag)) throw new ProfileRefusedError(`${flag} is retired — the verifier role is gone, so no profile names it`);
   const role = ROLES.find((candidate) => flag === roleFlag(candidate));
   if (role === undefined) {
     const flags = [...ROLES.map(roleFlag), ...KNOB_NAMES.map(knobFlag)].join(", ");

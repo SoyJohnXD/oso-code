@@ -137,8 +137,10 @@ export function makeUnreadable(sandbox: StateSandbox, relativePath: string): str
   return target;
 }
 
-export function withStateSandbox<T>(workspace: string, use: (sandbox: StateSandbox) => T): T {
-  const sandbox = new StateSandbox(workspace);
+export type WorkspaceKind = "repository" | "folder";
+
+export function withStateSandbox<T>(workspace: string, use: (sandbox: StateSandbox) => T, kind: WorkspaceKind = "repository"): T {
+  const sandbox = new StateSandbox(workspace, kind);
   try {
     return use(sandbox);
   } finally {
@@ -152,13 +154,14 @@ export class StateSandbox {
   readonly cwd: string;
   readonly repositoryKey: string;
 
-  constructor(workspace: string) {
+  constructor(workspace: string, kind: WorkspaceKind = "repository") {
     this.root = mkdtempSync(path.join(tmpdir(), "oso-state-"));
     try {
       this.home = path.join(this.root, "home");
       this.cwd = path.join(this.root, workspace);
       mkdirSync(this.home, { recursive: true });
       mkdirSync(this.cwd, { recursive: true });
+      if (kind === "repository") this.git(this.cwd, ["init", "-q"]);
       this.repositoryKey = sha256Hex(this.gitCommonDirectory() || this.cwd);
     } catch (error) {
       rmSync(this.root, { recursive: true, force: true });

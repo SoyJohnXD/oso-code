@@ -226,7 +226,7 @@ function commandOutput(command: string, args: readonly string[]): string {
 
 function summaryTable(measurement: Measurement): string {
   const shown = (value: number | null, render: (present: number) => string) => (value === null ? "—" : render(value));
-  const header = ["task", "run", "outcome", "wall", "turns", "waits", "tokens", "agents", "cost", "rounds", "codes", "mech", "midrun", "reason"];
+  const header = ["task", "run", "outcome", "wall", "turns", "waits", "tokens", "agents", "cost", "codes", "mech", "midrun", "reason"];
   const rows = measurement.runs.map((record) => [
     record.task,
     String(record.run),
@@ -237,7 +237,6 @@ function summaryTable(measurement: Measurement): string {
     shown(record.tokens, String),
     record.agent_tokens === null ? "—" : `${record.agent_tokens.main}/${record.agent_tokens.subagents}`,
     shown(record.cost_usd, (cost) => `$${cost.toFixed(2)}`),
-    record.rounds === null ? "—" : `max ${record.rounds.max} / median ${record.rounds.median}`,
     shown(record.clarity?.bare_codes ?? null, String),
     shown(record.clarity?.mechanics ?? null, String),
     shown(record.clarity?.midrun_words ?? null, String),

@@ -68,18 +68,19 @@ function refuseAnOperationalPlanChangedOutsideTheLanes(stateFile: string, paths:
 
 export function runCapturePlan(cwd: string, sessionId: string, digest: string, document: string, root?: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
   refuseASliceNamingNoCheck("capture-plan", document);
+  const planRoot = planRootOf(cwd, root);
+  refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     writePresentedSnapshot(paths, document);
     if (existsSync(paths.currentFile) && !store.isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
-    // a presented document is not approved yet, so it gets no recorded digest until approve-plan grants it
     rmSync(paths.currentDigestFile, { force: true });
     store.writeFileAtomically(paths.dir, paths.currentFile, document, ".current.");
     const arming = transitions.armPlan();
@@ -96,10 +97,10 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
         `plan_current_digest=${store.sha256Hex(document)}`,
-        ...planRootPairOf(cwd, root),
+        ...planRootPairOf(planRoot),
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...(planRootPairOf(cwd, root).length === 0 ? ["plan_root"] : [])],
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...(planRoot === undefined ? ["plan_root"] : [])],
     );
     store.logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -163,7 +164,7 @@ export function presentedPlanOf(cwd: string): PresentedPlan | undefined {
 export function runPresentPlan(cwd: string, sessionId: string, digest: string, document: string, turn: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("present-plan requires one lowercase SHA-256 digest");
   if (turn === "" || turn.includes("\n")) throw new PlanFailure("present-plan requires a single-line turn id");
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("present-plan requires a non-empty plan document");
@@ -190,7 +191,7 @@ export function runPresentPlan(cwd: string, sessionId: string, digest: string, d
 
 export function runSupersedePlan(cwd: string, sessionId: string, digest: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("supersede-plan requires one lowercase SHA-256 digest");
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   return store.withLock(stateFile, sessionId, () => {
@@ -236,7 +237,7 @@ export function runApprovePlan(cwd: string, sessionId: string, digest: string): 
   if (!isValidPlanDigest(digest)) {
     throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
   }
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     if (!store.isReadableRegularFile(stateFile)) {
@@ -353,7 +354,7 @@ export function runCancelApprovedPlan(cwd: string, sessionId: string, digest: st
 
 export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, document: string): number {
   if (!store.isNameToken(sliceId)) throw new PlanFailure("amend-plan requires a safe slice id");
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   if (document.length === 0) throw new PlanFailure("amend-plan requires a non-empty document on stdin");
   return store.withLock(stateFile, sessionId, () => {
@@ -406,7 +407,11 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
   if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
   if (store.sha256Hex(document) !== digest) throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
   refuseASliceNamingNoCheck("child-plan", document);
+  store.refuseArmingOutsideARepository(cwd);
   const planning = from === undefined ? cwd : path.resolve(cwd, from);
+  if (!store.isInsideGitRepository(planning)) {
+    throw new PlanFailure(`child-plan is refused: ${planning} is no git repository, so it holds no roadmap; publish the roadmap into each repository with --root`);
+  }
   const roadmapState = store.stateFileFor(planning);
   const roadmap = store.readValue(roadmapState, "roadmap") ?? "none";
   if (store.readValue(roadmapState, "plan_approval") !== "approved" || roadmap === "none") {
@@ -419,6 +424,8 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
   if (!isValidPlanDigest(roadmapDigest)) throw new PlanFailure("the approved roadmap has no valid digest");
   const roadmapSnapshot = privatePlanText(planPaths(roadmapState, roadmapDigest).approvedFile, "the approved roadmap");
   if (store.sha256Hex(roadmapSnapshot) !== roadmapDigest) throw new PlanFailure("the approved roadmap no longer hashes to its digest");
+  const planRoot = store.readValue(roadmapState, "plan_root") ?? planRootOf(planning);
+  refuseASliceOutsideItsRepository("child-plan", document, planRoot);
   const stateFile = store.stateFileFor(cwd);
   return store.withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
@@ -443,7 +450,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
         "plan_revision=0",
         `plan_current_digest=${digest}`,
         `plan_child_digest=${digest}`,
-        ...childPlanRootPairOf(roadmapState, planning),
+        ...planRootPairOf(planRoot),
         `roadmap=${roadmap}`,
       ],
       sessionId,
@@ -454,20 +461,17 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
   });
 }
 
-function childPlanRootPairOf(roadmapState: string, planning: string): readonly string[] {
-  const root = store.readValue(roadmapState, "plan_root");
-  if (root !== undefined) return [`plan_root=${root}`];
-  // a roadmap planned in a folder of repositories with no git of its own is rooted in that folder
-  return store.gitTopLevelOf(planning) === undefined && store.isDirectory(planning) ? planRootPairOf(planning, ".") : planRootPairOf(planning);
-}
-
-function planRootPairOf(cwd: string, root?: string): readonly string[] {
+function planRootOf(cwd: string, root?: string): string | undefined {
   const named = root === undefined ? cwd : path.resolve(cwd, root);
   const top = store.gitTopLevelOf(named);
-  if (top !== undefined) return [`plan_root=${top}`];
-  if (root === undefined) return [];
+  if (top !== undefined) return top;
+  if (root === undefined) return undefined;
   if (!store.isDirectory(named)) throw new PlanFailure(`the planning root ${named} is no directory`);
-  return [`plan_root=${realpathSync(named)}`];
+  return realpathSync(named);
+}
+
+function planRootPairOf(planRoot: string | undefined): readonly string[] {
+  return planRoot === undefined ? [] : [`plan_root=${planRoot}`];
 }
 
 export type SliceRepository =
@@ -476,19 +480,63 @@ export type SliceRepository =
   | Readonly<{ kind: "unresolved"; reason: string }>;
 
 export function sliceRepositoryOf(root: string | undefined, sliceText: string, here: string): SliceRepository {
-  const named = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
   if (root === undefined) {
+    const named = repoFieldOf(sliceText) || ".";
     return named === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named}, but the plan records no planning root; publish it again` };
   }
-  const target = store.gitTopLevelOf(path.resolve(root, named));
-  if (target === undefined) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${root}` };
-  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
+  const named = namedRepositoryOf(root, sliceText);
+  if (named.kind === "unresolved") return named;
+  return named.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named.repository };
+}
+
+type NamedRepository = Readonly<{ kind: "resolved"; repository: string }> | Readonly<{ kind: "unresolved"; reason: string }>;
+
+function namedRepositoryOf(root: string, sliceText: string): NamedRepository {
+  return repositoryNamedBy(root, repoFieldOf(sliceText));
+}
+
+function repositoryNamedBy(root: string, field: string): NamedRepository {
+  const planning = store.gitTopLevelOf(root);
+  if (planning === undefined) {
+    if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
+    if (leavesTheFolder(root, field)) return { kind: "unresolved", reason: `its Repo ${field} leaves the planning folder ${root}` };
+  }
+  const base = planning ?? root;
+  const named = field || ".";
+  const repository = store.gitTopLevelOf(path.resolve(base, named));
+  if (repository === undefined) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${base}` };
+  return { kind: "resolved", repository };
+}
+
+function repoFieldOf(sliceText: string): string {
+  return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
+}
+
+function childRepoFieldsIn(document: string): readonly string[] {
+  return [...document.matchAll(CHILD_REPO_LINE)].flatMap(([, value]) =>
+    (value ?? "").replace(/`/gu, "").split(",").map((name) => name.trim()).filter((name) => name !== ""),
+  );
+}
+
+function leavesTheFolder(folder: string, named: string): boolean {
+  if (path.isAbsolute(named)) return true;
+  const relative = path.relative(folder, path.resolve(folder, named));
+  return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+}
+
+function refuseASliceOutsideItsRepository(verb: string, document: string, planRoot: string | undefined): void {
+  if (planRoot === undefined || store.isInsideGitRepository(planRoot)) return;
+  for (const { label, text } of sliceBlocksIn(document)) {
+    const named = namedRepositoryOf(planRoot, text);
+    if (named.kind === "unresolved") throw new PlanFailure(`${verb} is refused: slice ${label}: ${named.reason}`);
+  }
 }
 
 export function runRestorePlan(cwd: string, sessionId: string, digest: string, root?: string): number {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
-  const stateFile = store.stateFileFor(cwd);
+  const stateFile = store.armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
+  const planRoot = planRootOf(cwd, root);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     const approval = store.readValue(stateFile, "plan_approval");
@@ -501,6 +549,7 @@ export function runRestorePlan(cwd: string, sessionId: string, digest: string, r
     }
     const snapshot = privatePlanText(paths.approvedFile, "the approved snapshot");
     if (store.sha256Hex(snapshot) !== digest) throw new PlanFailure("restore-plan is refused: the approved snapshot no longer hashes to its digest");
+    refuseASliceOutsideItsRepository("restore-plan", snapshot, planRoot);
     const current = operationalPlanToRestore(paths, snapshot);
     ensurePlanDirectory(paths);
     const currentDigest = writeOperationalPlan(paths, current, ".restored.");
@@ -518,7 +567,7 @@ export function runRestorePlan(cwd: string, sessionId: string, digest: string, r
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
         `plan_current_digest=${currentDigest}`,
-        ...planRootPairOf(cwd, root),
+        ...planRootPairOf(planRoot),
       ],
       sessionId,
       [...PRESENTED_PLAN_KEYS, "plan_child_digest"],
@@ -535,18 +584,55 @@ function operationalPlanToRestore(paths: PlanPaths, snapshot: string): string {
   return kept.startsWith(snapshot) && store.sha256Hex(kept) === recorded ? kept : snapshot;
 }
 
+/**
+ * The repositories a plan touches beside its planning root: each slice's Repo, or, for a roadmap
+ * whose children carry no slices yet, every repository its children's Repo lines name.
+ */
 export function repositoriesOfPlan(document: string, root: string): readonly string[] {
-  const planning = store.gitTopLevelOf(root);
-  const base = planning ?? root;
   const repositories = new Set<string>();
-  for (const text of sliceTextsOf(document)) {
-    const named = sliceFieldOf(text, "Repo")?.replace(/`/gu, "").trim() || ".";
-    const top = store.gitTopLevelOf(path.resolve(base, named));
-    if (top === undefined) throw new PlanFailure(`the plan names Repo ${named}, which is no git repository under ${base}`);
-    repositories.add(top);
+  const slices = sliceBlocksIn(document);
+  for (const { label, text } of slices) {
+    const named = namedRepositoryOf(root, text);
+    if (named.kind === "unresolved") throw new PlanFailure(`slice ${label}: ${named.reason}`);
+    repositories.add(named.repository);
   }
+  if (slices.length === 0) {
+    for (const field of childRepoFieldsIn(document)) {
+      const named = repositoryNamedBy(root, field);
+      if (named.kind === "unresolved") throw new PlanFailure(`a child's ${named.reason.replace(/^its /u, "")}`);
+      repositories.add(named.repository);
+    }
+  }
+  const planning = store.gitTopLevelOf(root);
   if (planning !== undefined) repositories.delete(planning);
   return [...repositories];
+}
+
+export type FolderPlan =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "disagreeing"; digests: readonly string[] }>
+  | Readonly<{ kind: "held"; anchor: string; repositories: readonly string[] }>;
+
+export function plannedFromFolderOf(folder: string, owner: string): FolderPlan {
+  const root = realpathSync(folder);
+  const holding = store.stateFilesWhere(
+    (content) =>
+      store.stateValue(content, "plan_root") === root &&
+      store.stateValue(content, "plan_approval_session") === owner &&
+      ["pending", "approved"].includes(store.stateValue(content, "plan_approval")),
+  );
+  const [first] = holding;
+  if (first === undefined) return { kind: "none" };
+  const digests = [...new Set(holding.map((stateFile) => store.readValue(stateFile, "plan_approval_digest") ?? ""))];
+  if (digests.length > 1) return { kind: "disagreeing", digests };
+  const digest = digests[0] ?? "";
+  if (!isValidPlanDigest(digest)) throw new PlanFailure(`the plan held from ${folder} has no valid digest`);
+  const paths = planPaths(first, digest);
+  const snapshot = store.readValue(first, "plan_approval") === "approved" ? paths.approvedFile : paths.presentedFile;
+  const repositories = repositoriesOfPlan(privatePlanText(snapshot, "the immutable snapshot"), root);
+  const anchor = repositories.find((repository) => holding.includes(store.stateFileFor(repository)));
+  if (anchor === undefined) throw new PlanFailure(`no repository the plan held from ${folder} names holds it`);
+  return { kind: "held", anchor, repositories };
 }
 
 function byteIdentical(leftFile: string, rightFile: string): boolean {
@@ -671,6 +757,7 @@ export function sliceTextsOf(document: string): readonly string[] {
   return sliceBlocksIn(document).map(({ text }) => text);
 }
 
+const CHILD_REPO_LINE = /^[\s>*_-]*Repo\**\s*:\**\s*(.+)$/gmu;
 const SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
 
 export function sliceFieldCountOf(sliceText: string, name: "Files" | "Verify"): number {

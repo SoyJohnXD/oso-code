@@ -4,6 +4,7 @@ import {
   accessSync,
   appendFileSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -55,6 +56,13 @@ export class GatesOwnedElsewhereError extends Error {
   }
 }
 
+export class FolderNeverArmedError extends Error {
+  constructor(directory: string) {
+    super(`${directory} is no git repository and is never armed; run it for each repository with --repo <path>`);
+    this.name = "FolderNeverArmedError";
+  }
+}
+
 export const CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
 const MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
@@ -89,7 +97,10 @@ export function repositoryIdFor(stateFile: string): string {
 }
 
 export function journalFileFor(cwd: string): string {
-  const stateFile = stateFileFor(cwd);
+  return journalFileOf(stateFileFor(cwd));
+}
+
+export function journalFileOf(stateFile: string): string {
   const autoChange = readValue(stateFile, "auto_change") ?? "";
   const change = slugOrUndefined(autoChange) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
@@ -124,12 +135,20 @@ export function runningRunRepositoryOf(sessionId: string): string | undefined {
 
 export function stateFilesOfSession(sessionId: string): readonly string[] {
   if (sessionId === "") return [];
+  return stateFilesWhere((content) => stateValue(content, "session") === sessionId);
+}
+
+export function stateFilesSeenFrom(cwd: string, sessionId: string): readonly string[] {
+  return isInsideGitRepository(cwd) ? [stateFileFor(cwd)] : stateFilesOfSession(sessionId);
+}
+
+export function stateFilesWhere(holds: (content: string) => boolean): readonly string[] {
   return entriesOfDirectory(stateRootDirectory())
     .filter((name) => name.endsWith(".state"))
     .map((name) => path.join(stateRootDirectory(), name))
     .filter((stateFile) => {
       const read = readStateFile(stateFile);
-      return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+      return read.kind === "ok" && holds(read.content);
     });
 }
 
@@ -168,6 +187,31 @@ export function holdsLiveAutoRun(stateFile: string): boolean {
 
 export function runsRootDirectory(): string {
   return path.join(stateRootDirectory(), "runs");
+}
+
+/** Where session end parks the states a session armed, so that same session, resumed, gets them back. */
+export function parkedStatesDirectoryOf(sessionId: string): string {
+  return path.join(stateRootDirectory(), "parked", sessionId);
+}
+
+export function parkState(stateFile: string, sessionId: string): void {
+  const parked = parkedStatesDirectoryOf(sessionId);
+  mkdirSync(parked, { recursive: true, mode: 0o700 });
+  renameSync(stateFile, path.join(parked, path.basename(stateFile)));
+}
+
+/** Moves each parked state of the session back to its live path; a live state another session armed meanwhile wins. */
+export function restoreParkedStates(sessionId: string): readonly string[] {
+  const parked = parkedStatesDirectoryOf(sessionId);
+  const restored: string[] = [];
+  for (const name of entriesOfDirectory(parked)) {
+    const live = path.join(stateRootDirectory(), name);
+    if (existsSync(live)) continue;
+    renameSync(path.join(parked, name), live);
+    restored.push(live);
+  }
+  rmSync(parked, { recursive: true, force: true });
+  return restored;
 }
 
 export function runsDirectoryOf(stateFile: string): string {
@@ -256,6 +300,15 @@ export function foreignGateOwner(stateFile: string, sessionId: string): string |
 export function refuseGateWritesByAForeignSession(stateFile: string, sessionId: string): void {
   const owner = foreignGateOwner(stateFile, sessionId);
   if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
+}
+
+export function refuseArmingOutsideARepository(directory: string): void {
+  if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
+}
+
+export function armableStateFileFor(directory: string): string {
+  refuseArmingOutsideARepository(directory);
+  return stateFileFor(directory);
 }
 
 export function readValue(stateFile: string, key: string): string | undefined {
@@ -481,7 +534,7 @@ export type LoggedEvent = Readonly<{
   hookEvent?: string;
 }>;
 
-export function eventsLogFile(): string {
+function eventsLogFile(): string {
   return path.join(stateRootDirectory(), "events.jsonl");
 }
 

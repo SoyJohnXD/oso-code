@@ -2,7 +2,9 @@ import path from "node:path";
 import { holdsMode, isoTimestamp, jsonObjectOf, readFileIfPresent, readJsonLines, readStateFile, runsDirectoryOf } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
-const USAGE_ROLES = ["orchestrator", "applier", "verifier", "explorer", "other"] as const;
+const USAGE_ROLES = ["orchestrator", "applier", "explorer", "other"] as const;
+
+const RETIRED_USAGE_ROLES: readonly unknown[] = ["verifier"];
 
 export type UsageRole = (typeof USAGE_ROLES)[number];
 
@@ -48,7 +50,6 @@ export function usageFileFor(stateFile: string): string {
 
 export function roleOfAgent(agentType: string): UsageRole {
   if (agentType.includes("oso-applier")) return "applier";
-  if (agentType.includes("oso-verifier")) return "verifier";
   if (agentType.includes("Explore") || agentType.includes("oso-explorer")) return "explorer";
   return "other";
 }
@@ -88,7 +89,11 @@ function sumOf(left: TokenCounts, right: TokenCounts): TokenCounts {
 }
 
 export function readUsage(usageFile: string): UsageRecord[] {
-  return readJsonLines(usageFile, "skip").filter(isUsageRecord);
+  return readJsonLines(usageFile, "skip").map(withRetiredRoleAsOther).filter(isUsageRecord);
+}
+
+function withRetiredRoleAsOther(entry: Record<string, unknown>): Record<string, unknown> {
+  return RETIRED_USAGE_ROLES.includes(entry["role"]) ? { ...entry, role: "other" } : entry;
 }
 
 function isUsageRecord(entry: Record<string, unknown>): entry is UsageRecord {

@@ -143,7 +143,7 @@ function wholeSecondsOf(nanoseconds: bigint): number {
   return Number(nanoseconds / 1_000_000_000n);
 }
 
-export function checkoutRootOf(cwd: string): string | undefined {
+function checkoutRootOf(cwd: string): string | undefined {
   return gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 }
 

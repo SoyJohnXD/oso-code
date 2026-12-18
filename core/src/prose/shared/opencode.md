@@ -4,7 +4,7 @@ Host binding for the shared concerns that bind no single wrapper: `../front-surf
 
 ## Front-surface binding
 
-- The mode labels are the installed `oso-plan`, `oso-quick` and `oso-debug` skills.
+- The mode labels are the installed `oso-plan` and `oso-roadmap` skills.
 - The stable Impeccable skill is `~/.agents/skills/impeccable/SKILL.md`, materialized inside its user-wide root as a real, symlink-free copy by the installer and never used through its source plugin-cache path. When a shell or payload needs the expanded spelling, use the absolute `$HOME/.agents/skills/impeccable/SKILL.md`.
 - Invoke the mounted skill through this host's `skill` tool with name `impeccable` and the argument in the tool's own field: `init`, `document` and `audit <touched surfaces>` are the three routes. The words are explicit arguments to the one skill, never standalone skill names or slash commands.
 - For a harness-owned invocation, read the mounted `SKILL.md` completely, pass the exact ARGUMENT `init`, `document` or `audit <touched surfaces>`, then load and follow the skill's mounted reference. Do not approximate an argument from memory or treat reading only `reference/` as loading the skill.
@@ -15,11 +15,11 @@ Host binding for the shared concerns that bind no single wrapper: `../front-surf
 
 ## Native agent files, no card
 
-Spawning a role runs one of this host's own native agent files — the eight subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the milestone text and the returned message. The contract at `../reporting.md` is therefore this host's whole visibility layer, not a complement to a native affordance, and it is delivered exactly as every other operator-facing content on this host.
+Spawning a role runs one of this host's own native agent files — the seven subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the milestone text and the returned message. The contract at `../reporting.md` is therefore this host's whole visibility layer, not a complement to a native affordance, and it is delivered exactly as every other operator-facing content on this host.
 
 The model a launch runs on is written into those same agent files at install: `oso install --host opencode`, run from the same project directory `oso profile set` was run in, renders the profile's tier for each role into the `agent.<role>.model` key the installer owns, so the model clause the neutral body carries is already resolved when a role is spawned, the spawn passes no model of its own, and the Launching milestone names the model that installed key holds.
 
-An applier launch targets the variant agent of its slice's tier: `oso-applier-light`, `oso-applier` or `oso-applier-strong`, each pinned at install to its tier's model, with the effort riding that model's `#variant`. The verifier runs on the verifier tier. The explorer is `oso-explorer`, on the profile's explorer tier. No gate checks a launch's model on this host. Each applier launch is registered before it runs with `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" applier-launch <slice> <model> <effort> <risk>`.
+An applier launch targets the variant agent of its slice's tier: `oso-applier-light`, `oso-applier` or `oso-applier-strong`, each pinned at install to its tier's model, with the effort riding that model's `#variant`. The explorer is `oso-explorer`, on the profile's explorer tier. No gate checks a launch's model on this host. Each applier launch is registered before it runs with `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" applier-launch <slice> <model> <effort> <risk>`.
 
 The `subagent` tool blocks: the child's final message is its result, and its session id is the child id `applier-launch` records. Read every report before anything moves, then record it with `applier-done`. A child that already returned cannot be continued on this host, so a fix continuation goes fresh with the findings verbatim.
 

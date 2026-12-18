@@ -147,10 +147,10 @@ describe("oso-state report shows the usage split", () => {
         [LAUNCHES]: `${["inline", "fresh", "fresh"].map(launchLine).join("\n")}\n`,
       });
       fire(sandbox, "autocontinue", envelopeOf("Stop", ""));
-      fire(sandbox, "subagentstop", envelopeOf("SubagentStop", "oso-code:oso-verifier"));
+      fire(sandbox, "subagentstop", envelopeOf("SubagentStop", "oso-code:oso-applier"));
       const usage = reportedUsage(sandbox);
       assert.deepEqual(usage.by_model.map((row) => row["model"]), ["opus", "sonnet"]);
-      assert.deepEqual(usage.by_role.map((row) => row["role"]), ["orchestrator", "verifier"]);
+      assert.deepEqual(usage.by_role.map((row) => row["role"]), ["orchestrator", "applier"]);
       assert.deepEqual(usage.inline_share, { inline_launches: 1, delegated_launches: 2, inline_percent: 33.3 });
       const table = sandbox.run(CLI_SUBJECT, ["report"]).stdout;
       assert.match(table, /tokens by model\s+opus: input 100, output 50/);

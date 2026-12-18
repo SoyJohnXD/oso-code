@@ -6,15 +6,13 @@ import { readTrackedText } from "../support/tracked-files.ts";
 
 type ReadFile = (file: string) => string;
 
-const FLOWS = ["quick", "debug", "roadmap"] as const;
+const FLOWS = ["roadmap"] as const;
 const SECTION_HEADING = "## Files this flow reads";
 const ALWAYS_MARKER = /read ALWAYS|\bREAD\b.*\bNOW\b/;
 const CONDITIONAL_MARKER = /trigger fires/;
 
 const SHARED_READS = [`${SKILLS_DIRECTORY}/_shared/references/claude.md`, `${SKILLS_DIRECTORY}/_shared/reporting.md`];
 const EXTRA_READS: Readonly<Record<string, readonly string[]>> = {
-  quick: [],
-  debug: [],
   roadmap: [`${SKILLS_DIRECTORY}/_shared/unattended.md`, `${SKILLS_DIRECTORY}/plan/references/claude.md`],
 };
 
@@ -51,7 +49,7 @@ provedSomething(
   `measured only: ${measured.map(([flow, files]) => `${flow}=${files.length}`).join(", ")}`,
 );
 
-describe("quick, debug and roadmap name every file they always read directly from their SKILL.md, one level deep", () => {
+describe("roadmap names every file it always reads directly from its SKILL.md, one level deep", () => {
   for (const flow of FLOWS) {
     test(`${flow} names each always-read file in its "Files this flow reads" section`, () => {
       assert.deepEqual(filesTheWrapperNeverNames(flow, readFromTree), []);
@@ -60,11 +58,11 @@ describe("quick, debug and roadmap name every file they always read directly fro
 });
 
 const DIDACTIC_FILE = `${SKILLS_DIRECTORY}/_shared/didactic.md`;
-const INVOKER_LINE = /invoke it\s+—\s+(.*?),\s+at\b/;
+const INVOKER_LINE = /invokes? it\s+—\s+(.*?),\s+at\b/;
 const DIDACTIC_ENTRY = /`(?:_shared|SHARED)\/didactic\.md`/;
 
 function didacticInvokers(read: ReadFile): string[] {
-  const line = read(DIDACTIC_FILE).split("\n").find((candidate) => candidate.includes("invoke it")) ?? "";
+  const line = read(DIDACTIC_FILE).split("\n").find((candidate) => INVOKER_LINE.test(candidate)) ?? "";
   const list = line.match(INVOKER_LINE)?.[1] ?? "";
   return [...list.matchAll(/\b[A-Z]{3,}\b/g)].map(([name]) => (name ?? "").toLowerCase());
 }
@@ -74,16 +72,11 @@ const didacticEntryOf = (flow: string, read: ReadFile) =>
     .split("\n")
     .find((line) => DIDACTIC_ENTRY.test(line));
 
-const didacticCondition = (entry: string) =>
-  entry
-    .replace(/^.*?`(?:_shared|SHARED)\/didactic\.md`\s*—\s*(?:read\s+)?/, "")
-    .replace(/[:.].*$/, "");
-
 const didacticFlows = didacticInvokers(readFromTree);
 
 provedSomething(
   "the didactic register names its invokers",
-  didacticFlows.length >= 2,
+  didacticFlows.length >= 1,
   `measured only: ${didacticFlows.join(", ")}`,
 );
 
@@ -94,36 +87,24 @@ describe("every flow that can answer at didactic depth declares the didactic reg
     });
   }
 
-  test("every such entry states one and the same condition", () => {
-    const conditions = didacticFlows.map((flow) => didacticCondition(didacticEntryOf(flow, readFromTree) ?? ""));
-    assert.deepEqual([...new Set(conditions)].length, 1, conditions.join(" | "));
-  });
-
-  test("an entry that states a different condition is reported", () => {
-    const mutated: ReadFile = (file) =>
-      file === wrapperOf("plan") ? readFromTree(file).replace("when the explanation depth is didactic", "when the operator asks for it") : readFromTree(file);
-    const conditions = didacticFlows.map((flow) => didacticCondition(didacticEntryOf(flow, mutated) ?? ""));
-    assert.equal(new Set(conditions).size, 2);
-  });
-
   test("a flow whose entry is dropped is reported", () => {
     const mutated: ReadFile = (file) =>
-      file === wrapperOf("quick") ? readFromTree(file).replaceAll("`_shared/didactic.md`", "the didactic register") : readFromTree(file);
-    assert.equal(didacticEntryOf("quick", mutated), undefined);
+      file === wrapperOf("plan") ? readFromTree(file).replaceAll("`SHARED/didactic.md`", "the didactic register") : readFromTree(file);
+    assert.equal(didacticEntryOf("plan", mutated), undefined);
   });
 });
 
 describe("the checker reports a planted regression", () => {
   test("a wrapper that stops naming the reporting contract is reported", () => {
     const mutated: ReadFile = (file) =>
-      file === wrapperOf("quick") ? readFromTree(file).replaceAll("`_shared/reporting.md`", "the reporting contract") : readFromTree(file);
-    assert.ok(filesTheWrapperNeverNames("quick", mutated).includes(`${SKILLS_DIRECTORY}/_shared/reporting.md`));
+      file === wrapperOf("roadmap") ? readFromTree(file).replaceAll("`_shared/reporting.md`", "the reporting contract") : readFromTree(file);
+    assert.ok(filesTheWrapperNeverNames("roadmap", mutated).includes(`${SKILLS_DIRECTORY}/_shared/reporting.md`));
   });
 
   test("a wrapper without a reads section names nothing", () => {
     const mutated: ReadFile = (file) =>
-      file === wrapperOf("debug") ? readFromTree(file).replaceAll(SECTION_HEADING, "## Elsewhere") : readFromTree(file);
-    assert.deepEqual(filesTheWrapperNeverNames("debug", mutated), requiredReads("debug", mutated));
+      file === wrapperOf("roadmap") ? readFromTree(file).replaceAll(SECTION_HEADING, "## Elsewhere") : readFromTree(file);
+    assert.deepEqual(filesTheWrapperNeverNames("roadmap", mutated), requiredReads("roadmap", mutated));
   });
 
   test("a file the host file alone marks read always is reported", () => {

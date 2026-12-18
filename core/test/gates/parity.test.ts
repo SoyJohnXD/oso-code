@@ -56,9 +56,12 @@ describe(`${fixtures.length} gate cases`, () => {
   }
 });
 
+const GATES_SEEING_OTHER_SESSIONS_ONLY_IN_A_REPOSITORY: ReadonlySet<string> = new Set(["stale", "reanchor"]);
+
 function mismatchesOf(fixture: GateFixture): string[] {
+  const workspace = GATES_SEEING_OTHER_SESSIONS_ONLY_IN_A_REPOSITORY.has(fixture.gate) ? "repository" : "folder";
   return withStateSandbox(fixture.cwd, (sandbox) => {
     sandbox.seed(fixture.state_before);
     return expectationMismatches(fixture.expect, observeGate(sandbox, fixture), (text) => sandbox.expand(text));
-  });
+  }, workspace);
 }

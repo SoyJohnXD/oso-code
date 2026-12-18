@@ -19,12 +19,9 @@ import {
   isDirectory,
   isNameToken,
   isoTimestamp,
-  jsonObjectOf,
-  readFileIfPresent,
   stateFileFor,
+  stateFilesSeenFrom,
 } from "../state/store.ts";
-import { captureVerifierReport, isVerifierAgent } from "../verdict/capture.ts";
-import { parseAgentVerdict } from "../verdict/grammar.ts";
 import { recordUsage, roleOfAgent } from "../verdict/usage.ts";
 import {
   hookSessionId,
@@ -55,7 +52,6 @@ type Sighting = Readonly<{
 
 const SUBAGENT_TASK = "subagent";
 const SUBAGENT_STOP_EVENT = "SubagentStop";
-const SUBAGENT_HANDBACK_TOOL = "SubagentHandback";
 const NOTHING_REGISTERED: RegistryReading = { agents: [], unreadable: [] };
 
 export const SUBAGENT_START_GATE: GateDefinition<NoVerdictVerdict> = {
@@ -71,26 +67,29 @@ export const SUBAGENT_STOP_GATE: GateDefinition<NoVerdictVerdict> = {
 };
 
 function registerStartedAgent({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict> {
-  const run = armedRunOf(envelope);
-  if (run === undefined) return NO_VERDICT;
+  const runs = armedRunsOf(envelope);
+  if (runs.length === 0) return NO_VERDICT;
   if (!isNameToken(envelope.agentId)) return unregistered(envelope, "subagentstart");
-  writeRegisteredAgent(inFlightRegistryOf(run.stateFile, run.sessionId), {
-    agentId: envelope.agentId,
-    agentType: envelope.agentType,
-    transcriptPath: derivedTranscriptPath(envelope, envelope.agentId),
-    startedAt: isoTimestamp(),
-  });
+  for (const run of runs) {
+    writeRegisteredAgent(inFlightRegistryOf(run.stateFile, run.sessionId), {
+      agentId: envelope.agentId,
+      agentType: envelope.agentType,
+      transcriptPath: derivedTranscriptPath(envelope, envelope.agentId),
+      startedAt: isoTimestamp(),
+    });
+  }
   return NO_VERDICT;
 }
 
 function forgetStoppedAgent({ envelope }: GateRequest): GateOutcome<NoVerdictVerdict> {
-  captureVerifierStop(envelope);
   recordSubagentUsage(envelope);
-  const run = armedRunOf(envelope);
-  if (run === undefined) return NO_VERDICT;
+  const runs = armedRunsOf(envelope);
+  if (runs.length === 0) return NO_VERDICT;
   if (!isNameToken(envelope.agentId)) return unregistered(envelope, "subagentstop");
-  forgetAgent(inFlightRegistryOf(run.stateFile, run.sessionId), envelope.agentId);
-  recordCompletion(completedAgentsLogOf(run.stateFile, run.sessionId), envelope.agentId);
+  for (const run of runs) {
+    forgetAgent(inFlightRegistryOf(run.stateFile, run.sessionId), envelope.agentId);
+    recordCompletion(completedAgentsLogOf(run.stateFile, run.sessionId), envelope.agentId);
+  }
   flagEndedWithoutNotice(envelope);
   return NO_VERDICT;
 }
@@ -108,48 +107,8 @@ function recordSubagentUsage(envelope: HookEnvelope): void {
   });
 }
 
-function captureVerifierStop(envelope: HookEnvelope): void {
-  if (!isVerifierAgent(envelope.agentType)) return;
-  const transcript = agentTranscriptOf(envelope);
-  captureVerifierReport({
-    host: envelope.caller.host,
-    cwd: envelope.cwd,
-    session: hookSessionId(envelope),
-    model: launchedModelOf(transcript),
-    report: verifierReportOf(envelope.lastAssistantMessage, transcript),
-  });
-}
-
 function agentTranscriptOf(envelope: HookEnvelope): string {
   return isNameToken(envelope.agentId) ? derivedTranscriptPath(envelope, envelope.agentId) : "";
-}
-
-function verifierReportOf(finalMessage: string, transcript: string): string {
-  return parseAgentVerdict(finalMessage).verdict === undefined ? handbackReportOf(transcript) : finalMessage;
-}
-
-function handbackReportOf(transcript: string): string {
-  if (transcript === "") return "";
-  const lines = (readFileIfPresent(transcript, "skip") ?? "").split("\n");
-  const messages = lines.flatMap(handbackMessagesIn);
-  return messages.at(-1) ?? "";
-}
-
-function handbackMessagesIn(line: string): string[] {
-  const content = (jsonObjectOf(line)?.["message"] as { content?: unknown } | undefined)?.content;
-  if (!Array.isArray(content)) return [];
-  const blocks: Array<{ type?: unknown; name?: unknown; input?: { message?: unknown } } | null> = content;
-  return blocks
-    .filter((block) => block?.type === "tool_use" && block.name === SUBAGENT_HANDBACK_TOOL)
-    .map((block) => block?.input?.message)
-    .filter((message): message is string => typeof message === "string");
-}
-
-function launchedModelOf(transcript: string): string | null {
-  if (transcript === "") return null;
-  const meta = readFileIfPresent(transcript.replace(/\.jsonl$/, ".meta.json"), "skip");
-  const model = meta === undefined ? undefined : jsonObjectOf(meta)?.["model"];
-  return typeof model === "string" ? model : null;
 }
 
 export function resolveInFlight(envelope: HookEnvelope): InFlightResolution {
@@ -230,21 +189,21 @@ function flaggedIn(registered: readonly RegisteredAgent[]): string[] {
 }
 
 function registryOf(envelope: HookEnvelope): string | undefined {
-  const run = sessionRunOf(envelope);
+  const run = armedRunsOf(envelope)[0] ?? sessionRunsOf(envelope)[0];
   return run === undefined ? undefined : inFlightRegistryOf(run.stateFile, run.sessionId);
 }
 
-function armedRunOf(envelope: HookEnvelope): SessionRun | undefined {
-  const run = sessionRunOf(envelope);
-  if (run === undefined) return undefined;
-  const content = ownRunState(run.stateFile, run.sessionId);
-  return content !== undefined && stateValue(content, "auto") === RUN_ARMED ? run : undefined;
+function armedRunsOf(envelope: HookEnvelope): readonly SessionRun[] {
+  return sessionRunsOf(envelope).filter((run) => {
+    const content = ownRunState(run.stateFile, run.sessionId);
+    return content !== undefined && stateValue(content, "auto") === RUN_ARMED;
+  });
 }
 
-function sessionRunOf(envelope: HookEnvelope): SessionRun | undefined {
+function sessionRunsOf(envelope: HookEnvelope): readonly SessionRun[] {
   const sessionId = hookSessionId(envelope);
-  if (sessionId === "" || !isDirectory(envelope.cwd)) return undefined;
-  return { sessionId, stateFile: stateFileFor(envelope.cwd) };
+  if (sessionId === "" || !isDirectory(envelope.cwd)) return [];
+  return stateFilesSeenFrom(envelope.cwd, sessionId).map((stateFile) => ({ sessionId, stateFile }));
 }
 
 function derivedTranscriptPath(envelope: HookEnvelope, agentId: string): string {

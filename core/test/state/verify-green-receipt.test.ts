@@ -52,40 +52,11 @@ function stateContent(sandbox: StateSandbox): string {
 
 for (const verb of ["set", "close-slice"] as const) {
   const argv = verb === "set" ? ["--session", SESSION, "set", ...GREEN_PAIRS] : ["--session", SESSION, "close-slice", "1"];
-  const refusalPrefix = verb === "set" ? "oso-state: set refused: " : "oso-state: close-slice 1 refused: ";
 
-  describe(`oso-state ${verb} writes verify_green=true only over a receipt from the slice's verifier`, () => {
-    for (const [verdict, shape] of [
-      ["fail", "valid"],
-      ["blocked", "valid"],
-      ["none", "malformed"],
-    ] as const) {
-      test(`refuses over a newest ${shape === "malformed" ? "malformed" : verdict} record, naming the record line and changing nothing`, () => {
-        withStateSandbox("workspace", (sandbox) => {
-          const refusing = verifierRecord("1", "2026-09-01T10:10:00Z", verdict, shape);
-          seedArmedSlice(sandbox, [
-            armMarker("1", "2026-09-01T10:00:00Z"),
-            verifierRecord("1", "2026-09-01T10:05:00Z", "pass"),
-            refusing,
-          ]);
-          const refused = sandbox.run(CLI_SUBJECT, argv);
-          assert.equal(refused.exit, 1);
-          assert.ok(refused.stderr.startsWith(refusalPrefix), refused.stderr);
-          assert.ok(refused.stderr.includes(refusing), refused.stderr);
-          assert.equal(refused.stdout, "");
-          assert.equal(stateContent(sandbox), ARMED_STATE);
-          assert.ok(!sandbox.eventLogLines().some((line) => line.includes("verify_green=true")));
-        });
-      });
-    }
-
-    test("allows the write over a newest pass, with no unreceipted event", () => {
+  describe(`oso-state ${verb} writes verify_green=true with no verifier receipt to read`, () => {
+    test("allows the write over no record and logs no unreceipted event", () => {
       withStateSandbox("workspace", (sandbox) => {
-        seedArmedSlice(sandbox, [
-          armMarker("1", "2026-09-01T10:00:00Z"),
-          verifierRecord("1", "2026-09-01T10:05:00Z", "fail"),
-          verifierRecord("1", "2026-09-01T10:10:00Z", "pass"),
-        ]);
+        seedArmedSlice(sandbox, [armMarker("1", "2026-09-01T10:00:00Z")]);
         const allowed = sandbox.run(CLI_SUBJECT, argv);
         assert.equal(allowed.exit, 0, allowed.stderr);
         assert.match(stateContent(sandbox), /^active_slice=none$/m);
@@ -94,87 +65,25 @@ for (const verb of ["set", "close-slice"] as const) {
       });
     });
 
-    test("allows the write over no record and logs verify-green-unreceipted naming the slice", () => {
-      withStateSandbox("workspace", (sandbox) => {
-        seedArmedSlice(sandbox, [armMarker("1", "2026-09-01T10:00:00Z")]);
-        const allowed = sandbox.run(CLI_SUBJECT, argv);
-        assert.equal(allowed.exit, 0, allowed.stderr);
-        assert.match(stateContent(sandbox), /^verify_green=true$/m);
-        const unreceipted = sandbox.eventLogLines().filter((line) => line.includes(UNRECEIPTED_EVENT));
-        assert.equal(unreceipted.length, 1);
-        assert.match(unreceipted[0] ?? "", /"command":"1"/);
-        assert.match(unreceipted[0] ?? "", new RegExp(`"session":"${SESSION}"`));
+    for (const [verdict, shape] of [
+      ["fail", "valid"],
+      ["blocked", "valid"],
+      ["none", "malformed"],
+    ] as const) {
+      test(`a newest ${shape === "malformed" ? "malformed" : verdict} record left by the retired verifier never refuses`, () => {
+        withStateSandbox("workspace", (sandbox) => {
+          seedArmedSlice(sandbox, [
+            armMarker("1", "2026-09-01T10:00:00Z"),
+            verifierRecord("1", "2026-09-01T10:10:00Z", verdict, shape),
+          ]);
+          const allowed = sandbox.run(CLI_SUBJECT, argv);
+          assert.equal(allowed.exit, 0, allowed.stderr);
+          assert.match(stateContent(sandbox), /^verify_green=true$/m);
+        });
       });
-    });
-
-    test("a fail from before the slice's newer arm marker, or another slice's fail, never refuses", () => {
-      withStateSandbox("workspace", (sandbox) => {
-        seedArmedSlice(sandbox, [
-          armMarker("1", "2026-09-01T10:00:00Z"),
-          verifierRecord("1", "2026-09-01T10:05:00Z", "fail"),
-          armMarker("1", "2026-09-01T11:00:00Z"),
-          armMarker("2", "2026-09-01T11:01:00Z"),
-          verifierRecord("2", "2026-09-01T11:05:00Z", "fail"),
-        ]);
-        const allowed = sandbox.run(CLI_SUBJECT, argv);
-        assert.equal(allowed.exit, 0, allowed.stderr);
-        assert.match(stateContent(sandbox), /^verify_green=true$/m);
-        assert.equal(sandbox.eventLogLines().filter((line) => line.includes(UNRECEIPTED_EVENT)).length, 1);
-      });
-    });
+    }
   });
 }
-
-describe("the receipt stands aside where no slice is armed", () => {
-  test("a green written over active_slice=none is never refused and logs no unreceipted event", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      sandbox.seed({
-        [STATE_FILE]: `mode=quick\nactive_slice=none\nverify_green=false\nsession=${SESSION}\n`,
-        [VERDICTS_LOG]: `${verifierRecord("none", "2026-09-01T10:05:00Z", "fail")}\n`,
-      });
-      const allowed = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "mode=quick", "active_slice=none", "verify_green=true"]);
-      assert.equal(allowed.exit, 0, allowed.stderr);
-      assert.ok(!sandbox.eventLogLines().some((line) => line.includes(UNRECEIPTED_EVENT)));
-    });
-  });
-
-  test("a set that writes no verify_green=true is never refused over a fail", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedArmedSlice(sandbox, [armMarker("1", "2026-09-01T10:00:00Z"), verifierRecord("1", "2026-09-01T10:05:00Z", "fail")]);
-      const allowed = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "auto_wait=none"]);
-      assert.equal(allowed.exit, 0, allowed.stderr);
-    });
-  });
-});
-
-describe("a slice named again is never taken for anything but itself", () => {
-  test("a sequential slice that names itself again is refused over its own newest fail, never taken for a window", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedArmedSlice(sandbox, [armMarker("1", "2026-09-01T10:00:00Z"), verifierRecord("1", "2026-09-01T10:05:00Z", "fail")]);
-      const refused = sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "active_slice=1", "verify_green=true"]);
-      assert.equal(refused.exit, 1);
-      assert.ok(refused.stderr.startsWith("oso-state: set refused: "), refused.stderr);
-      assert.equal(stateContent(sandbox), ARMED_STATE);
-    });
-  });
-});
-
-describe("oso-state report counts the greens the receipt logged unreceipted", () => {
-  test("one green over no record reads as one unreceipted green, and a receipted one adds none", () => {
-    withStateSandbox("workspace", (sandbox) => {
-      seedArmedSlice(sandbox, [armMarker("1", "2026-09-01T10:00:00Z")]);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...GREEN_PAIRS]).exit, 0);
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", "active_slice=2", "verify_green=false"]).exit, 0);
-      const pass = verifierRecord("2", "2099-01-01T00:00:00Z", "pass");
-      const verdicts = sandbox.read(VERDICTS_LOG);
-      sandbox.seed({ [VERDICTS_LOG]: `${verdicts.kind === "file" ? verdicts.content : ""}${pass}\n` });
-      assert.equal(sandbox.run(CLI_SUBJECT, ["--session", SESSION, "set", ...GREEN_PAIRS]).exit, 0);
-      const table = sandbox.run(CLI_SUBJECT, ["report"]);
-      assert.equal(table.exit, 0, table.stderr);
-      assert.match(table.stdout, /^unreceipted greens\s+1$/m);
-    });
-  });
-});
 
 describe("a state file written before waves were retired still reads and drops its retired key", () => {
   const OLD_STATE = `mode=plan\nactive_slice=wave-1\nverify_green=true\ngreen_slice=s1\nsession=${SESSION}\n`;

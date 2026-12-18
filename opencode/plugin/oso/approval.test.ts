@@ -9,6 +9,7 @@ import {
   heldPlanOf,
   readValue,
   repositoryIdFor,
+  runCapturePlan,
   sha256Hex,
   stateFileFor,
   stateRootDirectory,
@@ -178,30 +179,119 @@ test("a call with no document never reaches the operator", async () => {
 
 const HOT_SLICE = "### Slice 3 — the amendment lane\n\n- Goal: cover the hot-slice route.\n";
 
-test("a folder holding several repositories and no git of its own approves a plan and drives the state command", async () => {
-  const base = mkdtempSync(join(tmpdir(), "oso-approval-multi-"));
+function folderOfRepositories(prefix: string): Readonly<{ base: string; parent: string }> {
+  const base = mkdtempSync(join(tmpdir(), prefix));
   const parent = join(base, "workspace");
   mkdirSync(parent);
   for (const name of ["alpha", "beta"]) {
     mkdirSync(join(parent, name));
     git(join(parent, name), "init", "-b", "main");
   }
+  return { base, parent };
+}
+
+function planOf(...repos: readonly string[]): string {
+  const slices = repos.flatMap((repo, index) => [
+    `- **S${index + 1} — ${repo}.**`,
+    `  Files: \`${repo}.txt\`.`,
+    `  Verify: \`true\`; failing-check: ${repo} holds.`,
+    "  Depends-on: nothing.",
+    `  Repo: ${repo}`,
+  ]);
+  return ["# Repaso de cambios", "", ...slices, ""].join("\n");
+}
+
+function sessionDirectoryUntouched(parent: string): void {
+  assert.ok(!existsSync(stateFileFor(parent)), "the session directory holds a state file");
+  assert.ok(!existsSync(join(stateRootDirectory(), "plans", repositoryIdFor(stateFileFor(parent)))), "the session directory holds plans");
+}
+
+test("a folder holding several repositories and no git of its own approves a plan into each and drives the state command with --repo", async () => {
+  const { base, parent } = folderOfRepositories("oso-approval-multi-");
   try {
     await underFixtureHomeAsync(base, async () => {
-      await planApprovalTool(toolHostFor(parent, granted)).execute({ plan: PLAN_DOCUMENT }, CALL);
+      const plan = planOf("alpha", "beta");
+      await planApprovalTool(toolHostFor(parent, granted)).execute({ plan }, CALL);
       const owner = deriveRootId(parent);
-      assert.notEqual(owner, "");
-      const digest = sha256Hex(PLAN_DOCUMENT);
-      const artifacts = join(stateRootDirectory(), "plans", repositoryIdFor(stateFileFor(parent)));
-      assert.ok(existsSync(join(artifacts, `approved-${digest}.md`)));
-      assert.equal(readValue(stateFileFor(parent), "plan_approval"), "approved");
-      assert.equal(readValue(stateFileFor(parent), "plan_approval_session"), owner);
+      for (const name of ["alpha", "beta"]) {
+        assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval"), "approved", name);
+        assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval_session"), owner, name);
+      }
+      sessionDirectoryUntouched(parent);
       const run = spawnSync(
         process.execPath,
-        [stateBinPathOfThisTree(), "--session", owner, "amend-plan", "slice-3"],
+        [stateBinPathOfThisTree(), "--session", owner, "--repo", "alpha", "amend-plan", "slice-3"],
         { cwd: parent, input: HOT_SLICE, encoding: "utf8", env: { ...process.env } },
       );
       assert.equal(run.status, 0, run.stderr);
+      assert.equal(readValue(stateFileFor(join(parent, "alpha")), "plan_revision"), "1");
+      sessionDirectoryUntouched(parent);
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("from a folder that is no repository, a plan naming no repository is refused before the prompt and writes nothing", async () => {
+  const { base, parent } = folderOfRepositories("oso-approval-none-");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const asked: Assertion[] = [];
+      await assert.rejects(
+        () => planApprovalTool(toolHostFor(parent, granted, asked)).execute({ plan: PLAN_DOCUMENT }, CALL),
+        /raised no prompt: the plan names no repository/,
+      );
+      assert.deepEqual(asked, []);
+      sessionDirectoryUntouched(parent);
+      for (const name of ["alpha", "beta"]) assert.ok(!existsSync(stateFileFor(join(parent, name))), name);
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("from a folder that is no repository, a roadmap approves into every repository its children name and refuses one leaving the folder", async () => {
+  const { base, parent } = folderOfRepositories("oso-approval-roadmap-");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const roadmap = [
+        "# Repaso de cambios",
+        "",
+        "1. **checkout** — Intent: one checkout flow. Mode: PLAN. Approved plan: none.",
+        "   Repo: alpha, beta",
+        "2. **audit** — Intent: an audit trail. Mode: PLAN. Approved plan: none.",
+        "   Repo: `beta`",
+        "",
+      ].join("\n");
+      await planApprovalTool(toolHostFor(parent, granted)).execute({ plan: roadmap }, CALL);
+      for (const name of ["alpha", "beta"]) assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval"), "approved", name);
+      sessionDirectoryUntouched(parent);
+      await assert.rejects(
+        () => planApprovalTool(toolHostFor(parent, granted)).execute({ plan: `${roadmap}3. **x** — Intent: x.\n   Repo: ../elsewhere\n` }, LATER_CALL),
+        /a child's Repo \.\.\/elsewhere leaves the planning folder/,
+      );
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("repositories planned from the same folder that hold different plans are refused before the prompt", async () => {
+  const { base, parent } = folderOfRepositories("oso-approval-split-");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const owner = deriveRootId(parent);
+      await planApprovalTool(toolHostFor(parent, granted)).execute({ plan: planOf("alpha", "beta") }, CALL);
+      const stray = planOf("beta");
+      runCapturePlan(join(parent, "beta"), owner, sha256Hex(stray), stray, parent);
+      const asked: Assertion[] = [];
+      await assert.rejects(
+        () => planApprovalTool(toolHostFor(parent, granted, asked)).execute({ plan: planOf("alpha") }, LATER_CALL),
+        /repositories planned from it hold different plans/,
+      );
+      await assert.rejects(() => planCancelTool(toolHostFor(parent, granted, asked)).execute({}, CALL), /hold different plans/);
+      assert.deepEqual(asked, []);
+      sessionDirectoryUntouched(parent);
     });
   } finally {
     rmSync(base, { recursive: true, force: true });

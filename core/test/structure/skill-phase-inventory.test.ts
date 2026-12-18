@@ -8,9 +8,7 @@ type Entry = readonly [number, string];
 type SkillText = (flow: string) => string;
 
 const PHASES: readonly (readonly [string, readonly Entry[]])[] = [
-  ["quick", [[1, "micro-intent"], [2, "substantiality"], [3, "iterate"], [4, "close"]]],
   ["plan", [[0, "resume"], [1, "intent and size"], [2, "impact analysis"], [3, "decisions"], [4, "understanding the design"], [5, "slices"], [6, "approval"], [7, "execution — slice by slice"], [8, "close"]]],
-  ["debug", [[0, "resume"], [1, "reproduce"], [2, "localize"], [3, "diagnosis freeze"], [4, "fix"], [5, "close"]]],
   ["roadmap", [[1, "queue"], [2, "autonomy policy"], [3, "approval"], [4, "chain"], [5, "presence phase"]]],
 ];
 
@@ -64,7 +62,7 @@ describe("plan keeps its numbered execution and close steps in order", () => {
 
 describe("the checker reports a planted regression", () => {
   const planPhases: readonly Entry[] = [[4, "understanding the design"], [5, "slices"], [6, "approval"]];
-  const debugPhases: readonly Entry[] = [[2, "localize"], [3, "diagnosis freeze"]];
+  const roadmapPhases: readonly Entry[] = [[2, "autonomy policy"], [3, "approval"]];
   const closeSteps: readonly Entry[] = [[6, "records"], [7, "green, last"]];
   const executionSteps: readonly Entry[] = [[3, "verify"], [4, "commit"], [5, "close the slice"]];
 
@@ -75,7 +73,7 @@ describe("the checker reports a planted regression", () => {
 
   test("phases out of order are reported", () => {
     const swapped: SkillText = (flow) => readSkill(flow).replace(/^## 2\. (.*)$/m, "## 9. $1").replace(/^## 3\. /m, "## 2. ");
-    assert.notDeepEqual(missingPhases("debug", debugPhases, swapped), []);
+    assert.notDeepEqual(missingPhases("roadmap", roadmapPhases, swapped), []);
   });
 
   test("a numbered step removed from a section is reported", () => {
@@ -90,7 +88,7 @@ describe("the checker reports a planted regression", () => {
 });
 
 provedSomething(
-  "the inventory covers four flows and every plan step",
-  PHASES.length === 4 && PLAN_STEPS.reduce((total, [, steps]) => total + steps.length, 0) === 18,
+  "the inventory covers both flows and every plan step",
+  PHASES.length === 2 && PLAN_STEPS.reduce((total, [, steps]) => total + steps.length, 0) === 18,
   "the phase or step inventory shrank",
 );

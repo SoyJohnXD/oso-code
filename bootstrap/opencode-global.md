@@ -13,10 +13,10 @@
 # Workflow
 
 - Substantial changes (features, refactors, anything needing architecture or contract decisions): the operator starts `/oso-plan`.
-- Small, quickly verifiable changes: the operator starts `/oso-quick`.
-- Something broke (a bug, a crash, a failing behavior): the operator starts `/oso-debug`.
+- Small, quickly verifiable changes, and something that broke (a bug, a crash, a failing behavior): the fix skill, `/oso-fix`; the model may also reach for it itself.
 - Several substantial changes known up front, decided in one sitting and run one after another: the operator starts `/oso-roadmap`; one approval covers the whole queue and the chain then runs every child unattended.
-- Every change closes at zero warnings. `/oso-plan` commits each slice as it lands; never push or open a PR unless asked. The one exception is armed, never assumed: a run under the AUTO disposition finishes by pushing its own change branch and opening the PR for it, and stops there — the merge, a release and any production deploy stay yours.
+- Every change closes at zero warnings. Before calling work done, or before a commit or push of code changed without `/oso-plan`: offer the review the fix skill closes with — the debt-sweep judge in its own fresh context. Offer it, never require it: the operator decides.
+- `/oso-plan` commits each slice as it lands; never push or open a PR unless asked. The one exception is armed, never assumed: a run under the AUTO disposition finishes by pushing its own change branch and opening the PR for it, and stops there — the merge, a release and any production deploy stay yours.
 
 # Clarity
 
@@ -33,8 +33,7 @@ Applies only to oso-code's own harness terms, never to the same words used in an
 
 - ledger → "decisiones acordadas"
 - applier → "subagente que implementa"
-- verifier → "revisor" (the slice's verifier only)
-- judges by function → "revisión de deuda", "revisión crítica", "revisión de seguridad", "revisión de calidad"
+- judges by function → "revisión de deuda", "revisión crítica", "revisión de seguridad"
 - gate → "control"
 - bar → "pruebas y chequeos"
 - arm a slice → "empezar"; arm AUTO → "activar el modo auto"

@@ -7,7 +7,7 @@ import {
   type SessionStartVerdict,
 } from "../hosts/envelope.ts";
 import type { HostName, PerHost } from "../routes/routes.ts";
-import { CHANGE_SLUG_PATTERN, isDirectory, readStateFile, stateFileFor, stateRootDirectory } from "../state/store.ts";
+import { CHANGE_SLUG_PATTERN, isDirectory, readStateFile, stateFilesSeenFrom, stateRootDirectory } from "../state/store.ts";
 import { removeLegacyWaitMarks } from "./delegation.ts";
 import {
   holdsMode,
@@ -18,6 +18,7 @@ import {
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
+import { RETIRED_MODES } from "../state/known-keys.ts";
 
 const ROADMAP_DISARMED_SENTINEL = "none";
 const ROADMAP_PLACEHOLDER = "{roadmap}";
@@ -31,9 +32,9 @@ export const STALE_GATE: GateDefinition<SessionStartVerdict> = {
 function judgeStale({ envelope }: GateRequest): GateOutcome<SessionStartVerdict> {
   if (!isDirectory(stateRootDirectory())) return ALLOWED;
 
-  const stateFile = stateFileFor(envelope.cwd);
-  const advisories = advisoriesFor(envelope, stateFile);
-  removeLegacyWaitMarks(stateFile);
+  const stateFiles = stateFilesSeenFrom(envelope.cwd, hookSessionId(envelope));
+  const advisories = stateFiles.flatMap((stateFile) => advisoriesFor(envelope, stateFile));
+  stateFiles.forEach(removeLegacyWaitMarks);
   if (advisories.length === 0) return ALLOWED;
 
   return { verdict: { kind: "context", additionalContext: advisories.join(" ") }, events: [] };
@@ -65,6 +66,11 @@ function staleStateContext(caller: HookCaller, stateFile: string, content: strin
   const leftByAnother =
     `oso-code: this repository's own runtime state (${path.basename(stateFile)}) was left by another session, ` +
     "and its flags arm this session's gates too";
+
+  const mode = stateValue(content, "mode");
+  if (RETIRED_MODES.has(mode)) {
+    return `${leftByAnother} — it was armed by the retired ${mode} mode, which nothing resumes any more, so ${clearCommand} drops it.`;
+  }
 
   const roadmapValue = stateValue(content, "roadmap");
   const roadmapInFlight = roadmapValue === ROADMAP_DISARMED_SENTINEL ? "" : roadmapValue;

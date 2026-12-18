@@ -1,6 +1,6 @@
 # Didactic register
 
-The **didactic** register, for the skills that invoke it — PLAN, QUICK and DEBUG, at their teaching moments and didactic-depth responses. A didactic response makes these moves:
+The **didactic** register, for the skill that invokes it — PLAN, at its teaching moments and didactic-depth responses. A didactic response makes these moves:
 
 - **Plain language first** — words a non-specialist follows, before any jargon.
 - **The term after the plain phrase** — the technical term in parentheses right after the plain wording, at first use (e.g. "the login handshake (OAuth)").

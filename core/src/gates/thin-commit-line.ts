@@ -35,8 +35,15 @@ function optionsBeforeTheVerb(tokens: readonly string[]): readonly string[] {
 }
 
 const REPOSITORY_OPTIONS = ["--git-dir", "--work-tree"];
+const ASSIGNED_REPOSITORY_VARIABLE = /^GIT_(DIR|WORK_TREE)=/;
+const SPELLED_THROUGH_AN_EXPANSION = /[$`]/;
 
-export function commitDirectoriesOf(command: LexedCommand, cwd: string): readonly string[] {
+/**
+ * The directories a git call reaches: its starting directory moved by every -C, then each
+ * --git-dir, --work-tree, GIT_DIR or GIT_WORK_TREE resolved against the last of them, since git
+ * applies every -C before it reads the others. A value spelled through an expansion is undefined.
+ */
+export function commitDirectoriesOf(command: LexedCommand, cwd: string, assignments: readonly string[] = []): readonly (string | undefined)[] {
   const { at } = gitVerbAt(command);
   const options = command.tokens.slice(1, at);
   let directory = physicalPathOf(cwd);
@@ -52,14 +59,14 @@ export function commitDirectoriesOf(command: LexedCommand, cwd: string): readonl
     if (option === undefined) continue;
     named.push(token === option ? (options[(position += 1)] ?? "") : token.slice(option.length + 1));
   }
-  // git applies every -C before it reads --git-dir and --work-tree, so a relative value resolves against the last directory
-  return [directory, ...named.map((value) => physicalPathOf(path.resolve(directory, value)))];
+  named.push(...assignments.filter((assignment) => ASSIGNED_REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
+  return [directory, ...named.map((value) => (SPELLED_THROUGH_AN_EXPANSION.test(value) ? undefined : physicalPathOf(path.resolve(directory, value))))];
 }
 
-// git changes into each -C directory through the filesystem, so a symlink is followed before any later .. applies
+/** Where a path leads through the filesystem, as git's -C reads it: each symlink is followed before a later `..` applies. */
 export function physicalPathOf(target: string): string {
   try {
-    return realpathSync(target);
+    return realpathSync.native(target);
   } catch {
     return target;
   }

@@ -9,16 +9,18 @@ export {
 export { launchTiersFor, readProfile, setProfile } from "./install/profile.ts";
 export { PlanDeltaError, planDeltaDigestOf, planDeltaOf, planDeltaSummaryOf, renderPlanDelta } from "./plan/delta.ts";
 export { APPLIER_PROOF_HEADER } from "./prose/applier-proof.ts";
-export { APPLIER_AGENT_BY_TIER, VERIFIER_AGENT } from "./prose/routes.ts";
+export { APPLIER_AGENT_BY_TIER } from "./prose/routes.ts";
 export { openCodeRoutes, type OpenCodeRoute } from "./routes/render.ts";
 export {
   heldPlanOf,
   PlanApprovalError,
+  plannedFromFolderOf,
   PlanFailure,
   presentedPlanOf,
   refuseReplacingAHeldPlanWhileASliceIsActive,
   runApprovePlan,
   runCancelApprovedPlan,
+  runCancelPlan,
   repositoriesOfPlan,
   runCapturePlan,
   runRestorePlan,
@@ -31,6 +33,7 @@ export {
   GatesOwnedElsewhereError,
   isLiveAutoValue,
   holdsLiveAutoRun,
+  isInsideGitRepository,
   journalFileFor,
   logEvent,
   readValue,
@@ -42,5 +45,3 @@ export {
   writeStateValues,
 } from "./state/store.ts";
 export { delegationOverdueAtMs, overdueDelegation, type OverdueDelegation } from "./state/watch.ts";
-export { captureVerifierReport, isVerifierAgent } from "./verdict/capture.ts";
-export { isSliceId, parseAgentVerdict, type ParsedAgentVerdict } from "./verdict/grammar.ts";

@@ -9,7 +9,7 @@
     "--session",
     "test-session",
     "set",
-    "mode=quick"
+    "mode=plan"
   ],
   "stdin": "",
   "expect": {

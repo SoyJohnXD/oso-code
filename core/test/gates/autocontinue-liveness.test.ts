@@ -400,6 +400,7 @@ describe("the branch-heads reading the progress measure rests on never fails in 
         written(project.stateFile, runState());
         return stopped(project);
       }),
+      "folder",
     );
     assert.equal(run.verdict.kind, "push");
     const unreadable = run.events.find((event) => event.event === "auto-continue-heads-unreadable");

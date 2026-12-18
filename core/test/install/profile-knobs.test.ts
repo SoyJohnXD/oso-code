@@ -15,10 +15,10 @@ const stateDirectory = path.join(sandbox, "state");
 const project = realpathSync(mkdtempSync(path.join(sandbox, "project-")));
 const mirror = path.join(stateDirectory, "profiles", `${sha256Hex(project)}.profile`);
 
-const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\nverifier.tier=default\njudges.tier=strong\nexplorer.tier=default\nunattended.doom_loop=ask\n";
+const NORMAL_ROLES = "model_profile=normal\napplier.tier=default\njudges.tier=strong\nexplorer.tier=default\nunattended.doom_loop=ask\n";
 const DEFAULT_KNOB_RECORDS = "knobs.inline_high=on\nknobs.continue_fixes=on\n";
 const DEFAULT_KNOBS = { inline_high: "on", continue_fixes: "on" };
-const EVERY_FLAG = "--applier, --verifier, --judges, --explorer, --inline-high, --continue-fixes";
+const EVERY_FLAG = "--applier, --judges, --explorer, --inline-high, --continue-fixes";
 
 function runProfile(...profileArguments: readonly string[]) {
   return spawnSync(process.execPath, ["--experimental-strip-types", cliSource, "profile", ...profileArguments], {
@@ -60,7 +60,7 @@ describe("oso profile set writes the rollback knobs to the mirror, and show and 
   });
 
   test("a custom takes the knob flags beside its role flags", () => {
-    const set = runProfile("set", "custom", "--applier", "default", "--inline-high", "off", "--verifier", "default", "--judges", "strong");
+    const set = runProfile("set", "custom", "--applier", "default", "--inline-high", "off", "--judges", "strong");
     assert.equal(set.status, 0, set.stderr);
     assert.ok(readFileSync(mirror, "utf8").endsWith("knobs.inline_high=off\nknobs.continue_fixes=on\n"));
   });

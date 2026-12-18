@@ -10,6 +10,7 @@ import {
   accessSync,
   appendFileSync,
   constants,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -54,6 +55,12 @@ var GatesOwnedElsewhereError = class extends Error {
     this.name = "GatesOwnedElsewhereError";
   }
 };
+var FolderNeverArmedError = class extends Error {
+  constructor(directory) {
+    super(`${directory} is no git repository and is never armed; run it for each repository with --repo <path>`);
+    this.name = "FolderNeverArmedError";
+  }
+};
 var CHANGE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 var NAME_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
 var MODEL_TOKEN_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/:._@-]*$/;
@@ -82,7 +89,9 @@ function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
 }
 function journalFileFor(cwd) {
-  const stateFile = stateFileFor(cwd);
+  return journalFileOf(stateFileFor(cwd));
+}
+function journalFileOf(stateFile) {
   const autoChange = readValue(stateFile, "auto_change") ?? "";
   const change = slugOrUndefined(autoChange) ?? "run";
   return path.join(runsDirectoryOf(stateFile), `${change}.log`);
@@ -99,9 +108,12 @@ function isLiveAutoValue(auto) {
 }
 function stateFilesOfSession(sessionId) {
   if (sessionId === "") return [];
+  return stateFilesWhere((content) => stateValue(content, "session") === sessionId);
+}
+function stateFilesWhere(holds) {
   return entriesOfDirectory(stateRootDirectory()).filter((name) => name.endsWith(".state")).map((name) => path.join(stateRootDirectory(), name)).filter((stateFile) => {
     const read = readStateFile(stateFile);
-    return read.kind === "ok" && stateValue(read.content, "session") === sessionId;
+    return read.kind === "ok" && holds(read.content);
   });
 }
 function liveAutoMarkerOf(stateFile) {
@@ -178,6 +190,13 @@ function foreignGateOwner(stateFile, sessionId) {
 function refuseGateWritesByAForeignSession(stateFile, sessionId) {
   const owner = foreignGateOwner(stateFile, sessionId);
   if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
+}
+function refuseArmingOutsideARepository(directory) {
+  if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
+}
+function armableStateFileFor(directory) {
+  refuseArmingOutsideARepository(directory);
+  return stateFileFor(directory);
 }
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
@@ -361,6 +380,9 @@ function gitTopLevelOf(directory) {
     return void 0;
   }
 }
+function isInsideGitRepository(directory) {
+  return gitCommonDirectory(directory) !== "";
+}
 var commonDirectoryOf = /* @__PURE__ */ new Map();
 function gitCommonDirectory(cwd) {
   const known = commonDirectoryOf.get(cwd);
@@ -535,15 +557,6 @@ function isErrnoException(error) {
 // core/src/verdict/launch.ts
 import path3 from "node:path";
 
-// core/src/verdict/grammar.ts
-var RECORDED_VERDICTS = ["pass", "fail", "blocked", "none"];
-var VERDICT_SHAPES = ["valid", "malformed"];
-var ID_SHAPE = "[A-Za-z0-9][A-Za-z0-9._-]*";
-var SLICE_ID = new RegExp(`^${ID_SHAPE}$`);
-function isSliceId(value) {
-  return SLICE_ID.test(value);
-}
-
 // core/src/install/knobs.ts
 var KNOB_SWITCHES = ["on", "off"];
 var KNOB_VOCABULARIES = {
@@ -558,13 +571,10 @@ function knobRecord(knob) {
 // core/src/verdict/record.ts
 import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
 import path2 from "node:path";
-var VERIFIER_ROLE = "verifier";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
-var VERIFY_GREEN_UNRECEIPTED = "verify-green-unreceipted";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var MARKER_KINDS = ["arm", ...SLICE_MARKS];
-var RETIRED_ENTRY_KINDS = ["risk-high", "batch-blocked", "verify-recheck-pass"];
-var RECHECK_PASS = "recheck-pass";
+var RETIRED_ENTRY_KINDS = ["risk-high", "batch-blocked", "verify-recheck-pass", "recheck-pass"];
 function verdictsFileFor(stateFile) {
   return path2.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
 }
@@ -587,21 +597,8 @@ function readVerdicts(verdictsFile) {
   const entries = readings.flatMap((entry) => entry === void 0 || entry === RETIRED ? [] : [entry]);
   return { entries, skippedLines: readings.filter((entry) => entry === void 0).length };
 }
-function verifierRecordsSinceArm(entries, slice) {
-  return newestArmingOf(entries, slice).filter(isVerifierRecord);
-}
-function newestArmingOf(entries, slice) {
-  if (slice === null) return [];
-  return armingsOf(entries).newestArmingOfSlice.get(slice) ?? [];
-}
 function isMarkerOf(kind, entry) {
-  return "kind" in entry && entry.kind === kind;
-}
-function isRecheckPass(entry) {
-  return "kind" in entry && entry.kind === RECHECK_PASS;
-}
-function isVerifierRecord(entry) {
-  return !("kind" in entry) && entry.role === VERIFIER_ROLE;
+  return entry.kind === kind;
 }
 function armingsOf(entries) {
   const everyArming = [];
@@ -615,7 +612,7 @@ function armingsOf(entries) {
       newestArmingOfSlice.set(entry.slice, arming);
       continue;
     }
-    if (entry.slice !== null) newestArmingOfSlice.get(entry.slice)?.push(entry);
+    newestArmingOfSlice.get(entry.slice)?.push(entry);
   }
   return { everyArming, armMarkers, newestArmingOfSlice };
 }
@@ -637,64 +634,14 @@ var RETIRED = "retired";
 function logEntryOf(line) {
   const parsed = jsonObjectOf(line);
   if (parsed === void 0) return void 0;
-  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"])) return RETIRED;
-  if (parsed["kind"] === RECHECK_PASS) return recheckPassOf(parsed);
-  if ("kind" in parsed) return markerOf(parsed);
-  return verdictRecordOf(parsed);
+  if (RETIRED_ENTRY_KINDS.includes(parsed["kind"]) || !("kind" in parsed)) return RETIRED;
+  return markerOf(parsed);
 }
 function markerOf(fields) {
   const { slice, session, change, time } = fields;
   const kind = MARKER_KINDS.find((value) => value === fields["kind"]);
   if (kind === void 0 || !isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
   return { kind, slice, session, change, time };
-}
-function recheckPassOf(fields) {
-  const { slice, session, change, verdict_attempt, time } = fields;
-  if (!isText(slice) || !isText(session) || !isTextOrNull(change) || !isText(time)) return void 0;
-  if (typeof verdict_attempt !== "number") return void 0;
-  return { kind: RECHECK_PASS, slice, session, change, verdict_attempt, time };
-}
-function verdictRecordOf(fields) {
-  const { time, host, session, change, slice, attempt, role, model, verdict, verdict_shape, escalated } = fields;
-  const { findings, bar_rechecks } = fields;
-  if (!isText(time) || !isText(session) || !isTextOrNull(change) || !isTextOrNull(slice) || !isText(role)) return void 0;
-  if (!isHostName(host) || typeof attempt !== "number") return void 0;
-  if (!isTextOrNull(model) || typeof escalated !== "boolean") return void 0;
-  const recorded = RECORDED_VERDICTS.find((value) => value === verdict);
-  const shape = VERDICT_SHAPES.find((value) => value === verdict_shape);
-  if (recorded === void 0 || shape === void 0) return void 0;
-  if (findings !== void 0 && !isFindingList(findings)) return void 0;
-  if (bar_rechecks !== void 0 && !(Array.isArray(bar_rechecks) && bar_rechecks.every(isCommand))) return void 0;
-  return {
-    time,
-    host,
-    session,
-    change,
-    slice,
-    attempt,
-    role,
-    model,
-    verdict: recorded,
-    verdict_shape: shape,
-    escalated,
-    ...findings === void 0 ? {} : { findings },
-    ...bar_rechecks === void 0 ? {} : { bar_rechecks }
-  };
-}
-function isFindingList(value) {
-  return Array.isArray(value) && value.every(isFinding);
-}
-function isFinding(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const { finding, recheck } = value;
-  return isText(finding) && (recheck === void 0 || isCommand(recheck));
-}
-function isCommand(value) {
-  return isText(value) && value.trim() !== "";
-}
-var HOST_NAMES = { claude: true, opencode: true };
-function isHostName(value) {
-  return isText(value) && Object.hasOwn(HOST_NAMES, value);
 }
 function isText(value) {
   return typeof value === "string";
@@ -711,6 +658,10 @@ var DEFAULT_LAUNCH_ROUTE = "fresh";
 var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
   return path3.join(runsDirectoryOf(stateFile), "launches.jsonl");
+}
+var ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+function isSliceId(value) {
+  return ID_SHAPE.test(value);
 }
 function isChildId(value) {
   return isSliceId(value);
@@ -820,7 +771,6 @@ function launchClosedBy(open, read) {
 }
 
 // core/src/prose/routes.ts
-var VERIFIER_AGENT = "oso-verifier";
 var EXPLORER_AGENT = "oso-explorer";
 var APPLIER_AGENT_BY_TIER = {
   light: "oso-applier-light",
@@ -829,8 +779,8 @@ var APPLIER_AGENT_BY_TIER = {
 };
 var APPLIER_ROLE = {
   id: APPLIER_AGENT_BY_TIER.default,
-  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, judge findings, or a diagnosis packaged as a ledger. Launched by the /plan, /quick and /debug orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
-  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, accepted judge findings, or a diagnosis packaged as a ledger. Launched by the plan, quick, and debug orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, or judge findings. Launched by the /plan and /roadmap orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, or accepted judge findings. Launched by the plan and roadmap orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
 };
 var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
   id: APPLIER_AGENT_BY_TIER[tier],
@@ -841,11 +791,6 @@ var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
 var AGENT_ROLES = [
   APPLIER_ROLE,
   ...APPLIER_TIER_VARIANTS,
-  {
-    id: VERIFIER_AGENT,
-    claude: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warnings bar. Judges only \u2014 never edits files. Launched by the /debug orchestrator after each apply.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
-    opencode: { description: "Independently verifies one implemented fix against its criteria and the project's zero-warning bar. Judges only and never edits source files.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  },
   {
     id: EXPLORER_AGENT,
     claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
@@ -888,7 +833,6 @@ var SURFACE_AT_ANY_DEPTH_PREFIX = "**/";
 var APPLIER_TIER_AGENTS = Object.entries(APPLIER_AGENT_BY_TIER);
 var OPENCODE_AGENTS_PER_PROFILE_ROLE = {
   applier: APPLIER_TIER_AGENTS.map(([, agent]) => agent),
-  verifier: [VERIFIER_AGENT],
   judges: ["oso-debt-sweep", "oso-doubt-pass", "oso-security-reviewer"],
   explorer: [EXPLORER_AGENT]
 };
@@ -1868,33 +1812,14 @@ function asJsLiteral(character) {
   return `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
 }
 
-// core/src/verdict/receipt.ts
-function greenReceiptOf(verdictsFile, preWriteSlice, written) {
-  if (written.get("verify_green") !== "true" || preWriteSlice === "none") return { kind: "unguarded" };
-  const arming = newestArmingOf(readVerdicts(verdictsFile).entries, preWriteSlice);
-  const newest = arming.filter(isVerifierRecord).at(-1);
-  if (newest === void 0) return { kind: "unreceipted", slice: preWriteSlice };
-  if (greensTheSlice(arming, newest)) return { kind: "receipted" };
-  return { kind: "refused", reason: refusalReason(preWriteSlice, newest) };
-}
-function greensTheSlice(arming, newest) {
-  if (newest.verdict_shape !== "valid") return false;
-  if (newest.verdict === "pass") return true;
-  return newest.verdict === "fail" && arming.slice(arming.indexOf(newest) + 1).some((entry) => isRecheckPass(entry) && entry.verdict_attempt === newest.attempt);
-}
-function refusalReason(slice, record) {
-  const verdict = record.verdict_shape === "malformed" ? "malformed" : record.verdict;
-  return `the newest verifier record of slice ${slice} is ${verdict}: ${JSON.stringify(record)}`;
-}
-
 // core/src/verdict/green-receipt.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { copyFileSync, existsSync as existsSync2, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
+import { copyFileSync, existsSync as existsSync3, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path7 from "node:path";
 
 // core/src/state/plan.ts
-import { chmodSync, existsSync, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path6 from "node:path";
 
 // core/src/state/transitions.ts
@@ -1955,15 +1880,17 @@ function refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, verb) {
 }
 function runCapturePlan(cwd, sessionId, digest, document, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("capture-plan requires one lowercase SHA-256 digest");
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
   ensurePlanDirectory(paths);
   if (document.length === 0) throw new PlanFailure("capture-plan requires a non-empty plan document on stdin");
   refuseASliceNamingNoCheck("capture-plan", document);
+  const planRoot = planRootOf(cwd, root);
+  refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     writePresentedSnapshot(paths, document);
-    if (existsSync(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
+    if (existsSync2(paths.currentFile) && !isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
     }
     rmSync2(paths.currentDigestFile, { force: true });
@@ -1982,10 +1909,10 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
         `plan_current_digest=${sha256Hex(document)}`,
-        ...planRootPairOf(cwd, root)
+        ...planRootPairOf(planRoot)
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...planRootPairOf(cwd, root).length === 0 ? ["plan_root"] : []]
+      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...planRoot === void 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -2024,7 +1951,7 @@ function runApprovePlan(cwd, sessionId, digest) {
   if (!isValidPlanDigest(digest)) {
     throw new PlanApprovalError("approve-plan requires one lowercase SHA-256 digest");
   }
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   mkdirSync3(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     if (!isReadableRegularFile(stateFile)) {
@@ -2102,7 +2029,7 @@ function runCancelPlan(cwd, sessionId, digest) {
 }
 function runAmendPlan(cwd, sessionId, sliceId, document) {
   if (!isNameToken(sliceId)) throw new PlanFailure("amend-plan requires a safe slice id");
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   mkdirSync3(stateRootDirectory(), { recursive: true });
   if (document.length === 0) throw new PlanFailure("amend-plan requires a non-empty document on stdin");
   return withLock(stateFile, sessionId, () => {
@@ -2160,7 +2087,11 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
   if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
   if (sha256Hex(document) !== digest) throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
   refuseASliceNamingNoCheck("child-plan", document);
+  refuseArmingOutsideARepository(cwd);
   const planning = from === void 0 ? cwd : path6.resolve(cwd, from);
+  if (!isInsideGitRepository(planning)) {
+    throw new PlanFailure(`child-plan is refused: ${planning} is no git repository, so it holds no roadmap; publish the roadmap into each repository with --root`);
+  }
   const roadmapState = stateFileFor(planning);
   const roadmap = readValue(roadmapState, "roadmap") ?? "none";
   if (readValue(roadmapState, "plan_approval") !== "approved" || roadmap === "none") {
@@ -2173,6 +2104,8 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
   if (!isValidPlanDigest(roadmapDigest)) throw new PlanFailure("the approved roadmap has no valid digest");
   const roadmapSnapshot = privatePlanText(planPaths(roadmapState, roadmapDigest).approvedFile, "the approved roadmap");
   if (sha256Hex(roadmapSnapshot) !== roadmapDigest) throw new PlanFailure("the approved roadmap no longer hashes to its digest");
+  const planRoot = readValue(roadmapState, "plan_root") ?? planRootOf(planning);
+  refuseASliceOutsideItsRepository("child-plan", document, planRoot);
   const stateFile = stateFileFor(cwd);
   return withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
@@ -2197,7 +2130,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
         "plan_revision=0",
         `plan_current_digest=${digest}`,
         `plan_child_digest=${digest}`,
-        ...childPlanRootPairOf(roadmapState, planning),
+        ...planRootPairOf(planRoot),
         `roadmap=${roadmap}`
       ],
       sessionId,
@@ -2207,37 +2140,66 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
     return 0;
   });
 }
-function childPlanRootPairOf(roadmapState, planning) {
-  const root = readValue(roadmapState, "plan_root");
-  if (root !== void 0) return [`plan_root=${root}`];
-  return gitTopLevelOf(planning) === void 0 && isDirectory(planning) ? planRootPairOf(planning, ".") : planRootPairOf(planning);
-}
-function planRootPairOf(cwd, root) {
+function planRootOf(cwd, root) {
   const named = root === void 0 ? cwd : path6.resolve(cwd, root);
   const top = gitTopLevelOf(named);
-  if (top !== void 0) return [`plan_root=${top}`];
-  if (root === void 0) return [];
+  if (top !== void 0) return top;
+  if (root === void 0) return void 0;
   if (!isDirectory(named)) throw new PlanFailure(`the planning root ${named} is no directory`);
-  return [`plan_root=${realpathSync3(named)}`];
+  return realpathSync3(named);
+}
+function planRootPairOf(planRoot) {
+  return planRoot === void 0 ? [] : [`plan_root=${planRoot}`];
 }
 function sliceRepositoryOf(root, sliceText, here) {
-  const named = sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() || ".";
   if (root === void 0) {
-    return named === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named}, but the plan records no planning root; publish it again` };
+    const named2 = repoFieldOf(sliceText) || ".";
+    return named2 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named2}, but the plan records no planning root; publish it again` };
   }
-  const target = gitTopLevelOf(path6.resolve(root, named));
-  if (target === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${root}` };
-  return target === here ? { kind: "here" } : { kind: "elsewhere", repository: target };
+  const named = namedRepositoryOf(root, sliceText);
+  if (named.kind === "unresolved") return named;
+  return named.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named.repository };
+}
+function namedRepositoryOf(root, sliceText) {
+  return repositoryNamedBy(root, repoFieldOf(sliceText));
+}
+function repositoryNamedBy(root, field) {
+  const planning = gitTopLevelOf(root);
+  if (planning === void 0) {
+    if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
+    if (leavesTheFolder(root, field)) return { kind: "unresolved", reason: `its Repo ${field} leaves the planning folder ${root}` };
+  }
+  const base = planning ?? root;
+  const named = field || ".";
+  const repository = gitTopLevelOf(path6.resolve(base, named));
+  if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${base}` };
+  return { kind: "resolved", repository };
+}
+function repoFieldOf(sliceText) {
+  return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
+}
+function leavesTheFolder(folder, named) {
+  if (path6.isAbsolute(named)) return true;
+  const relative = path6.relative(folder, path6.resolve(folder, named));
+  return relative === ".." || relative.startsWith(`..${path6.sep}`) || path6.isAbsolute(relative);
+}
+function refuseASliceOutsideItsRepository(verb, document, planRoot) {
+  if (planRoot === void 0 || isInsideGitRepository(planRoot)) return;
+  for (const { label, text } of sliceBlocksIn(document)) {
+    const named = namedRepositoryOf(planRoot, text);
+    if (named.kind === "unresolved") throw new PlanFailure(`${verb} is refused: slice ${label}: ${named.reason}`);
+  }
 }
 function runRestorePlan(cwd, sessionId, digest, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
-  const stateFile = stateFileFor(cwd);
+  const stateFile = armableStateFileFor(cwd);
   const paths = planPaths(stateFile, digest);
+  const planRoot = planRootOf(cwd, root);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const approval = readValue(stateFile, "plan_approval");
     if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
-    if (approval === "cancelled" || existsSync(paths.cancelledFile)) {
+    if (approval === "cancelled" || existsSync2(paths.cancelledFile)) {
       throw new PlanFailure("restore-plan is refused: the operator abandoned this plan; publish it again through the approval gate");
     }
     if (!isPrivateRegularFile(paths.approvedFile)) {
@@ -2245,6 +2207,7 @@ function runRestorePlan(cwd, sessionId, digest, root) {
     }
     const snapshot = privatePlanText(paths.approvedFile, "the approved snapshot");
     if (sha256Hex(snapshot) !== digest) throw new PlanFailure("restore-plan is refused: the approved snapshot no longer hashes to its digest");
+    refuseASliceOutsideItsRepository("restore-plan", snapshot, planRoot);
     const current = operationalPlanToRestore(paths, snapshot);
     ensurePlanDirectory(paths);
     const currentDigest = writeOperationalPlan(paths, current, ".restored.");
@@ -2262,7 +2225,7 @@ function runRestorePlan(cwd, sessionId, digest, root) {
         `plan_current_file=${paths.currentFile}`,
         "plan_revision=0",
         `plan_current_digest=${currentDigest}`,
-        ...planRootPairOf(cwd, root)
+        ...planRootPairOf(planRoot)
       ],
       sessionId,
       [...PRESENTED_PLAN_KEYS, "plan_child_digest"]
@@ -2281,7 +2244,7 @@ function byteIdentical(leftFile, rightFile) {
   return readFileSync3(leftFile).equals(readFileSync3(rightFile));
 }
 function writePresentedSnapshot(paths, document) {
-  if (!existsSync(paths.presentedFile)) {
+  if (!existsSync2(paths.presentedFile)) {
     writeFileAtomically(paths.dir, paths.presentedFile, document, ".snapshot.");
     return;
   }
@@ -2293,7 +2256,7 @@ function writePresentedSnapshot(paths, document) {
   }
 }
 function promotePresentedSnapshot(paths, promotedLabel) {
-  if (!existsSync(paths.approvedFile)) {
+  if (!existsSync2(paths.approvedFile)) {
     renameSync2(paths.presentedFile, paths.approvedFile);
     return;
   }
@@ -2482,7 +2445,7 @@ function workingTreeOf(cwd) {
   const scratch = mkdtempSync(path7.join(tmpdir(), "oso-receipt-"));
   try {
     const scratchIndex = path7.join(scratch, "index");
-    if (existsSync2(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
+    if (existsSync3(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
     const env = { ...process.env, GIT_INDEX_FILE: scratchIndex };
     if (gitOutput2(cwd, ["add", "-A"], env) === void 0) return void 0;
     return gitOutput2(cwd, ["write-tree"], env);
@@ -2682,47 +2645,10 @@ ${rows.map((row) => `  ${row}`).join("\n")}
 `;
 }
 
-// core/src/verdict/command.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
-function commandFailureOf(command, directory, output) {
-  const run = spawnSync4(command, { cwd: directory, shell: true, stdio: output === "stderr" ? ["ignore", 2, 2] : "ignore" });
-  if (run.error !== void 0) return `${command} could not run: ${run.error.message}`;
-  if (run.status === 0) return void 0;
-  return run.status === null ? `${command} was killed by ${run.signal}` : `${command} exited ${run.status}`;
-}
-
-// core/src/verdict/recheck.ts
-function recheckSlice({ cwd, verdictsFile, session, change, slice }) {
-  const plan = recheckPlanOf(slice, verifierRecordsSinceArm(readVerdicts(verdictsFile).entries, slice).at(-1));
-  if ("refusal" in plan) return { kind: "refused", reason: plan.refusal };
-  const checkout = checkoutRootOf(cwd);
-  if (checkout === void 0) return { kind: "refused", reason: `git names no work tree for ${cwd}` };
-  const failures = plan.commands.flatMap((command) => commandFailureOf(command, checkout, "discarded") ?? []);
-  if (failures.length > 0) return { kind: "failed", failures };
-  const pass = () => ({ kind: RECHECK_PASS, slice, session, change, verdict_attempt: plan.attempt, time: isoTimestamp() });
-  if (!appendJsonLine(verdictsFile, session, pass)) {
-    return { kind: "refused", reason: "the recheck-pass record could not be written" };
-  }
-  return { kind: "passed", commands: plan.commands.length };
-}
-function recheckPlanOf(slice, newest) {
-  if (newest === void 0) return { refusal: `slice ${slice} has no verifier record since its arm` };
-  if (newest.verdict !== "fail" || newest.verdict_shape !== "valid") {
-    const verdict = newest.verdict_shape === "malformed" ? "malformed" : newest.verdict;
-    return { refusal: `the newest verifier record of slice ${slice} is ${verdict}, and only a fail is rechecked` };
-  }
-  const findings = newest.findings ?? [];
-  if (findings.length === 0) return { refusal: `the newest verdict of slice ${slice} records no findings` };
-  const unrechecked = findings.filter((finding) => finding.recheck === void 0).map((finding) => finding.finding);
-  if (unrechecked.length > 0) return { refusal: `findings of slice ${slice} carry no recheck: ${unrechecked.join("; ")}` };
-  const bar = newest.bar_rechecks ?? [];
-  if (bar.length === 0) return { refusal: `the newest verdict of slice ${slice} lists no bar recheck` };
-  return { attempt: newest.attempt, commands: [...findings.flatMap((finding) => finding.recheck ?? []), ...bar] };
-}
-
 // core/src/verdict/usage.ts
 import path9 from "node:path";
-var USAGE_ROLES = ["orchestrator", "applier", "verifier", "explorer", "other"];
+var USAGE_ROLES = ["orchestrator", "applier", "explorer", "other"];
+var RETIRED_USAGE_ROLES = ["verifier"];
 var NO_TOKENS = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 var TOKEN_FIELDS = Object.keys(NO_TOKENS);
 function usageFileFor(stateFile) {
@@ -2732,7 +2658,10 @@ function sumOf(left, right) {
   return Object.fromEntries(TOKEN_FIELDS.map((field) => [field, left[field] + right[field]]));
 }
 function readUsage(usageFile) {
-  return readJsonLines(usageFile, "skip").filter(isUsageRecord);
+  return readJsonLines(usageFile, "skip").map(withRetiredRoleAsOther).filter(isUsageRecord);
+}
+function withRetiredRoleAsOther(entry) {
+  return RETIRED_USAGE_ROLES.includes(entry["role"]) ? { ...entry, role: "other" } : entry;
 }
 function isUsageRecord(entry) {
   return typeof entry["session"] === "string" && (entry["scope"] === "subagent" || entry["scope"] === "session") && USAGE_ROLES.includes(entry["role"]) && Array.isArray(entry["models"]) && entry["models"].every(isModelTokens);
@@ -2779,169 +2708,38 @@ function recordStrongLaunchReason(file, reason) {
 }
 
 // core/src/verdict/report.ts
-function verdictMetrics(log, greensRead, armedSlice, launchesRead, usageRecords = []) {
-  const { everyArming, armMarkers } = armingsOf(log.entries);
-  const roundsOfEachSlice = everyArming.map((arming) => arming.filter(isVerifierRecord)).filter((rounds) => rounds.length > 0);
-  const verifierRecords = roundsOfEachSlice.flat();
-  const firstFailSlices = roundsOfEachSlice.filter((rounds) => rounds[0]?.verdict === "fail").length;
+function verdictMetrics(log, armedSlice, launchesRead, usageRecords = []) {
+  const { everyArming } = armingsOf(log.entries);
   const launches = launchesRead.log.filter((entry) => entry.kind === "launch");
-  const applierOutcomes = applierOutcomesOf(everyArming, armMarkers, launches);
   return {
-    active_slice: activeSliceOf(log.entries, armedSlice),
-    slices: roundsOfEachSlice.length,
-    first_fail_slices: firstFailSlices,
-    first_fail_rate_percent: roundsOfEachSlice.length === 0 ? null : oneDecimal(firstFailSlices * 100 / roundsOfEachSlice.length),
-    rounds_per_slice: roundsSummary(roundsOfEachSlice.map((rounds) => rounds.length)),
+    active_slice: armedSlice,
     escalated_slices: everyArming.filter((arming) => arming.some((entry) => isMarkerOf("escalated", entry))).length,
-    over_verified: overVerifiedOf(everyArming, armMarkers, launches),
-    recheck_closed_slices: everyArming.filter((arming) => arming.some(isRecheckPass)).length,
-    verdicts_by_model: verdictsByModel(verifierRecords),
-    applier_models: applierRowsOf(applierOutcomes),
-    launches_by_route: routeRowsOf(launches, applierOutcomes),
+    launches_by_route: routeRowsOf(launches),
     usage: { ...usageTotalsOf(usageRecords), inline_share: inlineShareOf(launches) },
     pending_launches: pendingLaunchesOf(launchesRead),
-    malformed: verifierRecords.filter((record) => record.verdict_shape === "malformed").length,
-    skipped_lines: log.skippedLines,
-    unreceipted_greens: greensRead.kind === "omitted" ? { omitted: greensRead.reason } : { count: unreceiptedGreenCount(log.entries, greensRead.greens) }
+    skipped_lines: log.skippedLines
   };
-}
-function unreceiptedGreensIn(eventsText) {
-  return eventsText.split("\n").flatMap((line) => {
-    const { session, event } = jsonObjectOf(line) ?? {};
-    return event === VERIFY_GREEN_UNRECEIPTED && typeof session === "string" ? [{ session }] : [];
-  });
 }
 function renderReportTable(metrics) {
   const rows = [
-    ["active slice", [activeSliceText(metrics)]],
-    ["armed slices", [`${metrics.slices} with a verifier record`]],
-    ["first-fail rate", [firstFailRateText(metrics)]],
-    ["rounds per slice", [roundsText(metrics)]],
+    ["active slice", [metrics.active_slice ?? "none \u2014 no slice is armed"]],
     ["escalated slices", [String(metrics.escalated_slices)]],
-    ["over-verified slices", overVerifiedText(metrics.over_verified)],
-    ["recheck-closed slices", [String(metrics.recheck_closed_slices)]],
-    ["verdicts by model", modelRowsText(metrics.verdicts_by_model)],
-    ["applier models", applierRowsText(metrics.applier_models)],
     ["launches by route", metrics.launches_by_route.map(routeRowText)],
     ["tokens by model", usageRowsText(metrics.usage.by_model.map((row) => [row.model, row]))],
     ["tokens by role", usageRowsText(metrics.usage.by_role.map((row) => [row.role, row]))],
     ["inline-written share", [inlineShareText(metrics.usage.inline_share)]],
     ["pending launches", pendingLaunchesText(metrics.pending_launches)],
-    ["malformed reports", [String(metrics.malformed)]],
-    ["skipped lines", [String(metrics.skipped_lines)]],
-    ["unreceipted greens", [unreceiptedGreensText(metrics)]]
+    ["skipped lines", [String(metrics.skipped_lines)]]
   ];
   const labelWidth = Math.max(...rows.map(([label]) => label.length)) + 2;
   return rows.flatMap(([label, values]) => values.map((value, index) => `${(index === 0 ? label : "").padEnd(labelWidth)}${value}`)).map((line) => `${line}
 `).join("");
 }
-var MAX_VERDICTS_PER_LAUNCH = 2;
-function activeSliceOf(entries, armedSlice) {
-  if (armedSlice === null) return null;
-  const arming = newestArmingOf(entries, armedSlice);
-  const newestDiagnosis = arming.map((entry) => isMarkerOf("diagnosed", entry)).lastIndexOf(true);
-  return {
-    slice: armedSlice,
-    verdicts: arming.filter(isVerifierRecord).map((record) => record.verdict),
-    rounds: roundsIn(arming),
-    rounds_since_diagnosis: newestDiagnosis === -1 ? null : roundsIn(arming.slice(newestDiagnosis + 1))
-  };
-}
-function roundsIn(entries) {
-  return entries.filter((entry) => isVerifierRecord(entry) || isMarkerOf("empty-result", entry)).length;
-}
 function oneDecimal(value) {
   return Math.round(value * 10) / 10;
 }
-function roundsSummary(rounds) {
-  if (rounds.length === 0) return null;
-  const sorted = [...rounds].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  const median = sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-  return { max: sorted.at(-1), median };
-}
-function verdictsByModel(records) {
-  const byModel = /* @__PURE__ */ new Map();
-  for (const record of records) {
-    const counts = byModel.get(record.model) ?? zeroCounts();
-    counts[record.verdict] += 1;
-    byModel.set(record.model, counts);
-  }
-  return [...byModel].map(([model, counts]) => ({ model, ...counts }));
-}
-function zeroCounts() {
-  return Object.fromEntries(RECORDED_VERDICTS.map((verdict) => [verdict, 0]));
-}
-function overVerifiedOf(everyArming, armMarkers, launches) {
-  return everyArming.flatMap((arming, index) => {
-    const marker = armMarkers[index];
-    const verdicts = arming.filter(isVerifierRecord).length;
-    const launchCount = launchesSinceArming(launches, marker.time, marker.slice).length;
-    return launchCount > 0 && verdicts > launchCount * MAX_VERDICTS_PER_LAUNCH ? [{ slice: marker.slice, verdicts, launches: launchCount }] : [];
-  });
-}
-function overVerifiedText(rows) {
-  if (rows.length === 0) return ["none"];
-  return rows.map(
-    (row) => `${row.slice}: ${row.verdicts} verdicts for ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`
-  );
-}
-function applierOutcomesOf(everyArming, armMarkers, launches) {
-  return everyArming.flatMap((arming, index) => {
-    const rounds = arming.filter(isVerifierRecord);
-    const first = rounds[0];
-    if (first === void 0) return [];
-    const launch = launchOfFirstVerdict(launches, armMarkers[index], first);
-    return [
-      {
-        risk: launch?.risk ?? null,
-        model: launch?.model ?? null,
-        route: launch?.route ?? null,
-        verdict: first.verdict,
-        rounds: rounds.length
-      }
-    ];
-  });
-}
-function launchOfFirstVerdict(launches, armed, first) {
-  const armedAt = Date.parse(armed.time);
-  const verdictAt = Date.parse(first.time);
-  return launches.filter((launch) => launch.slice === armed.slice && armedAt <= Date.parse(launch.time) && Date.parse(launch.time) <= verdictAt).at(-1);
-}
-function applierRowsOf(outcomes) {
-  const groups = [];
-  for (const { risk, model, verdict, rounds } of outcomes) {
-    const existing = groups.find((group2) => group2.risk === risk && group2.model === model);
-    const group = existing ?? { risk, model, verdicts: [], rounds: [] };
-    if (existing === void 0) groups.push(group);
-    group.verdicts.push(verdict);
-    group.rounds.push(rounds);
-  }
-  return groups.map(applierRowOf).sort((left, right) => bandRank(left.risk) - bandRank(right.risk));
-}
-function applierRowOf({ risk, model, verdicts, rounds }) {
-  const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
-  return {
-    risk,
-    model,
-    slices: verdicts.length,
-    first_fail_slices: firstFails,
-    first_fail_rate_percent: oneDecimal(firstFails * 100 / verdicts.length),
-    rounds_per_slice: roundsSummary(rounds)
-  };
-}
-function routeRowsOf(launches, outcomes) {
-  return LAUNCH_ROUTES.map((route) => {
-    const verdicts = outcomes.filter((outcome) => outcome.route === route).map((outcome) => outcome.verdict);
-    const firstFails = verdicts.filter((verdict) => verdict !== "pass").length;
-    return {
-      route,
-      launches: launches.filter((launch) => launch.route === route).length,
-      slices: verdicts.length,
-      first_fail_slices: firstFails,
-      first_fail_rate_percent: verdicts.length === 0 ? null : oneDecimal(firstFails * 100 / verdicts.length)
-    };
-  });
+function routeRowsOf(launches) {
+  return LAUNCH_ROUTES.map((route) => ({ route, launches: launches.filter((launch) => launch.route === route).length }));
 }
 function inlineShareOf(launches) {
   const inline = launches.filter((launch) => launch.route === "inline").length;
@@ -2965,49 +2763,8 @@ function inlineShareText({ inline_launches: inline, delegated_launches: delegate
 function pendingLaunchesOf({ log, windowStart }) {
   return openLaunches(log, windowStart).map(({ slice, route, child, model, time }) => ({ slice, route, child, model, time }));
 }
-function bandRank(risk) {
-  return risk === null ? LAUNCH_RISKS.length : LAUNCH_RISKS.indexOf(risk);
-}
-function unreceiptedGreenCount(entries, greens) {
-  const armingSessions = new Set(
-    entries.filter((entry) => isMarkerOf("arm", entry)).map((marker) => marker.session)
-  );
-  return greens.filter((green) => armingSessions.has(green.session)).length;
-}
-function activeSliceText({ active_slice: active }) {
-  if (active === null) return "none \u2014 no slice is armed";
-  const rounds = `${active.slice}: ${active.rounds} ${active.rounds === 1 ? "round" : "rounds"}`;
-  const diagnosis = active.rounds_since_diagnosis === null ? "no diagnosis yet" : `${active.rounds_since_diagnosis} since diagnosis`;
-  const verdicts = active.verdicts.length === 0 ? "no verifier verdict since its arming" : `verdicts ${active.verdicts.join(", ")}`;
-  return `${rounds}, ${diagnosis}; ${verdicts}`;
-}
-function firstFailRateText(metrics) {
-  if (metrics.first_fail_rate_percent === null) return "none \u2014 no armed slice holds a verifier record";
-  return `${metrics.first_fail_rate_percent.toFixed(1)} % (${metrics.first_fail_slices} of ${metrics.slices} slices)`;
-}
-function roundsText({ rounds_per_slice: rounds }) {
-  return rounds === null ? "none" : `max ${rounds.max}, median ${rounds.median}`;
-}
-function modelRowsText(models) {
-  if (models.length === 0) return ["none"];
-  return models.map((counts) => {
-    const tally = RECORDED_VERDICTS.map((verdict) => `${verdict} ${counts[verdict]}`).join(", ");
-    return `${counts.model ?? "unknown"}: ${tally}`;
-  });
-}
-function applierRowsText(rows) {
-  if (rows.length === 0) return ["none"];
-  return rows.map((row) => {
-    const applier = row.risk === null || row.model === null ? "unregistered" : `risk ${row.risk}, ${row.model}`;
-    const rate = `${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices})`;
-    const rounds = row.rounds_per_slice;
-    return `${applier}: ${rate}, rounds max ${rounds?.max ?? 0}, median ${rounds?.median ?? 0}`;
-  });
-}
 function routeRowText(row) {
-  const launches = `${row.route}: ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`;
-  if (row.first_fail_rate_percent === null) return `${launches}, no first verdict`;
-  return `${launches}, ${row.first_fail_rate_percent.toFixed(1)} % first-fail (${row.first_fail_slices} of ${row.slices} slices)`;
+  return `${row.route}: ${row.launches} ${row.launches === 1 ? "launch" : "launches"}`;
 }
 function pendingLaunchesText(pending) {
   if (pending.length === 0) return ["none"];
@@ -3016,16 +2773,13 @@ function pendingLaunchesText(pending) {
     return `${slice}: ${route}, ${childText}, ${model}, launched ${time}`;
   });
 }
-function unreceiptedGreensText({ unreceipted_greens: greens }) {
-  return "omitted" in greens ? `omitted: ${greens.omitted}` : String(greens.count);
-}
 
 // core/src/state/known-keys.ts
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait"];
 var ENUM_VALUES = {
-  mode: ["plan", "quick", "debug"],
+  mode: ["plan"],
   verify_green: ["true", "false"],
   auto: ["running", "parked", "done"],
   execution: ["thin"]
@@ -3036,7 +2790,13 @@ function setPairRejection(pairs) {
   return pairs.map(pairRejection).find((reason) => reason !== void 0);
 }
 function pairsTouchAGateKey(pairs) {
-  return pairs.some((pair) => gateKeys.has(pair.slice(0, pair.indexOf("="))));
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)));
+}
+function pairsArm(pairs) {
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)) || keyOf(pair) === "auto");
+}
+function keyOf(pair) {
+  return pair.slice(0, pair.indexOf("="));
 }
 function pairRejection(pair) {
   const eq = pair.indexOf("=");
@@ -3220,11 +2980,11 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
-       oso-state --session <id> recheck
        oso-state --session <id> verify
        oso-state --session <id> ready
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
+       oso-state --session <id> --repo <path> <any verb above>
        oso-state journal <text>
        oso-state journal --path
        oso-state scan comments <ref>
@@ -3240,6 +3000,12 @@ receipt bound to the plan digest and the exact files; any later change makes
 the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible.
 
+--repo runs the verb in the git repository <path> names, as if started there.
+A folder that is no git repository is never armed: there, set of mode,
+active_slice, verify_green, execution or auto, capture-plan, approve-plan,
+amend-plan, child-plan, restore-plan, verify and close-slice are refused; run
+them for each repository with --repo <path>.
+
 env-report appends an env-report milestone to the run journal and logs an
 env-report event with the text, for an environment problem the run cannot fix
 (a missing hook script, a failed teardown, a lost state file); --park also
@@ -3252,8 +3018,7 @@ diff since <ref> adds; abstractions flags the exports it adds that fewer than
 two use sites reach.
 
 applier-launch records one applier launch of a slice with its model, its effort
-(low, medium, high, xhigh, max or default) and its risk (low, high or none), so
-report can cross each slice's first verdict with the model that built it. Its
+(low, medium, high, xhigh, max or default) and its risk (low, high or none). Its
 route is inline when the orchestrator writes the slice itself, fresh (the
 default) for a new child, and continued for a child resumed by its id, which a
 continued launch must name. applier-done records the outcome of a child's
@@ -3266,20 +3031,13 @@ runs on an opus- or fable-class model, or as a fork when <model> is fork; the
 next such launch of the session nothing else justifies uses it up. It is
 refused for any other model.
 
-report reads this repository's verdict records and prints the armed slice with
-its rounds since its arming and since its newest diagnosis, the first-fail
-rate, rounds per slice, escalated slices, verdicts by model, applier models by
-risk band, launches and first-fail rate by route, the launches since the
-armed slice's arming that no applier-done answers, malformed reports,
-unreceipted greens and the slices a recheck-pass closed; --json prints the same
-fields as one JSON object.
+report reads this repository's slice records and prints the armed slice, the
+escalated slices, launches by route, tokens by model and by role, the
+inline-written share and the launches since the armed slice's arming that no
+applier-done answers; --json prints the same fields as one JSON object.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
-
-recheck runs the recheck commands of the armed slice's newest fail verdict in
-the checkout it is run from, and records a recheck-pass only when every one
-exits 0; it is refused when a finding carries no recheck.
 
 watch polls this session's in-flight delegations and exits 0 once none is left,
 or 3 naming each one silent for 60 minutes, in flight for 3 hours or ended
@@ -3304,7 +3062,7 @@ function main(argv) {
 function verbOf(argv) {
   const first = argv[0];
   if (first === "journal" || first === "scan" || first === "report" || first === "applier-launch" || first === "applier-done") return first;
-  return argv[2] ?? "";
+  return argv[verbIndexOf(argv)] ?? "";
 }
 function report(error, verb) {
   if (error instanceof UsageError) {
@@ -3316,7 +3074,7 @@ function report(error, verb) {
 `);
     return 1;
   }
-  if (error instanceof GatesOwnedElsewhereError) {
+  if (error instanceof GatesOwnedElsewhereError || error instanceof FolderNeverArmedError) {
     process.stderr.write(`oso-state: ${verb} refused: ${error.message}
 `);
     return 1;
@@ -3366,8 +3124,10 @@ function dispatch(argv) {
   if (first !== "--session") throw new UsageError();
   const sessionId = sanitizeSession(argv[1] ?? "");
   if (sessionId === "") throw new UsageError();
-  const action = argv[2] ?? "";
-  const remaining = argv.slice(3);
+  const verbAt = verbIndexOf(argv);
+  if (argv[2] === REPO_FLAG) enterRepository(argv[3], argv[verbAt]);
+  const action = argv[verbAt] ?? "";
+  const remaining = argv.slice(verbAt + 1);
   switch (action) {
     case "set":
       return runSet(sessionId, remaining);
@@ -3413,8 +3173,6 @@ function dispatch(argv) {
       return runVerify(sessionId, remaining);
     case "ready":
       return runReady(remaining);
-    case "recheck":
-      return runRecheck(sessionId, remaining);
     case "applier-launch":
       return runApplierLaunch(sessionId, remaining);
     case "applier-done":
@@ -3428,6 +3186,16 @@ function dispatch(argv) {
     default:
       throw new UsageError();
   }
+}
+var REPO_FLAG = "--repo";
+function verbIndexOf(argv) {
+  return argv[2] === REPO_FLAG ? 4 : 2;
+}
+function enterRepository(named, verb) {
+  if (named === void 0 || named === "") throw new UsageError();
+  const repository = path13.resolve(named);
+  if (!isInsideGitRepository(repository)) throw new RefusedError(verb ?? REPO_FLAG, `${REPO_FLAG} ${named} is no git repository`);
+  process.chdir(repository);
 }
 function dispatchScan(remaining) {
   const [subject, ref, ...rest] = remaining;
@@ -3444,6 +3212,7 @@ function runSet(sessionId, pairs) {
   if (pairs.length < 1) throw new UsageError();
   const rejection = setPairRejection(pairs);
   if (rejection !== void 0) throw new RefusedError("set", rejection);
+  if (pairsArm(pairs)) refuseArmingOutsideARepository(process.cwd());
   const stateFile = stateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -3452,11 +3221,9 @@ function runSet(sessionId, pairs) {
     const written = new Map(pairs.map(splitPair));
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = readValue(stateFile, "active_slice") ?? "none";
-    const receipt = receiptOfGreen(stateFile, "set", preWriteSlice, written);
     const content = writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
     syncLiveAutoMarker(stateFile, content);
     logSet(sessionId, pairs);
-    logUnreceiptedGreen(sessionId, receipt);
     markArming(stateFile, sessionId, newlyArmedSliceOf(preWriteSlice, written), content);
     process.stdout.write(content);
     return 0;
@@ -3473,15 +3240,6 @@ function refuseAutoWithoutAChange(stateFile, written) {
   if (change === "") {
     throw new RefusedError("set", "auto=running needs auto_change, set already or in the same call (auto_change=<change-slug>)");
   }
-}
-function receiptOfGreen(stateFile, verb, preWriteSlice, written) {
-  const receipt = greenReceiptOf(verdictsFileFor(stateFile), preWriteSlice, written);
-  if (receipt.kind === "refused") throw new RefusedError(verb, receipt.reason);
-  return receipt;
-}
-function logUnreceiptedGreen(sessionId, receipt) {
-  if (receipt.kind !== "unreceipted") return;
-  logEvent({ event: VERIFY_GREEN_UNRECEIPTED, session: sessionId, command: receipt.slice });
 }
 function markArming(stateFile, sessionId, slice, content) {
   if (slice === void 0) return;
@@ -3502,7 +3260,7 @@ function runMark(sessionId, remaining) {
 }
 function runVerify(sessionId, remaining) {
   if (remaining.length > 0) throw new UsageError();
-  const stateFile = stateFileFor(process.cwd());
+  const stateFile = armableStateFileFor(process.cwd());
   if (readValue(stateFile, "mode") !== "plan" || readValue(stateFile, "execution") !== "thin") {
     throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
   }
@@ -3532,23 +3290,6 @@ function runReady(remaining) {
     return 1;
   }
   process.stdout.write(`oso-state: ready: ${readiness.root} is clean, oso's git hook runs there, base ${readiness.base}
-`);
-  return 0;
-}
-function runRecheck(sessionId, remaining) {
-  if (remaining.length > 0) throw new UsageError();
-  const stateFile = stateFileFor(process.cwd());
-  const slice = activeSliceIn(stateFile);
-  if (slice === null) throw new RefusedError("recheck", "no slice is armed");
-  const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  const outcome = recheckSlice({ cwd: process.cwd(), verdictsFile: verdictsFileFor(stateFile), session: sessionId, change, slice });
-  if (outcome.kind === "refused") throw new RefusedError("recheck", outcome.reason);
-  if (outcome.kind === "failed") {
-    process.stderr.write(outcome.failures.map((failure) => `oso-state: recheck ${slice}: ${failure}
-`).join(""));
-    return 1;
-  }
-  process.stdout.write(`oso-state: recheck ${slice}: ${outcome.commands} commands exited 0, recheck-pass recorded
 `);
   return 0;
 }
@@ -3623,7 +3364,7 @@ function runReport(remaining) {
   const verdicts = readVerdicts(verdictsFileFor(stateFile));
   const activeSlice = activeSliceIn(stateFile);
   const launchesRead = { log: readLaunchLog(launchesFileFor(stateFile)), windowStart: launchWindowStartOf(verdicts.entries, activeSlice) };
-  const metrics = verdictMetrics(verdicts, readGreens(), activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
+  const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
   const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}
@@ -3642,13 +3383,6 @@ function approvedPlanDigestOf(cwd) {
 function activeSliceIn(stateFile) {
   const slice = readValue(stateFile, "active_slice");
   return slice === void 0 || slice === "" || slice === "none" ? null : slice;
-}
-function readGreens() {
-  const eventsLog = eventsLogFile();
-  const read = readStateFile(eventsLog);
-  if (read.kind === "absent") return { kind: "omitted", reason: `no events log at ${eventsLog}` };
-  if (read.kind === "unreadable") return { kind: "omitted", reason: `cannot read ${eventsLog}: ${read.cause}` };
-  return { kind: "read", greens: unreceiptedGreensIn(read.content) };
 }
 function runWatch(sessionId, remaining) {
   if (remaining.length > 0) throw new UsageError();
@@ -3733,7 +3467,7 @@ function runClose(sessionId) {
 function runCloseSlice(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0];
-  const stateFile = stateFileFor(process.cwd());
+  const stateFile = armableStateFileFor(process.cwd());
   mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const activeSlice = readValue(stateFile, "active_slice") ?? "none";
@@ -3744,14 +3478,12 @@ function runCloseSlice(sessionId, remaining) {
     const thin = readValue(stateFile, "mode") === "plan" && readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = closeSlice();
-    const receipt = receiptOfGreen(stateFile, `close-slice ${sliceId}`, sliceId, new Map(Object.entries(patch)));
     writeStatePairs(
       stateFile,
       Object.entries(patch).map(([key, value]) => `${key}=${value}`),
       sessionId
     );
     logEvent({ event: "close-slice", session: sessionId, command: sliceId });
-    if (!thin) logUnreceiptedGreen(sessionId, receipt);
     return 0;
   });
 }

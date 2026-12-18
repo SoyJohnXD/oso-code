@@ -15,8 +15,10 @@ import {
   type GateDefinition,
   type GateRequest,
 } from "./preflight.ts";
+import { commandsWithTheirDirectory } from "../shell/working-directory.ts";
 import { isInsideGitRepository } from "../state/store.ts";
 import { receiptGovernsSlice, type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
+import { RETIRED_MODES } from "../state/known-keys.ts";
 
 type CommitJudgement = "gated" | "residue";
 
@@ -26,13 +28,7 @@ const GATED_GIT_VERBS = new Set([
 ]);
 const READ_ONLY_GIT_OPTIONS = new Set(["commit:--dry-run", "commit:-h", "commit:--help", "replace:-l"]);
 
-const REMEDY_BY_MODE: Readonly<Record<string, string>> = {
-  plan: "Resume plan mode's apply → verify loop until the verifier returns pass",
-  quick: "Finish quick mode's close step — run the project's checks to zero warnings",
-  debug: "Finish debug mode's close step — run the quality-pass judge to zero warnings",
-};
-const REMEDY_FOR_ANY_MODE =
-  "Finish the active mode's checks to zero warnings — plan mode's apply → verify loop, or quick/debug mode's close step";
+const PLAN_REMEDY = "oso-code: the session verify is not green. Arm the slice and run oso-state verify until its receipt is green, then retry the commit.";
 
 export const COMMIT_GATE: GateDefinition = {
   gate: "commit",
@@ -41,8 +37,9 @@ export const COMMIT_GATE: GateDefinition = {
 };
 
 export function untilGreenMessage(stateContent: string): string {
-  const remedy = REMEDY_BY_MODE[stateValue(stateContent, "mode")] ?? REMEDY_FOR_ANY_MODE;
-  return `oso-code: the session verify is not green. ${remedy}, then retry the commit.`;
+  const mode = stateValue(stateContent, "mode");
+  if (!RETIRED_MODES.has(mode)) return PLAN_REMEDY;
+  return `oso-code: this repository's state was armed by the retired ${mode} mode, which nothing finishes any more; run oso-state close to release it, then retry the commit.`;
 }
 
 function isThinExecution(stateContent: string): boolean {
@@ -103,24 +100,33 @@ function judgeCommitAt(envelope: GateRequest["envelope"], directory: string, cal
 
 type Destination = { refusals: string[] };
 
+const UNRESOLVED_DIRECTORY_REFUSAL =
+  "a thin-execution commit names its repository plainly; this line reaches git through a directory it cannot resolve without running it (an expansion, a cd hanging on a pipe, || or a background job, or CDPATH), so name it with git -C <the slice's repository>";
+
+function refusalsReaching(named: string | undefined, isRepository: boolean): string[] {
+  if (named === undefined) return [UNRESOLVED_DIRECTORY_REFUSAL];
+  if (!isRepository) return [`a thin-execution commit runs in a git repository; it refused ${named}, which is none`];
+  return [];
+}
+
 function commitDestinationsIn(commandLine: string, cwd: string): Map<string, Destination> {
   const destinations = new Map<string, Destination>();
   const here = physicalPathOf(cwd);
-  lineVerdict<CommitJudgement>(commandLine, (command, soFar) => {
-    if (isGatedGitCall(command)) {
-      const refusal = thinCommitLineRefusal(command);
-      for (const named of commitDirectoriesOf(command, cwd)) {
-        // the session's own directory is judged as it always was; only a directory the line names must be a repository
-        const isRepository = named === here || (existsSync(named) && isInsideGitRepository(named));
-        const directory = isRepository ? named : cwd;
-        const destination = destinations.get(directory) ?? { refusals: [] };
-        if (!isRepository) destination.refusals.push(`a thin-execution commit runs in a git repository; it refused ${named}, which is none`);
-        if (refusal !== undefined) destination.refusals.push(refusal);
-        destinations.set(directory, destination);
-      }
+  for (const { command, assignments, directories } of commandsWithTheirDirectory(commandLine, cwd)) {
+    if (!isGatedGitCall(command)) continue;
+    const refusal = thinCommitLineRefusal(command);
+    const reached = new Set(
+      directories.flatMap((directory) => (directory === undefined ? [undefined] : commitDirectoriesOf(command, directory, assignments))),
+    );
+    for (const named of reached) {
+      const isRepository = named !== undefined && (named === here || (existsSync(named) && isInsideGitRepository(named)));
+      const judgedAt = isRepository ? named : cwd;
+      const destination = destinations.get(judgedAt) ?? { refusals: [] };
+      destination.refusals.push(...refusalsReaching(named, isRepository));
+      if (refusal !== undefined) destination.refusals.push(refusal);
+      destinations.set(judgedAt, destination);
     }
-    return judgeCommitLine(command, soFar);
-  });
+  }
   return destinations;
 }
 

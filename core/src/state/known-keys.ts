@@ -2,10 +2,12 @@ const GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"] as
 
 export const SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"] as const;
 
+export const RETIRED_MODES: ReadonlySet<string> = new Set(["quick", "debug"]);
+
 export const KEYS_CLOSE_REMOVES: readonly string[] = [...GATE_STATE_KEYS, "auto_wait"];
 
 const ENUM_VALUES: Readonly<Record<string, readonly string[]>> = {
-  mode: ["plan", "quick", "debug"],
+  mode: ["plan"],
   verify_green: ["true", "false"],
   auto: ["running", "parked", "done"],
   execution: ["thin"],
@@ -19,7 +21,15 @@ export function setPairRejection(pairs: readonly string[]): string | undefined {
 }
 
 export function pairsTouchAGateKey(pairs: readonly string[]): boolean {
-  return pairs.some((pair) => gateKeys.has(pair.slice(0, pair.indexOf("="))));
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)));
+}
+
+export function pairsArm(pairs: readonly string[]): boolean {
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)) || keyOf(pair) === "auto");
+}
+
+function keyOf(pair: string): string {
+  return pair.slice(0, pair.indexOf("="));
 }
 
 function pairRejection(pair: string): string | undefined {

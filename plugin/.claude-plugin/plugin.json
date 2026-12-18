@@ -1,6 +1,6 @@
 {
   "name": "oso-code",
-  "description": "Team harness for Claude Code: guided orchestrator with four modes (/plan for substantial changes, /quick for fast iteration, /debug for reproduce-first bug fixing, /roadmap for a queue of changes decided once and then run unattended), apply/verify loops, a forked pre-commit security review, an Impeccable design bar on front surfaces, and a final debt-sweep phase.",
+  "description": "Team harness for Claude Code: guided orchestrator with two modes (/plan for substantial changes, /roadmap for a queue of changes decided once and then run unattended), a light fix skill for small changes and reproduce-first bug fixing that offers the review before a commit, thin execution with verify receipts, a forked pre-commit security review, an Impeccable design bar on front surfaces, and a final debt-sweep phase.",
   "version": "0.30.0",
   "outputStyles": "./output-styles/",
   "author": {

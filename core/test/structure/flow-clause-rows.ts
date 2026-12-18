@@ -1,20 +1,11 @@
-import { APPLIER_PROOF_HEADER } from "../../src/prose/applier-proof.ts";
 import { AGENT_ROLES, agentHosts, agentOutputPath, agentSharedBodyPath } from "../../src/prose/render.ts";
 
 export type Target = Readonly<{ files: readonly string[]; tokens: readonly string[] }>;
 export type Row = Readonly<{ contract: string; targets: readonly Target[] }>;
 
 export const PLAN_FLOWS = ["plugin/skills/plan/SKILL.md", "opencode/skills/oso-plan/SKILL.md"];
-export const DEBUG_FLOWS = ["plugin/skills/debug/SKILL.md", "opencode/skills/oso-debug/SKILL.md"];
-const CLOSING_FLOWS = ["plugin/skills/plan/SKILL.md", "plugin/skills/quick/SKILL.md", "plugin/skills/debug/SKILL.md"];
-const CLAUDE_BINDINGS = [
-  "plugin/skills/plan/references/claude.md",
-  "plugin/skills/debug/references/claude.md",
-  "plugin/skills/quick/references/claude.md",
-  "plugin/skills/_shared/references/claude.md",
-];
+const CLAUDE_BINDINGS = ["plugin/skills/plan/references/claude.md", "plugin/skills/_shared/references/claude.md"];
 export const REPORTING = "plugin/skills/_shared/reporting.md";
-export const FIX_ROUNDS = "plugin/skills/_shared/fix-rounds.md";
 export const RETIRED_FLOW_FILES = [
   "plugin/skills/_shared/parallel.md",
   "plugin/skills/_shared/waves.md",
@@ -23,15 +14,13 @@ export const RETIRED_FLOW_FILES = [
   "plugin/skills/triage/references/claude.md",
   "core/src/prose/agents/oso-triage/body.md",
   "core/src/prose/skills/triage/opencode.md",
+  "plugin/skills/_shared/fix-rounds.md",
 ];
 export const SHARED_CLAUDE_BINDING = "plugin/skills/_shared/references/claude.md";
 const SHARED_OPENCODE_BINDINGS = ["core/src/prose/shared/opencode.md", "plugin/skills/_shared/references/opencode.md"];
-const DEBUG_OPENCODE_BINDINGS = ["core/src/prose/skills/debug/references/opencode.md", "opencode/skills/oso-debug/references/opencode.md"];
 const RUBRIC = "plugin/skills/_shared/rubric.md";
 const FRONT_SURFACE = "plugin/skills/_shared/front-surface.md";
-export const VERIFIER_BODY = "core/src/prose/agents/oso-verifier/body.md";
 export const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
-export const VERIFIER_CONTRACTS = [VERIFIER_BODY, "plugin/agents/oso-verifier.md", "opencode/agents/oso-verifier.md"];
 export const ROADMAP_SKILL = "plugin/skills/roadmap/SKILL.md";
 const UNATTENDED = "plugin/skills/_shared/unattended.md";
 const DEBT_SWEEP = "plugin/skills/debt-sweep/SKILL.md";
@@ -44,51 +33,26 @@ function contractFiles(roleId: string): string[] {
 }
 export const ROWS: readonly Row[] = [
   {
-    contract: "debug's fix loop is capped at two rounds with a marked diagnosis, escalation and empty-result route",
-    targets: [
-      { files: DEBUG_FLOWS, tokens: ["`_shared/fix-rounds.md`", "at most two fix rounds"] },
-      {
-        files: [FIX_ROUNDS],
-        tokens: ["at most two fix rounds", "`oso-state mark diagnosed`", "`oso-state mark escalated`", "`oso-state mark empty-result`"],
-      },
-    ],
+    contract: "an operator ruling is recorded verbatim and binds, except over a hardcoded secret",
+    targets: [{ files: [RUBRIC], tokens: ["binds once recorded as an `Operator ruling`", "except for a hardcoded secret"] }],
   },
   {
-    contract: "an operator ruling is recorded verbatim and settles a finding before a fresh verifier is relaunched",
+    contract: "the agent contracts and inline work carry the proof schema in their reports",
     targets: [
-      { files: [RUBRIC], tokens: ["binds once recorded as an `Operator ruling`", "except for a hardcoded secret"] },
-      { files: VERIFIER_CONTRACTS, tokens: ["may include an `Operator ruling`", "`held — operator ruling <id>`"] },
-      { files: [FIX_ROUNDS], tokens: ["verbatim as a dated `Operator ruling` amendment", "then relaunch a fresh verifier"] },
-    ],
-  },
-  {
-    contract: "every debug fix launch spells the decision block, the red exception and the refuted-claim route",
-    targets: [
-      { files: DEBUG_FLOWS, tokens: ["DECISION BLOCK", "red: exception"] },
-      { files: [FIX_ROUNDS], tokens: ["refuted claim"] },
+      { files: contractFiles("oso-applier"), tokens: ["proof:", "scan:", "decisions_used:"] },
       { files: [REPORTING], tokens: ["proof:", "scan:", "decisions_used:"] },
     ],
   },
   {
-    contract: "the agent contracts carry the proof schema in their reports and the verifier handoff",
-    targets: [
-      { files: contractFiles("oso-applier"), tokens: ["proof:", "scan:"] },
-      { files: contractFiles("oso-verifier"), tokens: ["claims:", APPLIER_PROOF_HEADER, "decisions_used:"] },
-    ],
+    contract: "the applier names a risk surface only when its diff changes it",
+    targets: [{ files: contractFiles("oso-applier"), tokens: ["risk-surface:", "changes a risk surface", "cited by file:line"] }],
   },
   {
-    contract: "the verifier judges exactly one slice and the applier names a risk surface only when its diff changes it",
-    targets: [
-      { files: VERIFIER_CONTRACTS, tokens: ["You independently verify exactly ONE implemented slice", "### One implemented slice"] },
-      { files: contractFiles("oso-applier"), tokens: ["risk-surface:", "changes a risk surface", "cited by file:line"] },
-    ],
-  },
-  {
-    contract: "the applier takes a fix continuation and a piece among its six kinds and reports a file outside its piece as a conflict",
+    contract: "the applier takes a fix continuation and a piece among its five kinds and reports a file outside its piece as a conflict",
     targets: [
       {
         files: contractFiles("oso-applier"),
-        tokens: ["It is one of six kinds", "A fix continuation", "A piece", "the verifier's findings verbatim", "## Conflicts", "with a `conflict:` line", "This is coordination, not a lock"],
+        tokens: ["It is one of five kinds", "A fix continuation", "A piece", "the failing checks or findings verbatim", "## Conflicts", "with a `conflict:` line", "This is coordination, not a lock"],
       },
     ],
   },
@@ -126,11 +90,10 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "work is routed by context, plan builds its slices itself and delegates only where it pays, and a debug fix goes to a fresh verifier",
+    contract: "work is routed by context, and plan builds its slices itself and delegates only where it pays",
     targets: [
       { files: [REPORTING], tokens: ["one non-trivial file", "mechanical edit of any breadth", "applier agent", "guidance on who holds the context", "never a count of files", "`oso-state applier-launch ... inline`", "stays inside its planned files"] },
       { files: PLAN_FLOWS, tokens: ["You build in this conversation", "Delegate only where it pays", "its report read before step 3"] },
-      { files: DEBUG_FLOWS, tokens: ["threshold defined at `_shared/reporting.md`", "FRESH verifier"] },
     ],
   },
   {
@@ -141,7 +104,7 @@ export const ROWS: readonly Row[] = [
     contract: "every armed launch carries an explicit model and the explorer runs on its named tier",
     targets: [
       { files: [SHARED_CLAUDE_BINDING], tokens: ["every launch passes an explicit `model`", "never the session's", "strong-launch <model> <reason>"] },
-      { files: ["plugin/skills/plan/references/claude.md", "plugin/skills/debug/references/claude.md"], tokens: ["`oso-code:oso-explorer`", "`model: sonnet`"] },
+      { files: ["plugin/skills/plan/references/claude.md"], tokens: ["`oso-code:oso-explorer`", "`model: sonnet`"] },
     ],
   },
   {
@@ -152,10 +115,9 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "a first fix round continues the same applier on Claude Code and goes fresh on OpenCode, and a second runs fresh one tier up",
+    contract: "a fix continuation reaches the same applier on Claude Code and goes fresh on OpenCode",
     targets: [
-      { files: [FIX_ROUNDS], tokens: ["continues the same applier", "fresh with the reason", "Round 2 relaunches a fresh `oso-applier` one tier up"] },
-      { files: [SHARED_CLAUDE_BINDING], tokens: ["`SendMessage`"] },
+      { files: [SHARED_CLAUDE_BINDING], tokens: ["A fix continuation reaches the same child with `SendMessage`", "one that fails goes fresh with the reason"] },
       { files: SHARED_OPENCODE_BINDINGS, tokens: ["A child that already returned cannot be continued on this host"] },
     ],
   },
@@ -202,64 +164,14 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "plan, quick and debug release the gates with oso-state close",
-    targets: [{ files: CLOSING_FLOWS, tokens: ["`oso-state close`"] }],
+    contract: "plan releases the gates with oso-state close",
+    targets: [{ files: ["plugin/skills/plan/SKILL.md"], tokens: ["`oso-state close`"] }],
   },
   {
     contract: "registered generated-output comments stay visible candidates that need regeneration evidence",
     targets: [
       { files: [RUBRIC], tokens: ["verified builder-inserted annotation in a registered generated output", "no exemption"] },
       { files: [APPLIER_BODY], tokens: ["registered generated-output candidates", "regeneration evidence"] },
-      { files: [VERIFIER_BODY], tokens: ["registered generated-output hits separately as candidates", "exact regeneration evidence is required"] },
-    ],
-  },
-  {
-    contract: "a re-verification takes the DELTA shape, whose one declared extra field is the previous verdict's findings",
-    targets: [
-      {
-        files: VERIFIER_CONTRACTS,
-        tokens: ["### A re-verification — the DELTA shape", "`previous_findings`", "the previous verdict's findings verbatim", "never re-judges untouched code"],
-      },
-    ],
-  },
-  {
-    contract: "a mechanical finding carries the verifier's own recheck command and a verdict with any recheck lists its bar commands as rechecks",
-    targets: [{ files: VERIFIER_CONTRACTS, tokens: ["recheck: <command>", "exit 0 means the finding is resolved", "! rg -n '<pattern>' <file>", "rechecks:"] }],
-  },
-  {
-    contract: "a fix round runs one tier up and closes on the recheck verb or a fresh delta verifier at the fixer's tier",
-    targets: [
-      { files: DEBUG_FLOWS, tokens: ["`_shared/fix-rounds.md`"] },
-      { files: [FIX_ROUNDS], tokens: ["one tier up", "`oso-state recheck`", "fresh delta verifier", "uncounted, journaled", "`previous_findings`"] },
-    ],
-  },
-  {
-    contract: "a red debug fix round continues the same applier on Claude Code, goes fresh on the same tier on OpenCode, and goes fresh one tier up on round 2",
-    targets: [
-      {
-        files: [FIX_ROUNDS],
-        tokens: ["`oso-state applier-launch <slice> <model> <effort> <risk> continued <child>`", "`continue_fixes: off`", "one tier up"],
-      },
-      { files: ["plugin/skills/debug/references/claude.md"], tokens: ["`SendMessage`"] },
-      {
-        files: DEBUG_OPENCODE_BINDINGS,
-        tokens: ["`subagent` tool cannot continue a child that already returned", "round 1 goes to a fresh applier on the same tier", "`continue_fixes: off`"],
-      },
-    ],
-  },
-  {
-    contract: "the fix budget is two rounds, a diagnosis, then at most two more, with escalation on a fifth launch or two consecutive blocked reports",
-    targets: [
-      {
-        files: [FIX_ROUNDS],
-        tokens: [
-          "at most two fix rounds",
-          "At most two more fix rounds follow",
-          "refuses a fifth fix launch for a slice unless it is escalated",
-          "Two consecutive `blocked` reports on the same slice escalate it",
-          "Under AUTO an escalation parks the run",
-        ],
-      },
     ],
   },
   {
@@ -310,7 +222,6 @@ export const ROWS: readonly Row[] = [
           "when a derived category came from a migrations, security or rollback surface",
           "Size sets depth, never the floor",
           "**Teaching moment**",
-          "offer DEBUG",
           "`failing-check:`",
           "Verify: Verify-exception:",
           "**Challenge the request.**",
@@ -322,7 +233,7 @@ export const ROWS: readonly Row[] = [
           "Only a line that states the answer counts",
           "every answer listed as the repository's cites a line that states it",
           "every slice commits when its receipt is green; this flow has no other mode",
-          "**Repo**, for a multi-project change only",
+          "**Repo**, for a multi-project change or one planned from a parent folder",
           "`Repo: <path>`",
         ],
       },
@@ -342,7 +253,7 @@ export const ROWS: readonly Row[] = [
           "`oso-state close-slice S<n>`",
           "Any edit to an approved slice after its receipt needs a fresh `oso-state verify` before its commit",
           "**Stop-the-line.**",
-          "offer DEBUG; a decline is recorded in the ledger",
+          "name it, stop the slice, and bring it to the operator; their call is recorded in the ledger and the slice continues",
           "**Compaction.**",
           "a file read before a compaction counts as unread",
           "`oso-state set mode=plan active_slice=<current> verify_green=false execution=thin`",

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -42,8 +43,9 @@ function makeFixture(): Fixture {
   const base = mkdtempSync(join(tmpdir(), "oso-gates-"));
   const repo = join(base, "repo");
   const home = join(base, "home");
-  mkdirSync(join(repo, ".git", "objects"), { recursive: true });
-  writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+  mkdirSync(repo, { recursive: true });
+  const init = spawnSync("git", ["init", "-b", "main"], { cwd: repo, encoding: "utf8" });
+  assert.equal(init.status, 0, init.stderr);
   mkdirSync(home, { recursive: true });
   return { base, repo, home, owner: publishIdentity(repo).OSO_AGENT };
 }
@@ -163,8 +165,6 @@ const KNOWN_HARNESS_TOOLS = ["read", "grep", "engram_mem_search", "engram_mem_sa
 const PLAN_AWAITING_A_SLICE = ["mode=plan", "active_slice=none", "verify_green=false"];
 const MODES_WITH_WORK_UNDER_WAY: readonly (readonly string[])[] = [
   ["mode=plan", "active_slice=4", "verify_green=false"],
-  ["mode=quick"],
-  ["mode=debug"],
 ];
 
 function underState(pairs: readonly string[], check: (fixture: Fixture) => void): void {
@@ -202,7 +202,7 @@ function harnessWriteKinds(fixture: Fixture, target: string): Record<string, str
   };
 }
 
-test("an unlisted tool passes the armed unknown-tool gate while a slice is active or the mode is quick or debug", () => {
+test("an unlisted tool passes the armed unknown-tool gate while a slice is active", () => {
   for (const pairs of MODES_WITH_WORK_UNDER_WAY) {
     underState(pairs, (fixture) => {
       assert.deepEqual(unknownGateKinds(fixture, UNLISTED_TOOLS), everyToolJudged(UNLISTED_TOOLS, "allow"), pairs.join(" "));

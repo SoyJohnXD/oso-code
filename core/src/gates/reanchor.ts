@@ -3,11 +3,12 @@ import {
   isDirectory,
   isLiveAuto,
   isoTimestamp,
-  journalFileFor,
+  journalFileOf,
   liveAutoRunWithoutState,
   readFileIfPresent,
+  restoreParkedStates,
   runClockLine,
-  stateFileFor,
+  stateFilesSeenFrom,
 } from "../state/store.ts";
 import {
   hookSessionId,
@@ -43,19 +44,25 @@ const OPENING_BY_SOURCE: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
+type Reanchoring = Readonly<{ envelope: HookEnvelope; sessionId: string; opening: string; stateFile: string }>;
+
 function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdict> {
-  const opening = OPENING_BY_SOURCE.get(envelope.source);
-  if (opening === undefined) return ALLOWED;
-
   const sessionId = hookSessionId(envelope);
-  if (sessionId === "") return ALLOWED;
-  if (!isDirectory(envelope.cwd)) return ALLOWED;
+  const restored = sessionId === "" ? [] : restoreParkedStates(sessionId);
+  const events = restored.map((stateFile) => ({ event: "state-restored-on-resume", session: sessionId, command: stateFile }));
+  const opening = OPENING_BY_SOURCE.get(envelope.source);
+  if (opening === undefined || sessionId === "" || !isDirectory(envelope.cwd)) return { ...ALLOWED, events };
 
-  const stateFile = stateFileFor(envelope.cwd);
+  const stateFiles = stateFilesSeenFrom(envelope.cwd, sessionId);
+  const joined = contextsJoined(stateFiles.map((stateFile) => reanchoredOn({ envelope, sessionId, opening, stateFile })));
+  return { ...joined, events: [...events, ...joined.events] };
+}
+
+function reanchoredOn({ envelope, sessionId, opening, stateFile }: Reanchoring): GateOutcome<SessionStartVerdict> {
   const content = readFileIfPresent(stateFile, "skip");
-  if (content === undefined) return judgeMissingState(envelope, sessionId, stateFile);
+  if (content === undefined) return judgeMissingState(sessionId, stateFile);
 
-  const journalFile = journalFileFor(envelope.cwd);
+  const journalFile = journalFileOf(stateFile);
   if (stateValue(content, "session") !== sessionId) {
     if (envelope.source === "compact" || !isLiveAuto(content)) return ALLOWED;
     const lines = [...foreignRunRoutes(content, sessionId), ...positionLines(journalFile), runClockLine(content, isoTimestamp())];
@@ -69,21 +76,24 @@ function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdi
   return contextOutcome([opening, ...positionLines(journalFile), ...clock, ...closingLines(unattendedRun)]);
 }
 
-function judgeMissingState(
-  envelope: HookEnvelope,
-  sessionId: string,
-  stateFile: string,
-): GateOutcome<SessionStartVerdict> {
+function judgeMissingState(sessionId: string, stateFile: string): GateOutcome<SessionStartVerdict> {
   const run = liveAutoRunWithoutState(stateFile);
   if (run === undefined) return ALLOWED;
   const lines = [
     `${liveRunStateGone("production deploys and commits are denied until it is re-armed")} ` +
       `Re-arm it before anything else: ${liveRunRearmRemedy(sessionId, run)}.`,
-    ...positionLines(journalFileFor(envelope.cwd)),
+    ...positionLines(journalFileOf(stateFile)),
     ...closingLines(run.auto === RUN_ARMED),
   ];
   const context = { kind: "context" as const, additionalContext: lines.join("\n") };
   return { verdict: context, events: [{ event: "state-missing-live-auto", session: sessionId }] };
+}
+
+function contextsJoined(outcomes: readonly GateOutcome<SessionStartVerdict>[]): GateOutcome<SessionStartVerdict> {
+  const contexts = outcomes.flatMap(({ verdict }) => (verdict.kind === "context" ? [verdict.additionalContext] : []));
+  const events = outcomes.flatMap((outcome) => outcome.events);
+  if (contexts.length === 0) return { ...ALLOWED, events };
+  return { verdict: { kind: "context", additionalContext: contexts.join("\n") }, events };
 }
 
 function foreignRunRoutes(content: string, sessionId: string): string[] {

@@ -371,6 +371,65 @@ describe("every git call in a line is judged by its own destination", () => {
   });
 });
 
+describe("a commit reached through a directory change is judged where it lands", () => {
+  test("from a parent folder that is no repository, cd, pushd, env -C and GIT_DIR into an armed repository cannot skip its receipt", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      writeFiles(back, { "counter.txt": "1\n" });
+      const parent = path.dirname(back);
+      const sibling = path.basename(back);
+      const fromParent = (command: string) => pretoolVerdict(parent, "Bash", { command });
+      assert.equal(fromParent(`cd ${sibling} && git commit --no-verify -m x`), "deny");
+      assert.equal(fromParent(`cd ${sibling}; git add -A; git commit -m x`), "deny");
+      assert.equal(fromParent(`(cd ${sibling} && git commit -m x)`), "deny");
+      assert.equal(fromParent(`pushd ${sibling} && git commit -m x`), "deny");
+      assert.equal(fromParent(`env -C ${sibling} git commit -m x`), "deny");
+      assert.equal(fromParent(`GIT_DIR=${sibling}/.git GIT_WORK_TREE=${sibling} git commit -m x`), "deny");
+      assert.equal(fromParent(`cd ${path.basename(front)} && git commit -m unarmed`), "allow");
+      assert.equal(fromParent(`(cd ${sibling} && git status) && git commit -m x`), "allow");
+    });
+  });
+
+  test("the receipt that clears git -C clears the same commit spelled with cd", () => {
+    withTwoRepositories((sandbox, _front, back) => {
+      armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      writeFiles(back, { "counter.txt": "1\n" });
+      const commit = () => pretoolVerdict(path.dirname(back), "Bash", { command: `cd ${path.basename(back)} && git add -A && git commit -m unit` });
+      assert.equal(commit(), "deny");
+      const verified = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: back });
+      assert.equal(verified.exit, 0, verified.stderr);
+      assert.equal(commit(), "allow");
+    });
+  });
+
+  test("from an armed repository, a directory it cannot resolve is refused and a commit landing in an unarmed repository is that repository's", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      const fromBack = (command: string) => pretoolVerdict(back, "Bash", { command });
+      assert.equal(fromBack(`cd "$ELSEWHERE" && git commit -m x`), "deny");
+      assert.equal(fromBack("cd - && git commit -m x"), "deny");
+      assert.equal(fromBack(`cd ${front} && git commit -m unarmed`), "allow");
+      assert.equal(pretoolVerdict(path.dirname(back), "Bash", { command: `cd "$ELSEWHERE" && git commit -m x` }), "allow");
+    });
+  });
+
+  test("a cd that may not run, a shell started by env -C or under GIT_DIR, and a CDPATH set on the line are judged in every repository the commit may land in", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      armThinSlice(sandbox, back, counterPlan("`grep -q 1 counter.txt`; failing-check: the counter holds 1."));
+      const sibling = path.basename(back);
+      writeFiles(front, { [`${sibling}/keep.txt`]: "" });
+      assert.equal(pretoolVerdict(back, "Bash", { command: `false && cd ${front}; git commit -n --allow-empty -m x` }), "deny");
+      assert.equal(pretoolVerdict(back, "Bash", { command: `if false; then cd ${front}; fi; git commit -n --allow-empty -m x` }), "deny");
+      const fromFront = (command: string) => pretoolVerdict(front, "Bash", { command });
+      assert.equal(fromFront(`env -C ${back} sh -c 'git commit -n --allow-empty -m x'`), "deny");
+      assert.equal(fromFront(`GIT_DIR=${back}/.git GIT_WORK_TREE=${back} sh -c 'git commit -n --allow-empty -m x'`), "deny");
+      assert.equal(fromFront(`CDPATH=${path.dirname(back)} cd ${sibling} && git commit -n --allow-empty -m x`), "deny");
+      assert.equal(fromFront(`CDPATH=${path.dirname(back)}; cd ${sibling} && git commit -n --allow-empty -m x`), "deny");
+      assert.equal(fromFront(`cd ${sibling} && git commit -n --allow-empty -m unarmed`), "allow");
+    });
+  });
+});
+
 describe("teardown releases every repository the session armed", () => {
   test("a live run keeps every state its session armed, an approved roadmap sibling included", () => {
     withTwoRepositories((sandbox, front, back) => {
@@ -381,6 +440,22 @@ describe("teardown releases every repository the session armed", () => {
       runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
       assert.equal(sandbox.read(stateFileOf(front)).kind, "file");
       assert.equal(sandbox.read(stateFileOf(back)).kind, "file");
+    });
+  });
+
+  test("a session that ends and is resumed under the same id gets its states back; another session never sees them", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const armed = `mode=plan\nactive_slice=S2\nverify_green=false\nexecution=thin\nsession=${SESSION}\n`;
+      sandbox.seed({ [stateFileOf(front)]: armed, [stateFileOf(back)]: armed });
+      runGate(["teardown"], spawnedEnvelope(JSON.stringify({ session_id: SESSION }), process.env));
+      assert.equal(sandbox.read(stateFileOf(back)).kind, "absent");
+      runGate(["reanchor"], spawnedEnvelope(JSON.stringify({ session_id: "another-session", source: "startup", cwd: back }), process.env));
+      assert.equal(sandbox.read(stateFileOf(back)).kind, "absent");
+      runGate(["reanchor"], spawnedEnvelope(JSON.stringify({ session_id: SESSION, source: "resume", cwd: back }), process.env));
+      for (const repository of [front, back]) {
+        const restored = sandbox.read(stateFileOf(repository));
+        assert.equal(restored.kind === "file" ? restored.content : restored.kind, armed);
+      }
     });
   });
 

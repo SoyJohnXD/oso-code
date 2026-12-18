@@ -74,7 +74,12 @@ describe("the eight ownership rows, each spelled here and then read back off the
 
   test("row 2 — permission.skill.<mode> is overwritten: allow becomes deny for every owned mode", () => {
     const skills = plainObject(permissionOf(portSeeded())["skill"]);
-    assert.deepEqual(skills, { "operator-skill": "allow", "oso-plan": "deny", "oso-quick": "deny", "oso-debug": "deny", "oso-roadmap": "deny" });
+    assert.deepEqual(skills, { "operator-skill": "allow", "oso-plan": "deny", "oso-roadmap": "deny" });
+  });
+
+  test("row 2 — an install over a config still holding the retired oso-quick and oso-debug entries removes them", () => {
+    const merged = portOf({ permission: { skill: { "operator-skill": "allow", "oso-quick": "deny", "oso-debug": "deny" } } });
+    assert.deepEqual(plainObject(permissionOf(merged)["skill"]), { "operator-skill": "allow", "oso-plan": "deny", "oso-roadmap": "deny" });
   });
 
   test('row 3 — permission.subagent["*"] is overwritten: deny becomes allow, the operator pattern untouched', () => {
