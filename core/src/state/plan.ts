@@ -492,7 +492,10 @@ export function sliceRepositoryOf(root: string | undefined, sliceText: string, h
 type NamedRepository = Readonly<{ kind: "resolved"; repository: string }> | Readonly<{ kind: "unresolved"; reason: string }>;
 
 function namedRepositoryOf(root: string, sliceText: string): NamedRepository {
-  const field = repoFieldOf(sliceText);
+  return repositoryNamedBy(root, repoFieldOf(sliceText));
+}
+
+function repositoryNamedBy(root: string, field: string): NamedRepository {
   const planning = store.gitTopLevelOf(root);
   if (planning === undefined) {
     if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
@@ -507,6 +510,12 @@ function namedRepositoryOf(root: string, sliceText: string): NamedRepository {
 
 function repoFieldOf(sliceText: string): string {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
+}
+
+function childRepoFieldsIn(document: string): readonly string[] {
+  return [...document.matchAll(CHILD_REPO_LINE)].flatMap(([, value]) =>
+    (value ?? "").replace(/`/gu, "").split(",").map((name) => name.trim()).filter((name) => name !== ""),
+  );
 }
 
 function leavesTheFolder(folder: string, named: string): boolean {
@@ -575,12 +584,24 @@ function operationalPlanToRestore(paths: PlanPaths, snapshot: string): string {
   return kept.startsWith(snapshot) && store.sha256Hex(kept) === recorded ? kept : snapshot;
 }
 
+/**
+ * The repositories a plan touches beside its planning root: each slice's Repo, or, for a roadmap
+ * whose children carry no slices yet, every repository its children's Repo lines name.
+ */
 export function repositoriesOfPlan(document: string, root: string): readonly string[] {
   const repositories = new Set<string>();
-  for (const { label, text } of sliceBlocksIn(document)) {
+  const slices = sliceBlocksIn(document);
+  for (const { label, text } of slices) {
     const named = namedRepositoryOf(root, text);
     if (named.kind === "unresolved") throw new PlanFailure(`slice ${label}: ${named.reason}`);
     repositories.add(named.repository);
+  }
+  if (slices.length === 0) {
+    for (const field of childRepoFieldsIn(document)) {
+      const named = repositoryNamedBy(root, field);
+      if (named.kind === "unresolved") throw new PlanFailure(`a child's ${named.reason.replace(/^its /u, "")}`);
+      repositories.add(named.repository);
+    }
   }
   const planning = store.gitTopLevelOf(root);
   if (planning !== undefined) repositories.delete(planning);
@@ -736,6 +757,7 @@ export function sliceTextsOf(document: string): readonly string[] {
   return sliceBlocksIn(document).map(({ text }) => text);
 }
 
+const CHILD_REPO_LINE = /^[\s>*_-]*Repo\**\s*:\**\s*(.+)$/gmu;
 const SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
 
 export function sliceFieldCountOf(sliceText: string, name: "Files" | "Verify"): number {

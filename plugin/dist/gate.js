@@ -3762,7 +3762,9 @@ function sliceRepositoryOf(root, sliceText, here) {
   return named2.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named2.repository };
 }
 function namedRepositoryOf(root, sliceText) {
-  const field = repoFieldOf(sliceText);
+  return repositoryNamedBy(root, repoFieldOf(sliceText));
+}
+function repositoryNamedBy(root, field) {
   const planning = gitTopLevelOf(root);
   if (planning === void 0) {
     if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };

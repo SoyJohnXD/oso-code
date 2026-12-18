@@ -4159,7 +4159,9 @@ function sliceRepositoryOf(root, sliceText, here) {
   return named.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named.repository };
 }
 function namedRepositoryOf(root, sliceText) {
-  const field = repoFieldOf(sliceText);
+  return repositoryNamedBy(root, repoFieldOf(sliceText));
+}
+function repositoryNamedBy(root, field) {
   const planning = gitTopLevelOf(root);
   if (planning === void 0) {
     if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
@@ -4173,6 +4175,11 @@ function namedRepositoryOf(root, sliceText) {
 }
 function repoFieldOf(sliceText) {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
+}
+function childRepoFieldsIn(document) {
+  return [...document.matchAll(CHILD_REPO_LINE)].flatMap(
+    ([, value]) => (value ?? "").replace(/`/gu, "").split(",").map((name) => name.trim()).filter((name) => name !== "")
+  );
 }
 function leavesTheFolder(folder, named) {
   if (path13.isAbsolute(named)) return true;
@@ -4188,10 +4195,18 @@ function refuseASliceOutsideItsRepository(verb, document, planRoot) {
 }
 function repositoriesOfPlan(document, root) {
   const repositories = /* @__PURE__ */ new Set();
-  for (const { label, text } of sliceBlocksIn(document)) {
+  const slices = sliceBlocksIn(document);
+  for (const { label, text } of slices) {
     const named = namedRepositoryOf(root, text);
     if (named.kind === "unresolved") throw new PlanFailure(`slice ${label}: ${named.reason}`);
     repositories.add(named.repository);
+  }
+  if (slices.length === 0) {
+    for (const field of childRepoFieldsIn(document)) {
+      const named = repositoryNamedBy(root, field);
+      if (named.kind === "unresolved") throw new PlanFailure(`a child's ${named.reason.replace(/^its /u, "")}`);
+      repositories.add(named.repository);
+    }
   }
   const planning = gitTopLevelOf(root);
   if (planning !== void 0) repositories.delete(planning);
@@ -4309,6 +4324,7 @@ function sliceLabelOpening(line) {
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
 }
+var CHILD_REPO_LINE = /^[\s>*_-]*Repo\**\s*:\**\s*(.+)$/gmu;
 var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
 function sliceFieldCountOf(sliceText, name) {
   return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;

@@ -250,6 +250,32 @@ test("from a folder that is no repository, a plan naming no repository is refuse
   }
 });
 
+test("from a folder that is no repository, a roadmap approves into every repository its children name and refuses one leaving the folder", async () => {
+  const { base, parent } = folderOfRepositories("oso-approval-roadmap-");
+  try {
+    await underFixtureHomeAsync(base, async () => {
+      const roadmap = [
+        "# Repaso de cambios",
+        "",
+        "1. **checkout** — Intent: one checkout flow. Mode: PLAN. Approved plan: none.",
+        "   Repo: alpha, beta",
+        "2. **audit** — Intent: an audit trail. Mode: PLAN. Approved plan: none.",
+        "   Repo: `beta`",
+        "",
+      ].join("\n");
+      await planApprovalTool(toolHostFor(parent, granted)).execute({ plan: roadmap }, CALL);
+      for (const name of ["alpha", "beta"]) assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval"), "approved", name);
+      sessionDirectoryUntouched(parent);
+      await assert.rejects(
+        () => planApprovalTool(toolHostFor(parent, granted)).execute({ plan: `${roadmap}3. **x** — Intent: x.\n   Repo: ../elsewhere\n` }, LATER_CALL),
+        /a child's Repo \.\.\/elsewhere leaves the planning folder/,
+      );
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("repositories planned from the same folder that hold different plans are refused before the prompt", async () => {
   const { base, parent } = folderOfRepositories("oso-approval-split-");
   try {
