@@ -4254,7 +4254,7 @@ function isDirectory2(target) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", "plan_delta_candidate"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 

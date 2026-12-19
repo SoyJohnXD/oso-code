@@ -1196,6 +1196,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
+    refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "capture-plan", sha256Hex(document));
     const republishing = holdsAPlan(stateFile);
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
@@ -1224,11 +1225,18 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
         ...planRootPairOf(planRoot)
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...republishing ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...republishing ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
   });
+}
+var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+function refuseADocumentThatIsNotTheDeltaCandidate(stateFile, verb, digest) {
+  const candidate = readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";
+  if (candidate !== "" && candidate !== digest) {
+    throw new PlanFailure(`${verb} is refused: the document the operator saw is the delta candidate ${candidate}, not ${digest}; publish that document, or drop the candidate with oso-state cancel-delta`);
+  }
 }
 var PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "plan_presented_turn"];
 function heldPlanOf(cwd) {
@@ -1300,6 +1308,7 @@ function runSupersedePlan(cwd, sessionId, digest) {
   ensurePlanDirectory(paths);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "supersede-plan", digest);
     if (readValue(stateFile, "plan_presented_digest") !== digest) {
       throw new PlanFailure("supersede-plan requires the presented plan to carry this digest");
     }
@@ -1332,7 +1341,7 @@ function runSupersedePlan(cwd, sessionId, digest) {
         `plan_current_digest=${sha256Hex(document)}`
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest"]
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest"]
     );
     logEvent({ event: "plan-superseded", session: sessionId, command: digest });
     return 0;
@@ -4751,7 +4760,7 @@ function isDirectory2(target) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", "plan_delta_candidate"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 

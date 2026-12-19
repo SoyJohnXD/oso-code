@@ -79,6 +79,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
+    refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "capture-plan", store.sha256Hex(document));
     const republishing = holdsAPlan(stateFile);
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
@@ -107,11 +108,20 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
         ...planRootPairOf(planRoot),
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...(republishing ? [] : FIRST_PLAN_KEYS_TO_DROP), ...(planRoot === undefined ? ["plan_root"] : [])],
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...(republishing ? [] : FIRST_PLAN_KEYS_TO_DROP), ...(planRoot === undefined ? ["plan_root"] : [])],
     );
     store.logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
   });
+}
+
+const DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+
+function refuseADocumentThatIsNotTheDeltaCandidate(stateFile: string, verb: string, digest: string): void {
+  const candidate = store.readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";
+  if (candidate !== "" && candidate !== digest) {
+    throw new PlanFailure(`${verb} is refused: the document the operator saw is the delta candidate ${candidate}, not ${digest}; publish that document, or drop the candidate with oso-state cancel-delta`);
+  }
 }
 
 const PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "plan_presented_turn"] as const;
@@ -203,6 +213,7 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
   ensurePlanDirectory(paths);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "supersede-plan", digest);
     if (store.readValue(stateFile, "plan_presented_digest") !== digest) {
       throw new PlanFailure("supersede-plan requires the presented plan to carry this digest");
     }
@@ -235,7 +246,7 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
         `plan_current_digest=${store.sha256Hex(document)}`,
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest"],
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest"],
     );
     store.logEvent({ event: "plan-superseded", session: sessionId, command: digest });
     return 0;

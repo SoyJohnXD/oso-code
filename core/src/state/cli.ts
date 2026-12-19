@@ -35,6 +35,7 @@ import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } 
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
+import { planDeltaReport, runCancelDelta } from "./plan-delta.ts";
 import { adoptState, recordTakeover } from "./adopt.ts";
 import { closedSlicesOf, closedValueWith, headCommitOf, isAncestorOfHead, startedSlicesOf, startedValueWith, startedValueWithout } from "./slice-ledger.ts";
 import * as store from "./store.ts";
@@ -51,6 +52,8 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> reopen-slice <n>
        oso-state --session <id> accept-changes
        oso-state --session <id> adopt [--from <session>] [--owner-gone]
+       oso-state --session <id> plan-delta <file>
+       oso-state --session <id> cancel-delta
        oso-state --session <id> event <type> [detail]
        oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
@@ -234,6 +237,10 @@ function dispatch(argv: readonly string[]): number {
       return runAcceptChanges(sessionId, remaining);
     case "adopt":
       return runAdopt(sessionId, remaining);
+    case "plan-delta":
+      return runPlanDelta(sessionId, remaining);
+    case "cancel-delta":
+      return runCancelDeltaVerb(sessionId, remaining);
     case "event":
       return runEvent(sessionId, remaining);
     case "journal":
@@ -709,6 +716,17 @@ function runAcceptChanges(sessionId: string, remaining: readonly string[]): numb
     }
     return 0;
   });
+}
+
+function runPlanDelta(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length !== 1) throw new UsageError();
+  process.stdout.write(planDeltaReport(process.cwd(), sessionId, remaining[0] as string));
+  return 0;
+}
+
+function runCancelDeltaVerb(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 0) throw new UsageError();
+  return runCancelDelta(process.cwd(), sessionId);
 }
 
 function runAdopt(sessionId: string, remaining: readonly string[]): number {
