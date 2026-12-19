@@ -518,6 +518,18 @@ function repositoryNamedBy(root: string, field: string): NamedRepository {
   return { kind: "resolved", repository };
 }
 
+export function divergentRepositoryOf(held: Extract<HeldPlan, { kind: "held" }>, here: string): string | undefined {
+  if (held.root === undefined) return undefined;
+  const mine = store.readValue(store.stateFileFor(here), "plan_current_digest");
+  for (const { text } of sliceBlocksIn(held.current)) {
+    const named = namedRepositoryOf(held.root, text);
+    if (named.kind !== "resolved" || named.repository === here) continue;
+    const theirs = store.readValue(store.stateFileFor(named.repository), "plan_current_digest");
+    if (theirs !== undefined && theirs !== mine) return named.repository;
+  }
+  return undefined;
+}
+
 function repoFieldOf(sliceText: string): string {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
 }

@@ -104,7 +104,7 @@ describe(`${STATE_SUBJECT.name}: a live unattended run`, { skip: skipUnlessSpawn
   test("resume hands the live run's state to the calling session, and refuses when no run is live", () => {
     withStateSandbox("workspace", (sandbox) => {
       sandbox.seed({ [STATE_FILE]: `mode=plan\nauto=running\nauto_change=demo\nsession=${SESSION}\n` });
-      assert.equal(osoInSession(sandbox, NEW_SESSION, "resume").exit, 0);
+      assert.equal(osoInSession(sandbox, NEW_SESSION, "resume", "--owner-gone").exit, 0);
       assert.match(osoInSession(sandbox, NEW_SESSION, "show").stdout, new RegExp(`session=${NEW_SESSION}`));
       osoInSession(sandbox, NEW_SESSION, "set", "auto=done");
       const refused = osoInSession(sandbox, NEW_SESSION, "resume");
@@ -119,7 +119,10 @@ describe(`${STATE_SUBJECT.name}: a live unattended run`, { skip: skipUnlessSpawn
       const before = sandbox.read(STATE_FILE);
       const teardown = gateRun(sandbox, "teardown", `{"session_id":"${SESSION}","cwd":"{cwd}"}`);
       assert.equal(teardown.exit, 0);
-      assert.deepEqual(sandbox.read(STATE_FILE), before);
+      const after = sandbox.read(STATE_FILE);
+      const linesOf = (entry: typeof after) => (entry.kind === "file" ? entry.content.split("\n").filter((line) => line !== "" && line !== "owner_ended=true").sort() : []);
+      assert.deepEqual(linesOf(after), linesOf(before));
+      assert.match(after.kind === "file" ? after.content : "", /^owner_ended=true$/mu);
       const resumed = gateRun(sandbox, "reanchor", sessionStart("resume"));
       assert.match(resumed.stdout, /this session was resumed while a run was in flight/);
       assert.match(resumed.stdout, /runs[\\/]+[0-9a-f]+[\\/]+demo\.log/);

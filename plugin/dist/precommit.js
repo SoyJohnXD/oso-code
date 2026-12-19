@@ -525,6 +525,17 @@ function repositoryNamedBy(root, field) {
   if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${base}` };
   return { kind: "resolved", repository };
 }
+function divergentRepositoryOf(held, here) {
+  if (held.root === void 0) return void 0;
+  const mine = readValue(stateFileFor(here), "plan_current_digest");
+  for (const { text } of sliceBlocksIn(held.current)) {
+    const named = namedRepositoryOf(held.root, text);
+    if (named.kind !== "resolved" || named.repository === here) continue;
+    const theirs = readValue(stateFileFor(named.repository), "plan_current_digest");
+    if (theirs !== void 0 && theirs !== mine) return named.repository;
+  }
+  return void 0;
+}
 function repoFieldOf(sliceText) {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
 }
@@ -668,6 +679,8 @@ function approvedSliceOf(cwd, slice) {
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   const here = gitTopLevelOf(cwd);
+  const divergent = here === void 0 ? void 0 : divergentRepositoryOf(held, here);
+  if (divergent !== void 0) return { refusal: `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing` };
   const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };

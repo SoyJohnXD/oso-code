@@ -82,7 +82,7 @@ describe(`${STATE_SUBJECT.name}: the run clock`, { skip: skipUnlessSpawnable(STA
       assert.match(runStart, TIMESTAMP);
       assert.match(valueOf(sandbox, SESSION, "session_started"), TIMESTAMP);
 
-      assert.equal(osoInSession(sandbox, OTHER_SESSION, "resume").exit, 0);
+      assert.equal(osoInSession(sandbox, OTHER_SESSION, "resume", "--owner-gone").exit, 0);
       assert.equal(valueOf(sandbox, OTHER_SESSION, "run_started"), runStart);
       assert.match(valueOf(sandbox, OTHER_SESSION, "session_started"), TIMESTAMP);
 

@@ -25,7 +25,7 @@ import {
   newestArmTimeOf,
   readLaunchLog,
 } from "../verdict/launch.ts";
-import { acceptHeldChanges, changedPathsVsHead } from "../verdict/checkpoint.ts";
+import { acceptHeldChanges, changedPathsVsHead, holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
 import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, stagedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { readinessOf } from "../verdict/readiness.ts";
 import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
@@ -35,7 +35,7 @@ import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } 
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
-import { adoptState } from "./adopt.ts";
+import { adoptState, recordTakeover } from "./adopt.ts";
 import { closedSlicesOf, closedValueWith, headCommitOf, isAncestorOfHead, startedSlicesOf, startedValueWith, startedValueWithout } from "./slice-ledger.ts";
 import * as store from "./store.ts";
 import * as transitions from "./transitions.ts";
@@ -44,8 +44,8 @@ import { watchInFlight } from "./watch.ts";
 const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> get key
        oso-state --session <id> show
-       oso-state --session <id> clear
-       oso-state --session <id> resume
+       oso-state --session <id> clear [--force]
+       oso-state --session <id> resume [--owner-gone]
        oso-state --session <id> close
        oso-state --session <id> close-slice <n>
        oso-state --session <id> reopen-slice <n>
@@ -221,9 +221,9 @@ function dispatch(argv: readonly string[]): number {
     case "show":
       return runShow();
     case "clear":
-      return runClear(sessionId);
+      return runClear(sessionId, remaining);
     case "resume":
-      return runResume(sessionId);
+      return runResume(sessionId, remaining);
     case "close":
       return runClose(sessionId);
     case "close-slice":
@@ -568,10 +568,18 @@ function runShow(): number {
   return 0;
 }
 
-function runClear(sessionId: string): number {
+function runClear(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 1 || (remaining[0] !== undefined && remaining[0] !== "--force")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
+    const owner = store.foreignGateOwner(stateFile, sessionId);
+    if (owner !== undefined && remaining[0] !== "--force") {
+      throw new RefusedError(
+        "clear",
+        `the state belongs to session ${owner}; \`oso-state --session <id> adopt\` takes its plan over, and clear with --force drops it only after the operator confirms that session no longer runs`,
+      );
+    }
     store.clearStateFile(stateFile);
     store.clearLiveAutoMarker(stateFile);
     store.logEvent({ event: "clear", session: sessionId });
@@ -579,25 +587,43 @@ function runClear(sessionId: string): number {
   });
 }
 
-function runResume(sessionId: string): number {
+function runResume(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 1 || (remaining[0] !== undefined && remaining[0] !== "--owner-gone")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
-  const previous = store.stateValue(liveRunContent(stateFile, "resume", "take over"), "session");
+  const content = liveRunContent(stateFile, "resume", "take over");
+  const previous = store.stateValue(content, "session");
+  if (previous !== sessionId && store.stateValue(content, "owner_ended") !== "true" && remaining[0] !== "--owner-gone") {
+    throw new RefusedError(
+      "resume",
+      `session ${previous} may still be running this unattended run and did not end; if the operator confirms it is gone, resume with --owner-gone`,
+    );
+  }
+  const taken: string[] = [];
   if (previous !== sessionId) {
     for (const sibling of store.stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
       store.withLock(sibling, sessionId, () => {
         const read = store.readStateFile(sibling);
-        if (read.kind === "ok" && store.stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
+        if (read.kind === "ok" && store.stateValue(read.content, "session") === previous) {
+          takeOverState(sibling, read.content, sessionId);
+          taken.push(sibling);
+        }
       });
     }
   }
   store.withLock(stateFile, sessionId, () => takeOverState(stateFile, liveRunContent(stateFile, "resume", "take over"), sessionId));
+  taken.push(stateFile);
+  for (const file of taken) holdIfChangedSinceCheckpoint(file, sessionId, store.readValue(file, "repo_path") || process.cwd());
   return 0;
 }
 
 function takeOverState(stateFile: string, content: string, sessionId: string): void {
-  const approval = store.stateValue(content, "plan_approval");
-  store.writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+  const previous = store.stateValue(content, "session");
+  if (previous !== sessionId) recordTakeover(stateFile, content, sessionId, previous);
+  else {
+    const approval = store.stateValue(content, "plan_approval");
+    store.writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+  }
   store.logEvent({ event: "resume", session: sessionId, command: stateFile });
 }
 

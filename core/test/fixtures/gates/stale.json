@@ -34,7 +34,7 @@
           "contains": [
             "\"hookEventName\":\"SessionStart\"",
             "armed by the retired debug mode, which nothing resumes any more",
-            "clear drops it"
+            "clear --force drops it"
           ]
         },
         "stderr": ""

@@ -2314,6 +2314,17 @@ function repositoryNamedBy(root, field) {
   if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${base}` };
   return { kind: "resolved", repository };
 }
+function divergentRepositoryOf(held, here) {
+  if (held.root === void 0) return void 0;
+  const mine = readValue(stateFileFor(here), "plan_current_digest");
+  for (const { text } of sliceBlocksIn(held.current)) {
+    const named = namedRepositoryOf(held.root, text);
+    if (named.kind !== "resolved" || named.repository === here) continue;
+    const theirs = readValue(stateFileFor(named.repository), "plan_current_digest");
+    if (theirs !== void 0 && theirs !== mine) return named.repository;
+  }
+  return void 0;
+}
 function repoFieldOf(sliceText) {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
 }
@@ -2586,6 +2597,8 @@ function approvedSliceOf(cwd, slice) {
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   const here = gitTopLevelOf(cwd);
+  const divergent = here === void 0 ? void 0 : divergentRepositoryOf(held, here);
+  if (divergent !== void 0) return { refusal: `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing` };
   const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
@@ -3064,6 +3077,7 @@ function takeOverLive(stateFile, content, session, from, ownerGone) {
     };
   }
   recordTakeover(stateFile, content, session, owner);
+  logEvent({ event: "adopt", session, command: owner });
   return { kind: "taken", from: owner };
 }
 function takeOverParked(stateFile, session, from) {
@@ -3079,6 +3093,7 @@ function takeOverParked(stateFile, session, from) {
   const parkedDirectory = path11.dirname(first.file);
   if (entriesOfDirectory(parkedDirectory).length === 0) rmSync4(parkedDirectory, { recursive: true, force: true });
   recordTakeover(stateFile, readFileIfPresent(stateFile) ?? "", session, first.session);
+  logEvent({ event: "adopt", session, command: first.session });
   return { kind: "taken", from: first.session };
 }
 function recordTakeover(stateFile, content, session, previous) {
@@ -3086,7 +3101,6 @@ function recordTakeover(stateFile, content, session, previous) {
   const pairs = [`adopted_from=${[...earlier, previous].join(",")}`];
   if (stateValue(content, "plan_approval_session") !== "") pairs.push(`plan_approval_session=${session}`);
   writeStatePairs(stateFile, pairs, session, ["owner_ended"]);
-  logEvent({ event: "adopt", session, command: previous });
 }
 
 // core/src/state/watch.ts
@@ -3245,8 +3259,8 @@ function processStartOf(pid) {
 var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> get key
        oso-state --session <id> show
-       oso-state --session <id> clear
-       oso-state --session <id> resume
+       oso-state --session <id> clear [--force]
+       oso-state --session <id> resume [--owner-gone]
        oso-state --session <id> close
        oso-state --session <id> close-slice <n>
        oso-state --session <id> reopen-slice <n>
@@ -3418,9 +3432,9 @@ function dispatch(argv) {
     case "show":
       return runShow();
     case "clear":
-      return runClear(sessionId);
+      return runClear(sessionId, remaining);
     case "resume":
-      return runResume(sessionId);
+      return runResume(sessionId, remaining);
     case "close":
       return runClose(sessionId);
     case "close-slice":
@@ -3750,34 +3764,60 @@ function runShow() {
   process.stdout.write(read.content);
   return 0;
 }
-function runClear(sessionId) {
+function runClear(sessionId, remaining) {
+  if (remaining.length > 1 || remaining[0] !== void 0 && remaining[0] !== "--force") throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
   mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
+    const owner = foreignGateOwner(stateFile, sessionId);
+    if (owner !== void 0 && remaining[0] !== "--force") {
+      throw new RefusedError(
+        "clear",
+        `the state belongs to session ${owner}; \`oso-state --session <id> adopt\` takes its plan over, and clear with --force drops it only after the operator confirms that session no longer runs`
+      );
+    }
     clearStateFile(stateFile);
     clearLiveAutoMarker(stateFile);
     logEvent({ event: "clear", session: sessionId });
     return 0;
   });
 }
-function runResume(sessionId) {
+function runResume(sessionId, remaining) {
+  if (remaining.length > 1 || remaining[0] !== void 0 && remaining[0] !== "--owner-gone") throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
   mkdirSync6(stateRootDirectory(), { recursive: true });
-  const previous = stateValue(liveRunContent(stateFile, "resume", "take over"), "session");
+  const content = liveRunContent(stateFile, "resume", "take over");
+  const previous = stateValue(content, "session");
+  if (previous !== sessionId && stateValue(content, "owner_ended") !== "true" && remaining[0] !== "--owner-gone") {
+    throw new RefusedError(
+      "resume",
+      `session ${previous} may still be running this unattended run and did not end; if the operator confirms it is gone, resume with --owner-gone`
+    );
+  }
+  const taken = [];
   if (previous !== sessionId) {
     for (const sibling of stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
       withLock(sibling, sessionId, () => {
         const read = readStateFile(sibling);
-        if (read.kind === "ok" && stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
+        if (read.kind === "ok" && stateValue(read.content, "session") === previous) {
+          takeOverState(sibling, read.content, sessionId);
+          taken.push(sibling);
+        }
       });
     }
   }
   withLock(stateFile, sessionId, () => takeOverState(stateFile, liveRunContent(stateFile, "resume", "take over"), sessionId));
+  taken.push(stateFile);
+  for (const file of taken) holdIfChangedSinceCheckpoint(file, sessionId, readValue(file, "repo_path") || process.cwd());
   return 0;
 }
 function takeOverState(stateFile, content, sessionId) {
-  const approval = stateValue(content, "plan_approval");
-  writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+  const previous = stateValue(content, "session");
+  if (previous !== sessionId) recordTakeover(stateFile, content, sessionId, previous);
+  else {
+    const approval = stateValue(content, "plan_approval");
+    writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+  }
   logEvent({ event: "resume", session: sessionId, command: stateFile });
 }
 function liveRunContent(stateFile, verb, purpose) {

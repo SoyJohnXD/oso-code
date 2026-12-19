@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { approvedSliceText, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
+import { approvedSliceText, divergentRepositoryOf, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
 import { adoptedFromOf, gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, resumeHoldRefusal, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
@@ -85,6 +85,8 @@ function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === undefined) return { refusal: `the approved plan has no slice ${slice}` };
   const here = gitTopLevelOf(cwd);
+  const divergent = here === undefined ? undefined : divergentRepositoryOf(held, here);
+  if (divergent !== undefined) return { refusal: `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing` };
   const repository = here === undefined ? { kind: "unresolved" as const, reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };

@@ -15,6 +15,7 @@ import {
   stateFilesSeenFrom,
   stateRootDirectory,
   syncLiveAutoMarker,
+  writeStatePairs,
 } from "../state/store.ts";
 import { removeLegacyWaitMarks } from "./delegation.ts";
 import { hookSessionId, sanitizeSession, stateValue, type GateDefinition, type GateRequest } from "./preflight.ts";
@@ -60,7 +61,10 @@ function holdsLiveAuto(stateFile: string): boolean {
 
 function keepLiveRun(sessionId: string, stateFile: string): void {
   const read = readStateFile(stateFile);
-  if (read.kind === "ok") syncLiveAutoMarker(stateFile, read.content);
+  if (read.kind === "ok") {
+    writeStatePairs(stateFile, ["owner_ended=true"], sessionId);
+    syncLiveAutoMarker(stateFile, read.content);
+  }
   rmSync(`${stateFile}.lock`, { recursive: true, force: true });
   logEvent({ event: "teardown-kept-live-auto", session: sessionId, command: stateFile });
 }

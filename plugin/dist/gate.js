@@ -1677,6 +1677,17 @@ function repositoryNamedBy(root, field) {
   if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named2} is no git repository under ${base}` };
   return { kind: "resolved", repository };
 }
+function divergentRepositoryOf(held, here) {
+  if (held.root === void 0) return void 0;
+  const mine = readValue(stateFileFor(here), "plan_current_digest");
+  for (const { text } of sliceBlocksIn(held.current)) {
+    const named2 = namedRepositoryOf(held.root, text);
+    if (named2.kind !== "resolved" || named2.repository === here) continue;
+    const theirs = readValue(stateFileFor(named2.repository), "plan_current_digest");
+    if (theirs !== void 0 && theirs !== mine) return named2.repository;
+  }
+  return void 0;
+}
 function repoFieldOf(sliceText) {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
 }
@@ -1796,6 +1807,8 @@ function approvedSliceOf(cwd, slice) {
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   const here = gitTopLevelOf(cwd);
+  const divergent = here === void 0 ? void 0 : divergentRepositoryOf(held, here);
+  if (divergent !== void 0) return { refusal: `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing` };
   const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
@@ -4992,8 +5005,8 @@ function foreignRunRoutes(content, sessionId) {
   const owner = stateValue(content, "session");
   return [
     `oso-code: an unattended run of this repository is still live (auto=${stateValue(content, "auto")}${change === "" ? "" : `, change ${change}`}), owned by session ${owner}, not by this one. Two routes:`,
-    `- resume it: \`oso-state --session ${sessionId} resume\` takes the state over for this session, then re-read the position as below and continue the run.`,
-    `- end it: \`oso-state --session ${sessionId} resume\`, then \`oso-state --session ${sessionId} set auto=done\` and \`oso-state --session ${sessionId} close\`.`,
+    `- resume it: \`oso-state --session ${sessionId} resume\` takes the state over for this session, then re-read the position as below and continue the run. It is refused while the owner never ended; add --owner-gone only after the operator confirms that session no longer runs.`,
+    `- end it: \`oso-state --session ${sessionId} resume\` (same rule), then \`oso-state --session ${sessionId} set auto=done\` and \`oso-state --session ${sessionId} close\`.`,
     "Re-read the position before the next action, from what outlives a session:"
   ];
 }
@@ -5063,7 +5076,7 @@ function staleStateAdvisory(caller, stateFile, content, sessionId) {
 function staleStateContext(caller, stateFile, content, sessionId) {
   const skillPrefix = skillPrefixFor(caller.host);
   const stateBin = quoted(stateBinPath(caller));
-  const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear`;
+  const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear --force`;
   const leftByAnother = `oso-code: this repository's own runtime state (${path15.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
   const mode = stateValue(content, "mode");
   if (RETIRED_MODES.has(mode)) {
@@ -5146,7 +5159,10 @@ function holdsLiveAuto(stateFile) {
 }
 function keepLiveRun(sessionId, stateFile) {
   const read = readStateFile(stateFile);
-  if (read.kind === "ok") syncLiveAutoMarker(stateFile, read.content);
+  if (read.kind === "ok") {
+    writeStatePairs(stateFile, ["owner_ended=true"], sessionId);
+    syncLiveAutoMarker(stateFile, read.content);
+  }
   rmSync6(`${stateFile}.lock`, { recursive: true, force: true });
   logEvent({ event: "teardown-kept-live-auto", session: sessionId, command: stateFile });
 }

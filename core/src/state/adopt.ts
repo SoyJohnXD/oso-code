@@ -41,6 +41,7 @@ function takeOverLive(stateFile: string, content: string, session: string, from:
     };
   }
   recordTakeover(stateFile, content, session, owner);
+  store.logEvent({ event: "adopt", session, command: owner });
   return { kind: "taken", from: owner };
 }
 
@@ -57,13 +58,13 @@ function takeOverParked(stateFile: string, session: string, from: string | undef
   const parkedDirectory = path.dirname(first.file);
   if (store.entriesOfDirectory(parkedDirectory).length === 0) rmSync(parkedDirectory, { recursive: true, force: true });
   recordTakeover(stateFile, store.readFileIfPresent(stateFile) ?? "", session, first.session);
+  store.logEvent({ event: "adopt", session, command: first.session });
   return { kind: "taken", from: first.session };
 }
 
-function recordTakeover(stateFile: string, content: string, session: string, previous: string): void {
+export function recordTakeover(stateFile: string, content: string, session: string, previous: string): void {
   const earlier = store.adoptedFromOf(content).filter((entry) => entry !== session && entry !== previous);
   const pairs = [`adopted_from=${[...earlier, previous].join(",")}`];
   if (store.stateValue(content, "plan_approval_session") !== "") pairs.push(`plan_approval_session=${session}`);
   store.writeStatePairs(stateFile, pairs, session, ["owner_ended"]);
-  store.logEvent({ event: "adopt", session, command: previous });
 }

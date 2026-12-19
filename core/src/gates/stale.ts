@@ -62,7 +62,7 @@ function staleStateAdvisory(
 function staleStateContext(caller: HookCaller, stateFile: string, content: string, sessionId: string): string {
   const skillPrefix = skillPrefixFor(caller.host);
   const stateBin = quoted(stateBinPath(caller));
-  const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear`;
+  const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear --force`;
   const leftByAnother =
     `oso-code: this repository's own runtime state (${path.basename(stateFile)}) was left by another session, ` +
     "and its flags arm this session's gates too";

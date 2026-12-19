@@ -123,8 +123,9 @@ function foreignRunRoutes(content: string, sessionId: string): string[] {
     `oso-code: an unattended run of this repository is still live (auto=${stateValue(content, "auto")}` +
       `${change === "" ? "" : `, change ${change}`}), owned by session ${owner}, not by this one. Two routes:`,
     `- resume it: \`oso-state --session ${sessionId} resume\` takes the state over for this session, then ` +
-      "re-read the position as below and continue the run.",
-    `- end it: \`oso-state --session ${sessionId} resume\`, then \`oso-state --session ${sessionId} set auto=done\` ` +
+      "re-read the position as below and continue the run. It is refused while the owner never ended; add " +
+      "--owner-gone only after the operator confirms that session no longer runs.",
+    `- end it: \`oso-state --session ${sessionId} resume\` (same rule), then \`oso-state --session ${sessionId} set auto=done\` ` +
       `and \`oso-state --session ${sessionId} close\`.`,
     "Re-read the position before the next action, from what outlives a session:",
   ];
