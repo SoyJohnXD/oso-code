@@ -509,6 +509,20 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+
+// core/src/state/known-keys.ts
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
+var RESUME_HOLD_KEY = "resume_hold";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
+var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var settableKeys = new Set(SETTABLE_STATE_KEYS);
+var gateKeys = new Set(GATE_STATE_KEYS);
+
+// core/src/state/store.ts
 var LockTimeoutError = class extends Error {
   sessionId;
   constructor(sessionId) {
@@ -655,8 +669,11 @@ function liveAutoRunWithoutState(stateFile) {
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
 }
+function parkedRootDirectory() {
+  return path.join(stateRootDirectory(), "parked");
+}
 function parkedStatesDirectoryOf(sessionId) {
-  return path.join(stateRootDirectory(), "parked", sessionId);
+  return path.join(parkedRootDirectory(), sessionId);
 }
 function parkState(stateFile, sessionId) {
   const parked = parkedStatesDirectoryOf(sessionId);
@@ -696,12 +713,14 @@ function watchPidFileOf(stateFile, sessionId) {
 function sessionRunEntryOf(stateFile, sessionId, entry) {
   return path.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
 }
-function settingsIdOf(stateFile, cwd) {
-  if (cwd !== void 0) return repositorySettingsIdFor(cwd);
-  return readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile);
+function denyPatternsFileOf(settingsId) {
+  return path.join(stateRootDirectory(), "deploy-deny", `${settingsId}.patterns`);
 }
-function denyPatternsFileFor(stateFile, cwd) {
-  return path.join(stateRootDirectory(), "deploy-deny", `${settingsIdOf(stateFile, cwd)}.patterns`);
+function denyPatternsFileFor(stateFile) {
+  return denyPatternsFileOf(readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile));
+}
+function denyPatternsFileIn(cwd) {
+  return denyPatternsFileOf(repositorySettingsIdFor(cwd));
 }
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function isNameToken(value) {
@@ -717,7 +736,6 @@ function stateValue(content, key) {
 function stateSays(content, key, value) {
   return stateRecords(content, key).includes(value);
 }
-var RESUME_HOLD_KEY = "resume_hold";
 var NO_CHECKPOINT = "no-checkpoint";
 function resumeHoldRefusal(stateFile) {
   const reason = stateValue(readFileIfPresent(stateFile, "skip") ?? "", RESUME_HOLD_KEY);
@@ -4254,14 +4272,6 @@ function isDirectory2(target) {
   }
 }
 
-// core/src/state/known-keys.ts
-var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
-var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
-var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", "plan_delta_candidate"];
-var settableKeys = new Set(SETTABLE_STATE_KEYS);
-var gateKeys = new Set(GATE_STATE_KEYS);
-
 // core/src/gates/commit.ts
 var COMMIT_SUBJECTS = ["git"];
 var GATED_GIT_VERBS = /* @__PURE__ */ new Set([
@@ -4924,7 +4934,7 @@ function readsAsStateRecords(content) {
   return content.split("\n").every((line) => STATE_RECORD_LINE.test(line));
 }
 function howThisRepositoryReadsTheCommand(stateFile, command, cwd) {
-  const content = readFileIfPresent(denyPatternsFileFor(stateFile, cwd), "skip");
+  const content = readFileIfPresent(cwd === void 0 ? denyPatternsFileFor(stateFile) : denyPatternsFileIn(cwd), "skip");
   if (content === void 0) return { kind: "noPatternBites" };
   const readings = content.split("\n").filter((pattern) => pattern !== "").map((pattern) => ({ pattern, reading: ereReads(pattern, command) }));
   if (readings.some((one) => one.reading === "matched")) return { kind: "aPatternBites" };
@@ -5218,7 +5228,7 @@ function rotateAgedEventsLog() {
 }
 function pruneAbandonedState(sessionId, ownStates) {
   if (sessionId === "") return;
-  const parkedRoot = path17.dirname(parkedStatesDirectoryOf(sessionId));
+  const parkedRoot = parkedRootDirectory();
   for (const session of entriesOfDirectory(parkedRoot)) {
     const parked = path17.join(parkedRoot, session);
     if (!olderThanDays(parked, ABANDONED_STATE_DAYS)) continue;

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { CLOSED_SLICES_KEY, STARTED_SLICES_KEY } from "./known-keys.ts";
 import { readValue } from "./store.ts";
 
 export type ClosedSlice = Readonly<{ slice: string; sha: string }>;
@@ -6,8 +7,6 @@ export type ClosedSlice = Readonly<{ slice: string; sha: string }>;
 const LIST_SEPARATOR = ",";
 const SHA_SEPARATOR = "@";
 
-const STARTED_SLICES_KEY = "started_slices";
-const CLOSED_SLICES_KEY = "closed_slices";
 export const SLICE_LEDGER_KEYS: readonly string[] = [STARTED_SLICES_KEY, CLOSED_SLICES_KEY];
 
 function listOf(stateFile: string, key: string): readonly string[] {

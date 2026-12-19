@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { planDeltaOf, renderPlanDelta } from "../plan/delta.ts";
-import { DELTA_CANDIDATE_KEY, heldPlanOf, PlanFailure } from "./plan.ts";
+import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
+import { heldPlanOf, PlanFailure } from "./plan.ts";
 import * as store from "./store.ts";
 
 

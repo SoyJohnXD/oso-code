@@ -22,6 +22,48 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+
+// core/src/state/known-keys.ts
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
+var RESUME_HOLD_KEY = "resume_hold";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var ENUM_VALUES = {
+  mode: ["plan"],
+  verify_green: ["true", "false"],
+  auto: ["running", "parked", "done"],
+  execution: ["thin"]
+};
+var settableKeys = new Set(SETTABLE_STATE_KEYS);
+var gateKeys = new Set(GATE_STATE_KEYS);
+function setPairRejection(pairs) {
+  return pairs.map(pairRejection).find((reason) => reason !== void 0);
+}
+function pairsTouchAGateKey(pairs) {
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)));
+}
+function pairsArm(pairs) {
+  return pairs.some((pair) => gateKeys.has(keyOf(pair)) || keyOf(pair) === "auto");
+}
+function keyOf(pair) {
+  return pair.slice(0, pair.indexOf("="));
+}
+function pairRejection(pair) {
+  const eq = pair.indexOf("=");
+  if (eq === -1) return `${pair} is no key=value pair`;
+  const key = pair.slice(0, eq);
+  const value = pair.slice(eq + 1);
+  if (!settableKeys.has(key)) return `${key} is not a known key (${SETTABLE_STATE_KEYS.join(", ")})`;
+  if (value.includes("\n")) return `the value of ${key} carries a newline`;
+  const allowed = ENUM_VALUES[key];
+  if (allowed !== void 0 && !allowed.includes(value)) return `${key}=${value} is not one of ${allowed.join(", ")}`;
+  return void 0;
+}
+
+// core/src/state/store.ts
 var LockTimeoutError = class extends Error {
   sessionId;
   constructor(sessionId) {
@@ -165,11 +207,11 @@ function clearLiveAutoMarker(stateFile) {
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
 }
-function parkedStatesDirectoryOf(sessionId) {
-  return path.join(stateRootDirectory(), "parked", sessionId);
+function parkedRootDirectory() {
+  return path.join(stateRootDirectory(), "parked");
 }
 function parkedPlansFor(stateFile, exceptSession) {
-  const parkedRoot = path.dirname(parkedStatesDirectoryOf("x"));
+  const parkedRoot = parkedRootDirectory();
   return entriesOfDirectory(parkedRoot).filter((session) => session !== exceptSession).map((session) => ({ session, file: path.join(parkedRoot, session, path.basename(stateFile)) })).filter(({ file }) => stateSays(readFileIfPresent(file, "skip") ?? "", "mode", "plan"));
 }
 var ParkedPlanOfAnotherSessionError = class extends Error {
@@ -204,15 +246,14 @@ function watchPidFileOf(stateFile, sessionId) {
 function sessionRunEntryOf(stateFile, sessionId, entry) {
   return path.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
 }
-function settingsIdOf(stateFile, cwd) {
-  if (cwd !== void 0) return repositorySettingsIdFor(cwd);
-  return readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile);
+function denyPatternsFileOf(settingsId) {
+  return path.join(stateRootDirectory(), "deploy-deny", `${settingsId}.patterns`);
 }
-function denyPatternsFileFor(stateFile, cwd) {
-  return path.join(stateRootDirectory(), "deploy-deny", `${settingsIdOf(stateFile, cwd)}.patterns`);
+function denyPatternsFileIn(cwd) {
+  return denyPatternsFileOf(repositorySettingsIdFor(cwd));
 }
-function profileFileFor(stateFile, cwd) {
-  return path.join(stateRootDirectory(), "profiles", `${settingsIdOf(stateFile, cwd)}.profile`);
+function profileFileFor(cwd) {
+  return path.join(stateRootDirectory(), "profiles", `${repositorySettingsIdFor(cwd)}.profile`);
 }
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function collapsedWhitespace(text) {
@@ -238,7 +279,6 @@ function recordedStateValue(content, key) {
 function stateSays(content, key, value) {
   return stateRecords(content, key).includes(value);
 }
-var RESUME_HOLD_KEY = "resume_hold";
 var NO_CHECKPOINT = "no-checkpoint";
 function resumeHoldRefusal(stateFile) {
   const reason = stateValue(readFileIfPresent(stateFile, "skip") ?? "", RESUME_HOLD_KEY);
@@ -965,8 +1005,8 @@ var ProfileMirrorRefusedError = class extends Error {
     this.name = "ProfileMirrorRefusedError";
   }
 };
-function readProfileKnobs(stateFile, workingDirectory) {
-  const file = profileFileFor(stateFile, workingDirectory);
+function readProfileKnobs(workingDirectory) {
+  const file = profileFileFor(workingDirectory);
   const content = mirrorContentAt(file);
   return content === void 0 ? DEFAULT_KNOBS : knobsOfMirror(file, content);
 }
@@ -1933,8 +1973,6 @@ import path6 from "node:path";
 import { spawnSync as spawnSync2 } from "node:child_process";
 var LIST_SEPARATOR = ",";
 var SHA_SEPARATOR = "@";
-var STARTED_SLICES_KEY = "started_slices";
-var CLOSED_SLICES_KEY = "closed_slices";
 var SLICE_LEDGER_KEYS = [STARTED_SLICES_KEY, CLOSED_SLICES_KEY];
 function listOf(stateFile, key) {
   return (readValue(stateFile, key) ?? "").split(LIST_SEPARATOR).filter((entry) => entry !== "");
@@ -2070,7 +2108,6 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
     return 0;
   });
 }
-var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 function refuseADocumentThatIsNotTheDeltaCandidate(stateFile, verb, digest) {
   const candidate = readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";
   if (candidate !== "" && candidate !== digest) {
@@ -2837,9 +2874,9 @@ function acceptHeldChanges(stateFile, session, repository) {
 function changedPathsVsHead(repository) {
   const working = workingTreeOf(repository);
   const head = committedTreeOf(repository);
-  if (working === void 0 || head === void 0) return [];
+  if (working === void 0 || head === void 0) return void 0;
   const run = spawnSync4("git", ["-C", repository, "diff-tree", "-r", "--name-only", "-z", head, working], { encoding: "utf8" });
-  if (run.status !== 0) return [];
+  if (run.status !== 0) return void 0;
   return run.stdout.split("\0").filter((entry) => entry !== "");
 }
 
@@ -3038,42 +3075,6 @@ function pendingLaunchesText(pending) {
     const childText = child === null ? "no child id" : `child ${child}`;
     return `${slice}: ${route}, ${childText}, ${model}, launched ${time}`;
   });
-}
-
-// core/src/state/known-keys.ts
-var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
-var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", "plan_delta_candidate"];
-var ENUM_VALUES = {
-  mode: ["plan"],
-  verify_green: ["true", "false"],
-  auto: ["running", "parked", "done"],
-  execution: ["thin"]
-};
-var settableKeys = new Set(SETTABLE_STATE_KEYS);
-var gateKeys = new Set(GATE_STATE_KEYS);
-function setPairRejection(pairs) {
-  return pairs.map(pairRejection).find((reason) => reason !== void 0);
-}
-function pairsTouchAGateKey(pairs) {
-  return pairs.some((pair) => gateKeys.has(keyOf(pair)));
-}
-function pairsArm(pairs) {
-  return pairs.some((pair) => gateKeys.has(keyOf(pair)) || keyOf(pair) === "auto");
-}
-function keyOf(pair) {
-  return pair.slice(0, pair.indexOf("="));
-}
-function pairRejection(pair) {
-  const eq = pair.indexOf("=");
-  if (eq === -1) return `${pair} is no key=value pair`;
-  const key = pair.slice(0, eq);
-  const value = pair.slice(eq + 1);
-  if (!settableKeys.has(key)) return `${key} is not a known key (${SETTABLE_STATE_KEYS.join(", ")})`;
-  if (value.includes("\n")) return `the value of ${key} carries a newline`;
-  const allowed = ENUM_VALUES[key];
-  if (allowed !== void 0 && !allowed.includes(value)) return `${key}=${value} is not one of ${allowed.join(", ")}`;
-  return void 0;
 }
 
 // core/src/state/plan-delta.ts
@@ -3314,24 +3315,26 @@ function runCancelDelta(cwd, sessionId) {
 // core/src/state/adopt.ts
 import { mkdirSync as mkdirSync5, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
 import path12 from "node:path";
-function adoptState({ cwd, session, from, ownerGone, hostSession }) {
+function adoptState(request) {
+  const { cwd, session } = request;
   const stateFile = armableStateFileFor(cwd);
   mkdirSync5(stateRootDirectory(), { recursive: true });
-  const taken = withLock(stateFile, session, () => takeOver(stateFile, session, from, ownerGone, hostSession));
+  const taken = withLock(stateFile, session, () => takeOver(stateFile, request));
   if (taken.kind === "refused") return taken;
   const repository = readValue(stateFile, "repo_path") || cwd;
   const held = holdIfChangedSinceCheckpoint(stateFile, session, repository);
   return { kind: "adopted", from: taken.from, stateFile, held };
 }
-function takeOver(stateFile, session, from, ownerGone, hostSession) {
+function takeOver(stateFile, request) {
   const live = readStateFile(stateFile);
   if (live.kind === "unreadable") throw new StateFileUnreadableError(stateFile, live.cause);
-  if (live.kind === "ok" && holdsMode(live.content)) return takeOverLive(stateFile, live.content, session, from, ownerGone, hostSession);
-  return takeOverParked(stateFile, session, from, hostSession);
+  if (live.kind === "ok" && holdsMode(live.content)) return takeOverLive(stateFile, live.content, request);
+  return takeOverParked(stateFile, request);
 }
-function takeOverLive(stateFile, content, session, from, ownerGone, hostSession) {
+function takeOverLive(stateFile, content, request) {
+  const { session, from, ownerGone, hostSession } = request;
   const owner = stateValue(content, "session");
-  if (owner === session) return takeOverHostSession(stateFile, session, stateValue(content, "host_session"), hostSession, ownerGone);
+  if (owner === session) return takeOverHostSession(stateFile, stateValue(content, "host_session"), request);
   if (from !== void 0 && from !== owner) return { kind: "refused", reason: `this worktree's plan belongs to session ${owner}, not ${from}` };
   if (!ownerGone) {
     return {
@@ -3343,7 +3346,7 @@ function takeOverLive(stateFile, content, session, from, ownerGone, hostSession)
   logEvent({ event: "adopt", session, command: owner });
   return { kind: "taken", from: owner };
 }
-function takeOverParked(stateFile, session, from, hostSession) {
+function takeOverParked(stateFile, { session, from, hostSession }) {
   const parked = parkedPlansFor(stateFile, session);
   if (parked.length === 0) return { kind: "refused", reason: "no ended session left a plan parked for this worktree" };
   const chosen = from === void 0 ? parked : parked.filter((entry) => entry.session === from);
@@ -3359,7 +3362,7 @@ function takeOverParked(stateFile, session, from, hostSession) {
   logEvent({ event: "adopt", session, command: first.session });
   return { kind: "taken", from: first.session };
 }
-function takeOverHostSession(stateFile, session, holder, hostSession, ownerGone) {
+function takeOverHostSession(stateFile, holder, { session, ownerGone, hostSession }) {
   if (hostSession === void 0 || holder === "" || holder === hostSession) {
     return { kind: "refused", reason: "this worktree's plan is already this session's" };
   }
@@ -3900,7 +3903,9 @@ function runVerify(sessionId, remaining) {
 ` : `oso-state: verify ${slice}: Verify-exception receipted (${exception}) for tree ${outcome.receipt.tree}
 `);
   const changed = changedPathsVsHead(process.cwd());
-  if (changed.length > 0) process.stdout.write(`oso-state: verify ${slice}: files changed against HEAD, review each before committing and stop at any change you did not make:
+  if (changed === void 0) process.stdout.write(`oso-state: verify ${slice}: the files changed against HEAD could not be listed; review git status before committing
+`);
+  else if (changed.length > 0) process.stdout.write(`oso-state: verify ${slice}: files changed against HEAD, review each before committing and stop at any change you did not make:
 ${changed.map((file) => `  ${file}
 `).join("")}`);
   return 0;
@@ -3929,7 +3934,7 @@ function runApplierLaunch(session, remaining) {
     throw new UsageError();
   }
   const stateFile = stateFileFor(process.cwd());
-  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile, process.cwd()));
+  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(process.cwd()));
   if (refusal !== void 0) throw new RefusedError("applier-launch", refusal);
   const log = readLaunchLog(launchesFileFor(stateFile));
   const capRefusal = fixLaunchRefusal(log, readVerdicts(verdictsFileFor(stateFile)).entries, slice);
@@ -4238,7 +4243,7 @@ function runDenyPattern(sessionId, remaining) {
     throw new RefusedError("deny-pattern add", `this pattern is past what the production boundary can read: ${pattern}`);
   }
   const stateFile = stateFileFor(process.cwd());
-  const patternsFile = denyPatternsFileFor(stateFile, process.cwd());
+  const patternsFile = denyPatternsFileIn(process.cwd());
   mkdirSync7(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const read = readStateFile(patternsFile);

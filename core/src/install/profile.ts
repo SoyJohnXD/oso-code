@@ -8,7 +8,6 @@ import {
   repositorySettingsIdentityFor,
   repositorySettingsIdFor,
   StateFileUnreadableError,
-  stateFileFor,
   stateRecords,
   writeFileAtomically,
 } from "../state/store.ts";
@@ -108,8 +107,8 @@ export function readProfile(workingDirectory: string): ProfileReading {
   return { kind: "mirrored", mirror, content, name, roles, knobs: knobsOfMirror(mirror.file, content) };
 }
 
-export function readProfileKnobs(stateFile: string, workingDirectory?: string): ProfileKnobs {
-  const file = profileFileFor(stateFile, workingDirectory);
+export function readProfileKnobs(workingDirectory: string): ProfileKnobs {
+  const file = profileFileFor(workingDirectory);
   const content = mirrorContentAt(file);
   return content === undefined ? DEFAULT_KNOBS : knobsOfMirror(file, content);
 }
@@ -134,9 +133,8 @@ export function profileRolesOf(reading: ProfileReading): RoleChoices {
 }
 
 function mirrorFor(workingDirectory: string): ProfileMirror {
-  const stateFile = stateFileFor(workingDirectory);
   return {
-    file: profileFileFor(stateFile, workingDirectory),
+    file: profileFileFor(workingDirectory),
     repository: repositorySettingsIdentityFor(workingDirectory),
     digest: repositorySettingsIdFor(workingDirectory),
   };

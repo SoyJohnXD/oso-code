@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { logEvent, NO_CHECKPOINT, readFileIfPresent, RESUME_HOLD_KEY, stateValue, withLock, writeStatePairs } from "../state/store.ts";
+import { RESUME_HOLD_KEY } from "../state/known-keys.ts";
+import { logEvent, NO_CHECKPOINT, readFileIfPresent, stateValue, withLock, writeStatePairs } from "../state/store.ts";
 import { committedTreeOf, stagedTreeOf, workingTreeOf } from "./green-receipt.ts";
 
 export const HELD_CHANGES_NOTICE =
@@ -64,11 +65,11 @@ export function acceptHeldChanges(stateFile: string, session: string, repository
   return "accepted";
 }
 
-export function changedPathsVsHead(repository: string): readonly string[] {
+export function changedPathsVsHead(repository: string): readonly string[] | undefined {
   const working = workingTreeOf(repository);
   const head = committedTreeOf(repository);
-  if (working === undefined || head === undefined) return [];
+  if (working === undefined || head === undefined) return undefined;
   const run = spawnSync("git", ["-C", repository, "diff-tree", "-r", "--name-only", "-z", head, working], { encoding: "utf8" });
-  if (run.status !== 0) return [];
+  if (run.status !== 0) return undefined;
   return run.stdout.split("\0").filter((entry) => entry !== "");
 }

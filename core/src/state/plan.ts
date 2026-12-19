@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
+import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
 import * as store from "./store.ts";
 import { closedSlicesOf, SLICE_LEDGER_KEYS, startedSlicesOf } from "./slice-ledger.ts";
 import * as transitions from "./transitions.ts";
@@ -115,7 +116,6 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
   });
 }
 
-export const DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 
 function refuseADocumentThatIsNotTheDeltaCandidate(stateFile: string, verb: string, digest: string): void {
   const candidate = store.readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";

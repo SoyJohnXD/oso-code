@@ -14,7 +14,7 @@ import {
 import { lexShellCommands, type LexRecord } from "../shell/lexer.ts";
 import { lineVerdict, type LexerVerdict } from "../shell/line-verdict.ts";
 import { toolNamesFor } from "../routes/routes.ts";
-import { denyPatternsFileFor, liveAutoRunWithoutState, readFileIfPresent, stateFileFor, stateFilesOfSession } from "../state/store.ts";
+import { denyPatternsFileFor, denyPatternsFileIn, liveAutoRunWithoutState, readFileIfPresent, stateFileFor, stateFilesOfSession } from "../state/store.ts";
 import {
   allowedWithResidueCounted,
   denied,
@@ -304,7 +304,7 @@ function readsAsStateRecords(content: string): boolean {
 }
 
 function howThisRepositoryReadsTheCommand(stateFile: string, command: string, cwd: string | undefined): DenyPatternReading {
-  const content = readFileIfPresent(denyPatternsFileFor(stateFile, cwd), "skip");
+  const content = readFileIfPresent(cwd === undefined ? denyPatternsFileFor(stateFile) : denyPatternsFileIn(cwd), "skip");
   if (content === undefined) return { kind: "noPatternBites" };
   const readings = content
     .split("\n")

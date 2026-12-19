@@ -424,7 +424,8 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   const exception = outcome.receipt.exception;
   process.stdout.write(exception === null ? `oso-state: verify ${slice}: green receipt recorded for tree ${outcome.receipt.tree}\n` : `oso-state: verify ${slice}: Verify-exception receipted (${exception}) for tree ${outcome.receipt.tree}\n`);
   const changed = changedPathsVsHead(process.cwd());
-  if (changed.length > 0) process.stdout.write(`oso-state: verify ${slice}: files changed against HEAD, review each before committing and stop at any change you did not make:\n${changed.map((file) => `  ${file}\n`).join("")}`);
+  if (changed === undefined) process.stdout.write(`oso-state: verify ${slice}: the files changed against HEAD could not be listed; review git status before committing\n`);
+  else if (changed.length > 0) process.stdout.write(`oso-state: verify ${slice}: files changed against HEAD, review each before committing and stop at any change you did not make:\n${changed.map((file) => `  ${file}\n`).join("")}`);
   return 0;
 }
 
@@ -451,7 +452,7 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
     throw new UsageError();
   }
   const stateFile = store.stateFileFor(process.cwd());
-  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile, process.cwd()));
+  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(process.cwd()));
   if (refusal !== undefined) throw new RefusedError("applier-launch", refusal);
   const log = readLaunchLog(launchesFileFor(stateFile));
   const capRefusal = fixLaunchRefusal(log, readVerdicts(verdictsFileFor(stateFile)).entries, slice);
@@ -777,7 +778,7 @@ function runDenyPattern(sessionId: string, remaining: readonly string[]): number
     throw new RefusedError("deny-pattern add", `this pattern is past what the production boundary can read: ${pattern}`);
   }
   const stateFile = store.stateFileFor(process.cwd());
-  const patternsFile = store.denyPatternsFileFor(stateFile, process.cwd());
+  const patternsFile = store.denyPatternsFileIn(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const read = store.readStateFile(patternsFile);

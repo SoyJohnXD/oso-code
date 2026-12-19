@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { RESUME_HOLD_KEY } from "./known-keys.ts";
 
 export class LockTimeoutError extends Error {
   readonly sessionId: string;
@@ -230,8 +231,12 @@ export function runsRootDirectory(): string {
 }
 
 /** Where session end parks the states a session armed, so that same session, resumed, gets them back. */
-export function parkedStatesDirectoryOf(sessionId: string): string {
-  return path.join(stateRootDirectory(), "parked", sessionId);
+export function parkedRootDirectory(): string {
+  return path.join(stateRootDirectory(), "parked");
+}
+
+function parkedStatesDirectoryOf(sessionId: string): string {
+  return path.join(parkedRootDirectory(), sessionId);
 }
 
 export function parkState(stateFile: string, sessionId: string): void {
@@ -257,7 +262,7 @@ export function restoreParkedStates(sessionId: string): readonly string[] {
 export type ParkedPlan = Readonly<{ session: string; file: string }>;
 
 export function parkedPlansFor(stateFile: string, exceptSession: string): readonly ParkedPlan[] {
-  const parkedRoot = path.dirname(parkedStatesDirectoryOf("x"));
+  const parkedRoot = parkedRootDirectory();
   return entriesOfDirectory(parkedRoot)
     .filter((session) => session !== exceptSession)
     .map((session) => ({ session, file: path.join(parkedRoot, session, path.basename(stateFile)) }))
@@ -309,17 +314,20 @@ function sessionRunEntryOf(stateFile: string, sessionId: string, entry: string):
   return path.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
 }
 
-function settingsIdOf(stateFile: string, cwd: string | undefined): string {
-  if (cwd !== undefined) return repositorySettingsIdFor(cwd);
-  return readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile);
+function denyPatternsFileOf(settingsId: string): string {
+  return path.join(stateRootDirectory(), "deploy-deny", `${settingsId}.patterns`);
 }
 
-export function denyPatternsFileFor(stateFile: string, cwd?: string): string {
-  return path.join(stateRootDirectory(), "deploy-deny", `${settingsIdOf(stateFile, cwd)}.patterns`);
+export function denyPatternsFileFor(stateFile: string): string {
+  return denyPatternsFileOf(readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile));
 }
 
-export function profileFileFor(stateFile: string, cwd?: string): string {
-  return path.join(stateRootDirectory(), "profiles", `${settingsIdOf(stateFile, cwd)}.profile`);
+export function denyPatternsFileIn(cwd: string): string {
+  return denyPatternsFileOf(repositorySettingsIdFor(cwd));
+}
+
+export function profileFileFor(cwd: string): string {
+  return path.join(stateRootDirectory(), "profiles", `${repositorySettingsIdFor(cwd)}.profile`);
 }
 
 export const MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
@@ -357,7 +365,6 @@ export function stateSays(content: string, key: string, value: string): boolean 
   return stateRecords(content, key).includes(value);
 }
 
-export const RESUME_HOLD_KEY = "resume_hold";
 export const NO_CHECKPOINT = "no-checkpoint";
 
 export function resumeHoldRefusal(stateFile: string): string | undefined {

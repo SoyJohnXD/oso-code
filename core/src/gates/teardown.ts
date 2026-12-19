@@ -6,7 +6,7 @@ import {
   entriesOfDirectory,
   isLiveAuto,
   logEvent,
-  parkedStatesDirectoryOf,
+  parkedRootDirectory,
   parkState,
   readStateFile,
   runsRootDirectory,
@@ -118,7 +118,7 @@ function rotateAgedEventsLog(): void {
 
 function pruneAbandonedState(sessionId: string, ownStates: readonly string[]): void {
   if (sessionId === "") return;
-  const parkedRoot = path.dirname(parkedStatesDirectoryOf(sessionId));
+  const parkedRoot = parkedRootDirectory();
   for (const session of entriesOfDirectory(parkedRoot)) {
     const parked = path.join(parkedRoot, session);
     if (!olderThanDays(parked, ABANDONED_STATE_DAYS)) continue;

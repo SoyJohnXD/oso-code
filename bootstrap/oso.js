@@ -22,6 +22,19 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+
+// core/src/state/known-keys.ts
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
+var RESUME_HOLD_KEY = "resume_hold";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var settableKeys = new Set(SETTABLE_STATE_KEYS);
+var gateKeys = new Set(GATE_STATE_KEYS);
+
+// core/src/state/store.ts
 var StateFileUnreadableError = class extends Error {
   stateFile;
   constructor(stateFile, cause) {
@@ -40,10 +53,6 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
-function repositoryIdentityFor(cwd) {
-  const directory = cwd.replace(/\r$/, "");
-  return gitLocation(directory)?.gitDir || directory;
-}
 function repositorySettingsIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   return gitLocation(directory)?.commonDir || directory;
@@ -51,42 +60,8 @@ function repositorySettingsIdentityFor(cwd) {
 function repositorySettingsIdFor(cwd) {
   return sha256Hex(repositorySettingsIdentityFor(cwd));
 }
-var NO_CLAIM = { worktree: "", settingsId: "" };
-var claimOfStateFile = /* @__PURE__ */ new Map();
-function stateFileOfIdentity(identity) {
-  return path.join(stateRootDirectory(), `${sha256Hex(identity)}.state`);
-}
-function stateFileFor(cwd) {
-  const directory = cwd.replace(/\r$/, "");
-  const location = gitLocation(directory);
-  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
-  if (location === void 0) return own;
-  const settingsId = sha256Hex(location.commonDir);
-  const linked = location.gitDir !== location.commonDir;
-  const shared = linked || existsSync(path.join(location.commonDir, "worktrees"));
-  const claim = shared ? { worktree: location.topLevel, settingsId } : NO_CLAIM;
-  claimOfStateFile.set(own, claim);
-  if (!linked || existsSync(own)) return own;
-  const inherited = stateFileOfIdentity(location.commonDir);
-  if (!holdsUnclaimedOrOwnActivePlan(inherited, location.topLevel)) return own;
-  claimOfStateFile.set(inherited, claim);
-  return inherited;
-}
-function holdsUnclaimedOrOwnActivePlan(stateFile, worktree) {
-  const read = readStateFile(stateFile);
-  if (read.kind !== "ok" || !holdsMode(read.content)) return false;
-  const claimed = stateValue(read.content, "worktree");
-  return claimed === "" || claimed === worktree;
-}
-function repositoryIdFor(stateFile) {
-  return path.basename(stateFile, ".state");
-}
-function settingsIdOf(stateFile, cwd) {
-  if (cwd !== void 0) return repositorySettingsIdFor(cwd);
-  return readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile);
-}
-function profileFileFor(stateFile, cwd) {
-  return path.join(stateRootDirectory(), "profiles", `${settingsIdOf(stateFile, cwd)}.profile`);
+function profileFileFor(cwd) {
+  return path.join(stateRootDirectory(), "profiles", `${repositorySettingsIdFor(cwd)}.profile`);
 }
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function isModelToken(value) {
@@ -99,14 +74,6 @@ function stateRecords(content, key) {
 function stateValue(content, key) {
   return stateRecords(content, key).join("\n");
 }
-function holdsMode(content) {
-  return stateRecords(content, "mode").length > 0;
-}
-function readValue(stateFile, key) {
-  const content = readFileIfPresent(stateFile, "skip");
-  if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
-  return stateValue(content, key);
-}
 function readStateFile(stateFile) {
   try {
     if (!statSync(stateFile).isFile()) return { kind: "unreadable", cause: `not a regular file: ${stateFile}` };
@@ -115,11 +82,6 @@ function readStateFile(stateFile) {
     if (isErrnoException(error) && error.code === "ENOENT") return { kind: "absent" };
     return { kind: "unreadable", cause: causeOf(error) };
   }
-}
-function readFileIfPresent(file, whenUnreadable = "throw") {
-  const read = readStateFile(file);
-  if (read.kind === "unreadable" && whenUnreadable === "throw") throw new StateFileUnreadableError(file, read.cause);
-  return read.kind === "ok" ? read.content : void 0;
 }
 function isSymlink(target) {
   const stats = lstatOrUndefined(target);
@@ -2866,9 +2828,8 @@ function profileRolesOf(reading) {
   return reading.kind === "mirrored" ? reading.roles : {};
 }
 function mirrorFor(workingDirectory) {
-  const stateFile = stateFileFor(workingDirectory);
   return {
-    file: profileFileFor(stateFile, workingDirectory),
+    file: profileFileFor(workingDirectory),
     repository: repositorySettingsIdentityFor(workingDirectory),
     digest: repositorySettingsIdFor(workingDirectory)
   };

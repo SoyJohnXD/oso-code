@@ -18,3 +18,7 @@ The harness snapshots the files at the end of each turn. After `adopt`, a resume
 1. Read `git status` and `git diff HEAD`.
 2. Ask the operator whether to keep those changes; never decide it yourself. An unattended run parks with the question.
 3. Run `oso-state accept-changes`, which releases the hold and renews the snapshot.
+
+## A slice already committed
+
+When the ended session committed the active slice before it stopped, and its latest receipt, the ended session's included, is green on the tree HEAD holds, `oso-state close-slice S<n>` closes it without a new `verify`. Any other slice is armed again and verified before its commit.
