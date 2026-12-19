@@ -11,7 +11,7 @@ What the policy will not answer costs this change, never the chain: `oso-state s
 - **§7 step 2, a decision the code shows was wrong or missing** — the policy answers it in the operator's place, recorded the same way; a question it will not answer sets the change aside.
 - **§7 step 3, a check still red after two fixes** — the diagnosis is yours in every mode; the policy may take a re-slice it can justify on the evidence, recorded. Anything else sets the change aside with the diagnosis queued.
 - **A finding grounded in one of §2 step 6's four rules** — the escalation is the question this routine queues, and the change is set aside on it.
-- **§8's entry** — the machine entry condition stands in for the operator's word: the change's last slice goes green, is committed and marked `[x]`.
+- **§8's entry** — the machine entry condition stands in for the operator's word: the change's last slice goes green, is committed and closed.
 - **§8 step 4, conformance triage** — amendment is never the policy's to pick and sets the change aside. A code-diverged fix the policy can justify on the evidence proceeds.
 - **§8 step 4, the exit cap** — an open `nit` is accepted as the residual, recorded with the `accepted-residual` disposition. An open `blocker` or `structural` finding, or an open conformance gap, is never the policy's to accept: the change is set aside, and no push or PR opens for it.
 
@@ -27,7 +27,7 @@ The continuation and re-anchor context carry a clock line — run start, session
 
 ## A session end, and a takeover
 
-A session end keeps a live AUTO's state. A new session of the repository gets the run's position from the re-anchor, with two routes: `oso-state resume`, run in the run's repository, takes the run over with its approval in every repository the session armed, and it continues, or `oso-state close` ends it after `resume` and `set auto=done`. With state missing and a live AUTO in the journal, commits and the production rail are denied until the re-anchor's own re-arm line is run; edits stay free.
+A session end keeps a live AUTO's state and marks it `owner_ended`. A new session of the repository gets the run's position from the re-anchor, with two routes: `oso-state resume`, run in the run's repository, takes the run over with its approval in every repository the session armed, and it continues, or `oso-state close` ends it after `resume` and `set auto=done`. `resume` is refused while the owner has not ended; only the operator's own word that the other session is gone allows `oso-state resume --owner-gone`, and an unattended run never says it. A taken-over run whose code differs from the last turn's checkpoint reads `resume_hold`: AUTO parks on it, since `oso-state accept-changes` is the operator's decision, never the run's. With state missing and a live AUTO in the journal, commits and the production rail are denied until the re-anchor's own re-arm line is run; edits stay free.
 
 ## The AUTO disposition
 
@@ -44,6 +44,7 @@ A session end keeps a live AUTO's state. A new session of the repository gets th
 Parking is the set-aside routine with its last step replaced: it reports `blocked` carrying the queued question or questions and delivers the final report. It then writes the set-aside state over whatever the stopped slice left armed, with the marker flipped in that one write — `oso-state set mode=plan active_slice=none verify_green=false auto=parked` — in every repository the plan touches, and ends the turn.
 
 - The marker tells a park from a stall on disk: a parked run reads `auto=parked`, a run that stopped mid-milestone still reads `auto=running`, so a host's unattended rails carry the second on and let the first rest.
+- `resume_hold` on the run's own state is a park reason: the code changed outside the run, and the operator decides with `oso-state accept-changes`.
 - The park is one of exactly two deliveries an unattended run ends the turn on; the final report §8 delivers is the other.
 - `oso-state clear` is not run: the run expects resumption, so its position stays durable in this change's ledger, its plan topic and its `oso/index` row.
 

@@ -26,7 +26,7 @@ The threshold is guidance on who holds the context the work needs and what is se
 
 ## Delivery
 
-An attended milestone ends the turn as plain text, under the delivery contract your host's reference file states. While children are in flight, progress milestones ride the stream with the next tool call instead. A host's reference file may carve out every run where text before a same-turn tool call stays on screen.
+An attended milestone ends the turn as plain text, under the delivery contract your host's reference file states, except a closed slice in execution: one line beside the next tool call, never a turn end; `oso-state report` is the queryable position. While children are in flight, progress milestones ride the stream with the next tool call instead. A host's reference file may carve out every run where text before a same-turn tool call stays on screen.
 
 An unattended run writes nothing to the screen mid-run; `_shared/unattended.md` holds that rule.
 

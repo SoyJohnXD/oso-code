@@ -40,7 +40,7 @@ Every `oso-state <verb> …` the flow names runs as:
 
 `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" <verb> …`
 
-The state is the repository's; the session id is audit metadata, yet a write without it does not run.
+The state is the worktree's; the session id is audit metadata, yet a write without it does not run.
 
 ## The runtime gates, and the two layers of the commit rail
 
