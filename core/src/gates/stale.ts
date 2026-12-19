@@ -63,6 +63,7 @@ function staleStateContext(caller: HookCaller, stateFile: string, content: strin
   const skillPrefix = skillPrefixFor(caller.host);
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear --force`;
+  const adoptCommand = `${stateBin} --session ${quoted(sessionId)} adopt`;
   const leftByAnother =
     `oso-code: this repository's own runtime state (${path.basename(stateFile)}) was left by another session, ` +
     "and its flags arm this session's gates too";
@@ -77,8 +78,8 @@ function staleStateContext(caller: HookCaller, stateFile: string, content: strin
   if (roadmapInFlight === "") {
     return (
       `${leftByAnother} — if the user is resuming an oso-code plan change, run ${skillPrefix}plan {change} ` +
-      `so step 0 restores the position and re-arms the runtime state; if they are not, that state is stale ` +
-      `and ${clearCommand} drops it.`
+      `so step 0 restores the position and re-arms the runtime state; if the other session ended, ${adoptCommand} takes the plan over, ` +
+      `and only the operator's word that it is gone allows ${adoptCommand} --owner-gone; otherwise work in a separate worktree.`
     );
   }
 
@@ -87,8 +88,8 @@ function staleStateContext(caller: HookCaller, stateFile: string, content: strin
   return (
     `${leftByAnother}, and it names a roadmap in flight — if the user is resuming that roadmap, run ` +
     `${skillPrefix}roadmap ${routeSlug} so its chain re-reads its own record and arms the child that record ` +
-    `leaves un-run; if that roadmap is over or abandoned, ${disarmCommand} drops the claim it makes on this ` +
-    `repository and ${clearCommand} drops the whole file.`
+    `leaves un-run; if that roadmap's session ended, ${adoptCommand} takes it over and ${disarmCommand} then drops the claim it makes on this ` +
+    `repository; otherwise work in a separate worktree.`
   );
 }
 

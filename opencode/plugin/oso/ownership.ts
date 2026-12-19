@@ -5,7 +5,7 @@ const parents = new Map<string, string>();
 const WRITING_OSO_STATE_VERBS: ReadonlySet<string> = new Set([
   "set", "clear", "close", "close-slice", "reopen-slice", "accept-changes", "resume", "capture-plan", "approve-plan",
   "cancel-plan", "amend-plan", "child-plan", "restore-plan", "deny-pattern", "verify", "mark", "env-report",
-  "applier-launch", "applier-done",
+  "applier-launch", "applier-done", "plan-delta", "cancel-delta", "strong-launch",
 ]);
 
 const WRITING_GIT_VERBS: ReadonlySet<string> = new Set([
@@ -67,7 +67,7 @@ function writesTheWorktree(tool: string, args: Record<string, unknown>): boolean
 
 function segmentWrites(segment: string): boolean {
   const tokens = segment.trim().split(/\s+/u).map((token) => token.replace(/^["']+|["']+$/gu, ""));
-  const osoState = tokens.findIndex((token) => token.endsWith("oso-state") || token.endsWith("oso-state}"));
+  const osoState = tokens.findIndex((token) => /(?:^|\/)oso-state\}?$|^\$\{?OSO_STATE_BIN/u.test(token));
   if (osoState !== -1) return WRITING_OSO_STATE_VERBS.has(verbAfter(tokens, osoState, new Set(["--session", "--repo"])) ?? "");
   const git = tokens.findIndex((token) => token === "git" || token.endsWith("/git"));
   if (git !== -1) return WRITING_GIT_VERBS.has(verbAfter(tokens, git, GIT_OPTIONS_WITH_A_VALUE) ?? "");

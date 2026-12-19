@@ -153,14 +153,58 @@ describe("a live plan is taken over only with the operator's confirmation that i
 });
 
 describe("a host that names its own sessions has the plan's host session rewritten by adopt", () => {
-  test("adopt run for another host session takes the recorded host session over", () => {
+  const asHost = (project: Project, hostSession: string, ...argv: string[]) =>
+    project.sandbox.run(OSO_STATE, ["--session", FIRST, ...argv], { cwd: project.repository, env: { OSO_HOST_SESSION: hostSession } });
+
+  test("adopt run for another host session takes the recorded host session over only with --owner-gone", () => {
     withFirstSessionPlan((project) => {
       writeStateValues(project.repository, FIRST, ["host_session=host-a"]);
-      const refused = project.as(FIRST, "adopt");
+      assert.equal(project.as(FIRST, "adopt").exit, 1);
+      const refused = asHost(project, "host-b", "adopt");
       assert.equal(refused.exit, 1);
-      const taken = project.sandbox.run(OSO_STATE, ["--session", FIRST, "adopt"], { cwd: project.repository, env: { OSO_HOST_SESSION: "host-b" } });
+      assert.match(refused.stderr, /--owner-gone/u);
+      assert.equal(project.as(FIRST, "get", "host_session").stdout.trim(), "host-a");
+      const taken = asHost(project, "host-b", "adopt", "--owner-gone");
       assert.equal(taken.exit, 0, taken.stderr);
       assert.equal(project.as(FIRST, "get", "host_session").stdout.trim(), "host-b");
+    });
+  });
+
+  test("a host session id keeps its underscores", () => {
+    withFirstSessionPlan((project) => {
+      writeStateValues(project.repository, FIRST, ["host_session=ses_abc"]);
+      const taken = asHost(project, "ses_def", "adopt", "--owner-gone");
+      assert.equal(taken.exit, 0, taken.stderr);
+      assert.equal(project.as(FIRST, "get", "host_session").stdout.trim(), "ses_def");
+    });
+  });
+});
+
+describe("a displaced session and a closed slice stay out of a plan", () => {
+  test("a session displaced by adopt can no longer set any key of the plan it lost", () => {
+    withFirstSessionPlan((project) => {
+      project.endSession(FIRST);
+      assert.equal(project.as(SECOND, "adopt").exit, 0);
+      const displaced = project.as(FIRST, "set", "auto=done");
+      assert.equal(displaced.exit, 1);
+      assert.match(displaced.stderr, /second-session/u);
+    });
+  });
+
+  test("a closed slice is refused when armed again without naming verify_green", () => {
+    withFirstSessionPlan((project) => {
+      commitSliceInFirstSession(project);
+      assert.equal(project.as(FIRST, "close-slice", "S1").exit, 0);
+      const again = project.as(FIRST, "set", "active_slice=S1");
+      assert.equal(again.exit, 1);
+      assert.match(again.stderr, /closed/u);
+    });
+  });
+
+  test("reopen-slice accepts a slice named by its number", () => {
+    withFirstSessionPlan((project) => {
+      const reopened = project.as(FIRST, "reopen-slice", "1");
+      assert.equal(reopened.exit, 0, reopened.stderr);
     });
   });
 });

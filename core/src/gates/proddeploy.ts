@@ -72,7 +72,7 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   }
   if (!SHELL_TOOL_NAMES.includes(envelope.toolName)) return ALLOWED;
   for (const each of boundaries) {
-    const denial = denialByDenyPatterns(each, envelope.commandLine);
+    const denial = denialByDenyPatterns(each, envelope.commandLine, envelope.cwd);
     if (denial !== undefined) return denial;
   }
   // only a push reads the marker, and the strictest one any run carries is the one that answers
@@ -80,8 +80,8 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   return judgeCommandLine(strictest, envelope.commandLine);
 }
 
-function denialByDenyPatterns(boundary: ProductionBoundary, command: string): GateOutcome | undefined {
-  const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command);
+function denialByDenyPatterns(boundary: ProductionBoundary, command: string, cwd: string): GateOutcome | undefined {
+  const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command, boundary.stateFile === stateFileFor(cwd) ? cwd : undefined);
   switch (reading.kind) {
     case "aPatternBites":
       return denyProductionBoundary(boundary, thisRepositoryDeniesTheCommand(boundary.session), command);
@@ -303,8 +303,8 @@ function readsAsStateRecords(content: string): boolean {
   return content.split("\n").every((line) => STATE_RECORD_LINE.test(line));
 }
 
-function howThisRepositoryReadsTheCommand(stateFile: string, command: string): DenyPatternReading {
-  const content = readFileIfPresent(denyPatternsFileFor(stateFile), "skip");
+function howThisRepositoryReadsTheCommand(stateFile: string, command: string, cwd: string | undefined): DenyPatternReading {
+  const content = readFileIfPresent(denyPatternsFileFor(stateFile, cwd), "skip");
   if (content === undefined) return { kind: "noPatternBites" };
   const readings = content
     .split("\n")

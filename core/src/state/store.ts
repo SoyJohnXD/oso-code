@@ -111,7 +111,7 @@ function stateFileOfIdentity(identity: string): string {
 export function stateFileFor(cwd: string): string {
   const directory = cwd.replace(/\r$/, "");
   const location = gitLocation(directory);
-  const own = stateFileOfIdentity(location?.gitDir || directory);
+  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
   if (location === undefined) return own;
   const settingsId = sha256Hex(location.commonDir);
   const linked = location.gitDir !== location.commonDir;
@@ -388,6 +388,13 @@ export function foreignGateOwner(stateFile: string, sessionId: string): string |
 
 export function refuseGateWritesByAForeignSession(stateFile: string, sessionId: string): void {
   const owner = foreignGateOwner(stateFile, sessionId);
+  if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
+}
+
+export function refuseADisplacedSession(stateFile: string, sessionId: string): void {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !adoptedFromOf(read.content).includes(sessionId)) return;
+  const owner = foreignOwner(read.content, sessionId);
   if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
 }
 

@@ -40,6 +40,10 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
+function repositoryIdentityFor(cwd) {
+  const directory = cwd.replace(/\r$/, "");
+  return gitLocation(directory)?.gitDir || directory;
+}
 function repositorySettingsIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   return gitLocation(directory)?.commonDir || directory;
@@ -55,7 +59,7 @@ function stateFileOfIdentity(identity) {
 function stateFileFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   const location = gitLocation(directory);
-  const own = stateFileOfIdentity(location?.gitDir || directory);
+  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
   if (location === void 0) return own;
   const settingsId = sha256Hex(location.commonDir);
   const linked = location.gitDir !== location.commonDir;

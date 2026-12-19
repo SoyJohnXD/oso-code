@@ -99,6 +99,25 @@ describe("changes made while the session was away hold verification until accept
     });
   });
 
+  test("the closing commit path refuses changed files while the hold stands", () => {
+    withArmedSlice((project) => {
+      writeFiles(project.repository, { "a.txt": "1\n" });
+      project.endTurn();
+      writeFiles(project.repository, { "a.txt": "1\nedited elsewhere\n" });
+      project.resumeSession();
+      assert.equal(project.oso("set", "active_slice=close", "verify_green=true").exit, 0);
+      const commit = runGate(
+        ["commit"],
+        spawnedEnvelope(
+          JSON.stringify({ session_id: SESSION, cwd: project.repository, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "git add -A && git commit -m close" } }),
+          process.env,
+        ),
+      );
+      assert.equal(commit.verdict.kind, "deny");
+      assert.equal(project.oso("accept-changes").exit, 0);
+    });
+  });
+
   test("accept-changes with nothing held is refused", () => {
     withArmedSlice((project) => {
       const refused = project.oso("accept-changes");

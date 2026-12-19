@@ -171,6 +171,10 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
+function repositoryIdentityFor(cwd) {
+  const directory = cwd.replace(/\r$/, "");
+  return gitLocation(directory)?.gitDir || directory;
+}
 var NO_CLAIM = { worktree: "", settingsId: "" };
 var claimOfStateFile = /* @__PURE__ */ new Map();
 function stateFileOfIdentity(identity) {
@@ -179,7 +183,7 @@ function stateFileOfIdentity(identity) {
 function stateFileFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   const location = gitLocation(directory);
-  const own = stateFileOfIdentity(location?.gitDir || directory);
+  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
   if (location === void 0) return own;
   const settingsId = sha256Hex(location.commonDir);
   const linked = location.gitDir !== location.commonDir;
@@ -861,6 +865,8 @@ function preCommitRun(cwd, marker) {
   const displacer = displacingSession(state.content, session);
   if (displacer !== void 0) return aborted(displacedMessage(displacer), "commit-denied", session);
   if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
+  const held = resumeHoldRefusal(stateFile);
+  if (held !== void 0) return aborted(`oso-code: ${held}.`, "commit-denied", session);
   if (receiptGovernsCommit(cwd, state.content)) {
     const place = thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd));
     const refusal = thinCommitRefusal(cwd, place);

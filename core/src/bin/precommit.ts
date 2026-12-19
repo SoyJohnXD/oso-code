@@ -1,7 +1,7 @@
 import { receiptGovernsCommit, thinPlaceOf, untilGreenMessage, verifyIsGreen } from "../gates/commit.ts";
 import { armedFlowOwnedBy, displacedMessage, displacingSession, readArmedState, sanitizeSession, unusableStateMessage } from "../gates/preflight.ts";
 import { gateErrorText } from "../hosts/hook-run.ts";
-import { logEvent, stateFileFor, type LoggedEvent } from "../state/store.ts";
+import { logEvent, resumeHoldRefusal, stateFileFor, type LoggedEvent } from "../state/store.ts";
 import { stagedTreeOf, thinCommitRefusal } from "../verdict/green-receipt.ts";
 import { outOfPlanWarning } from "../verdict/scope.ts";
 
@@ -24,6 +24,8 @@ function preCommitRun(cwd: string, marker: string): PreCommitRun {
   const displacer = displacingSession(state.content, session);
   if (displacer !== undefined) return aborted(displacedMessage(displacer), "commit-denied", session);
   if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
+  const held = resumeHoldRefusal(stateFile);
+  if (held !== undefined) return aborted(`oso-code: ${held}.`, "commit-denied", session);
   if (receiptGovernsCommit(cwd, state.content)) {
     const place = thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd));
     const refusal = thinCommitRefusal(cwd, place);

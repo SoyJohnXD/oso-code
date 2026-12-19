@@ -115,7 +115,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
   });
 }
 
-const DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+export const DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 
 function refuseADocumentThatIsNotTheDeltaCandidate(stateFile: string, verb: string, digest: string): void {
   const candidate = store.readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";
@@ -451,6 +451,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
   return store.withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const paths = planPaths(stateFile, roadmapDigest);
     ensurePlanDirectory(paths);
     if (!store.isPrivateRegularFile(paths.approvedFile)) store.writeFileAtomically(paths.dir, paths.approvedFile, roadmapSnapshot, ".roadmap.");
@@ -572,6 +573,7 @@ export function runRestorePlan(cwd: string, sessionId: string, digest: string, r
   const planRoot = planRootOf(cwd, root);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const approval = store.readValue(stateFile, "plan_approval");
     if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
     if (approval === "cancelled" || existsSync(paths.cancelledFile)) {

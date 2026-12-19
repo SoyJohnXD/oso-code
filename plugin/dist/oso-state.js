@@ -77,6 +77,10 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
+function repositoryIdentityFor(cwd) {
+  const directory = cwd.replace(/\r$/, "");
+  return gitLocation(directory)?.gitDir || directory;
+}
 function repositorySettingsIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   return gitLocation(directory)?.commonDir || directory;
@@ -92,7 +96,7 @@ function stateFileOfIdentity(identity) {
 function stateFileFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   const location = gitLocation(directory);
-  const own = stateFileOfIdentity(location?.gitDir || directory);
+  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
   if (location === void 0) return own;
   const settingsId = sha256Hex(location.commonDir);
   const linked = location.gitDir !== location.commonDir;
@@ -257,6 +261,12 @@ function foreignGateOwner(stateFile, sessionId) {
 }
 function refuseGateWritesByAForeignSession(stateFile, sessionId) {
   const owner = foreignGateOwner(stateFile, sessionId);
+  if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
+}
+function refuseADisplacedSession(stateFile, sessionId) {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !adoptedFromOf(read.content).includes(sessionId)) return;
+  const owner = foreignOwner(read.content, sessionId);
   if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
 }
 function refuseArmingOutsideARepository(directory) {
@@ -2260,6 +2270,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
   return withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const paths = planPaths(stateFile, roadmapDigest);
     ensurePlanDirectory(paths);
     if (!isPrivateRegularFile(paths.approvedFile)) writeFileAtomically(paths.dir, paths.approvedFile, roadmapSnapshot, ".roadmap.");
@@ -2358,6 +2369,7 @@ function runRestorePlan(cwd, sessionId, digest, root) {
   const planRoot = planRootOf(cwd, root);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const approval = readValue(stateFile, "plan_approval");
     if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
     if (approval === "cancelled" || existsSync2(paths.cancelledFile)) {
@@ -3261,7 +3273,6 @@ function droppedAmendmentReport(amendments) {
 }
 
 // core/src/state/plan-delta.ts
-var CANDIDATE_KEY = "plan_delta_candidate";
 function planDeltaReport(cwd, sessionId, file) {
   const stateFile = armableStateFileFor(cwd);
   const candidate = candidateText(cwd, file);
@@ -3271,12 +3282,12 @@ function planDeltaReport(cwd, sessionId, file) {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const held = heldPlanOf(cwd);
     if (held.kind !== "held" || held.approval !== "approved") throw new PlanFailure("plan-delta requires an approved plan");
-    const pending = readValue(stateFile, CANDIDATE_KEY) ?? "";
+    const pending = readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";
     if (pending !== "") {
       throw new PlanFailure(`a delta candidate (${pending}) is already pending; publish it or run oso-state cancel-delta first`);
     }
     const report2 = renderPlanDelta(planDeltaOf({ base: held.document, next: candidate, current: held.current }));
-    writeStatePairs(stateFile, [`${CANDIDATE_KEY}=${sha256Hex(candidate)}`], sessionId);
+    writeStatePairs(stateFile, [`${DELTA_CANDIDATE_KEY}=${sha256Hex(candidate)}`], sessionId);
     logEvent({ event: "plan-delta-candidate", session: sessionId, command: sha256Hex(candidate) });
     return report2;
   });
@@ -3293,8 +3304,8 @@ function runCancelDelta(cwd, sessionId) {
   mkdirSync4(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
-    if ((readValue(stateFile, CANDIDATE_KEY) ?? "") === "") throw new PlanFailure("cancel-delta found no pending delta candidate");
-    writeStatePairs(stateFile, [], sessionId, [CANDIDATE_KEY]);
+    if ((readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "") === "") throw new PlanFailure("cancel-delta found no pending delta candidate");
+    writeStatePairs(stateFile, [], sessionId, [DELTA_CANDIDATE_KEY]);
     logEvent({ event: "plan-delta-cancelled", session: sessionId });
     return 0;
   });
@@ -3320,7 +3331,7 @@ function takeOver(stateFile, session, from, ownerGone, hostSession) {
 }
 function takeOverLive(stateFile, content, session, from, ownerGone, hostSession) {
   const owner = stateValue(content, "session");
-  if (owner === session) return takeOverHostSession(stateFile, session, stateValue(content, "host_session"), hostSession);
+  if (owner === session) return takeOverHostSession(stateFile, session, stateValue(content, "host_session"), hostSession, ownerGone);
   if (from !== void 0 && from !== owner) return { kind: "refused", reason: `this worktree's plan belongs to session ${owner}, not ${from}` };
   if (!ownerGone) {
     return {
@@ -3348,9 +3359,15 @@ function takeOverParked(stateFile, session, from, hostSession) {
   logEvent({ event: "adopt", session, command: first.session });
   return { kind: "taken", from: first.session };
 }
-function takeOverHostSession(stateFile, session, holder, hostSession) {
+function takeOverHostSession(stateFile, session, holder, hostSession, ownerGone) {
   if (hostSession === void 0 || holder === "" || holder === hostSession) {
     return { kind: "refused", reason: "this worktree's plan is already this session's" };
+  }
+  if (!ownerGone) {
+    return {
+      kind: "refused",
+      reason: `session ${holder} still holds this worktree's plan and nothing shows that it ended; if the operator confirms it no longer runs, adopt again with --owner-gone`
+    };
   }
   writeStatePairs(stateFile, [`host_session=${hostSession}`], session);
   logEvent({ event: "adopt", session, command: holder });
@@ -3791,11 +3808,13 @@ function runSet(sessionId, pairs) {
   return withLock(stateFile, sessionId, () => {
     const owner = foreignGateOwner(stateFile, sessionId);
     if (owner !== void 0 && pairsTouchAGateKey(pairs)) throw new GatesOwnedElsewhereError(owner);
+    refuseADisplacedSession(stateFile, sessionId);
     const written = new Map(pairs.map(splitPair));
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = readValue(stateFile, "active_slice") ?? "none";
     const armed = newlyArmedSliceOf(preWriteSlice, written);
-    const tracking = armed === void 0 ? [] : trackedArmingOf(stateFile, written, armed);
+    const switched = switchedSliceOf(preWriteSlice, written);
+    const tracking = switched === void 0 ? [] : trackedArmingOf(stateFile, written, switched);
     const content = writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written), ...tracking], owner ?? sessionId);
     syncLiveAutoMarker(stateFile, content);
     logSet(sessionId, pairs);
@@ -3819,6 +3838,10 @@ function trackedArmingOf(stateFile, written, slice) {
     throw new RefusedError("set", `slice ${lost.slice} was closed at ${lost.sha}, which is no longer in this branch; explain the difference before arming another slice`);
   }
   return [`started_slices=${startedValueWith(stateFile, slice)}`];
+}
+function switchedSliceOf(preWriteSlice, written) {
+  const slice = written.get("active_slice");
+  return slice === void 0 || slice === "none" || slice === preWriteSlice ? void 0 : slice;
 }
 function runRepositoryPairOf(written) {
   if (written.get("auto") !== "running" || written.has("repo_path")) return [];
@@ -3978,13 +4001,15 @@ function runReport(remaining) {
 function sliceProgressOf(stateFile) {
   const closed = closedSlicesOf(stateFile).length;
   if (closed === 0 && startedSlicesOf(stateFile).length === 0) return void 0;
-  let planned = 0;
+  return { closed, planned: plannedSlicesOf() };
+}
+function plannedSlicesOf() {
   try {
-    planned = plannedSliceCountOf(process.cwd());
-  } catch {
-    planned = 0;
+    return plannedSliceCountOf(process.cwd());
+  } catch (error) {
+    if (error instanceof PlanFailure) return 0;
+    throw error;
   }
-  return { closed, planned };
 }
 function renderSliceProgress(progress) {
   if (progress === void 0) return "";
@@ -4051,30 +4076,33 @@ function runClear(sessionId, remaining) {
 }
 function runResume(sessionId, remaining) {
   if (remaining.length > 1 || remaining[0] !== void 0 && remaining[0] !== "--owner-gone") throw new UsageError();
+  const ownerGone = remaining[0] === "--owner-gone";
   const stateFile = stateFileFor(process.cwd());
   mkdirSync7(stateRootDirectory(), { recursive: true });
-  const content = liveRunContent(stateFile, "resume", "take over");
-  const previous = stateValue(content, "session");
-  if (previous !== sessionId && stateValue(content, "owner_ended") !== "true" && remaining[0] !== "--owner-gone") {
-    throw new RefusedError(
-      "resume",
-      `session ${previous} may still be running this unattended run and did not end; if the operator confirms it is gone, resume with --owner-gone`
-    );
-  }
   const taken = [];
-  if (previous !== sessionId) {
-    for (const sibling of stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
-      withLock(sibling, sessionId, () => {
-        const read = readStateFile(sibling);
-        if (read.kind === "ok" && stateValue(read.content, "session") === previous) {
-          takeOverState(sibling, read.content, sessionId);
-          taken.push(sibling);
-        }
-      });
+  withLock(stateFile, sessionId, () => {
+    const content = liveRunContent(stateFile, "resume", "take over");
+    const previous = stateValue(content, "session");
+    if (previous !== sessionId && stateValue(content, "owner_ended") !== "true" && !ownerGone) {
+      throw new RefusedError(
+        "resume",
+        `session ${previous} may still be running this unattended run and did not end; if the operator confirms it is gone, resume with --owner-gone`
+      );
     }
-  }
-  withLock(stateFile, sessionId, () => takeOverState(stateFile, liveRunContent(stateFile, "resume", "take over"), sessionId));
-  taken.push(stateFile);
+    if (previous !== sessionId) {
+      for (const sibling of stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
+        withLock(sibling, sessionId, () => {
+          const read = readStateFile(sibling);
+          if (read.kind === "ok" && stateValue(read.content, "session") === previous) {
+            takeOverState(sibling, read.content, sessionId);
+            taken.push(sibling);
+          }
+        });
+      }
+    }
+    takeOverState(stateFile, content, sessionId);
+    taken.push(stateFile);
+  });
   for (const file of taken) holdIfChangedSinceCheckpoint(file, sessionId, readValue(file, "repo_path") || process.cwd());
   return 0;
 }
@@ -4083,7 +4111,7 @@ function takeOverState(stateFile, content, sessionId) {
   if (previous !== sessionId) recordTakeover(stateFile, content, sessionId, previous);
   else {
     const approval = stateValue(content, "plan_approval");
-    writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+    writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId, ["owner_ended"]);
   }
   logEvent({ event: "resume", session: sessionId, command: stateFile });
 }
@@ -4125,7 +4153,9 @@ function runCloseSlice(sessionId, remaining) {
     const thin = readValue(stateFile, "mode") === "plan" && readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = closeSlice();
-    const closedRecord = thin ? [`closed_slices=${closedValueWith(stateFile, sliceId, headCommitOf(process.cwd()))}`] : [];
+    const head = headCommitOf(process.cwd());
+    if (thin && head === "") throw new RefusedError(`close-slice ${sliceId}`, "this repository has no commit to record the slice against");
+    const closedRecord = thin ? [`closed_slices=${closedValueWith(stateFile, sliceId, head)}`] : [];
     writeStatePairs(
       stateFile,
       [...Object.entries(patch).map(([key, value]) => `${key}=${value}`), ...closedRecord],
@@ -4142,14 +4172,15 @@ function runReopenSlice(sessionId, remaining) {
   mkdirSync7(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
-    if (closedSlicesOf(stateFile).some((entry) => entry.slice === sliceId)) {
+    if (closedSlicesOf(stateFile).some((entry) => namesTheSameSlice(entry.slice, sliceId))) {
       throw new RefusedError(`reopen-slice ${sliceId}`, "a closed slice is never reopened; add a new slice instead");
     }
-    if (!startedSlicesOf(stateFile).includes(sliceId)) throw new RefusedError(`reopen-slice ${sliceId}`, "that slice was never started, so nothing needs reopening");
+    const started = startedSlicesOf(stateFile).find((entry) => namesTheSameSlice(entry, sliceId));
+    if (started === void 0) throw new RefusedError(`reopen-slice ${sliceId}`, "that slice was never started, so nothing needs reopening");
     const revision = readValue(stateFile, "plan_revision") ?? "";
     if (!/^[0-9]+$/.test(revision)) throw new RefusedError(`reopen-slice ${sliceId}`, "no plan is held");
-    const disarm = readValue(stateFile, "active_slice") === sliceId ? ["active_slice=none"] : [];
-    writeStatePairs(stateFile, [`started_slices=${startedValueWithout(stateFile, sliceId)}`, `plan_revision=${Number(revision) + 1}`, "verify_green=false", ...disarm], sessionId);
+    const disarm = readValue(stateFile, "active_slice") === started ? ["active_slice=none"] : [];
+    writeStatePairs(stateFile, [`started_slices=${startedValueWithout(stateFile, started)}`, `plan_revision=${Number(revision) + 1}`, "verify_green=false", ...disarm], sessionId);
     logEvent({ event: "slice-reopened", session: sessionId, command: sliceId });
     return 0;
   });
@@ -4185,7 +4216,7 @@ function runAdopt(sessionId, remaining) {
     else throw new UsageError();
   }
   if (from === "") throw new UsageError();
-  const hostSession = sanitizeSession(process.env["OSO_HOST_SESSION"] ?? "") || void 0;
+  const hostSession = (process.env["OSO_HOST_SESSION"] ?? "").replace(/[^a-zA-Z0-9_-]/g, "") || void 0;
   const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone, hostSession });
   if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
   process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}
@@ -4265,6 +4296,7 @@ function runEnvReport(sessionId, remaining) {
   });
 }
 function parkLiveRun(stateFile, sessionId) {
+  refuseADisplacedSession(stateFile, sessionId);
   const owner = foreignOwner(liveRunContent(stateFile, "env-report", "park"), sessionId);
   const pairs = ["auto=parked"];
   const content = writeStatePairs(stateFile, pairs, owner ?? sessionId);

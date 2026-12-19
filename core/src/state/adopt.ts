@@ -30,7 +30,7 @@ function takeOver(stateFile: string, session: string, from: string | undefined, 
 
 function takeOverLive(stateFile: string, content: string, session: string, from: string | undefined, ownerGone: boolean, hostSession: string | undefined): Takeover {
   const owner = store.stateValue(content, "session");
-  if (owner === session) return takeOverHostSession(stateFile, session, store.stateValue(content, "host_session"), hostSession);
+  if (owner === session) return takeOverHostSession(stateFile, session, store.stateValue(content, "host_session"), hostSession, ownerGone);
   if (from !== undefined && from !== owner) return { kind: "refused", reason: `this worktree's plan belongs to session ${owner}, not ${from}` };
   if (!ownerGone) {
     return {
@@ -62,9 +62,15 @@ function takeOverParked(stateFile: string, session: string, from: string | undef
   return { kind: "taken", from: first.session };
 }
 
-function takeOverHostSession(stateFile: string, session: string, holder: string, hostSession: string | undefined): Takeover {
+function takeOverHostSession(stateFile: string, session: string, holder: string, hostSession: string | undefined, ownerGone: boolean): Takeover {
   if (hostSession === undefined || holder === "" || holder === hostSession) {
     return { kind: "refused", reason: "this worktree's plan is already this session's" };
+  }
+  if (!ownerGone) {
+    return {
+      kind: "refused",
+      reason: `session ${holder} still holds this worktree's plan and nothing shows that it ended; if the operator confirms it no longer runs, adopt again with --owner-gone`,
+    };
   }
   store.writeStatePairs(stateFile, [`host_session=${hostSession}`], session);
   store.logEvent({ event: "adopt", session, command: holder });

@@ -549,6 +549,10 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
+function repositoryIdentityFor(cwd) {
+  const directory = cwd.replace(/\r$/, "");
+  return gitLocation(directory)?.gitDir || directory;
+}
 function repositorySettingsIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   return gitLocation(directory)?.commonDir || directory;
@@ -564,7 +568,7 @@ function stateFileOfIdentity(identity) {
 function stateFileFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
   const location = gitLocation(directory);
-  const own = stateFileOfIdentity(location?.gitDir || directory);
+  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
   if (location === void 0) return own;
   const settingsId = sha256Hex(location.commonDir);
   const linked = location.gitDir !== location.commonDir;
@@ -4315,6 +4319,8 @@ function judgeCommitAt(envelope, directory, callRefusals) {
   }
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   if (verdict === "clear") return ALLOWED;
+  const held = verdict === "gated" ? resumeHoldRefusal(stateFile) : void 0;
+  if (held !== void 0) return denied({ gate: "commit", message: `oso-code: ${held}.`, event: "commit-denied", session, detail: envelope.commandLine });
   if (receiptGovernsCommit(directory, content)) {
     const refusal = callRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
     if (refusal === void 0) return ALLOWED;
@@ -4748,14 +4754,14 @@ function judgeProductionBoundary({ envelope }) {
   }
   if (!SHELL_TOOL_NAMES.includes(envelope.toolName)) return ALLOWED;
   for (const each of boundaries) {
-    const denial = denialByDenyPatterns(each, envelope.commandLine);
+    const denial = denialByDenyPatterns(each, envelope.commandLine, envelope.cwd);
     if (denial !== void 0) return denial;
   }
   const strictest = boundaries.find((each) => each.runMarker === "armed") ?? boundaries.find((each) => each.runMarker === "orphaned") ?? boundary;
   return judgeCommandLine(strictest, envelope.commandLine);
 }
-function denialByDenyPatterns(boundary, command) {
-  const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command);
+function denialByDenyPatterns(boundary, command, cwd) {
+  const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command, boundary.stateFile === stateFileFor(cwd) ? cwd : void 0);
   switch (reading.kind) {
     case "aPatternBites":
       return denyProductionBoundary(boundary, thisRepositoryDeniesTheCommand(boundary.session), command);
@@ -4917,8 +4923,8 @@ function runMarkerOf(stateFile, session) {
 function readsAsStateRecords(content) {
   return content.split("\n").every((line) => STATE_RECORD_LINE.test(line));
 }
-function howThisRepositoryReadsTheCommand(stateFile, command) {
-  const content = readFileIfPresent(denyPatternsFileFor(stateFile), "skip");
+function howThisRepositoryReadsTheCommand(stateFile, command, cwd) {
+  const content = readFileIfPresent(denyPatternsFileFor(stateFile, cwd), "skip");
   if (content === void 0) return { kind: "noPatternBites" };
   const readings = content.split("\n").filter((pattern) => pattern !== "").map((pattern) => ({ pattern, reading: ereReads(pattern, command) }));
   if (readings.some((one) => one.reading === "matched")) return { kind: "aPatternBites" };
@@ -5079,6 +5085,7 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const skillPrefix = skillPrefixFor(caller.host);
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear --force`;
+  const adoptCommand = `${stateBin} --session ${quoted(sessionId)} adopt`;
   const leftByAnother = `oso-code: this repository's own runtime state (${path15.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
   const mode = stateValue(content, "mode");
   if (RETIRED_MODES.has(mode)) {
@@ -5087,11 +5094,11 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const roadmapValue = stateValue(content, "roadmap");
   const roadmapInFlight = roadmapValue === ROADMAP_DISARMED_SENTINEL ? "" : roadmapValue;
   if (roadmapInFlight === "") {
-    return `${leftByAnother} \u2014 if the user is resuming an oso-code plan change, run ${skillPrefix}plan {change} so step 0 restores the position and re-arms the runtime state; if they are not, that state is stale and ${clearCommand} drops it.`;
+    return `${leftByAnother} \u2014 if the user is resuming an oso-code plan change, run ${skillPrefix}plan {change} so step 0 restores the position and re-arms the runtime state; if the other session ended, ${adoptCommand} takes the plan over, and only the operator's word that it is gone allows ${adoptCommand} --owner-gone; otherwise work in a separate worktree.`;
   }
   const routeSlug = CHANGE_SLUG_PATTERN.test(roadmapInFlight) ? roadmapInFlight : ROADMAP_PLACEHOLDER;
   const disarmCommand = `${stateBin} --session ${quoted(sessionId)} set roadmap=none`;
-  return `${leftByAnother}, and it names a roadmap in flight \u2014 if the user is resuming that roadmap, run ${skillPrefix}roadmap ${routeSlug} so its chain re-reads its own record and arms the child that record leaves un-run; if that roadmap is over or abandoned, ${disarmCommand} drops the claim it makes on this repository and ${clearCommand} drops the whole file.`;
+  return `${leftByAnother}, and it names a roadmap in flight \u2014 if the user is resuming that roadmap, run ${skillPrefix}roadmap ${routeSlug} so its chain re-reads its own record and arms the child that record leaves un-run; if that roadmap's session ended, ${adoptCommand} takes it over and ${disarmCommand} then drops the claim it makes on this repository; otherwise work in a separate worktree.`;
 }
 var SKILL_PREFIXES = { claude: "/oso-code:", opencode: "/oso-" };
 function skillPrefixFor(host) {

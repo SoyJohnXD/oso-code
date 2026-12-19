@@ -18,7 +18,7 @@ import {
   type GateRequest,
 } from "./preflight.ts";
 import { commandsWithTheirDirectory } from "../shell/working-directory.ts";
-import { isInsideGitRepository } from "../state/store.ts";
+import { isInsideGitRepository, resumeHoldRefusal } from "../state/store.ts";
 import { receiptGovernsSlice, type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
 import { RETIRED_MODES } from "../state/known-keys.ts";
 
@@ -84,6 +84,8 @@ function judgeCommitAt(envelope: GateRequest["envelope"], directory: string, cal
   }
   if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   if (verdict === "clear") return ALLOWED;
+  const held = verdict === "gated" ? resumeHoldRefusal(stateFile) : undefined;
+  if (held !== undefined) return denied({ gate: "commit", message: `oso-code: ${held}.`, event: "commit-denied", session, detail: envelope.commandLine });
   if (receiptGovernsCommit(directory, content)) {
     const refusal = callRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
     if (refusal === undefined) return ALLOWED;

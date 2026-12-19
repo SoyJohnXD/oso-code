@@ -77,7 +77,7 @@
       }
     },
     {
-      "name": "stale gate: SessionStart names this repository's own stale state, with the Claude slash route and a session-scoped clear command",
+      "name": "stale gate: SessionStart names this repository's own stale state, with the Claude slash route and a session-scoped adopt command",
       "argv": [],
       "env": {},
       "state_before": {
@@ -92,14 +92,14 @@
             "\"hookEventName\":\"SessionStart\"",
             "{repo}.state) was left by another session",
             "/oso-code:plan {change}",
-            "--session \\\"test-session\\\" clear"
+            "--session \\\"test-session\\\" adopt"
           ]
         },
         "stderr": ""
       }
     },
     {
-      "name": "stale gate: OpenCode stale-state guidance uses its own registered slash command and clears the identity its own shell.env published",
+      "name": "stale gate: OpenCode stale-state guidance uses its own registered slash command and adopts under the identity its own shell.env published",
       "argv": [],
       "env": {
         "OSO_HOST": "opencode",
@@ -115,7 +115,7 @@
         "stdout": {
           "contains": [
             "/oso-plan {change}",
-            "--session \\\"aa11bb22cc33dd44\\\" clear"
+            "--session \\\"aa11bb22cc33dd44\\\" adopt"
           ]
         }
       }
@@ -142,7 +142,7 @@
       }
     },
     {
-      "name": "stale gate: the stale-state signal routes a roadmap in flight to the roadmap it names, with the disarm and the clear",
+      "name": "stale gate: the stale-state signal routes a roadmap in flight to the roadmap it names, with the disarm and the adopt",
       "argv": [],
       "env": {},
       "state_before": {
@@ -156,7 +156,7 @@
           "contains": [
             "/oso-code:roadmap auth-hardening",
             "--session \\\"test-session\\\" set roadmap=none",
-            "--session \\\"test-session\\\" clear"
+            "--session \\\"test-session\\\" adopt"
           ]
         }
       }

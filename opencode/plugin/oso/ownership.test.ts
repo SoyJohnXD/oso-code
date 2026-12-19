@@ -37,6 +37,9 @@ test("a session that is not the plan's host session cannot edit, commit or drive
     assert.match(refusalFor(repo, OTHER, "shell", { command: "git add -A && git commit -m x" }) ?? "", /git worktree add/);
     assert.match(refusalFor(repo, OTHER, "shell", { command: 'oso-state --session abc set active_slice=2' }) ?? "", /holds this worktree's plan/);
     assert.match(refusalFor(repo, OTHER, "shell", { command: '"${OSO_STATE_BIN:-oso-state}" --session abc close-slice S1' }) ?? "", /holds this worktree's plan/);
+    assert.match(refusalFor(repo, OTHER, "shell", { command: '"$OSO_STATE_BIN" --session "$OSO_AGENT" clear' }) ?? "", /holds this worktree's plan/);
+    assert.match(refusalFor(repo, OTHER, "shell", { command: "oso-state --session abc plan-delta plan.md" }) ?? "", /holds this worktree's plan/);
+    assert.match(refusalFor(repo, OTHER, "shell", { command: "oso-state --session abc cancel-delta" }) ?? "", /holds this worktree's plan/);
   });
 });
 
