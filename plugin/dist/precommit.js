@@ -215,6 +215,14 @@ function stateRecords(content, key) {
 function stateValue(content, key) {
   return stateRecords(content, key).join("\n");
 }
+var RESUME_HOLD_KEY = "resume_hold";
+var NO_CHECKPOINT = "no-checkpoint";
+function resumeHoldRefusal(stateFile) {
+  const reason = stateValue(readFileIfPresent(stateFile, "skip") ?? "", RESUME_HOLD_KEY);
+  if (reason === "") return void 0;
+  const why = reason === NO_CHECKPOINT ? "this plan was picked up with uncommitted changes and no record of what the agent last left" : "the files differ from what this session last left";
+  return `${why}; review them (git status, git diff HEAD), decide with the operator, then run oso-state accept-changes`;
+}
 function holdsMode(content) {
   return stateRecords(content, "mode").length > 0;
 }
@@ -718,6 +726,8 @@ function receiptMismatch(receipt, approved) {
 }
 function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
+  const held = resumeHoldRefusal(stateFile);
+  if (held !== void 0) return held;
   const newest = newestReceiptOf(stateFile, session, slice);
   if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
@@ -733,7 +743,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 

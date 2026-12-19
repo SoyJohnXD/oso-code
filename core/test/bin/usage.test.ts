@@ -24,7 +24,10 @@ const BASH_USAGE = `usage: oso-state --session <id> set key=value [key=value ...
 `;
 
 const CLOSE_LINE = "       oso-state --session <id> close\n";
-const CLOSE_SLICE_LINE = "       oso-state --session <id> close-slice <n>\n";
+const CLOSE_SLICE_LINE =
+  "       oso-state --session <id> close-slice <n>\n" +
+  "       oso-state --session <id> reopen-slice <n>\n" +
+  "       oso-state --session <id> accept-changes\n";
 const DENY_PATTERN_LINE = "       oso-state --session <id> deny-pattern add <pattern>\n";
 const WATCH_LINE = "       oso-state --session <id> watch\n";
 const WATCH_PARAGRAPH =

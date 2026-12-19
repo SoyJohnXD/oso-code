@@ -22,6 +22,7 @@ import {
   stateFileFor,
   type LoggedEvent,
 } from "../state/store.ts";
+import { takeCheckpoint } from "../verdict/checkpoint.ts";
 import { recordUsage } from "../verdict/usage.ts";
 import { watchdogAlive } from "../state/watch.ts";
 import { isCount } from "./delegation.ts";
@@ -122,7 +123,15 @@ const UNCHANGED: ProgressReading = { kind: "unchanged" };
 function judgeAndRecordUsage(request: GateRequest): GateOutcome<StopVerdict> {
   const outcome = judgeAutocontinue(request);
   recordOrchestratorUsage(request.envelope);
+  checkpointOwnedPlan(request.envelope);
   return outcome;
+}
+
+function checkpointOwnedPlan(envelope: HookEnvelope): void {
+  const session = hookSessionId(envelope);
+  if (session === "" || !isDirectory(envelope.cwd)) return;
+  const repository = runDirectoryOf(envelope.cwd, session);
+  takeCheckpoint(stateFileFor(repository), session, repository);
 }
 
 function recordOrchestratorUsage(envelope: HookEnvelope): void {

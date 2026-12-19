@@ -325,6 +325,19 @@ export function stateSays(content: string, key: string, value: string): boolean 
   return stateRecords(content, key).includes(value);
 }
 
+export const RESUME_HOLD_KEY = "resume_hold";
+export const NO_CHECKPOINT = "no-checkpoint";
+
+export function resumeHoldRefusal(stateFile: string): string | undefined {
+  const reason = stateValue(readFileIfPresent(stateFile, "skip") ?? "", RESUME_HOLD_KEY);
+  if (reason === "") return undefined;
+  const why =
+    reason === NO_CHECKPOINT
+      ? "this plan was picked up with uncommitted changes and no record of what the agent last left"
+      : "the files differ from what this session last left";
+  return `${why}; review them (git status, git diff HEAD), decide with the operator, then run oso-state accept-changes`;
+}
+
 export function holdsMode(content: string): boolean {
   return stateRecords(content, "mode").length > 0;
 }

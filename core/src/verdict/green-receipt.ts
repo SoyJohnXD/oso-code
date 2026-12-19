@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { approvedSliceText, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
-import { gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
+import { gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, resumeHoldRefusal, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
 const GREEN_RECEIPT = "green-receipt";
@@ -270,6 +270,8 @@ export type ThinCommitPlace = Readonly<{ stateFile: string; session: string; sli
 
 export function thinCommitRefusal(cwd: string, { stateFile, session, slice, tree }: ThinCommitPlace): string | undefined {
   if (slice === undefined) return "no slice is armed; arm the slice and run oso-state verify before committing";
+  const held = resumeHoldRefusal(stateFile);
+  if (held !== undefined) return held;
   const newest = newestReceiptOf(stateFile, session, slice);
   if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;

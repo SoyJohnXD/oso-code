@@ -1,3 +1,4 @@
+import { holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
 import { ALLOWED, type GateOutcome, type HookEnvelope, type SessionStartVerdict } from "../hosts/envelope.ts";
 import {
   isDirectory,
@@ -58,7 +59,26 @@ function judgeReanchor({ envelope }: GateRequest): GateOutcome<SessionStartVerdi
   return { ...joined, events: [...events, ...joined.events] };
 }
 
-function reanchoredOn({ envelope, sessionId, opening, stateFile }: Reanchoring): GateOutcome<SessionStartVerdict> {
+function reanchoredOn(reanchoring: Reanchoring): GateOutcome<SessionStartVerdict> {
+  const held = heldChangesLineOn(reanchoring);
+  const outcome = positionOutcomeOn(reanchoring);
+  return held === undefined ? outcome : contextsJoined([contextOutcome([held]), outcome]);
+}
+
+function heldChangesLineOn({ envelope, sessionId, stateFile }: Reanchoring): string | undefined {
+  if (envelope.source !== "resume") return undefined;
+  const content = readFileIfPresent(stateFile, "skip");
+  if (content === undefined || stateValue(content, "session") !== sessionId) return undefined;
+  const held = holdIfChangedSinceCheckpoint(stateFile, sessionId, stateValue(content, "repo_path") || envelope.cwd);
+  if (held === undefined) return undefined;
+  return (
+    "oso-code: the files of this plan changed while this session was away, or no record of them exists. " +
+    "verify, commit and close-slice stay refused until the changes are reviewed: read git status and git diff HEAD, " +
+    "ask the operator whether to keep them (an unattended run parks and waits), then run oso-state accept-changes."
+  );
+}
+
+function positionOutcomeOn({ envelope, sessionId, opening, stateFile }: Reanchoring): GateOutcome<SessionStartVerdict> {
   const content = readFileIfPresent(stateFile, "skip");
   if (content === undefined) return judgeMissingState(sessionId, stateFile);
 

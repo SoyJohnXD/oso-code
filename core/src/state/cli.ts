@@ -25,7 +25,8 @@ import {
   newestArmTimeOf,
   readLaunchLog,
 } from "../verdict/launch.ts";
-import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
+import { acceptHeldChanges, changedPathsVsHead } from "../verdict/checkpoint.ts";
+import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, stagedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { readinessOf } from "../verdict/readiness.ts";
 import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
 import { appendMarker, newlyArmedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor } from "../verdict/record.ts";
@@ -46,6 +47,8 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> resume
        oso-state --session <id> close
        oso-state --session <id> close-slice <n>
+       oso-state --session <id> reopen-slice <n>
+       oso-state --session <id> accept-changes
        oso-state --session <id> event <type> [detail]
        oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
@@ -224,6 +227,8 @@ function dispatch(argv: readonly string[]): number {
       return runCloseSlice(sessionId, remaining);
     case "reopen-slice":
       return runReopenSlice(sessionId, remaining);
+    case "accept-changes":
+      return runAcceptChanges(sessionId, remaining);
     case "event":
       return runEvent(sessionId, remaining);
     case "journal":
@@ -381,6 +386,12 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   store.refuseGateWritesByAForeignSession(stateFile, sessionId);
   const slice = activeSliceIn(stateFile);
   if (slice === null) throw new RefusedError("verify", "no slice is armed");
+  const held = store.resumeHoldRefusal(stateFile);
+  if (held !== undefined) throw new RefusedError("verify", held);
+  const stagedTree = stagedTreeOf(process.cwd());
+  if (stagedTree !== undefined && committedTreeOf(process.cwd()) !== undefined && stagedTree !== committedTreeOf(process.cwd())) {
+    throw new RefusedError("verify", "the git index holds staged changes (git add); verify records the working files, so ask the operator to commit or unstage what they staged first");
+  }
   const unhooked = preCommitHookRefusal(process.cwd());
   if (unhooked !== undefined) throw new RefusedError("verify", unhooked);
   const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
@@ -390,6 +401,8 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   if (outcome.kind === "failed") return 1;
   const exception = outcome.receipt.exception;
   process.stdout.write(exception === null ? `oso-state: verify ${slice}: green receipt recorded for tree ${outcome.receipt.tree}\n` : `oso-state: verify ${slice}: Verify-exception receipted (${exception}) for tree ${outcome.receipt.tree}\n`);
+  const changed = changedPathsVsHead(process.cwd());
+  if (changed.length > 0) process.stdout.write(`oso-state: verify ${slice}: files changed against HEAD, review each before committing and stop at any change you did not make:\n${changed.map((file) => `  ${file}\n`).join("")}`);
   return 0;
 }
 
@@ -615,6 +628,8 @@ function runCloseSlice(sessionId: string, remaining: readonly string[]): number 
       throw new RefusedError(`close-slice ${sliceId}`, `active_slice is ${activeSlice}, not ${sliceId}`);
     }
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const held = store.resumeHoldRefusal(stateFile);
+    if (held !== undefined) throw new RefusedError(`close-slice ${sliceId}`, held);
     const thin = store.readValue(stateFile, "mode") === "plan" && store.readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = transitions.closeSlice();
@@ -645,6 +660,19 @@ function runReopenSlice(sessionId: string, remaining: readonly string[]): number
     const disarm = store.readValue(stateFile, "active_slice") === sliceId ? ["active_slice=none"] : [];
     store.writeStatePairs(stateFile, [`started_slices=${startedValueWithout(stateFile, sliceId)}`, `plan_revision=${Number(revision) + 1}`, "verify_green=false", ...disarm], sessionId);
     store.logEvent({ event: "slice-reopened", session: sessionId, command: sliceId });
+    return 0;
+  });
+}
+
+function runAcceptChanges(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 0) throw new UsageError();
+  const stateFile = store.armableStateFileFor(process.cwd());
+  mkdirSync(store.stateRootDirectory(), { recursive: true });
+  return store.withLock(stateFile, sessionId, () => {
+    store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    if (acceptHeldChanges(stateFile, sessionId, process.cwd()) === "nothing-held") {
+      throw new RefusedError("accept-changes", "no changes are held");
+    }
     return 0;
   });
 }
