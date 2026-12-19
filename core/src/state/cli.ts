@@ -35,6 +35,7 @@ import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } 
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
+import { adoptState } from "./adopt.ts";
 import { closedSlicesOf, closedValueWith, headCommitOf, isAncestorOfHead, startedSlicesOf, startedValueWith, startedValueWithout } from "./slice-ledger.ts";
 import * as store from "./store.ts";
 import * as transitions from "./transitions.ts";
@@ -49,6 +50,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> close-slice <n>
        oso-state --session <id> reopen-slice <n>
        oso-state --session <id> accept-changes
+       oso-state --session <id> adopt [--from <session>] [--owner-gone]
        oso-state --session <id> event <type> [detail]
        oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
@@ -160,7 +162,8 @@ function report(error: unknown, verb: string): number {
   if (
     error instanceof store.GatesOwnedElsewhereError ||
     error instanceof store.FolderNeverArmedError ||
-    error instanceof store.StateClaimedByAnotherWorktreeError
+    error instanceof store.StateClaimedByAnotherWorktreeError ||
+    error instanceof store.ParkedPlanOfAnotherSessionError
   ) {
     process.stderr.write(`oso-state: ${verb} refused: ${error.message}\n`);
     return 1;
@@ -229,6 +232,8 @@ function dispatch(argv: readonly string[]): number {
       return runReopenSlice(sessionId, remaining);
     case "accept-changes":
       return runAcceptChanges(sessionId, remaining);
+    case "adopt":
+      return runAdopt(sessionId, remaining);
     case "event":
       return runEvent(sessionId, remaining);
     case "journal":
@@ -306,7 +311,10 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
   if (rejection !== undefined) throw new RefusedError("set", rejection);
   if (knownKeys.pairsArm(pairs)) store.refuseArmingOutsideARepository(process.cwd());
   const stateFile = store.stateFileFor(process.cwd());
-  if (knownKeys.pairsArm(pairs)) store.refuseAStateClaimedByAnotherWorktree(stateFile, process.cwd());
+  if (knownKeys.pairsArm(pairs)) {
+    store.refuseAStateClaimedByAnotherWorktree(stateFile, process.cwd());
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
+  }
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const owner = store.foreignGateOwner(stateFile, sessionId);
@@ -675,6 +683,25 @@ function runAcceptChanges(sessionId: string, remaining: readonly string[]): numb
     }
     return 0;
   });
+}
+
+function runAdopt(sessionId: string, remaining: readonly string[]): number {
+  let from: string | undefined;
+  let ownerGone = false;
+  for (let index = 0; index < remaining.length; index += 1) {
+    const argument = remaining[index];
+    if (argument === "--owner-gone" && !ownerGone) ownerGone = true;
+    else if (argument === "--from" && from === undefined && remaining[index + 1] !== undefined) from = sanitizeSession(remaining[(index += 1)] as string);
+    else throw new UsageError();
+  }
+  if (from === "") throw new UsageError();
+  const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone });
+  if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
+  process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}\n`);
+  if (outcome.held !== undefined) {
+    process.stdout.write(`oso-state: adopt: ${store.resumeHoldRefusal(outcome.stateFile) ?? outcome.held}\n`);
+  }
+  return 0;
 }
 
 function refuseClosingAnUncommittedThinSlice(stateFile: string, sessionId: string, sliceId: string): void {

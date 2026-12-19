@@ -117,15 +117,24 @@ function pruneAbandonedState(sessionId: string, ownStates: readonly string[]): v
   const parkedRoot = path.dirname(parkedStatesDirectoryOf(sessionId));
   for (const session of entriesOfDirectory(parkedRoot)) {
     const parked = path.join(parkedRoot, session);
-    if (olderThanDays(parked, ABANDONED_STATE_DAYS)) rmSync(parked, { recursive: true, force: true });
+    if (!olderThanDays(parked, ABANDONED_STATE_DAYS)) continue;
+    for (const name of entriesOfDirectory(parked)) {
+      if (!holdsApprovedPlan(path.join(parked, name))) rmSync(path.join(parked, name), { force: true });
+    }
+    if (entriesOfDirectory(parked).length === 0) rmSync(parked, { recursive: true, force: true });
   }
   for (const stateFile of stateFilesSorted()) {
     if (ownStates.includes(stateFile)) continue;
     if (existsSync(`${stateFile}.lock`)) continue;
     if (!olderThanDays(stateFile, ABANDONED_STATE_DAYS)) continue;
+    if (holdsApprovedPlan(stateFile)) continue;
     rmSync(stateFile, { force: true });
     clearLiveAutoMarker(stateFile);
   }
+}
+
+function holdsApprovedPlan(stateFile: string): boolean {
+  return stateValueOf(stateFile, "mode") === "plan" && stateValueOf(stateFile, "plan_approval") === "approved";
 }
 
 function olderThanDays(target: string, days: number): boolean {

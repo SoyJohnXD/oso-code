@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { approvedSliceText, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
-import { gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, resumeHoldRefusal, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
+import { adoptedFromOf, gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, resumeHoldRefusal, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
 const GREEN_RECEIPT = "green-receipt";
@@ -210,14 +210,14 @@ export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): 
 
 type NewestReceipt = Readonly<{ kind: "none" }> | Readonly<{ kind: "unreadable" }> | Readonly<{ kind: "found"; receipt: GreenReceiptRecord }>;
 
-function newestReceiptOf(stateFile: string, session: string, slice: string): NewestReceipt {
+function newestReceiptOf(stateFile: string, sessions: readonly string[], slice: string): NewestReceipt {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   let newest: NewestReceipt = { kind: "none" };
   for (const line of content.split("\n")) {
     if (line.trim() === "") continue;
     const receipt = parsedReceipt(line);
     if (receipt === undefined) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
-    else if (receipt.session === session && receipt.slice === slice) newest = { kind: "found", receipt };
+    else if (sessions.includes(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
   }
   return newest;
 }
@@ -272,7 +272,7 @@ export function thinCommitRefusal(cwd: string, { stateFile, session, slice, tree
   if (slice === undefined) return "no slice is armed; arm the slice and run oso-state verify before committing";
   const held = resumeHoldRefusal(stateFile);
   if (held !== undefined) return held;
-  const newest = newestReceiptOf(stateFile, session, slice);
+  const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
   if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
   const { receipt } = newest;

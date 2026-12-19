@@ -78,6 +78,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
   refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const republishing = holdsAPlan(stateFile);
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);

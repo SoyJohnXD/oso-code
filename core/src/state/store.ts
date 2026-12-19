@@ -49,8 +49,9 @@ export class StateFileUnreadableError extends Error {
 export class GatesOwnedElsewhereError extends Error {
   constructor(owner: string) {
     super(
-      `the gates are owned by session ${owner} — that session releases them with \`oso-state --session ${owner} close\`, ` +
-        "or `oso-state --session <id> clear` resets them if it is gone",
+      `the gates are owned by session ${owner} — that session releases them with \`oso-state --session ${owner} close\`; ` +
+        "if it has ended, `oso-state --session <id> adopt` takes the plan over, with --owner-gone only after the operator " +
+        "confirms that session no longer runs",
     );
     this.name = "GatesOwnedElsewhereError";
   }
@@ -249,8 +250,39 @@ export function restoreParkedStates(sessionId: string): readonly string[] {
     renameSync(path.join(parked, name), live);
     restored.push(live);
   }
-  rmSync(parked, { recursive: true, force: true });
+  if (entriesOfDirectory(parked).length === 0) rmSync(parked, { recursive: true, force: true });
   return restored;
+}
+
+export type ParkedPlan = Readonly<{ session: string; file: string }>;
+
+export function parkedPlansFor(stateFile: string, exceptSession: string): readonly ParkedPlan[] {
+  const parkedRoot = path.dirname(parkedStatesDirectoryOf("x"));
+  return entriesOfDirectory(parkedRoot)
+    .filter((session) => session !== exceptSession)
+    .map((session) => ({ session, file: path.join(parkedRoot, session, path.basename(stateFile)) }))
+    .filter(({ file }) => stateSays(readFileIfPresent(file, "skip") ?? "", "mode", "plan"));
+}
+
+export class ParkedPlanOfAnotherSessionError extends Error {
+  constructor(session: string) {
+    super(
+      `session ${session} left an active plan parked in this worktree; \`oso-state --session <id> adopt --from ${session}\` ` +
+        "takes it over so it can continue or close it, or work from a worktree of its own (git worktree add)",
+    );
+    this.name = "ParkedPlanOfAnotherSessionError";
+  }
+}
+
+export function refuseAParkedPlanOfAnotherSession(stateFile: string, sessionId: string): void {
+  const live = readStateFile(stateFile);
+  if (live.kind === "ok" && holdsMode(live.content)) return;
+  const [parked] = parkedPlansFor(stateFile, sessionId);
+  if (parked !== undefined) throw new ParkedPlanOfAnotherSessionError(parked.session);
+}
+
+export function adoptedFromOf(content: string): readonly string[] {
+  return stateValue(content, "adopted_from").split(",").filter((session) => session !== "");
 }
 
 export function runsDirectoryOf(stateFile: string): string {

@@ -5,6 +5,7 @@ import type { GateOutcome, GateVerdict, HookEnvelope, PreToolUseVerdict } from "
 import { ALLOWED } from "../hosts/envelope.ts";
 import { GATE_BUNDLE, gateRow, type GateId } from "../routes/routes.ts";
 import {
+  adoptedFromOf,
   foreignOwner,
   holdsMode,
   isInsideGitRepository,
@@ -103,6 +104,18 @@ function sessionStateOf(gate: GateId, session: string, stateFile: string): Sessi
   if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
   return { kind: "readable", session, stateFile, content: state.content };
+}
+
+export function displacingSession(stateContent: string, session: string): string | undefined {
+  if (!adoptedFromOf(stateContent).includes(session)) return undefined;
+  return foreignOwner(stateContent, session);
+}
+
+export function displacedMessage(owner: string): string {
+  return (
+    `oso-code: session ${owner} took over this worktree's plan, so this session no longer writes in it. ` +
+    "Work from a worktree of its own (git worktree add) or ask the operator to adopt the plan back."
+  );
 }
 
 export function armedFlowOwnedBy(stateContent: string, session: string): boolean {

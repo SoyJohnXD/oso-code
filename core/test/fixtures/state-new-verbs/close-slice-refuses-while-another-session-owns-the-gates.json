@@ -10,7 +10,7 @@
   "expect": {
     "exit": 1,
     "stdout": "",
-    "stderr": "oso-state: close-slice refused: the gates are owned by session other-session — that session releases them with `oso-state --session other-session close`, or `oso-state --session <id> clear` resets them if it is gone\n",
+    "stderr": "oso-state: close-slice refused: the gates are owned by session other-session — that session releases them with `oso-state --session other-session close`; if it has ended, `oso-state --session <id> adopt` takes the plan over, with --owner-gone only after the operator confirms that session no longer runs\n",
     "state_after": {
       ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=5\nverify_green=false\nsession=other-session\n"
     },

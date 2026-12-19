@@ -9,6 +9,8 @@ import {
   armedFlowOwnedBy,
   denied,
   deniedForMissingLiveAuto,
+  displacedMessage,
+  displacingSession,
   hookSessionId,
   sessionStateFor,
   stateValue,
@@ -75,9 +77,12 @@ function judgeCommitAt(envelope: GateRequest["envelope"], directory: string, cal
   const state = sessionStateFor("commit", envelope, directory);
   if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
-  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
-
   const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, judgeCommitLine);
+  const displacer = displacingSession(content, session);
+  if (displacer !== undefined && verdict === "gated") {
+    return denied({ gate: "commit", message: displacedMessage(displacer), event: "commit-denied", session, detail: envelope.commandLine });
+  }
+  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   if (verdict === "clear") return ALLOWED;
   if (receiptGovernsCommit(directory, content)) {
     const refusal = callRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));

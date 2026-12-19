@@ -668,8 +668,11 @@ function restoreParkedStates(sessionId) {
     renameSync(path.join(parked, name), live);
     restored.push(live);
   }
-  rmSync(parked, { recursive: true, force: true });
+  if (entriesOfDirectory(parked).length === 0) rmSync(parked, { recursive: true, force: true });
   return restored;
+}
+function adoptedFromOf(content) {
+  return stateValue(content, "adopted_from").split(",").filter((session) => session !== "");
 }
 function runsDirectoryOf(stateFile) {
   return path.join(runsRootDirectory(), repositoryIdFor(stateFile));
@@ -1338,6 +1341,13 @@ function sessionStateOf(gate, session, stateFile) {
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
   return { kind: "readable", session, stateFile, content: state.content };
 }
+function displacingSession(stateContent, session) {
+  if (!adoptedFromOf(stateContent).includes(session)) return void 0;
+  return foreignOwner(stateContent, session);
+}
+function displacedMessage(owner) {
+  return `oso-code: session ${owner} took over this worktree's plan, so this session no longer writes in it. Work from a worktree of its own (git worktree add) or ask the operator to adopt the plan back.`;
+}
 function armedFlowOwnedBy(stateContent, session) {
   return holdsMode(stateContent) && foreignOwner(stateContent, session) === void 0;
 }
@@ -1836,14 +1846,14 @@ function gitOutput(cwd, argv, env = process.env) {
   const run2 = spawnSync("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
   return run2.status === 0 ? run2.stdout.trim() : void 0;
 }
-function newestReceiptOf(stateFile, session, slice) {
+function newestReceiptOf(stateFile, sessions, slice) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   let newest = { kind: "none" };
   for (const line of content.split("\n")) {
     if (line.trim() === "") continue;
     const receipt = parsedReceipt(line);
     if (receipt === void 0) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
-    else if (receipt.session === session && receipt.slice === slice) newest = { kind: "found", receipt };
+    else if (sessions.includes(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
   }
   return newest;
 }
@@ -1881,7 +1891,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
   const held = resumeHoldRefusal(stateFile);
   if (held !== void 0) return held;
-  const newest = newestReceiptOf(stateFile, session, slice);
+  const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
   if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
   const { receipt } = newest;
@@ -4283,8 +4293,12 @@ function judgeCommitAt(envelope, directory, callRefusals) {
   const state = sessionStateFor("commit", envelope, directory);
   if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
-  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   const verdict = lineVerdict(envelope.commandLine, judgeCommitLine);
+  const displacer = displacingSession(content, session);
+  if (displacer !== void 0 && verdict === "gated") {
+    return denied({ gate: "commit", message: displacedMessage(displacer), event: "commit-denied", session, detail: envelope.commandLine });
+  }
+  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   if (verdict === "clear") return ALLOWED;
   if (receiptGovernsCommit(directory, content)) {
     const refusal = callRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
@@ -4378,6 +4392,10 @@ function judgeEditIn(envelope, directory, detail) {
   const state = sessionStateFor("edits", envelope, directory);
   if (state.kind === "settled") return state.outcome;
   const { session, content } = state;
+  const displacer = displacingSession(content, session);
+  if (displacer !== void 0) {
+    return denied({ gate: "edits", message: displacedMessage(displacer), event: "edit-denied", session, detail });
+  }
   if (!planAwaitsItsSlice(content, session)) return ALLOWED;
   return denied({
     gate: "edits",
@@ -5178,15 +5196,23 @@ function pruneAbandonedState(sessionId, ownStates) {
   const parkedRoot = path17.dirname(parkedStatesDirectoryOf(sessionId));
   for (const session of entriesOfDirectory(parkedRoot)) {
     const parked = path17.join(parkedRoot, session);
-    if (olderThanDays(parked, ABANDONED_STATE_DAYS)) rmSync6(parked, { recursive: true, force: true });
+    if (!olderThanDays(parked, ABANDONED_STATE_DAYS)) continue;
+    for (const name of entriesOfDirectory(parked)) {
+      if (!holdsApprovedPlan(path17.join(parked, name))) rmSync6(path17.join(parked, name), { force: true });
+    }
+    if (entriesOfDirectory(parked).length === 0) rmSync6(parked, { recursive: true, force: true });
   }
   for (const stateFile of stateFilesSorted()) {
     if (ownStates.includes(stateFile)) continue;
     if (existsSync7(`${stateFile}.lock`)) continue;
     if (!olderThanDays(stateFile, ABANDONED_STATE_DAYS)) continue;
+    if (holdsApprovedPlan(stateFile)) continue;
     rmSync6(stateFile, { force: true });
     clearLiveAutoMarker(stateFile);
   }
+}
+function holdsApprovedPlan(stateFile) {
+  return stateValueOf(stateFile, "mode") === "plan" && stateValueOf(stateFile, "plan_approval") === "approved";
 }
 function olderThanDays(target, days) {
   const age = secondsSinceModified(target);

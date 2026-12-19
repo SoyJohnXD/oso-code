@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // core/src/state/cli.ts
-import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
-import path13 from "node:path";
+import { mkdirSync as mkdirSync6, readFileSync as readFileSync4 } from "node:fs";
+import path14 from "node:path";
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -50,7 +50,7 @@ var StateFileUnreadableError = class extends Error {
 var GatesOwnedElsewhereError = class extends Error {
   constructor(owner) {
     super(
-      `the gates are owned by session ${owner} \u2014 that session releases them with \`oso-state --session ${owner} close\`, or \`oso-state --session <id> clear\` resets them if it is gone`
+      `the gates are owned by session ${owner} \u2014 that session releases them with \`oso-state --session ${owner} close\`; if it has ended, \`oso-state --session <id> adopt\` takes the plan over, with --owner-gone only after the operator confirms that session no longer runs`
     );
     this.name = "GatesOwnedElsewhereError";
   }
@@ -162,6 +162,30 @@ function clearLiveAutoMarker(stateFile) {
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
 }
+function parkedStatesDirectoryOf(sessionId) {
+  return path.join(stateRootDirectory(), "parked", sessionId);
+}
+function parkedPlansFor(stateFile, exceptSession) {
+  const parkedRoot = path.dirname(parkedStatesDirectoryOf("x"));
+  return entriesOfDirectory(parkedRoot).filter((session) => session !== exceptSession).map((session) => ({ session, file: path.join(parkedRoot, session, path.basename(stateFile)) })).filter(({ file }) => stateSays(readFileIfPresent(file, "skip") ?? "", "mode", "plan"));
+}
+var ParkedPlanOfAnotherSessionError = class extends Error {
+  constructor(session) {
+    super(
+      `session ${session} left an active plan parked in this worktree; \`oso-state --session <id> adopt --from ${session}\` takes it over so it can continue or close it, or work from a worktree of its own (git worktree add)`
+    );
+    this.name = "ParkedPlanOfAnotherSessionError";
+  }
+};
+function refuseAParkedPlanOfAnotherSession(stateFile, sessionId) {
+  const live = readStateFile(stateFile);
+  if (live.kind === "ok" && holdsMode(live.content)) return;
+  const [parked] = parkedPlansFor(stateFile, sessionId);
+  if (parked !== void 0) throw new ParkedPlanOfAnotherSessionError(parked.session);
+}
+function adoptedFromOf(content) {
+  return stateValue(content, "adopted_from").split(",").filter((session) => session !== "");
+}
 function runsDirectoryOf(stateFile) {
   return path.join(runsRootDirectory(), repositoryIdFor(stateFile));
 }
@@ -204,6 +228,9 @@ function stateValue(content, key) {
 function recordedStateValue(content, key) {
   const value = stateValue(content, key);
   return value === "" ? null : value;
+}
+function stateSays(content, key, value) {
+  return stateRecords(content, key).includes(value);
 }
 var RESUME_HOLD_KEY = "resume_hold";
 var NO_CHECKPOINT = "no-checkpoint";
@@ -1995,6 +2022,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
   refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const republishing = holdsAPlan(stateFile);
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
@@ -2666,14 +2694,14 @@ function verifySlice({ cwd, stateFile, session, slice }) {
   if (!passed) return { kind: "refused", reason: "the Verify commands changed the working tree; run verify again on the settled files" };
   return { kind: "receipted", receipt };
 }
-function newestReceiptOf(stateFile, session, slice) {
+function newestReceiptOf(stateFile, sessions, slice) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   let newest = { kind: "none" };
   for (const line of content.split("\n")) {
     if (line.trim() === "") continue;
     const receipt = parsedReceipt(line);
     if (receipt === void 0) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
-    else if (receipt.session === session && receipt.slice === slice) newest = { kind: "found", receipt };
+    else if (sessions.includes(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
   }
   return newest;
 }
@@ -2721,7 +2749,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
   const held = resumeHoldRefusal(stateFile);
   if (held !== void 0) return held;
-  const newest = newestReceiptOf(stateFile, session, slice);
+  const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
   if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
   const { receipt } = newest;
@@ -2733,11 +2761,31 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 }
 
 // core/src/verdict/checkpoint.ts
+var CHANGED_SINCE_CHECKPOINT = "changed-since-checkpoint";
 function checkpointPairsOf(repository) {
   const working = workingTreeOf(repository);
   const index = stagedTreeOf(repository);
   if (working === void 0 || index === void 0) return void 0;
   return [`checkpoint_tree=${working}`, `checkpoint_index=${index}`];
+}
+function holdIfChangedSinceCheckpoint(stateFile, session, repository) {
+  return withLock(stateFile, session, () => {
+    const content = readFileIfPresent(stateFile, "skip") ?? "";
+    if (stateValue(content, "mode") !== "plan" || stateValue(content, "session") !== session) return void 0;
+    const held = stateValue(content, RESUME_HOLD_KEY);
+    if (held !== "") return held;
+    const working = workingTreeOf(repository);
+    const index = stagedTreeOf(repository);
+    if (working === void 0 || index === void 0) return void 0;
+    const recorded = stateValue(content, "checkpoint_tree");
+    const committed = committedTreeOf(repository);
+    const unchanged = recorded === "" ? working === committed && index === committed : working === recorded && index === stateValue(content, "checkpoint_index");
+    if (unchanged) return void 0;
+    const reason = recorded === "" ? NO_CHECKPOINT : CHANGED_SINCE_CHECKPOINT;
+    writeStatePairs(stateFile, [`${RESUME_HOLD_KEY}=${reason}`], session);
+    logEvent({ event: "resume-hold", session, command: reason });
+    return reason;
+  });
 }
 function acceptHeldChanges(stateFile, session, repository) {
   const content = readFileIfPresent(stateFile, "skip") ?? "";
@@ -2988,13 +3036,67 @@ function pairRejection(pair) {
   return void 0;
 }
 
+// core/src/state/adopt.ts
+import { mkdirSync as mkdirSync4, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
+import path11 from "node:path";
+function adoptState({ cwd, session, from, ownerGone }) {
+  const stateFile = armableStateFileFor(cwd);
+  mkdirSync4(stateRootDirectory(), { recursive: true });
+  const taken = withLock(stateFile, session, () => takeOver(stateFile, session, from, ownerGone));
+  if (taken.kind === "refused") return taken;
+  const repository = readValue(stateFile, "repo_path") || cwd;
+  const held = holdIfChangedSinceCheckpoint(stateFile, session, repository);
+  return { kind: "adopted", from: taken.from, stateFile, held };
+}
+function takeOver(stateFile, session, from, ownerGone) {
+  const live = readStateFile(stateFile);
+  if (live.kind === "unreadable") throw new StateFileUnreadableError(stateFile, live.cause);
+  if (live.kind === "ok" && holdsMode(live.content)) return takeOverLive(stateFile, live.content, session, from, ownerGone);
+  return takeOverParked(stateFile, session, from);
+}
+function takeOverLive(stateFile, content, session, from, ownerGone) {
+  const owner = stateValue(content, "session");
+  if (owner === session) return { kind: "refused", reason: "this worktree's plan is already this session's" };
+  if (from !== void 0 && from !== owner) return { kind: "refused", reason: `this worktree's plan belongs to session ${owner}, not ${from}` };
+  if (!ownerGone) {
+    return {
+      kind: "refused",
+      reason: `session ${owner} still holds this worktree's plan and nothing shows that it ended; if the operator confirms it no longer runs, adopt again with --owner-gone`
+    };
+  }
+  recordTakeover(stateFile, content, session, owner);
+  return { kind: "taken", from: owner };
+}
+function takeOverParked(stateFile, session, from) {
+  const parked = parkedPlansFor(stateFile, session);
+  if (parked.length === 0) return { kind: "refused", reason: "no ended session left a plan parked for this worktree" };
+  const chosen = from === void 0 ? parked : parked.filter((entry) => entry.session === from);
+  if (chosen.length === 0) return { kind: "refused", reason: `session ${from} left no plan parked for this worktree` };
+  const [first] = chosen;
+  if (chosen.length > 1 || first === void 0) {
+    return { kind: "refused", reason: `several sessions left a plan parked here (${chosen.map((entry) => entry.session).join(", ")}); name one with --from` };
+  }
+  renameSync3(first.file, stateFile);
+  const parkedDirectory = path11.dirname(first.file);
+  if (entriesOfDirectory(parkedDirectory).length === 0) rmSync4(parkedDirectory, { recursive: true, force: true });
+  recordTakeover(stateFile, readFileIfPresent(stateFile) ?? "", session, first.session);
+  return { kind: "taken", from: first.session };
+}
+function recordTakeover(stateFile, content, session, previous) {
+  const earlier = adoptedFromOf(content).filter((entry) => entry !== session && entry !== previous);
+  const pairs = [`adopted_from=${[...earlier, previous].join(",")}`];
+  if (stateValue(content, "plan_approval_session") !== "") pairs.push(`plan_approval_session=${session}`);
+  writeStatePairs(stateFile, pairs, session, ["owner_ended"]);
+  logEvent({ event: "adopt", session, command: previous });
+}
+
 // core/src/state/watch.ts
-import { rmSync as rmSync5, statSync as statSync3 } from "node:fs";
-import path12 from "node:path";
+import { rmSync as rmSync6, statSync as statSync3 } from "node:fs";
+import path13 from "node:path";
 
 // core/src/state/in-flight-registry.ts
-import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync4, writeSync } from "node:fs";
-import path11 from "node:path";
+import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync5, openSync, rmSync as rmSync5, writeSync } from "node:fs";
+import path12 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -3005,7 +3107,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path11.join(registry, agentId);
+  const entryFile = path12.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -3029,7 +3131,7 @@ function markReported(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path11.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync(path12.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
@@ -3042,7 +3144,7 @@ function appendMark(registry, agentId, mark) {
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync4(path11.join(registry, agentId), { recursive: true, force: true });
+  rmSync5(path12.join(registry, agentId), { recursive: true, force: true });
 }
 
 // core/src/state/watch.ts
@@ -3067,7 +3169,7 @@ function watchInFlight(stateFile, sessionId) {
       sleepSync(limits.pollMs);
     }
   } finally {
-    rmSync5(pidFile, { force: true });
+    rmSync6(pidFile, { force: true });
   }
 }
 function watchdogRecordOf(pid) {
@@ -3076,7 +3178,7 @@ function watchdogRecordOf(pid) {
 }
 function heartbeat(pidFile) {
   const record = watchdogRecordOf(process.pid);
-  withOwnerOnlyUmask(() => writeFileAtomically(path12.dirname(pidFile), pidFile, record, ".watch-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(path13.dirname(pidFile), pidFile, record, ".watch-"));
 }
 function pollOnce(registry, limits) {
   const { agents, unreadable } = readRegistry(registry);
@@ -3150,6 +3252,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> close-slice <n>
        oso-state --session <id> reopen-slice <n>
        oso-state --session <id> accept-changes
+       oso-state --session <id> adopt [--from <session>] [--owner-gone]
        oso-state --session <id> event <type> [detail]
        oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
@@ -3254,7 +3357,7 @@ function report(error, verb) {
 `);
     return 1;
   }
-  if (error instanceof GatesOwnedElsewhereError || error instanceof FolderNeverArmedError || error instanceof StateClaimedByAnotherWorktreeError) {
+  if (error instanceof GatesOwnedElsewhereError || error instanceof FolderNeverArmedError || error instanceof StateClaimedByAnotherWorktreeError || error instanceof ParkedPlanOfAnotherSessionError) {
     process.stderr.write(`oso-state: ${verb} refused: ${error.message}
 `);
     return 1;
@@ -3327,6 +3430,8 @@ function dispatch(argv) {
       return runReopenSlice(sessionId, remaining);
     case "accept-changes":
       return runAcceptChanges(sessionId, remaining);
+    case "adopt":
+      return runAdopt(sessionId, remaining);
     case "event":
       return runEvent(sessionId, remaining);
     case "journal":
@@ -3377,7 +3482,7 @@ function verbIndexOf(argv) {
 }
 function enterRepository(named, verb) {
   if (named === void 0 || named === "") throw new UsageError();
-  const repository = path13.resolve(named);
+  const repository = path14.resolve(named);
   if (!isInsideGitRepository(repository)) throw new RefusedError(verb ?? REPO_FLAG, `${REPO_FLAG} ${named} is no git repository`);
   process.chdir(repository);
 }
@@ -3398,8 +3503,11 @@ function runSet(sessionId, pairs) {
   if (rejection !== void 0) throw new RefusedError("set", rejection);
   if (pairsArm(pairs)) refuseArmingOutsideARepository(process.cwd());
   const stateFile = stateFileFor(process.cwd());
-  if (pairsArm(pairs)) refuseAStateClaimedByAnotherWorktree(stateFile, process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  if (pairsArm(pairs)) {
+    refuseAStateClaimedByAnotherWorktree(stateFile, process.cwd());
+    refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
+  }
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const owner = foreignGateOwner(stateFile, sessionId);
     if (owner !== void 0 && pairsTouchAGateKey(pairs)) throw new GatesOwnedElsewhereError(owner);
@@ -3645,7 +3753,7 @@ function runShow() {
 }
 function runClear(sessionId) {
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     clearStateFile(stateFile);
     clearLiveAutoMarker(stateFile);
@@ -3655,7 +3763,7 @@ function runClear(sessionId) {
 }
 function runResume(sessionId) {
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   const previous = stateValue(liveRunContent(stateFile, "resume", "take over"), "session");
   if (previous !== sessionId) {
     for (const sibling of stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
@@ -3683,7 +3791,7 @@ function liveRunContent(stateFile, verb, purpose) {
 }
 function runClose(sessionId) {
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const read = readStateFile(stateFile);
     if (read.kind === "absent") return 0;
@@ -3699,7 +3807,7 @@ function runCloseSlice(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0];
   const stateFile = armableStateFileFor(process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const activeSlice = readValue(stateFile, "active_slice") ?? "none";
     if (activeSlice !== sliceId) {
@@ -3725,7 +3833,7 @@ function runReopenSlice(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0];
   const stateFile = armableStateFileFor(process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     if (closedSlicesOf(stateFile).some((entry) => entry.slice === sliceId)) {
@@ -3743,7 +3851,7 @@ function runReopenSlice(sessionId, remaining) {
 function runAcceptChanges(sessionId, remaining) {
   if (remaining.length > 0) throw new UsageError();
   const stateFile = armableStateFileFor(process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     if (acceptHeldChanges(stateFile, sessionId, process.cwd()) === "nothing-held") {
@@ -3751,6 +3859,26 @@ function runAcceptChanges(sessionId, remaining) {
     }
     return 0;
   });
+}
+function runAdopt(sessionId, remaining) {
+  let from;
+  let ownerGone = false;
+  for (let index = 0; index < remaining.length; index += 1) {
+    const argument = remaining[index];
+    if (argument === "--owner-gone" && !ownerGone) ownerGone = true;
+    else if (argument === "--from" && from === void 0 && remaining[index + 1] !== void 0) from = sanitizeSession(remaining[index += 1]);
+    else throw new UsageError();
+  }
+  if (from === "") throw new UsageError();
+  const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone });
+  if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
+  process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}
+`);
+  if (outcome.held !== void 0) {
+    process.stdout.write(`oso-state: adopt: ${resumeHoldRefusal(outcome.stateFile) ?? outcome.held}
+`);
+  }
+  return 0;
 }
 function refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId) {
   const refusal = thinCommitRefusal(process.cwd(), { stateFile, session: sessionId, slice: sliceId, tree: committedTreeOf(process.cwd()) });
@@ -3764,7 +3892,7 @@ function runDenyPattern(sessionId, remaining) {
   }
   const stateFile = stateFileFor(process.cwd());
   const patternsFile = denyPatternsFileFor(stateFile, process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const read = readStateFile(patternsFile);
     if (read.kind === "unreadable") throw new StateFileUnreadableError(patternsFile, read.cause);
@@ -3776,7 +3904,7 @@ function runDenyPattern(sessionId, remaining) {
     }
     const content = [...existing, pattern].map((line) => `${line}
 `).join("");
-    writeFileAtomically(path13.dirname(patternsFile), patternsFile, content, ".patterns.");
+    writeFileAtomically(path14.dirname(patternsFile), patternsFile, content, ".patterns.");
     logEvent({ event: "deny-pattern-add", session: sessionId, command: pattern });
     process.stdout.write(`oso-state: wrote ${patternsFile}
 `);
@@ -3812,7 +3940,7 @@ function runEnvReport(sessionId, remaining) {
   const [text, ...extra] = texts;
   if (text === void 0 || text === "" || extra.length > 0 || remaining.length - texts.length > 1) throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     if (park) parkLiveRun(stateFile, sessionId);
     appendJournal(journalFileFor(process.cwd()), `env-report: ${text}`);
