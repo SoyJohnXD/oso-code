@@ -86,7 +86,7 @@ describe(`${STATE_SUBJECT.name}: the time line`, { skip: skipUnlessSpawnable(STA
     withStateSandbox("workspace", (sandbox) => {
       arm(sandbox, "auto=running");
       const runStart = osoInSession(sandbox, SESSION, "get", "run_started").stdout.trim();
-      assert.equal(osoInSession(sandbox, NEW_SESSION, "resume").exit, 0);
+      assert.equal(osoInSession(sandbox, NEW_SESSION, "resume", "--owner-gone").exit, 0);
       const anchored = sessionStart(sandbox, "resume", NEW_SESSION);
       assert.match(contextOf(anchored), TIME_LINE);
       assert.ok(contextOf(anchored).includes(`run started ${runStart},`), contextOf(anchored));

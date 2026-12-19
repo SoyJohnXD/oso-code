@@ -1,6 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
+import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
 import * as store from "./store.ts";
+import { closedSlicesOf, SLICE_LEDGER_KEYS, startedSlicesOf } from "./slice-ledger.ts";
 import * as transitions from "./transitions.ts";
 
 export class PlanFailure extends Error {}
@@ -77,6 +79,13 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
   refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
+    refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "capture-plan", store.sha256Hex(document));
+    const republishing = holdsAPlan(stateFile);
+    if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
+      const held = heldPlanOf(cwd);
+      if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
+    }
     writePresentedSnapshot(paths, document);
     if (existsSync(paths.currentFile) && !store.isPrivateRegularFile(paths.currentFile)) {
       throw new PlanFailure("current plan is not a private regular file");
@@ -100,11 +109,18 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
         ...planRootPairOf(planRoot),
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest", ...(planRoot === undefined ? ["plan_root"] : [])],
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...(republishing ? [] : FIRST_PLAN_KEYS_TO_DROP), ...(planRoot === undefined ? ["plan_root"] : [])],
     );
     store.logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
   });
+}
+
+function refuseADocumentThatIsNotTheDeltaCandidate(stateFile: string, verb: string, digest: string): void {
+  const candidate = store.readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";
+  if (candidate !== "" && candidate !== digest) {
+    throw new PlanFailure(`${verb} is refused: the document the operator saw is the delta candidate ${candidate}, not ${digest}; publish that document, or drop the candidate with oso-state cancel-delta`);
+  }
 }
 
 const PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "plan_presented_turn"] as const;
@@ -196,6 +212,7 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
   ensurePlanDirectory(paths);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "supersede-plan", digest);
     if (store.readValue(stateFile, "plan_presented_digest") !== digest) {
       throw new PlanFailure("supersede-plan requires the presented plan to carry this digest");
     }
@@ -203,8 +220,10 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
     if (store.sha256Hex(document) !== digest) {
       throw new PlanFailure("supersede-plan requires the presented snapshot to hash to its digest");
     }
-    if (heldPlanOf(cwd).kind === "none") throw new PlanFailure("supersede-plan requires a held plan");
+    const heldBeforeSupersede = heldPlanOf(cwd);
+    if (heldBeforeSupersede.kind === "none") throw new PlanFailure("supersede-plan requires a held plan");
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "supersede-plan");
+    refuseRedefiningAStartedOrClosedSlice(stateFile, "supersede-plan", document, heldBeforeSupersede.current);
     const revisionText = store.readValue(stateFile, "plan_revision") ?? "0";
     if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
     promotePresentedSnapshot(paths, "the presented document");
@@ -226,7 +245,7 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
         `plan_current_digest=${store.sha256Hex(document)}`,
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, "plan_child_digest"],
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest"],
     );
     store.logEvent({ event: "plan-superseded", session: sessionId, command: digest });
     return 0;
@@ -391,6 +410,7 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
     const nextRevision = Number(revisionText) + 1;
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, "amend-plan");
+    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, readFileSync(paths.currentFile, "utf8"), sliceId);
     const amended =
       `${readFileSync(paths.currentFile, "utf8")}\n\n## ${shape.heading} — ${sliceId}\n\n` +
       `- Added-at: ${store.isoTimestamp()}\n- Requested-by: operator\n- Classification: ${shape.classification}\n\n` +
@@ -430,6 +450,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
   return store.withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const paths = planPaths(stateFile, roadmapDigest);
     ensurePlanDirectory(paths);
     if (!store.isPrivateRegularFile(paths.approvedFile)) store.writeFileAtomically(paths.dir, paths.approvedFile, roadmapSnapshot, ".roadmap.");
@@ -454,7 +475,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
         `roadmap=${roadmap}`,
       ],
       sessionId,
-      PRESENTED_PLAN_KEYS,
+      [...PRESENTED_PLAN_KEYS, ...FIRST_PLAN_KEYS_TO_DROP],
     );
     store.logEvent({ event: "plan-child-published", session: sessionId, command: digest });
     return 0;
@@ -508,6 +529,18 @@ function repositoryNamedBy(root: string, field: string): NamedRepository {
   return { kind: "resolved", repository };
 }
 
+export function divergentRepositoryOf(held: Extract<HeldPlan, { kind: "held" }>, here: string): string | undefined {
+  if (held.root === undefined) return undefined;
+  const mine = store.readValue(store.stateFileFor(here), "plan_current_digest");
+  for (const { text } of sliceBlocksIn(held.current)) {
+    const named = namedRepositoryOf(held.root, text);
+    if (named.kind !== "resolved" || named.repository === here) continue;
+    const theirs = store.readValue(store.stateFileFor(named.repository), "plan_current_digest");
+    if (theirs !== undefined && theirs !== mine) return named.repository;
+  }
+  return undefined;
+}
+
 function repoFieldOf(sliceText: string): string {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
 }
@@ -539,6 +572,7 @@ export function runRestorePlan(cwd: string, sessionId: string, digest: string, r
   const planRoot = planRootOf(cwd, root);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     const approval = store.readValue(stateFile, "plan_approval");
     if (approval === "approved" || approval === "pending") throw new PlanFailure("restore-plan is refused: this repository already holds a plan");
     if (approval === "cancelled" || existsSync(paths.cancelledFile)) {
@@ -697,6 +731,49 @@ const MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 const SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 export const MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
 
+const FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+
+function holdsAPlan(stateFile: string): boolean {
+  const approval = store.readValue(stateFile, "plan_approval");
+  return approval !== undefined && approval !== "cancelled";
+}
+
+function sliceLedgerHoldsAnySlice(stateFile: string): boolean {
+  return startedSlicesOf(stateFile).length > 0 || closedSlicesOf(stateFile).length > 0;
+}
+
+function withoutLineTrailingSpace(text: string): string {
+  return text.split("\n").map((line) => line.trimEnd()).join("\n").trim();
+}
+
+function refuseRedefiningAStartedOrClosedSlice(stateFile: string, verb: string, incoming: string, effective: string, named?: string): void {
+  const closed = closedSlicesOf(stateFile).map(({ slice }) => slice);
+  const started = startedSlicesOf(stateFile);
+  const guarded = [...new Set([...closed, ...started])];
+  const stateOf = (slice: string): string => (closed.includes(slice) ? "closed" : "started");
+  const namedGuard = named === undefined ? undefined : guarded.find((slice) => namesTheSameSlice(named, slice));
+  if (namedGuard !== undefined) throw new PlanFailure(refusalForGuardedSlice(verb, namedGuard, stateOf(namedGuard)));
+  for (const block of sliceBlocksIn(incoming)) {
+    const guard = guarded.find((slice) => namesTheSameSlice(block.label, slice));
+    if (guard === undefined) continue;
+    const before = approvedSliceText(effective, guard);
+    if (before === undefined || withoutLineTrailingSpace(before) !== withoutLineTrailingSpace(block.text)) {
+      throw new PlanFailure(refusalForGuardedSlice(verb, guard, stateOf(guard)));
+    }
+  }
+}
+
+function refusalForGuardedSlice(verb: string, slice: string, state: string): string {
+  const way = state === "closed" ? "a closed slice is never redefined; add a new slice instead" : `reopen it first with oso-state reopen-slice ${slice}`;
+  return `${verb} is refused: slice ${slice} is ${state}, so its definition cannot change; ${way}`;
+}
+
+export function plannedSliceCountOf(cwd: string): number {
+  const held = heldPlanOf(cwd);
+  if (held.kind === "none") return 0;
+  return new Set(sliceBlocksIn(held.current).map(({ label }) => /\d+$/.exec(label)?.[0] ?? label)).size;
+}
+
 type SliceBlock = Readonly<{ label: string; text: string }>;
 type OpenSlice = { label: string; boundaryLevel: number; lines: string[] };
 
@@ -776,7 +853,7 @@ export function sliceFieldOf(sliceText: string, name: "Files" | "Verify" | "Repo
   return lines.join(" ").replace(/^[^:]*:/u, "").trim();
 }
 
-function namesTheSameSlice(label: string, slice: string): boolean {
+export function namesTheSameSlice(label: string, slice: string): boolean {
   if (label === slice) return true;
   const number = /\d+$/.exec(label)?.[0];
   return number !== undefined && (slice === number || slice === `S${number}`);

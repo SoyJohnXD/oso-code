@@ -22,6 +22,19 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+
+// core/src/state/known-keys.ts
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
+var RESUME_HOLD_KEY = "resume_hold";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var settableKeys = new Set(SETTABLE_STATE_KEYS);
+var gateKeys = new Set(GATE_STATE_KEYS);
+
+// core/src/state/store.ts
 var StateFileUnreadableError = class extends Error {
   stateFile;
   constructor(stateFile, cause) {
@@ -40,18 +53,15 @@ function stateRootDirectory() {
   if (configured !== void 0 && configured !== "") return configured;
   return path.join(homeDirectory(), ".local", "state", "oso-code");
 }
-function repositoryIdentityFor(cwd) {
+function repositorySettingsIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
+  return gitLocation(directory)?.commonDir || directory;
 }
-function stateFileFor(cwd) {
-  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+function repositorySettingsIdFor(cwd) {
+  return sha256Hex(repositorySettingsIdentityFor(cwd));
 }
-function repositoryIdFor(stateFile) {
-  return path.basename(stateFile, ".state");
-}
-function profileFileFor(stateFile) {
-  return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
+function profileFileFor(cwd) {
+  return path.join(stateRootDirectory(), "profiles", `${repositorySettingsIdFor(cwd)}.profile`);
 }
 var MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
 function isModelToken(value) {
@@ -156,23 +166,29 @@ function resolvedClientConfigFile(file) {
 function homeDirectory() {
   return homeDirectoryFrom(process.platform, process.env);
 }
-var commonDirectoryOf = /* @__PURE__ */ new Map();
-function gitCommonDirectory(cwd) {
-  const known = commonDirectoryOf.get(cwd);
+var locationOfDirectory = /* @__PURE__ */ new Map();
+function gitLocation(cwd) {
+  const known = locationOfDirectory.get(cwd);
   if (known !== void 0) return known;
-  const found = spawnedGitCommonDirectory(cwd);
-  if (found !== "") commonDirectoryOf.set(cwd, found);
+  const found = spawnedGitLocation(cwd);
+  if (found !== void 0) locationOfDirectory.set(cwd, found);
   return found;
 }
-function spawnedGitCommonDirectory(cwd) {
+function spawnedGitLocation(cwd) {
+  const lines = gitRevParseLines(cwd, ["--git-dir", "--git-common-dir", "--show-toplevel"]) ?? gitRevParseLines(cwd, ["--git-dir", "--git-common-dir"]);
+  const [gitDir = "", commonDir = "", topLevel = ""] = lines ?? [];
+  if (gitDir === "" || commonDir === "") return void 0;
+  return { gitDir: canonicalPathOf(gitDir), commonDir: canonicalPathOf(commonDir), topLevel: topLevel === "" ? "" : canonicalPathOf(topLevel) };
+}
+function gitRevParseLines(cwd, questions) {
   try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...questions], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return canonicalPathOf(output.replace(/\n+$/, ""));
+    return output.replace(/\n+$/, "").split("\n");
   } catch {
-    return "";
+    return void 0;
   }
 }
 function canonicalPathOf(target) {
@@ -2812,8 +2828,11 @@ function profileRolesOf(reading) {
   return reading.kind === "mirrored" ? reading.roles : {};
 }
 function mirrorFor(workingDirectory) {
-  const stateFile = stateFileFor(workingDirectory);
-  return { file: profileFileFor(stateFile), repository: repositoryIdentityFor(workingDirectory), digest: repositoryIdFor(stateFile) };
+  return {
+    file: profileFileFor(workingDirectory),
+    repository: repositorySettingsIdentityFor(workingDirectory),
+    digest: repositorySettingsIdFor(workingDirectory)
+  };
 }
 function mirrorSection(profile) {
   if (profile.kind === "unmirrored") return `no profile at ${profile.mirror.file} \u2014 every role runs on its host's session model

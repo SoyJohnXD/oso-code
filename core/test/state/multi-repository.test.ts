@@ -189,6 +189,33 @@ describe("a receipt holds only for its own plan, its own repository and its own 
     });
   });
 
+  test("repositories that hold different versions of the plan refuse to verify, in each of them", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const plan = slicePlan([
+        { id: "S1", file: "counter.txt", repo: "." },
+        { id: "S2", file: "counter.txt", repo: posixRelativeTo(front, back) },
+      ]);
+      approveIn(front, plan);
+      approveIn(back, plan, front);
+      const amended = slicePlan([
+        { id: "S1", file: "counter.txt", repo: "." },
+        { id: "S2", file: "counter.txt", repo: posixRelativeTo(front, back) },
+        { id: "S3", file: "extra.txt", repo: "." },
+      ]);
+      assert.equal(runAmendPlan(front, SESSION, "S3", amended), 0);
+      armSlice(sandbox, front, "S1");
+      writeFiles(front, { "counter.txt": "1\n" });
+      const inFront = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: front });
+      assert.equal(inFront.exit, 1);
+      assert.match(inFront.stderr, /holds another version of this plan/u);
+      armSlice(sandbox, back, "S2");
+      writeFiles(back, { "counter.txt": "1\n" });
+      const inBack = sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: back });
+      assert.equal(inBack.exit, 1);
+      assert.match(inBack.stderr, /holds another version of this plan/u);
+    });
+  });
+
   test("two roadmap children with the same slice id never share a receipt, and the second publishes after the first closes", () => {
     withTwoRepositories((sandbox, front, back) => {
       const queue = "# Roadmap\n\n1. first.\n2. second.\n";
@@ -297,7 +324,7 @@ describe("a new session that takes over a live run takes over its approval", () 
         [stateFileOf(back)]: `mode=plan\nactive_slice=none\nplan_approval=approved\nplan_approval_session=${SESSION}\nroadmap=queue\nsession=${SESSION}\n`,
       });
       const next = "next-session";
-      assert.equal(sandbox.run(OSO_STATE, ["--session", next, "resume"], { cwd: front }).exit, 0);
+      assert.equal(sandbox.run(OSO_STATE, ["--session", next, "resume", "--owner-gone"], { cwd: front }).exit, 0);
       const sibling = sandbox.read(stateFileOf(back));
       assert.match(sibling.kind === "file" ? sibling.content : "", /^plan_approval_session=next-session$/mu);
       assert.match(sibling.kind === "file" ? sibling.content : "", /^session=next-session$/mu);
@@ -313,7 +340,7 @@ describe("a new session that takes over a live run takes over its approval", () 
       const held = sandbox.read(stateFile);
       sandbox.seed({ [stateFile]: `${held.kind === "file" ? held.content : ""}auto=running\nauto_change=demo\n` });
       const next = "next-session";
-      assert.equal(sandbox.run(OSO_STATE, ["--session", next, "resume"], { cwd: front }).exit, 0);
+      assert.equal(sandbox.run(OSO_STATE, ["--session", next, "resume", "--owner-gone"], { cwd: front }).exit, 0);
       assert.equal(runAmendPlan(front, next, "S1", "- **S1 — the counter.**\n  Verify: `true`; failing-check: x.\n  Depends-on: nothing.\n"), 0);
     });
   });

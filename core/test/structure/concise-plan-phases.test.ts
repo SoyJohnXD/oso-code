@@ -15,6 +15,12 @@ describe("the flows present their phases to the operator in plain, short form", 
     assert.match(textOf(PLAN), /`Doubt Pass: findings` reach the operator grouped as `SHARED\/reporting\.md` states/);
   });
 
+  test("a resume reads only the change it continues, never the whole index", () => {
+    const plan = textOf(PLAN);
+    assert.match(plan, /Read only this change: `mem_search\(query: "oso\/\{change\}"\)`/);
+    assert.doesNotMatch(plan, /in full \(else/);
+  });
+
   test("the recap names the agreed decisions, never the ledger", () => {
     const plan = textOf(PLAN);
     assert.match(plan, /\*\*Decisiones acordadas que lo moldean\*\*/);

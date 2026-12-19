@@ -107,10 +107,15 @@ function isLive(marker: LiveMarker): boolean {
 
 function staleMarkers(commonDir: string): LiveMarker[] {
   const markers = listMarkers(commonDir);
-  if (markers.length === 0 || holdsLiveAutoRun(stateFileFor(dirname(commonDir)))) {
+  if (markers.length === 0 || holdsLiveAutoRunAmong(commonDir, markers)) {
     return [];
   }
   return markers.filter((marker) => !isLive(marker));
+}
+
+function holdsLiveAutoRunAmong(commonDir: string, markers: readonly LiveMarker[]): boolean {
+  const roots = [dirname(commonDir), ...markers.flatMap((marker) => marker.worktrees)];
+  return roots.some((root) => holdsLiveAutoRun(stateFileFor(root)));
 }
 
 export function listStale(commonDir: string): StaleOrphan[] {

@@ -25,15 +25,19 @@ import {
   newestArmTimeOf,
   readLaunchLog,
 } from "../verdict/launch.ts";
-import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
+import { acceptHeldChanges, changedPathsVsHead, holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
+import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, stagedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { readinessOf } from "../verdict/readiness.ts";
 import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
-import { appendMarker, newlyArmedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor } from "../verdict/record.ts";
+import { appendMarker, newlyArmedSliceOf, switchedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor } from "../verdict/record.ts";
 import { readUsage, usageFileFor } from "../verdict/usage.ts";
 import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } from "../verdict/strong-launch.ts";
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
+import { planDeltaReport, runCancelDelta } from "./plan-delta.ts";
+import { adoptState, recordTakeover } from "./adopt.ts";
+import { closedSlicesOf, closedValueWith, headCommitOf, isAncestorOfHead, startedSlicesOf, startedValueWith, startedValueWithout } from "./slice-ledger.ts";
 import * as store from "./store.ts";
 import * as transitions from "./transitions.ts";
 import { watchInFlight } from "./watch.ts";
@@ -41,10 +45,15 @@ import { watchInFlight } from "./watch.ts";
 const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> get key
        oso-state --session <id> show
-       oso-state --session <id> clear
-       oso-state --session <id> resume
+       oso-state --session <id> clear [--force]
+       oso-state --session <id> resume [--owner-gone]
        oso-state --session <id> close
        oso-state --session <id> close-slice <n>
+       oso-state --session <id> reopen-slice <n>
+       oso-state --session <id> accept-changes
+       oso-state --session <id> adopt [--from <session>] [--owner-gone]
+       oso-state --session <id> plan-delta <file>
+       oso-state --session <id> cancel-delta
        oso-state --session <id> event <type> [detail]
        oso-state --session <id> capture-plan <sha256> [--root <planning repository>]
        oso-state --session <id> approve-plan <sha256>
@@ -153,7 +162,12 @@ function report(error: unknown, verb: string): number {
     process.stderr.write(`oso-state: ${error.verb} refused: ${error.message}\n`);
     return 1;
   }
-  if (error instanceof store.GatesOwnedElsewhereError || error instanceof store.FolderNeverArmedError) {
+  if (
+    error instanceof store.GatesOwnedElsewhereError ||
+    error instanceof store.FolderNeverArmedError ||
+    error instanceof store.StateClaimedByAnotherWorktreeError ||
+    error instanceof store.ParkedPlanOfAnotherSessionError
+  ) {
     process.stderr.write(`oso-state: ${verb} refused: ${error.message}\n`);
     return 1;
   }
@@ -210,13 +224,23 @@ function dispatch(argv: readonly string[]): number {
     case "show":
       return runShow();
     case "clear":
-      return runClear(sessionId);
+      return runClear(sessionId, remaining);
     case "resume":
-      return runResume(sessionId);
+      return runResume(sessionId, remaining);
     case "close":
       return runClose(sessionId);
     case "close-slice":
       return runCloseSlice(sessionId, remaining);
+    case "reopen-slice":
+      return runReopenSlice(sessionId, remaining);
+    case "accept-changes":
+      return runAcceptChanges(sessionId, remaining);
+    case "adopt":
+      return runAdopt(sessionId, remaining);
+    case "plan-delta":
+      return runPlanDelta(sessionId, remaining);
+    case "cancel-delta":
+      return runCancelDeltaVerb(sessionId, remaining);
     case "event":
       return runEvent(sessionId, remaining);
     case "journal":
@@ -294,20 +318,47 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
   if (rejection !== undefined) throw new RefusedError("set", rejection);
   if (knownKeys.pairsArm(pairs)) store.refuseArmingOutsideARepository(process.cwd());
   const stateFile = store.stateFileFor(process.cwd());
+  if (knownKeys.pairsArm(pairs)) {
+    store.refuseAStateClaimedByAnotherWorktree(stateFile, process.cwd());
+    store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
+  }
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const owner = store.foreignGateOwner(stateFile, sessionId);
     if (owner !== undefined && knownKeys.pairsTouchAGateKey(pairs)) throw new store.GatesOwnedElsewhereError(owner);
+    store.refuseADisplacedSession(stateFile, sessionId);
     const written = new Map(pairs.map(store.splitPair));
     refuseAutoWithoutAChange(stateFile, written);
     const preWriteSlice = store.readValue(stateFile, "active_slice") ?? "none";
-    const content = store.writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written)], owner ?? sessionId);
+    const armed = newlyArmedSliceOf(preWriteSlice, written);
+    const switched = switchedSliceOf(preWriteSlice, written);
+    const tracking = switched === undefined ? [] : trackedArmingOf(stateFile, written, switched);
+    const content = store.writeStatePairs(stateFile, [...pairs, ...runRepositoryPairOf(written), ...tracking], owner ?? sessionId);
     store.syncLiveAutoMarker(stateFile, content);
     store.logSet(sessionId, pairs);
-    markArming(stateFile, sessionId, newlyArmedSliceOf(preWriteSlice, written), content);
+    markArming(stateFile, sessionId, armed, content);
     process.stdout.write(content);
     return 0;
   });
+}
+
+const CLOSING_SLICE = "close";
+
+function thinExecutionOf(stateFile: string, written: ReadonlyMap<string, string>): boolean {
+  return (written.get("execution") ?? store.readValue(stateFile, "execution")) === "thin";
+}
+
+function trackedArmingOf(stateFile: string, written: ReadonlyMap<string, string>, slice: string): readonly string[] {
+  if (slice === CLOSING_SLICE || !thinExecutionOf(stateFile, written)) return [];
+  const closed = closedSlicesOf(stateFile);
+  if (closed.some((entry) => plan.namesTheSameSlice(entry.slice, slice))) {
+    throw new RefusedError("set", `slice ${slice} is closed; a closed slice is never armed again`);
+  }
+  const lost = closed.find((entry) => entry.sha !== "" && !isAncestorOfHead(process.cwd(), entry.sha));
+  if (lost !== undefined) {
+    throw new RefusedError("set", `slice ${lost.slice} was closed at ${lost.sha}, which is no longer in this branch; explain the difference before arming another slice`);
+  }
+  return [`started_slices=${startedValueWith(stateFile, slice)}`];
 }
 
 function runRepositoryPairOf(written: ReadonlyMap<string, string>): readonly string[] {
@@ -352,6 +403,12 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   store.refuseGateWritesByAForeignSession(stateFile, sessionId);
   const slice = activeSliceIn(stateFile);
   if (slice === null) throw new RefusedError("verify", "no slice is armed");
+  const held = store.resumeHoldRefusal(stateFile);
+  if (held !== undefined) throw new RefusedError("verify", held);
+  const stagedTree = stagedTreeOf(process.cwd());
+  if (stagedTree !== undefined && committedTreeOf(process.cwd()) !== undefined && stagedTree !== committedTreeOf(process.cwd())) {
+    throw new RefusedError("verify", "the git index holds staged changes (git add); verify records the working files, so ask the operator to commit or unstage what they staged first");
+  }
   const unhooked = preCommitHookRefusal(process.cwd());
   if (unhooked !== undefined) throw new RefusedError("verify", unhooked);
   const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
@@ -361,6 +418,9 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   if (outcome.kind === "failed") return 1;
   const exception = outcome.receipt.exception;
   process.stdout.write(exception === null ? `oso-state: verify ${slice}: green receipt recorded for tree ${outcome.receipt.tree}\n` : `oso-state: verify ${slice}: Verify-exception receipted (${exception}) for tree ${outcome.receipt.tree}\n`);
+  const changed = changedPathsVsHead(process.cwd());
+  if (changed === undefined) process.stdout.write(`oso-state: verify ${slice}: the files changed against HEAD could not be listed; review git status before committing\n`);
+  else if (changed.length > 0) process.stdout.write(`oso-state: verify ${slice}: files changed against HEAD, review each before committing and stop at any change you did not make:\n${changed.map((file) => `  ${file}\n`).join("")}`);
   return 0;
 }
 
@@ -387,7 +447,7 @@ function runApplierLaunch(session: string | null, remaining: readonly string[]):
     throw new UsageError();
   }
   const stateFile = store.stateFileFor(process.cwd());
-  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(stateFile));
+  const refusal = launchKnobRefusal({ slice, risk: knownRisk, ...launchPath }, readProfileKnobs(process.cwd()));
   if (refusal !== undefined) throw new RefusedError("applier-launch", refusal);
   const log = readLaunchLog(launchesFileFor(stateFile));
   const capRefusal = fixLaunchRefusal(log, readVerdicts(verdictsFileFor(stateFile)).entries, slice);
@@ -452,9 +512,31 @@ function runReport(remaining: readonly string[]): number {
   const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
   const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
-  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...metrics, thin } : metrics)}\n`);
-  else process.stdout.write(renderReportTable(metrics) + renderThinFindings(thin));
+  const progress = sliceProgressOf(stateFile);
+  const withProgress = progress === undefined ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...withProgress, thin } : withProgress)}\n`);
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin));
   return 0;
+}
+
+function sliceProgressOf(stateFile: string): Readonly<{ closed: number; planned: number }> | undefined {
+  const closed = closedSlicesOf(stateFile).length;
+  if (closed === 0 && startedSlicesOf(stateFile).length === 0) return undefined;
+  return { closed, planned: plannedSlicesOf() };
+}
+
+function plannedSlicesOf(): number {
+  try {
+    return plan.plannedSliceCountOf(process.cwd());
+  } catch (error) {
+    if (error instanceof plan.PlanFailure) return 0;
+    throw error;
+  }
+}
+
+function renderSliceProgress(progress: Readonly<{ closed: number; planned: number }> | undefined): string {
+  if (progress === undefined) return "";
+  return `closed slices  ${progress.closed} of ${progress.planned === 0 ? "?" : progress.planned}\n`;
 }
 
 function approvedPlanDigestOf(cwd: string): string | undefined {
@@ -499,10 +581,18 @@ function runShow(): number {
   return 0;
 }
 
-function runClear(sessionId: string): number {
+function runClear(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 1 || (remaining[0] !== undefined && remaining[0] !== "--force")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
+    const owner = store.foreignGateOwner(stateFile, sessionId);
+    if (owner !== undefined && remaining[0] !== "--force") {
+      throw new RefusedError(
+        "clear",
+        `the state belongs to session ${owner}; \`oso-state --session <id> adopt\` takes its plan over, and clear with --force drops it only after the operator confirms that session no longer runs`,
+      );
+    }
     store.clearStateFile(stateFile);
     store.clearLiveAutoMarker(stateFile);
     store.logEvent({ event: "clear", session: sessionId });
@@ -510,25 +600,46 @@ function runClear(sessionId: string): number {
   });
 }
 
-function runResume(sessionId: string): number {
+function runResume(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 1 || (remaining[0] !== undefined && remaining[0] !== "--owner-gone")) throw new UsageError();
+  const ownerGone = remaining[0] === "--owner-gone";
   const stateFile = store.stateFileFor(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
-  const previous = store.stateValue(liveRunContent(stateFile, "resume", "take over"), "session");
-  if (previous !== sessionId) {
-    for (const sibling of store.stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
-      store.withLock(sibling, sessionId, () => {
-        const read = store.readStateFile(sibling);
-        if (read.kind === "ok" && store.stateValue(read.content, "session") === previous) takeOverState(sibling, read.content, sessionId);
-      });
+  const taken: string[] = [];
+  store.withLock(stateFile, sessionId, () => {
+    const content = liveRunContent(stateFile, "resume", "take over");
+    const previous = store.stateValue(content, "session");
+    if (previous !== sessionId && store.stateValue(content, "owner_ended") !== "true" && !ownerGone) {
+      throw new RefusedError(
+        "resume",
+        `session ${previous} may still be running this unattended run and did not end; if the operator confirms it is gone, resume with --owner-gone`,
+      );
     }
-  }
-  store.withLock(stateFile, sessionId, () => takeOverState(stateFile, liveRunContent(stateFile, "resume", "take over"), sessionId));
+    if (previous !== sessionId) {
+      for (const sibling of store.stateFilesOfSession(previous).filter((one) => one !== stateFile)) {
+        store.withLock(sibling, sessionId, () => {
+          const read = store.readStateFile(sibling);
+          if (read.kind === "ok" && store.stateValue(read.content, "session") === previous) {
+            takeOverState(sibling, read.content, sessionId);
+            taken.push(sibling);
+          }
+        });
+      }
+    }
+    takeOverState(stateFile, content, sessionId);
+    taken.push(stateFile);
+  });
+  for (const file of taken) holdIfChangedSinceCheckpoint(file, sessionId, store.readValue(file, "repo_path") || process.cwd());
   return 0;
 }
 
 function takeOverState(stateFile: string, content: string, sessionId: string): void {
-  const approval = store.stateValue(content, "plan_approval");
-  store.writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId);
+  const previous = store.stateValue(content, "session");
+  if (previous !== sessionId) recordTakeover(stateFile, content, sessionId, previous);
+  else {
+    const approval = store.stateValue(content, "plan_approval");
+    store.writeStatePairs(stateFile, approval === "approved" || approval === "pending" ? [`plan_approval_session=${sessionId}`] : [], sessionId, ["owner_ended"]);
+  }
   store.logEvent({ event: "resume", session: sessionId, command: stateFile });
 }
 
@@ -567,17 +678,87 @@ function runCloseSlice(sessionId: string, remaining: readonly string[]): number 
       throw new RefusedError(`close-slice ${sliceId}`, `active_slice is ${activeSlice}, not ${sliceId}`);
     }
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    const held = store.resumeHoldRefusal(stateFile);
+    if (held !== undefined) throw new RefusedError(`close-slice ${sliceId}`, held);
     const thin = store.readValue(stateFile, "mode") === "plan" && store.readValue(stateFile, "execution") === "thin";
     if (thin && receiptGovernsSlice(process.cwd(), sliceId)) refuseClosingAnUncommittedThinSlice(stateFile, sessionId, sliceId);
     const patch = transitions.closeSlice();
+    const head = headCommitOf(process.cwd());
+    if (thin && head === "") throw new RefusedError(`close-slice ${sliceId}`, "this repository has no commit to record the slice against");
+    const closedRecord = thin ? [`closed_slices=${closedValueWith(stateFile, sliceId, head)}`] : [];
     store.writeStatePairs(
       stateFile,
-      Object.entries(patch).map(([key, value]) => `${key}=${value}`),
+      [...Object.entries(patch).map(([key, value]) => `${key}=${value}`), ...closedRecord],
       sessionId,
     );
     store.logEvent({ event: "close-slice", session: sessionId, command: sliceId });
     return 0;
   });
+}
+
+function runReopenSlice(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length !== 1) throw new UsageError();
+  const sliceId = remaining[0] as string;
+  const stateFile = store.armableStateFileFor(process.cwd());
+  mkdirSync(store.stateRootDirectory(), { recursive: true });
+  return store.withLock(stateFile, sessionId, () => {
+    store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    if (closedSlicesOf(stateFile).some((entry) => plan.namesTheSameSlice(entry.slice, sliceId))) {
+      throw new RefusedError(`reopen-slice ${sliceId}`, "a closed slice is never reopened; add a new slice instead");
+    }
+    const started = startedSlicesOf(stateFile).find((entry) => plan.namesTheSameSlice(entry, sliceId));
+    if (started === undefined) throw new RefusedError(`reopen-slice ${sliceId}`, "that slice was never started, so nothing needs reopening");
+    const revision = store.readValue(stateFile, "plan_revision") ?? "";
+    if (!/^[0-9]+$/.test(revision)) throw new RefusedError(`reopen-slice ${sliceId}`, "no plan is held");
+    const disarm = store.readValue(stateFile, "active_slice") === started ? ["active_slice=none"] : [];
+    store.writeStatePairs(stateFile, [`started_slices=${startedValueWithout(stateFile, started)}`, `plan_revision=${Number(revision) + 1}`, "verify_green=false", ...disarm], sessionId);
+    store.logEvent({ event: "slice-reopened", session: sessionId, command: sliceId });
+    return 0;
+  });
+}
+
+function runAcceptChanges(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 0) throw new UsageError();
+  const stateFile = store.armableStateFileFor(process.cwd());
+  mkdirSync(store.stateRootDirectory(), { recursive: true });
+  return store.withLock(stateFile, sessionId, () => {
+    store.refuseGateWritesByAForeignSession(stateFile, sessionId);
+    if (acceptHeldChanges(stateFile, sessionId, process.cwd()) === "nothing-held") {
+      throw new RefusedError("accept-changes", "no changes are held");
+    }
+    return 0;
+  });
+}
+
+function runPlanDelta(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length !== 1) throw new UsageError();
+  process.stdout.write(planDeltaReport(process.cwd(), sessionId, remaining[0] as string));
+  return 0;
+}
+
+function runCancelDeltaVerb(sessionId: string, remaining: readonly string[]): number {
+  if (remaining.length > 0) throw new UsageError();
+  return runCancelDelta(process.cwd(), sessionId);
+}
+
+function runAdopt(sessionId: string, remaining: readonly string[]): number {
+  let from: string | undefined;
+  let ownerGone = false;
+  for (let index = 0; index < remaining.length; index += 1) {
+    const argument = remaining[index];
+    if (argument === "--owner-gone" && !ownerGone) ownerGone = true;
+    else if (argument === "--from" && from === undefined && remaining[index + 1] !== undefined) from = sanitizeSession(remaining[(index += 1)] as string);
+    else throw new UsageError();
+  }
+  if (from === "") throw new UsageError();
+  const hostSession = sanitizeHostSession(process.env["OSO_HOST_SESSION"] ?? "") || undefined;
+  const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone, hostSession });
+  if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
+  process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}\n`);
+  if (outcome.held !== undefined) {
+    process.stdout.write(`oso-state: adopt: ${store.resumeHoldRefusal(outcome.stateFile) ?? outcome.held}\n`);
+  }
+  return 0;
 }
 
 function refuseClosingAnUncommittedThinSlice(stateFile: string, sessionId: string, sliceId: string): void {
@@ -592,7 +773,7 @@ function runDenyPattern(sessionId: string, remaining: readonly string[]): number
     throw new RefusedError("deny-pattern add", `this pattern is past what the production boundary can read: ${pattern}`);
   }
   const stateFile = store.stateFileFor(process.cwd());
-  const patternsFile = store.denyPatternsFileFor(stateFile);
+  const patternsFile = store.denyPatternsFileIn(process.cwd());
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
     const read = store.readStateFile(patternsFile);
@@ -650,6 +831,7 @@ function runEnvReport(sessionId: string, remaining: readonly string[]): number {
 }
 
 function parkLiveRun(stateFile: string, sessionId: string): void {
+  store.refuseADisplacedSession(stateFile, sessionId);
   const owner = store.foreignOwner(liveRunContent(stateFile, "env-report", "park"), sessionId);
   const pairs = ["auto=parked"];
   const content = store.writeStatePairs(stateFile, pairs, owner ?? sessionId);
@@ -697,4 +879,8 @@ function readStdin(): string {
 
 function sanitizeSession(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9-]/g, "");
+}
+
+function sanitizeHostSession(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, "");
 }

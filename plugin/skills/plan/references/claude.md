@@ -6,7 +6,7 @@ The Claude Code TUI drops assistant text that precedes a tool call in the same t
 
 ## Question rounds
 
-The tool is `AskUserQuestion`, at most 4 questions a round. A question carries only a genuine enumerable decision, each option one or two lines, never its context.
+The tool is `AskUserQuestion`, one decision per call; each option is one or two lines.
 
 ## The mock
 
@@ -22,7 +22,7 @@ From the repository the plan file sits in: `oso-state capture-plan <sha256 of th
 
 ## The amendment lane
 
-A material change to an approved plan re-enters Plan Mode, presents the amended document whole and passes `ExitPlanMode` again; on approval it is published as the flow's §6 states.
+The lanes of `SHARED/amendments.md` all end in `ExitPlanMode`. A bounded change is written to a file first: `oso-state plan-delta <file>` prints the difference and records that file's digest as the one pending candidate, the difference alone is the `plan` argument, and on approval exactly that file is published as the flow's §6 states; any other document is refused until `oso-state cancel-delta` drops the candidate. A substantial rethink presents the whole document. Claude Code does not bind `ExitPlanMode` to a hook, so the single candidate is what keeps the approved bytes honest.
 
 A child of the ROADMAP mode's chain never reaches this gate: `${CLAUDE_SKILL_DIR}/../roadmap/references/claude.md` states what stands in its place.
 
@@ -40,7 +40,7 @@ Every `oso-state <verb> …` the flow names runs as:
 
 `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" <verb> …`
 
-The state is the repository's; the session id is audit metadata, yet a write without it does not run.
+The state is the worktree's; the session id is audit metadata, yet a write without it does not run.
 
 ## The runtime gates, and the two layers of the commit rail
 

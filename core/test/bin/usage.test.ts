@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
 const cliSource = path.join(repoRoot, "core", "src", "bin", "oso-state.ts");
 
-const RESUME_LINE = "       oso-state --session <id> resume\n";
+const RESUME_LINE = "       oso-state --session <id> resume [--owner-gone]\n";
 
 const BASH_USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> get key
@@ -24,7 +24,13 @@ const BASH_USAGE = `usage: oso-state --session <id> set key=value [key=value ...
 `;
 
 const CLOSE_LINE = "       oso-state --session <id> close\n";
-const CLOSE_SLICE_LINE = "       oso-state --session <id> close-slice <n>\n";
+const CLOSE_SLICE_LINE =
+  "       oso-state --session <id> close-slice <n>\n" +
+  "       oso-state --session <id> reopen-slice <n>\n" +
+  "       oso-state --session <id> accept-changes\n" +
+  "       oso-state --session <id> adopt [--from <session>] [--owner-gone]\n" +
+  "       oso-state --session <id> plan-delta <file>\n" +
+  "       oso-state --session <id> cancel-delta\n";
 const DENY_PATTERN_LINE = "       oso-state --session <id> deny-pattern add <pattern>\n";
 const WATCH_LINE = "       oso-state --session <id> watch\n";
 const WATCH_PARAGRAPH =
@@ -90,7 +96,7 @@ const SCAN_PARAGRAPH =
 
 const TS_USAGE = BASH_USAGE.replace(
   "       oso-state --session <id> clear\n",
-  `       oso-state --session <id> clear\n${RESUME_LINE}${CLOSE_LINE}${CLOSE_SLICE_LINE}`,
+  `       oso-state --session <id> clear [--force]\n${RESUME_LINE}${CLOSE_LINE}${CLOSE_SLICE_LINE}`,
 )
   .replace(
     "       oso-state --session <id> amend-plan <slice-id>\n",

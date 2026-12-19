@@ -22,11 +22,11 @@ A milestone is short plain text with no header of its own, never a restatement o
 
 ## Who writes the work
 
-The threshold is guidance on who holds the context the work needs and on what is separable, never a count of files. Work on one non-trivial file, or a mechanical edit of any breadth, is usually written inline, and so are the joins between pieces, which need your context. Separable work may go to the applier agent as a piece, up to a whole slice; never mandatory. Inline work follows the applier agent file's rules, produces `proof:`, `scan:`, `decisions_used:` blocks as `applier_proof`, registers `oso-state applier-launch ... inline` and stays inside its planned files.
+The threshold is guidance on who holds the context the work needs and what is separable, never a count of files. Work on one non-trivial file, a mechanical edit of any breadth and the joins between pieces are usually written inline. Separable work may go to the applier agent as a piece, up to a whole slice; never mandatory. Inline work follows the applier agent file's rules, produces `proof:`, `scan:`, `decisions_used:` blocks as `applier_proof`, registers `oso-state applier-launch ... inline` and stays inside its planned files.
 
 ## Delivery
 
-An attended milestone ends the turn as plain text, under the delivery contract your host's reference file states. While children are in flight, progress milestones ride the stream with the next tool call instead. A host's reference file may carve out every run where text before a same-turn tool call stays on screen.
+An attended milestone ends the turn as plain text, under the delivery contract your host's reference file states, except a closed slice in execution: one line beside the next tool call, never a turn end; `oso-state report` is the queryable position. While children are in flight, progress milestones ride the stream with the next tool call instead. A host's reference file may carve out every run where text before a same-turn tool call stays on screen.
 
 An unattended run writes nothing to the screen mid-run; `_shared/unattended.md` holds that rule.
 

@@ -534,6 +534,7 @@ describe("files outside the approved plan are warned and recorded at commit, nev
       assert.equal(verify().exit, 0);
       git(repository, "add", "-A");
       assert.deepEqual(hook(), { exit: 0, stdout: "", stderr: "" });
+      git(repository, "reset", "-q");
       writeFiles(repository, { "notes.txt": "draft\n" });
       assert.equal(verify().exit, 0);
       git(repository, "add", "-A");

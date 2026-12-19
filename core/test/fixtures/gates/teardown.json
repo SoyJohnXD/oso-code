@@ -249,7 +249,7 @@
       "expect": {
         "exit": 0,
         "state_after": {
-          ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=running\nauto_change=demo\nsession=live-run\n",
+          ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=running\nauto_change=demo\nowner_ended=true\nsession=live-run\n",
           ".local/state/oso-code/runs/{repo}/live-run/in-flight/a1": "agent_id=a1\n",
           ".local/state/oso-code/runs/{repo}/live-auto": "auto=running\nauto_change=demo\n"
         },
@@ -276,7 +276,7 @@
       "expect": {
         "exit": 0,
         "state_after": {
-          ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=parked\nauto_change=demo\nsession=live-run\n",
+          ".local/state/oso-code/{repo}.state": "mode=plan\nactive_slice=2\nauto=parked\nauto_change=demo\nowner_ended=true\nsession=live-run\n",
           ".local/state/oso-code/{repo}.state.lock": null
         }
       }
@@ -312,7 +312,7 @@
         "exit": 0,
         "state_after": {
           ".local/state/oso-code/aa-plain.state": "mode=plan\nsession=live-run\n",
-          ".local/state/oso-code/zz-roadmap-live.state": "mode=plan\nsession=live-run\nroadmap=queue\nauto=running\nauto_change=demo\n"
+          ".local/state/oso-code/zz-roadmap-live.state": "mode=plan\nroadmap=queue\nauto=running\nauto_change=demo\nowner_ended=true\nsession=live-run\n"
         }
       }
     },

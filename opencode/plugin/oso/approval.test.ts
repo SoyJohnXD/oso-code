@@ -216,6 +216,7 @@ test("a folder holding several repositories and no git of its own approves a pla
       for (const name of ["alpha", "beta"]) {
         assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval"), "approved", name);
         assert.equal(readValue(stateFileFor(join(parent, name)), "plan_approval_session"), owner, name);
+        assert.equal(readValue(stateFileFor(join(parent, name)), "host_session"), SESSION, name);
       }
       sessionDirectoryUntouched(parent);
       const run = spawnSync(

@@ -2,6 +2,8 @@ import type { GateOutcome } from "../hosts/envelope.ts";
 import { ALLOWED } from "../hosts/envelope.ts";
 import {
   denied,
+  displacedMessage,
+  displacingSession,
   foreignOwner,
   osoStateRemedy,
   repositoryDirectoryOfFile,
@@ -34,6 +36,10 @@ function judgeEditIn(envelope: GateRequest["envelope"], directory: string, detai
   if (state.kind === "settled") return state.outcome;
   const { session, content } = state;
 
+  const displacer = displacingSession(content, session);
+  if (displacer !== undefined) {
+    return denied({ gate: "edits", message: displacedMessage(displacer), event: "edit-denied", session, detail });
+  }
   if (!planAwaitsItsSlice(content, session)) return ALLOWED;
 
   return denied({

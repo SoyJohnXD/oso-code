@@ -152,6 +152,20 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+
+// core/src/state/known-keys.ts
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
+var RESUME_HOLD_KEY = "resume_hold";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
+var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var settableKeys = new Set(SETTABLE_STATE_KEYS);
+var gateKeys = new Set(GATE_STATE_KEYS);
+
+// core/src/state/store.ts
 var StateFileUnreadableError = class extends Error {
   stateFile;
   constructor(stateFile, cause) {
@@ -173,16 +187,43 @@ function stateRootDirectory() {
 }
 function repositoryIdentityFor(cwd) {
   const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
+  return gitLocation(directory)?.gitDir || directory;
+}
+var NO_CLAIM = { worktree: "", settingsId: "" };
+var claimOfStateFile = /* @__PURE__ */ new Map();
+function stateFileOfIdentity(identity) {
+  return path.join(stateRootDirectory(), `${sha256Hex(identity)}.state`);
 }
 function stateFileFor(cwd) {
-  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+  const directory = cwd.replace(/\r$/, "");
+  const location = gitLocation(directory);
+  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
+  if (location === void 0) return own;
+  const settingsId = sha256Hex(location.commonDir);
+  const linked = location.gitDir !== location.commonDir;
+  const shared = linked || existsSync(path.join(location.commonDir, "worktrees"));
+  const claim = shared ? { worktree: location.topLevel, settingsId } : NO_CLAIM;
+  claimOfStateFile.set(own, claim);
+  if (!linked || existsSync(own)) return own;
+  const inherited = stateFileOfIdentity(location.commonDir);
+  if (!holdsUnclaimedOrOwnActivePlan(inherited, location.topLevel)) return own;
+  claimOfStateFile.set(inherited, claim);
+  return inherited;
+}
+function holdsUnclaimedOrOwnActivePlan(stateFile, worktree) {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !holdsMode(read.content)) return false;
+  const claimed = stateValue(read.content, "worktree");
+  return claimed === "" || claimed === worktree;
 }
 function repositoryIdFor(stateFile) {
   return path.basename(stateFile, ".state");
 }
 function runsRootDirectory() {
   return path.join(stateRootDirectory(), "runs");
+}
+function adoptedFromOf(content) {
+  return stateValue(content, "adopted_from").split(",").filter((session) => session !== "");
 }
 function runsDirectoryOf(stateFile) {
   return path.join(runsRootDirectory(), repositoryIdFor(stateFile));
@@ -195,12 +236,23 @@ function stateRecords(content, key) {
 function stateValue(content, key) {
   return stateRecords(content, key).join("\n");
 }
+var NO_CHECKPOINT = "no-checkpoint";
+function resumeHoldRefusal(stateFile) {
+  const reason = stateValue(readFileIfPresent(stateFile, "skip") ?? "", RESUME_HOLD_KEY);
+  if (reason === "") return void 0;
+  const why = reason === NO_CHECKPOINT ? "this plan was picked up with uncommitted changes and no record of what the agent last left" : "the files differ from what this session last left";
+  return `${why}; review them (git status, git diff HEAD), decide with the operator, then run oso-state accept-changes`;
+}
 function holdsMode(content) {
   return stateRecords(content, "mode").length > 0;
 }
 function foreignOwner(content, sessionId) {
   const owner = stateValue(content, "session");
   return owner === "" || owner === sessionId ? void 0 : owner;
+}
+function displacingSession(stateContent, session) {
+  if (!adoptedFromOf(stateContent).includes(session)) return void 0;
+  return foreignOwner(stateContent, session);
 }
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
@@ -277,23 +329,29 @@ function gitTopLevelOf(directory) {
     return void 0;
   }
 }
-var commonDirectoryOf = /* @__PURE__ */ new Map();
-function gitCommonDirectory(cwd) {
-  const known = commonDirectoryOf.get(cwd);
+var locationOfDirectory = /* @__PURE__ */ new Map();
+function gitLocation(cwd) {
+  const known = locationOfDirectory.get(cwd);
   if (known !== void 0) return known;
-  const found = spawnedGitCommonDirectory(cwd);
-  if (found !== "") commonDirectoryOf.set(cwd, found);
+  const found = spawnedGitLocation(cwd);
+  if (found !== void 0) locationOfDirectory.set(cwd, found);
   return found;
 }
-function spawnedGitCommonDirectory(cwd) {
+function spawnedGitLocation(cwd) {
+  const lines = gitRevParseLines(cwd, ["--git-dir", "--git-common-dir", "--show-toplevel"]) ?? gitRevParseLines(cwd, ["--git-dir", "--git-common-dir"]);
+  const [gitDir = "", commonDir = "", topLevel = ""] = lines ?? [];
+  if (gitDir === "" || commonDir === "") return void 0;
+  return { gitDir: canonicalPathOf(gitDir), commonDir: canonicalPathOf(commonDir), topLevel: topLevel === "" ? "" : canonicalPathOf(topLevel) };
+}
+function gitRevParseLines(cwd, questions) {
   try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...questions], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"]
     });
-    return canonicalPathOf(output.replace(/\n+$/, ""));
+    return output.replace(/\n+$/, "").split("\n");
   } catch {
-    return "";
+    return void 0;
   }
 }
 function canonicalPathOf(target) {
@@ -392,6 +450,9 @@ function readArmedState(stateFile) {
   if (read.kind === "unreadable") return { kind: "unusable" };
   return { kind: "readable", content: read.content };
 }
+function displacedMessage(owner) {
+  return `oso-code: session ${owner} took over this worktree's plan, so this session no longer writes in it. Work from a worktree of its own (git worktree add) or ask the operator to adopt the plan back.`;
+}
 function armedFlowOwnedBy(stateContent, session) {
   return holdsMode(stateContent) && foreignOwner(stateContent, session) === void 0;
 }
@@ -480,6 +541,17 @@ function repositoryNamedBy(root, field) {
   const repository = gitTopLevelOf(path2.resolve(base, named));
   if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named} is no git repository under ${base}` };
   return { kind: "resolved", repository };
+}
+function divergentRepositoryOf(held, here) {
+  if (held.root === void 0) return void 0;
+  const mine = readValue(stateFileFor(here), "plan_current_digest");
+  for (const { text } of sliceBlocksIn(held.current)) {
+    const named = namedRepositoryOf(held.root, text);
+    if (named.kind !== "resolved" || named.repository === here) continue;
+    const theirs = readValue(stateFileFor(named.repository), "plan_current_digest");
+    if (theirs !== void 0 && theirs !== mine) return named.repository;
+  }
+  return void 0;
 }
 function repoFieldOf(sliceText) {
   return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
@@ -624,10 +696,12 @@ function approvedSliceOf(cwd, slice) {
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   const here = gitTopLevelOf(cwd);
+  const divergent = here === void 0 ? void 0 : divergentRepositoryOf(held, here);
+  if (divergent !== void 0) return { refusal: `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing` };
   const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
-  return { digest: held.identity, verify: approvedVerifyOf(sliceText) };
+  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify: approvedVerifyOf(sliceText) };
 }
 function planIntegrityRefusal(held) {
   if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
@@ -649,14 +723,14 @@ function gitOutput(cwd, argv, env = process.env) {
   const run2 = spawnSync("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
   return run2.status === 0 ? run2.stdout.trim() : void 0;
 }
-function newestReceiptOf(stateFile, session, slice) {
+function newestReceiptOf(stateFile, sessions, slice) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   let newest = { kind: "none" };
   for (const line of content.split("\n")) {
     if (line.trim() === "") continue;
     const receipt = parsedReceipt(line);
     if (receipt === void 0) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
-    else if (receipt.session === session && receipt.slice === slice) newest = { kind: "found", receipt };
+    else if (sessions.includes(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
   }
   return newest;
 }
@@ -680,6 +754,7 @@ function receiptMismatch(receipt, approved) {
   if (receipt.exception !== null && typeof receipt.exception !== "string") return "its Verify-exception record is malformed";
   if ("refusal" in approved) return approved.refusal;
   if (receipt.plan_digest !== approved.digest) return "it names another plan than the approved one";
+  if (receipt.plan_revision !== approved.revision) return "it was recorded under an earlier version of the plan";
   const { verify } = approved;
   if (verify.kind === "missing") return `the approved slice cannot be receipted: ${verify.reason}`;
   const expected = verify.kind === "commands" ? verify.commands : [];
@@ -691,7 +766,9 @@ function receiptMismatch(receipt, approved) {
 }
 function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
-  const newest = newestReceiptOf(stateFile, session, slice);
+  const held = resumeHoldRefusal(stateFile);
+  if (held !== void 0) return held;
+  const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
   if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
   const { receipt } = newest;
@@ -701,14 +778,6 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (tree !== receipt.tree) return `files changed after slice ${slice}'s green receipt; run oso-state verify again on the final files`;
   return void 0;
 }
-
-// core/src/state/known-keys.ts
-var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
-var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
-var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait"];
-var settableKeys = new Set(SETTABLE_STATE_KEYS);
-var gateKeys = new Set(GATE_STATE_KEYS);
 
 // core/src/gates/commit.ts
 var PLAN_REMEDY = "oso-code: the session verify is not green. Arm the slice and run oso-state verify until its receipt is green, then retry the commit.";
@@ -798,7 +867,11 @@ function preCommitRun(cwd, marker) {
   if (state.kind === "unusable") {
     return aborted(unusableStateMessage(stateFile, session), "state-unreadable", session);
   }
+  const displacer = displacingSession(state.content, session);
+  if (displacer !== void 0) return aborted(displacedMessage(displacer), "commit-denied", session);
   if (!armedFlowOwnedBy(state.content, session)) return COMMIT_PROCEEDS;
+  const held = resumeHoldRefusal(stateFile);
+  if (held !== void 0) return aborted(`oso-code: ${held}.`, "commit-denied", session);
   if (receiptGovernsCommit(cwd, state.content)) {
     const place = thinPlaceOf(stateFile, state.content, session, stagedTreeOf(cwd));
     const refusal = thinCommitRefusal(cwd, place);

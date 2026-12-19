@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { RESUME_HOLD_KEY } from "./known-keys.ts";
 
 export class LockTimeoutError extends Error {
   readonly sessionId: string;
@@ -49,8 +50,9 @@ export class StateFileUnreadableError extends Error {
 export class GatesOwnedElsewhereError extends Error {
   constructor(owner: string) {
     super(
-      `the gates are owned by session ${owner} — that session releases them with \`oso-state --session ${owner} close\`, ` +
-        "or `oso-state --session <id> clear` resets them if it is gone",
+      `the gates are owned by session ${owner} — that session releases them with \`oso-state --session ${owner} close\`; ` +
+        "if it has ended, `oso-state --session <id> adopt` takes the plan over, with --owner-gone only after the operator " +
+        "confirms that session no longer runs",
     );
     this.name = "GatesOwnedElsewhereError";
   }
@@ -85,11 +87,50 @@ export function stateRootDirectory(): string {
 
 export function repositoryIdentityFor(cwd: string): string {
   const directory = cwd.replace(/\r$/, "");
-  return gitCommonDirectory(directory) || directory;
+  return gitLocation(directory)?.gitDir || directory;
+}
+
+export function repositorySettingsIdentityFor(cwd: string): string {
+  const directory = cwd.replace(/\r$/, "");
+  return gitLocation(directory)?.commonDir || directory;
+}
+
+export function repositorySettingsIdFor(cwd: string): string {
+  return sha256Hex(repositorySettingsIdentityFor(cwd));
+}
+
+type StateClaim = Readonly<{ worktree: string; settingsId: string }>;
+
+const NO_CLAIM: StateClaim = { worktree: "", settingsId: "" };
+
+const claimOfStateFile = new Map<string, StateClaim>();
+
+function stateFileOfIdentity(identity: string): string {
+  return path.join(stateRootDirectory(), `${sha256Hex(identity)}.state`);
 }
 
 export function stateFileFor(cwd: string): string {
-  return path.join(stateRootDirectory(), `${sha256Hex(repositoryIdentityFor(cwd))}.state`);
+  const directory = cwd.replace(/\r$/, "");
+  const location = gitLocation(directory);
+  const own = stateFileOfIdentity(repositoryIdentityFor(directory));
+  if (location === undefined) return own;
+  const settingsId = sha256Hex(location.commonDir);
+  const linked = location.gitDir !== location.commonDir;
+  const shared = linked || existsSync(path.join(location.commonDir, "worktrees"));
+  const claim: StateClaim = shared ? { worktree: location.topLevel, settingsId } : NO_CLAIM;
+  claimOfStateFile.set(own, claim);
+  if (!linked || existsSync(own)) return own;
+  const inherited = stateFileOfIdentity(location.commonDir);
+  if (!holdsUnclaimedOrOwnActivePlan(inherited, location.topLevel)) return own;
+  claimOfStateFile.set(inherited, claim);
+  return inherited;
+}
+
+function holdsUnclaimedOrOwnActivePlan(stateFile: string, worktree: string): boolean {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !holdsMode(read.content)) return false;
+  const claimed = stateValue(read.content, "worktree");
+  return claimed === "" || claimed === worktree;
 }
 
 export function repositoryIdFor(stateFile: string): string {
@@ -190,8 +231,12 @@ export function runsRootDirectory(): string {
 }
 
 /** Where session end parks the states a session armed, so that same session, resumed, gets them back. */
-export function parkedStatesDirectoryOf(sessionId: string): string {
-  return path.join(stateRootDirectory(), "parked", sessionId);
+export function parkedRootDirectory(): string {
+  return path.join(stateRootDirectory(), "parked");
+}
+
+function parkedStatesDirectoryOf(sessionId: string): string {
+  return path.join(parkedRootDirectory(), sessionId);
 }
 
 export function parkState(stateFile: string, sessionId: string): void {
@@ -210,8 +255,39 @@ export function restoreParkedStates(sessionId: string): readonly string[] {
     renameSync(path.join(parked, name), live);
     restored.push(live);
   }
-  rmSync(parked, { recursive: true, force: true });
+  if (entriesOfDirectory(parked).length === 0) rmSync(parked, { recursive: true, force: true });
   return restored;
+}
+
+export type ParkedPlan = Readonly<{ session: string; file: string }>;
+
+export function parkedPlansFor(stateFile: string, exceptSession: string): readonly ParkedPlan[] {
+  const parkedRoot = parkedRootDirectory();
+  return entriesOfDirectory(parkedRoot)
+    .filter((session) => session !== exceptSession)
+    .map((session) => ({ session, file: path.join(parkedRoot, session, path.basename(stateFile)) }))
+    .filter(({ file }) => stateSays(readFileIfPresent(file, "skip") ?? "", "mode", "plan"));
+}
+
+export class ParkedPlanOfAnotherSessionError extends Error {
+  constructor(session: string) {
+    super(
+      `session ${session} left an active plan parked in this worktree; \`oso-state --session <id> adopt --from ${session}\` ` +
+        "takes it over so it can continue or close it, or work from a worktree of its own (git worktree add)",
+    );
+    this.name = "ParkedPlanOfAnotherSessionError";
+  }
+}
+
+export function refuseAParkedPlanOfAnotherSession(stateFile: string, sessionId: string): void {
+  const live = readStateFile(stateFile);
+  if (live.kind === "ok" && holdsMode(live.content)) return;
+  const [parked] = parkedPlansFor(stateFile, sessionId);
+  if (parked !== undefined) throw new ParkedPlanOfAnotherSessionError(parked.session);
+}
+
+export function adoptedFromOf(content: string): readonly string[] {
+  return stateValue(content, "adopted_from").split(",").filter((session) => session !== "");
 }
 
 export function runsDirectoryOf(stateFile: string): string {
@@ -238,12 +314,20 @@ function sessionRunEntryOf(stateFile: string, sessionId: string, entry: string):
   return path.join(sessionRunDirectoryOf(repositoryIdFor(stateFile), sessionId), entry);
 }
 
-export function denyPatternsFileFor(stateFile: string): string {
-  return path.join(stateRootDirectory(), "deploy-deny", `${repositoryIdFor(stateFile)}.patterns`);
+function denyPatternsFileOf(settingsId: string): string {
+  return path.join(stateRootDirectory(), "deploy-deny", `${settingsId}.patterns`);
 }
 
-export function profileFileFor(stateFile: string): string {
-  return path.join(stateRootDirectory(), "profiles", `${repositoryIdFor(stateFile)}.profile`);
+export function denyPatternsFileFor(stateFile: string): string {
+  return denyPatternsFileOf(readValue(stateFile, "settings_id") ?? repositoryIdFor(stateFile));
+}
+
+export function denyPatternsFileIn(cwd: string): string {
+  return denyPatternsFileOf(repositorySettingsIdFor(cwd));
+}
+
+export function profileFileFor(cwd: string): string {
+  return path.join(stateRootDirectory(), "profiles", `${repositorySettingsIdFor(cwd)}.profile`);
 }
 
 export const MODEL_TOKEN_SHAPE = `1 to ${TOKEN_MAX_LENGTH} characters of letters, digits and / : . - _ @`;
@@ -281,6 +365,18 @@ export function stateSays(content: string, key: string, value: string): boolean 
   return stateRecords(content, key).includes(value);
 }
 
+export const NO_CHECKPOINT = "no-checkpoint";
+
+export function resumeHoldRefusal(stateFile: string): string | undefined {
+  const reason = stateValue(readFileIfPresent(stateFile, "skip") ?? "", RESUME_HOLD_KEY);
+  if (reason === "") return undefined;
+  const why =
+    reason === NO_CHECKPOINT
+      ? "this plan was picked up with uncommitted changes and no record of what the agent last left"
+      : "the files differ from what this session last left";
+  return `${why}; review them (git status, git diff HEAD), decide with the operator, then run oso-state accept-changes`;
+}
+
 export function holdsMode(content: string): boolean {
   return stateRecords(content, "mode").length > 0;
 }
@@ -302,13 +398,41 @@ export function refuseGateWritesByAForeignSession(stateFile: string, sessionId: 
   if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
 }
 
+export function displacingSession(stateContent: string, session: string): string | undefined {
+  if (!adoptedFromOf(stateContent).includes(session)) return undefined;
+  return foreignOwner(stateContent, session);
+}
+
+export function refuseADisplacedSession(stateFile: string, sessionId: string): void {
+  const read = readStateFile(stateFile);
+  const owner = read.kind === "ok" ? displacingSession(read.content, sessionId) : undefined;
+  if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
+}
+
 export function refuseArmingOutsideARepository(directory: string): void {
   if (!isInsideGitRepository(directory)) throw new FolderNeverArmedError(directory);
 }
 
+export class StateClaimedByAnotherWorktreeError extends Error {
+  constructor(worktree: string) {
+    super(`this plan state is held by the worktree ${worktree}; work from that worktree, or close its plan there first`);
+    this.name = "StateClaimedByAnotherWorktreeError";
+  }
+}
+
+export function refuseAStateClaimedByAnotherWorktree(stateFile: string, directory: string): void {
+  const here = gitLocation(directory.replace(/\r$/, ""))?.topLevel ?? "";
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !holdsMode(read.content) || here === "") return;
+  const claimed = stateValue(read.content, "worktree");
+  if (claimed !== "" && claimed !== here) throw new StateClaimedByAnotherWorktreeError(claimed);
+}
+
 export function armableStateFileFor(directory: string): string {
   refuseArmingOutsideARepository(directory);
-  return stateFileFor(directory);
+  const stateFile = stateFileFor(directory);
+  refuseAStateClaimedByAnotherWorktree(stateFile, directory);
+  return stateFile;
 }
 
 export function readValue(stateFile: string, key: string): string | undefined {
@@ -370,6 +494,11 @@ export function writeStatePairs(
   const existing = read.kind === "ok" ? read.content : "";
   const staleKeys = [...removedKeys, ...RETIRED_STATE_KEYS];
   let lines = parseStateLines(existing).filter((line) => !staleKeys.includes(line.key));
+  const claim = claimOfStateFile.get(stateFile);
+  if (claim !== undefined) {
+    if (claim.worktree !== "" && !lines.some((line) => line.key === "worktree")) lines.push({ key: "worktree", value: claim.worktree });
+    if (claim.settingsId !== "" && !lines.some((line) => line.key === "settings_id")) lines.push({ key: "settings_id", value: claim.settingsId });
+  }
   for (const pair of [...pairs, ...runClockPairs(existing, pairs, ownerSession), `session=${ownerSession}`]) {
     const [key, value] = splitPair(pair);
     lines = lines.filter((line) => line.key !== key);
@@ -601,30 +730,39 @@ export function gitTopLevelOf(directory: string): string | undefined {
 }
 
 export function isInsideGitRepository(directory: string): boolean {
-  return gitCommonDirectory(directory) !== "";
+  return gitLocation(directory) !== undefined;
 }
 
-// one hook or CLI call asks the same directories again; each git spawn costs tens of milliseconds on Windows
-const commonDirectoryOf = new Map<string, string>();
+type GitLocation = Readonly<{ gitDir: string; commonDir: string; topLevel: string }>;
 
-function gitCommonDirectory(cwd: string): string {
-  const known = commonDirectoryOf.get(cwd);
+// one hook or CLI call asks the same directories again; each git spawn costs tens of milliseconds on Windows
+const locationOfDirectory = new Map<string, GitLocation>();
+
+function gitLocation(cwd: string): GitLocation | undefined {
+  const known = locationOfDirectory.get(cwd);
   if (known !== undefined) return known;
-  const found = spawnedGitCommonDirectory(cwd);
+  const found = spawnedGitLocation(cwd);
   // only a repository is remembered: a long-lived host must still see a directory that becomes one later
-  if (found !== "") commonDirectoryOf.set(cwd, found);
+  if (found !== undefined) locationOfDirectory.set(cwd, found);
   return found;
 }
 
-function spawnedGitCommonDirectory(cwd: string): string {
+function spawnedGitLocation(cwd: string): GitLocation | undefined {
+  const lines = gitRevParseLines(cwd, ["--git-dir", "--git-common-dir", "--show-toplevel"]) ?? gitRevParseLines(cwd, ["--git-dir", "--git-common-dir"]);
+  const [gitDir = "", commonDir = "", topLevel = ""] = lines ?? [];
+  if (gitDir === "" || commonDir === "") return undefined;
+  return { gitDir: canonicalPathOf(gitDir), commonDir: canonicalPathOf(commonDir), topLevel: topLevel === "" ? "" : canonicalPathOf(topLevel) };
+}
+
+function gitRevParseLines(cwd: string, questions: readonly string[]): readonly string[] | undefined {
   try {
-    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", ...questions], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return canonicalPathOf(output.replace(/\n+$/, ""));
+    return output.replace(/\n+$/, "").split("\n");
   } catch {
-    return "";
+    return undefined;
   }
 }
 

@@ -61,10 +61,11 @@ function commitInto(tree: string, home: string, marker: string, file: string) {
   return spawnSync("git", ["commit", "-m", file], { cwd: tree, encoding: "utf8", env });
 }
 
-test("a child worktree resolves to its root's session id", () => {
+test("a child worktree resolves to an identity of its own, distinct from its root's", () => {
   const fixture = makeRepo();
   try {
-    assert.equal(deriveRootId(fixture.child), fixture.rootId);
+    assert.notEqual(deriveRootId(fixture.child), fixture.rootId);
+    assert.equal(deriveRootId(fixture.child), deriveRootId(join(fixture.child, "missing-subdir")));
     assert.equal(deriveRootId(fixture.root), fixture.rootId);
     assert.equal(deriveRootId(join(fixture.root, "missing-subdir")), fixture.rootId);
     assert.equal(roleOf(fixture.child), "child");
@@ -89,14 +90,14 @@ test("a directory outside any repository takes its identity from the directory i
   }
 });
 
-test("publishIdentity publishes OSO_AGENT as the root session id for both root and child", () => {
+test("publishIdentity publishes a different OSO_AGENT for a root and for its child worktree", () => {
   const fixture = makeRepo();
   try {
     const childVars = publishIdentity(fixture.child);
-    assert.equal(childVars.OSO_AGENT, fixture.rootId);
+    assert.equal(childVars.OSO_AGENT, deriveRootId(fixture.child));
     const rootVars = publishIdentity(fixture.root);
     assert.equal(rootVars.OSO_AGENT, fixture.rootId);
-    assert.equal(childVars.OSO_AGENT, rootVars.OSO_AGENT);
+    assert.notEqual(childVars.OSO_AGENT, rootVars.OSO_AGENT);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -142,16 +143,16 @@ test("a stray .git directory inside a real repository still resolves to the encl
   }
 });
 
-test("the identity published for a worktree is the marker the shared pre-commit hook arms on", () => {
+test("the identity published for a worktree is the marker the shared pre-commit hook arms on, on the state that worktree holds", () => {
   const fixture = makeRepo();
   const home = join(fixture.base, "home");
   try {
     mkdirSync(home, { recursive: true });
     runGit(fixture.root, ["config", "core.hooksPath", SHARED_GIT_HOOKS_DIR]);
     const marker = publishIdentity(fixture.child).OSO_AGENT;
-    assert.equal(marker, fixture.rootId);
+    assert.notEqual(marker, fixture.rootId);
 
-    armStateUnder(home, fixture.root, marker, ["mode=plan", "verify_green=false"]);
+    armStateUnder(home, fixture.child, marker, ["mode=plan", "verify_green=false"]);
     const denied = commitInto(fixture.child, home, marker, "red-agent.txt");
     assert.equal(denied.status, 1, denied.stdout ?? "");
     assert.match(denied.stderr ?? "", /the session verify is not green/);
@@ -159,7 +160,7 @@ test("the identity published for a worktree is the marker the shared pre-commit 
     const unmarked = commitInto(fixture.child, home, "", "red-unmarked.txt");
     assert.equal(unmarked.status, 0, unmarked.stderr ?? "");
 
-    armStateUnder(home, fixture.root, marker, ["verify_green=true"]);
+    armStateUnder(home, fixture.child, marker, ["verify_green=true"]);
     const allowed = commitInto(fixture.child, home, marker, "green-agent.txt");
     assert.equal(allowed.status, 0, allowed.stderr ?? "");
   } finally {

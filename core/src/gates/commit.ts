@@ -9,6 +9,8 @@ import {
   armedFlowOwnedBy,
   denied,
   deniedForMissingLiveAuto,
+  displacedMessage,
+  displacingSession,
   hookSessionId,
   sessionStateFor,
   stateValue,
@@ -16,7 +18,7 @@ import {
   type GateRequest,
 } from "./preflight.ts";
 import { commandsWithTheirDirectory } from "../shell/working-directory.ts";
-import { isInsideGitRepository } from "../state/store.ts";
+import { isInsideGitRepository, resumeHoldRefusal } from "../state/store.ts";
 import { receiptGovernsSlice, type ThinCommitPlace, thinCommitRefusal, workingTreeOf } from "../verdict/green-receipt.ts";
 import { RETIRED_MODES } from "../state/known-keys.ts";
 
@@ -75,10 +77,15 @@ function judgeCommitAt(envelope: GateRequest["envelope"], directory: string, cal
   const state = sessionStateFor("commit", envelope, directory);
   if (state.kind === "settled") return commitWithoutState(envelope, state.outcome, state.absentStateFile);
   const { session, stateFile, content } = state;
-  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
-
   const verdict = lineVerdict<CommitJudgement>(envelope.commandLine, judgeCommitLine);
+  const displacer = displacingSession(content, session);
+  if (displacer !== undefined && verdict === "gated") {
+    return denied({ gate: "commit", message: displacedMessage(displacer), event: "commit-denied", session, detail: envelope.commandLine });
+  }
+  if (!armedFlowOwnedBy(content, session)) return ALLOWED;
   if (verdict === "clear") return ALLOWED;
+  const held = verdict === "gated" ? resumeHoldRefusal(stateFile) : undefined;
+  if (held !== undefined) return denied({ gate: "commit", message: `oso-code: ${held}.`, event: "commit-denied", session, detail: envelope.commandLine });
   if (receiptGovernsCommit(directory, content)) {
     const refusal = callRefusals[0] ?? thinCommitRefusal(directory, thinPlaceOf(stateFile, content, session, workingTreeOf(directory)));
     if (refusal === undefined) return ALLOWED;

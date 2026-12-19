@@ -17,7 +17,7 @@ import {
   stateValue,
 } from "../state/store.ts";
 
-export { foreignOwner, holdsMode, stateRecords, stateSays, stateValue } from "../state/store.ts";
+export { displacingSession, foreignOwner, holdsMode, stateRecords, stateSays, stateValue } from "../state/store.ts";
 
 export const RUN_ARMED = "running";
 
@@ -103,6 +103,13 @@ function sessionStateOf(gate: GateId, session: string, stateFile: string): Sessi
   if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
   return { kind: "readable", session, stateFile, content: state.content };
+}
+
+export function displacedMessage(owner: string): string {
+  return (
+    `oso-code: session ${owner} took over this worktree's plan, so this session no longer writes in it. ` +
+    "Work from a worktree of its own (git worktree add) or ask the operator to adopt the plan back."
+  );
 }
 
 export function armedFlowOwnedBy(stateContent: string, session: string): boolean {

@@ -6,7 +6,7 @@ Operator-facing content the operator must answer or approve — a question, the 
 
 ## Question rounds
 
-The tool is `question`, and it is available inside this flow only when the operator is watching the TUI: headless sessions deny `question` by default. Its schema accepts several questions in one call — the operator navigates between them before submitting all answers — so a decision round holds 3 per round, the way the neutral body spells. A fourth question starts the next round; it never rides an invalid call and never gets dropped. In an unattended run the permission rule for `question` is part of the kill switch while the approval is pending. The tool is yours alone: every agent under `opencode/agents/` is `mode: subagent` and denies `question` outright, so a forked judge or applier can never ask back — it returns `blocked` and the question becomes yours to put.
+The tool is `question`, and it is available inside this flow only when the operator is watching the TUI: headless sessions deny `question` by default. Its schema accepts several questions in one call — the operator navigates between them before submitting all answers — but a decision goes in one call at a time, the way the neutral body spells. In an unattended run the permission rule for `question` is part of the kill switch while the approval is pending. The tool is yours alone: every agent under `opencode/agents/` is `mode: subagent` and denies `question` outright, so a forked judge or applier can never ask back — it returns `blocked` and the question becomes yours to put.
 
 ## The mock
 
@@ -39,6 +39,10 @@ A material change to the document invalidates prior approval under §6, and re-a
 Feedback BEFORE the grant is not an amendment here and never reaches `amend-plan`: pre-approval feedback is ordinary conversation inside this mode. Once a document has reached the tool, a refused prompt included, the corrected plan takes the same two steps, its delta computed against the plan in force, which before a first grant is the pending plan whose prompt was refused. A revision made only in chat, before any document reached the tool, is presented whole and approved in one call, as a first presentation is.
 
 To ABANDON the plan instead, the operator asks for `oso_plan_cancel`. It raises the same kind of authorization prompt the approval does, refuses before prompting when this repository holds no approved plan of its own, and on the grant writes `mode=plan active_slice=none verify_green=false` beside `plan_approval=cancelled` — closing the edit and commit gates and leaving nothing for the amendment lane to amend. It runs no `oso-state clear` and touches no other key, so an unattended run's `auto` marker, its `auto_change` and the approved document itself all survive the abandonment. Never approve merely to gain a tool call, and never call the cancel tool to unstick a denied one.
+
+## Holding a plan across sessions
+
+The plan's state records the host session that approved it, and only that session or a session it spawned may write, edit, commit or drive the plan; any other session's edit and `oso-state` write is refused and its idle and end events have no effect, while reads stay free. `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" adopt` is the one write another session may make: it moves the recorded host session to the session running it, after which the displaced one is refused in turn. The lanes of `../_shared/amendments.md` apply here as written, a bounded change riding the delta the approval tool computes, and `../_shared/takeover.md` states the adoption and held-changes rules.
 
 ## Publishing the plan
 

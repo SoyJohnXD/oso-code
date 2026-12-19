@@ -1,10 +1,15 @@
 const GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"] as const;
 
+export const RESUME_HOLD_KEY = "resume_hold";
+export const STARTED_SLICES_KEY = "started_slices";
+export const CLOSED_SLICES_KEY = "closed_slices";
+export const DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+
 export const SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"] as const;
 
 export const RETIRED_MODES: ReadonlySet<string> = new Set(["quick", "debug"]);
 
-export const KEYS_CLOSE_REMOVES: readonly string[] = [...GATE_STATE_KEYS, "auto_wait"];
+export const KEYS_CLOSE_REMOVES: readonly string[] = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
 
 const ENUM_VALUES: Readonly<Record<string, readonly string[]>> = {
   mode: ["plan"],
