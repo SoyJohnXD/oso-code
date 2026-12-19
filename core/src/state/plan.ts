@@ -116,7 +116,6 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
   });
 }
 
-
 function refuseADocumentThatIsNotTheDeltaCandidate(stateFile: string, verb: string, digest: string): void {
   const candidate = store.readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "";
   if (candidate !== "" && candidate !== digest) {

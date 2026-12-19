@@ -398,10 +398,14 @@ export function refuseGateWritesByAForeignSession(stateFile: string, sessionId: 
   if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
 }
 
+export function displacingSession(stateContent: string, session: string): string | undefined {
+  if (!adoptedFromOf(stateContent).includes(session)) return undefined;
+  return foreignOwner(stateContent, session);
+}
+
 export function refuseADisplacedSession(stateFile: string, sessionId: string): void {
   const read = readStateFile(stateFile);
-  if (read.kind !== "ok" || !adoptedFromOf(read.content).includes(sessionId)) return;
-  const owner = foreignOwner(read.content, sessionId);
+  const owner = read.kind === "ok" ? displacingSession(read.content, sessionId) : undefined;
   if (owner !== undefined) throw new GatesOwnedElsewhereError(owner);
 }
 

@@ -750,6 +750,10 @@ function foreignOwner(content, sessionId) {
   const owner = stateValue(content, "session");
   return owner === "" || owner === sessionId ? void 0 : owner;
 }
+function displacingSession(stateContent, session) {
+  if (!adoptedFromOf(stateContent).includes(session)) return void 0;
+  return foreignOwner(stateContent, session);
+}
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
   if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
@@ -1362,10 +1366,6 @@ function sessionStateOf(gate, session, stateFile) {
   if (state.kind === "absent") return { kind: "settled", outcome: ALLOWED, absentStateFile: stateFile };
   if (state.kind === "unusable") return { kind: "settled", outcome: deniedForUnusableState(gate, stateFile, session) };
   return { kind: "readable", session, stateFile, content: state.content };
-}
-function displacingSession(stateContent, session) {
-  if (!adoptedFromOf(stateContent).includes(session)) return void 0;
-  return foreignOwner(stateContent, session);
 }
 function displacedMessage(owner) {
   return `oso-code: session ${owner} took over this worktree's plan, so this session no longer writes in it. Work from a worktree of its own (git worktree add) or ask the operator to adopt the plan back.`;
@@ -4756,7 +4756,8 @@ var PROD_DEPLOY_GATE = {
 function judgeProductionBoundary({ envelope }) {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
-  const boundaries = productionBoundariesOf(stateFileFor(envelope.cwd), session);
+  const ownStateFile = stateFileFor(envelope.cwd);
+  const boundaries = productionBoundariesOf(ownStateFile, session);
   const [boundary] = boundaries;
   if (boundary === void 0) return ALLOWED;
   if (envelope.toolName.includes("deploy")) {
@@ -4764,14 +4765,15 @@ function judgeProductionBoundary({ envelope }) {
   }
   if (!SHELL_TOOL_NAMES.includes(envelope.toolName)) return ALLOWED;
   for (const each of boundaries) {
-    const denial = denialByDenyPatterns(each, envelope.commandLine, envelope.cwd);
+    const patternsFile = each.stateFile === ownStateFile ? denyPatternsFileIn(envelope.cwd) : denyPatternsFileFor(each.stateFile);
+    const denial = denialByDenyPatterns(each, envelope.commandLine, patternsFile);
     if (denial !== void 0) return denial;
   }
   const strictest = boundaries.find((each) => each.runMarker === "armed") ?? boundaries.find((each) => each.runMarker === "orphaned") ?? boundary;
   return judgeCommandLine(strictest, envelope.commandLine);
 }
-function denialByDenyPatterns(boundary, command, cwd) {
-  const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command, boundary.stateFile === stateFileFor(cwd) ? cwd : void 0);
+function denialByDenyPatterns(boundary, command, patternsFile) {
+  const reading = howThisRepositoryReadsTheCommand(patternsFile, command);
   switch (reading.kind) {
     case "aPatternBites":
       return denyProductionBoundary(boundary, thisRepositoryDeniesTheCommand(boundary.session), command);
@@ -4933,8 +4935,8 @@ function runMarkerOf(stateFile, session) {
 function readsAsStateRecords(content) {
   return content.split("\n").every((line) => STATE_RECORD_LINE.test(line));
 }
-function howThisRepositoryReadsTheCommand(stateFile, command, cwd) {
-  const content = readFileIfPresent(cwd === void 0 ? denyPatternsFileFor(stateFile) : denyPatternsFileIn(cwd), "skip");
+function howThisRepositoryReadsTheCommand(patternsFile, command) {
+  const content = readFileIfPresent(patternsFile, "skip");
   if (content === void 0) return { kind: "noPatternBites" };
   const readings = content.split("\n").filter((pattern) => pattern !== "").map((pattern) => ({ pattern, reading: ereReads(pattern, command) }));
   if (readings.some((one) => one.reading === "matched")) return { kind: "aPatternBites" };

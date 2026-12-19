@@ -63,7 +63,8 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   const session = hookSessionId(envelope);
   if (session === "") return payloadUnparseable();
 
-  const boundaries = productionBoundariesOf(stateFileFor(envelope.cwd), session);
+  const ownStateFile = stateFileFor(envelope.cwd);
+  const boundaries = productionBoundariesOf(ownStateFile, session);
   const [boundary] = boundaries;
   if (boundary === undefined) return ALLOWED;
 
@@ -72,7 +73,8 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   }
   if (!SHELL_TOOL_NAMES.includes(envelope.toolName)) return ALLOWED;
   for (const each of boundaries) {
-    const denial = denialByDenyPatterns(each, envelope.commandLine, envelope.cwd);
+    const patternsFile = each.stateFile === ownStateFile ? denyPatternsFileIn(envelope.cwd) : denyPatternsFileFor(each.stateFile);
+    const denial = denialByDenyPatterns(each, envelope.commandLine, patternsFile);
     if (denial !== undefined) return denial;
   }
   // only a push reads the marker, and the strictest one any run carries is the one that answers
@@ -80,8 +82,8 @@ function judgeProductionBoundary({ envelope }: GateRequest): GateOutcome {
   return judgeCommandLine(strictest, envelope.commandLine);
 }
 
-function denialByDenyPatterns(boundary: ProductionBoundary, command: string, cwd: string): GateOutcome | undefined {
-  const reading = howThisRepositoryReadsTheCommand(boundary.stateFile, command, boundary.stateFile === stateFileFor(cwd) ? cwd : undefined);
+function denialByDenyPatterns(boundary: ProductionBoundary, command: string, patternsFile: string): GateOutcome | undefined {
+  const reading = howThisRepositoryReadsTheCommand(patternsFile, command);
   switch (reading.kind) {
     case "aPatternBites":
       return denyProductionBoundary(boundary, thisRepositoryDeniesTheCommand(boundary.session), command);
@@ -303,8 +305,8 @@ function readsAsStateRecords(content: string): boolean {
   return content.split("\n").every((line) => STATE_RECORD_LINE.test(line));
 }
 
-function howThisRepositoryReadsTheCommand(stateFile: string, command: string, cwd: string | undefined): DenyPatternReading {
-  const content = readFileIfPresent(cwd === undefined ? denyPatternsFileFor(stateFile) : denyPatternsFileIn(cwd), "skip");
+function howThisRepositoryReadsTheCommand(patternsFile: string, command: string): DenyPatternReading {
+  const content = readFileIfPresent(patternsFile, "skip");
   if (content === undefined) return { kind: "noPatternBites" };
   const readings = content
     .split("\n")

@@ -303,10 +303,13 @@ function refuseGateWritesByAForeignSession(stateFile, sessionId) {
   const owner = foreignGateOwner(stateFile, sessionId);
   if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
 }
+function displacingSession(stateContent, session) {
+  if (!adoptedFromOf(stateContent).includes(session)) return void 0;
+  return foreignOwner(stateContent, session);
+}
 function refuseADisplacedSession(stateFile, sessionId) {
   const read = readStateFile(stateFile);
-  if (read.kind !== "ok" || !adoptedFromOf(read.content).includes(sessionId)) return;
-  const owner = foreignOwner(read.content, sessionId);
+  const owner = read.kind === "ok" ? displacingSession(read.content, sessionId) : void 0;
   if (owner !== void 0) throw new GatesOwnedElsewhereError(owner);
 }
 function refuseArmingOutsideARepository(directory) {
@@ -731,9 +734,12 @@ function appendMarker(verdictsFile, marker) {
     time: isoTimestamp()
   }));
 }
-function newlyArmedSliceOf(preWriteSlice, written) {
+function switchedSliceOf(preWriteSlice, written) {
   const slice = written.get("active_slice");
-  if (slice === void 0 || slice === "none" || slice === preWriteSlice) return void 0;
+  return slice === void 0 || slice === "none" || slice === preWriteSlice ? void 0 : slice;
+}
+function newlyArmedSliceOf(preWriteSlice, written) {
+  const slice = switchedSliceOf(preWriteSlice, written);
   return written.get("verify_green") === "false" ? slice : void 0;
 }
 function readVerdicts(verdictsFile) {
@@ -3842,10 +3848,6 @@ function trackedArmingOf(stateFile, written, slice) {
   }
   return [`started_slices=${startedValueWith(stateFile, slice)}`];
 }
-function switchedSliceOf(preWriteSlice, written) {
-  const slice = written.get("active_slice");
-  return slice === void 0 || slice === "none" || slice === preWriteSlice ? void 0 : slice;
-}
 function runRepositoryPairOf(written) {
   if (written.get("auto") !== "running" || written.has("repo_path")) return [];
   const repository = gitTopLevelOf(process.cwd());
@@ -4221,7 +4223,7 @@ function runAdopt(sessionId, remaining) {
     else throw new UsageError();
   }
   if (from === "") throw new UsageError();
-  const hostSession = (process.env["OSO_HOST_SESSION"] ?? "").replace(/[^a-zA-Z0-9_-]/g, "") || void 0;
+  const hostSession = sanitizeHostSession(process.env["OSO_HOST_SESSION"] ?? "") || void 0;
   const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone, hostSession });
   if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
   process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}
@@ -4341,6 +4343,9 @@ function readStdin() {
 }
 function sanitizeSession(raw) {
   return raw.replace(/[^a-zA-Z0-9-]/g, "");
+}
+function sanitizeHostSession(raw) {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, "");
 }
 
 // core/src/bin/oso-state.ts

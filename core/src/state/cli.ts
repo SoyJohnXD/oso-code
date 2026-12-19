@@ -29,7 +29,7 @@ import { acceptHeldChanges, changedPathsVsHead, holdIfChangedSinceCheckpoint } f
 import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, stagedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { readinessOf } from "../verdict/readiness.ts";
 import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
-import { appendMarker, newlyArmedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor } from "../verdict/record.ts";
+import { appendMarker, newlyArmedSliceOf, switchedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor } from "../verdict/record.ts";
 import { readUsage, usageFileFor } from "../verdict/usage.ts";
 import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } from "../verdict/strong-launch.ts";
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
@@ -359,11 +359,6 @@ function trackedArmingOf(stateFile: string, written: ReadonlyMap<string, string>
     throw new RefusedError("set", `slice ${lost.slice} was closed at ${lost.sha}, which is no longer in this branch; explain the difference before arming another slice`);
   }
   return [`started_slices=${startedValueWith(stateFile, slice)}`];
-}
-
-function switchedSliceOf(preWriteSlice: string, written: ReadonlyMap<string, string>): string | undefined {
-  const slice = written.get("active_slice");
-  return slice === undefined || slice === "none" || slice === preWriteSlice ? undefined : slice;
 }
 
 function runRepositoryPairOf(written: ReadonlyMap<string, string>): readonly string[] {
@@ -756,7 +751,7 @@ function runAdopt(sessionId: string, remaining: readonly string[]): number {
     else throw new UsageError();
   }
   if (from === "") throw new UsageError();
-  const hostSession = (process.env["OSO_HOST_SESSION"] ?? "").replace(/[^a-zA-Z0-9_-]/g, "") || undefined;
+  const hostSession = sanitizeHostSession(process.env["OSO_HOST_SESSION"] ?? "") || undefined;
   const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone, hostSession });
   if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
   process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}\n`);
@@ -884,4 +879,8 @@ function readStdin(): string {
 
 function sanitizeSession(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9-]/g, "");
+}
+
+function sanitizeHostSession(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_-]/g, "");
 }

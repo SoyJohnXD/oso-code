@@ -44,9 +44,13 @@ export function appendMarker(verdictsFile: string, marker: MarkerCapture): boole
   }));
 }
 
-export function newlyArmedSliceOf(preWriteSlice: string, written: ReadonlyMap<string, string>): string | undefined {
+export function switchedSliceOf(preWriteSlice: string, written: ReadonlyMap<string, string>): string | undefined {
   const slice = written.get("active_slice");
-  if (slice === undefined || slice === "none" || slice === preWriteSlice) return undefined;
+  return slice === undefined || slice === "none" || slice === preWriteSlice ? undefined : slice;
+}
+
+export function newlyArmedSliceOf(preWriteSlice: string, written: ReadonlyMap<string, string>): string | undefined {
+  const slice = switchedSliceOf(preWriteSlice, written);
   return written.get("verify_green") === "false" ? slice : undefined;
 }
 

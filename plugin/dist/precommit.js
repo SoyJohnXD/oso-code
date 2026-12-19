@@ -250,6 +250,10 @@ function foreignOwner(content, sessionId) {
   const owner = stateValue(content, "session");
   return owner === "" || owner === sessionId ? void 0 : owner;
 }
+function displacingSession(stateContent, session) {
+  if (!adoptedFromOf(stateContent).includes(session)) return void 0;
+  return foreignOwner(stateContent, session);
+}
 function readValue(stateFile, key) {
   const content = readFileIfPresent(stateFile, "skip");
   if (content === void 0 || stateRecords(content, key).length === 0) return void 0;
@@ -445,10 +449,6 @@ function readArmedState(stateFile) {
   if (read.kind === "absent") return { kind: "absent" };
   if (read.kind === "unreadable") return { kind: "unusable" };
   return { kind: "readable", content: read.content };
-}
-function displacingSession(stateContent, session) {
-  if (!adoptedFromOf(stateContent).includes(session)) return void 0;
-  return foreignOwner(stateContent, session);
 }
 function displacedMessage(owner) {
   return `oso-code: session ${owner} took over this worktree's plan, so this session no longer writes in it. Work from a worktree of its own (git worktree add) or ask the operator to adopt the plan back.`;

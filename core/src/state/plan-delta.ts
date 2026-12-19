@@ -5,7 +5,6 @@ import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
 import { heldPlanOf, PlanFailure } from "./plan.ts";
 import * as store from "./store.ts";
 
-
 export function planDeltaReport(cwd: string, sessionId: string, file: string): string {
   const stateFile = store.armableStateFileFor(cwd);
   const candidate = candidateText(cwd, file);
