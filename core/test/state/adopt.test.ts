@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import { runGate } from "../../src/gates/dispatch.ts";
 import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
 import { runApprovePlan, runCapturePlan } from "../../src/state/plan.ts";
-import { sha256Hex } from "../../src/state/store.ts";
+import { sha256Hex, writeStateValues } from "../../src/state/store.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
 import { git, writeFiles } from "../support/repository-files.ts";
 import { repositoryRoot, type StateSandbox, type StateSubject, withStateSandbox } from "../support/state-sandbox.ts";
@@ -148,6 +148,19 @@ describe("a live plan is taken over only with the operator's confirmation that i
       });
       assert.equal(commit.verdict.kind, "deny");
       assert.equal(project.as(FIRST, "set", "verify_green=true").exit, 1);
+    });
+  });
+});
+
+describe("a host that names its own sessions has the plan's host session rewritten by adopt", () => {
+  test("adopt run for another host session takes the recorded host session over", () => {
+    withFirstSessionPlan((project) => {
+      writeStateValues(project.repository, FIRST, ["host_session=host-a"]);
+      const refused = project.as(FIRST, "adopt");
+      assert.equal(refused.exit, 1);
+      const taken = project.sandbox.run(OSO_STATE, ["--session", FIRST, "adopt"], { cwd: project.repository, env: { OSO_HOST_SESSION: "host-b" } });
+      assert.equal(taken.exit, 0, taken.stderr);
+      assert.equal(project.as(FIRST, "get", "host_session").stdout.trim(), "host-b");
     });
   });
 });

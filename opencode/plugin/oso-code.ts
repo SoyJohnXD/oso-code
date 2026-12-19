@@ -16,6 +16,7 @@ import {
   type LifecycleGateInput,
 } from "./oso/gates.ts";
 import { commonDirOf, publishIdentity } from "./oso/identity.ts";
+import { holdIfChangedSinceCheckpoint, HELD_CHANGES_NOTICE, readValue, stateFileFor, takeCheckpoint } from "@oso-code/core";
 import { stateBinPath } from "./oso/installed-tree.ts";
 import {
   buildStaleAdvice,
@@ -27,6 +28,7 @@ import {
   touchMarker,
   type PendingSystemAdvice,
 } from "./oso/lifecycle.ts";
+import { isForeignToPlan, recordSessionParent } from "./oso/ownership.ts";
 import type { ToolHost } from "./oso/tool.ts";
 import { recordTrace } from "./oso/trace.ts";
 import { messageOf } from "./oso/tool.ts";
@@ -112,20 +114,20 @@ function checkGateRoutes(): void {
   }
 }
 
-function identityEnvFor(cwd: string): Record<string, string> {
-  return { ...publishIdentity(cwd), OSO_STATE_BIN: stateBinPath() };
+function identityEnvFor(cwd: string, sessionID: string): Record<string, string> {
+  return { ...publishIdentity(cwd), OSO_STATE_BIN: stateBinPath(), ...(sessionID === "" ? {} : { OSO_HOST_SESSION: sessionID }) };
 }
 
-const shellCallers = new Map<string, string>();
+const shellCallers = new Map<string, { directory: string; sessionID: string }>();
 
-function rememberShellCaller(args: Record<string, unknown>, directory: string): void {
-  if (typeof args.command === "string") shellCallers.set(args.command, directory);
+function rememberShellCaller(args: Record<string, unknown>, directory: string, sessionID: string): void {
+  if (typeof args.command === "string") shellCallers.set(args.command, { directory, sessionID });
 }
 
-function shellCallerOf(command: string, cwd: string): string {
-  const directory = shellCallers.get(command);
+function shellCallerOf(command: string, cwd: string): { directory: string; sessionID: string } {
+  const caller = shellCallers.get(command);
   shellCallers.delete(command);
-  return directory ?? cwd;
+  return caller ?? { directory: cwd, sessionID: "" };
 }
 
 type HostSessionID = Parameters<Plugin.Context["session"]["get"]>[0]["sessionID"];
@@ -146,6 +148,7 @@ async function sessionOf(
   }
   try {
     const { location, parentID } = await ctx.session.get({ sessionID });
+    recordSessionParent(sessionID, parentID);
     const session = { directory: location.directory, primary: parentID === undefined };
     sessions.set(sessionID, session);
     return session;
@@ -169,6 +172,7 @@ function sweepStaleWorktrees(directory: string): void {
 
 function endSessions(directory: string): void {
   for (const sessionID of busSessions) {
+    if (isForeignToPlan(sessionID, directory)) continue;
     runLifecycleGate("teardown", { sessionID, directory, moment: "end" });
   }
   busSessions.clear();
@@ -177,8 +181,12 @@ function endSessions(directory: string): void {
 }
 
 function anchorCreatedSession(event: SessionEvent, directory: string): void {
-  const anchor = runCreatedSessionAnchor(event, directory);
   const sessionID = event.data?.sessionID ?? "";
+  if (isForeignToPlan(sessionID, directory)) return;
+  const anchor = runCreatedSessionAnchor(event, directory);
+  if (event.type === "session.created" && sessionID !== "" && event.data?.parentID === undefined) {
+    queueSystemAdvice(pendingAdvice, sessionID, heldChangesAdviceOf(directory));
+  }
   if (anchor?.kind === "context") {
     queueSystemAdvice(pendingAdvice, sessionID, anchor.text);
   } else if (anchor?.kind === "failed") {
@@ -197,6 +205,7 @@ function followSessionEvents(ctx: Plugin.Context): () => void {
           busSessions.add(sessionID);
         }
         trackSessionEvent(sessionEvent);
+        if (sessionEvent.type === "session.created") recordSessionParent(sessionID, sessionEvent.data?.parentID);
         anchorCreatedSession(sessionEvent, ctx.location.directory);
       }
     } catch (err) {
@@ -208,6 +217,32 @@ function followSessionEvents(ctx: Plugin.Context): () => void {
   return () => closing.abort();
 }
 
+function ownRepositoryOf(directory: string): string {
+  return readValue(stateFileFor(directory), "repo_path") || directory;
+}
+
+function ownerOf(directory: string): string {
+  return publishIdentity(directory).OSO_AGENT;
+}
+
+function heldChangesAdviceOf(directory: string): string {
+  try {
+    const held = holdIfChangedSinceCheckpoint(stateFileFor(directory), ownerOf(directory), ownRepositoryOf(directory));
+    return held === undefined ? "" : HELD_CHANGES_NOTICE;
+  } catch (err) {
+    recordTrace({ origin: "checkpoint.resume", detail: messageOf(err), severity: "advisory" });
+    return "";
+  }
+}
+
+function checkpointTheTurn(directory: string): void {
+  try {
+    takeCheckpoint(stateFileFor(directory), ownerOf(directory), ownRepositoryOf(directory));
+  } catch (err) {
+    recordTrace({ origin: "checkpoint.idle", detail: messageOf(err), severity: "advisory" });
+  }
+}
+
 async function continueOnIdle(
   ctx: Plugin.Context,
   sessions: Map<string, KnownSession>,
@@ -215,6 +250,10 @@ async function continueOnIdle(
 ): Promise<void> {
   const { directory, primary } = await sessionOf(ctx, sessions, sessionID);
   markSessionLive(sessionID, directory);
+  if (isForeignToPlan(sessionID, directory)) {
+    return;
+  }
+  checkpointTheTurn(directory);
   dropSystemAdvice(pendingAdvice, sessionID);
   trackSessionEvent({ type: "session.idle", data: { sessionID } });
   if (primary) {
@@ -255,7 +294,7 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
   });
   await ctx.tool.hook("execute.before", async (call) => {
     const { directory } = await sessionOf(ctx, sessions, call.sessionID);
-    rememberShellCaller((call.input ?? {}) as Record<string, unknown>, directory);
+    rememberShellCaller((call.input ?? {}) as Record<string, unknown>, directory, call.sessionID);
     const refusal = firstToolGateRefusal(
       { tool: call.tool, sessionID: call.sessionID, callID: call.id, cwd: directory },
       { args: (call.input ?? {}) as Record<string, unknown> },
@@ -266,7 +305,8 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
   });
   await ctx.shell.hook("create.before", (creation) => {
     try {
-      Object.assign(creation.env, identityEnvFor(shellCallerOf(creation.command, creation.cwd)));
+      const caller = shellCallerOf(creation.command, creation.cwd);
+      Object.assign(creation.env, identityEnvFor(caller.directory, caller.sessionID));
     } catch (err) {
       recordTrace({ origin: "create.before", detail: messageOf(err), severity: "advisory" });
     }

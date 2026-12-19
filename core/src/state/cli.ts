@@ -721,7 +721,8 @@ function runAdopt(sessionId: string, remaining: readonly string[]): number {
     else throw new UsageError();
   }
   if (from === "") throw new UsageError();
-  const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone });
+  const hostSession = sanitizeSession(process.env["OSO_HOST_SESSION"] ?? "") || undefined;
+  const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone, hostSession });
   if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
   process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}\n`);
   if (outcome.held !== undefined) {

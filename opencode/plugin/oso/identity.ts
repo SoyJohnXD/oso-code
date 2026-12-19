@@ -9,13 +9,14 @@ export interface IdentityVars {
 }
 
 interface GitMetadata {
+  gitDir: string;
   commonDir: string;
   isWorktree: boolean;
 }
 
 export function deriveRootId(cwd: string): string {
   const meta = findGitMetadata(cwd);
-  return hashId(meta === null ? resolve(cwd) : meta.commonDir);
+  return hashId(meta === null ? resolve(cwd) : meta.gitDir);
 }
 
 export function commonDirOf(cwd: string): string {
@@ -48,12 +49,12 @@ function findGitMetadata(cwd: string): GitMetadata | null {
       }
       if (isDir) {
         if (isRealGitDir(dotGit)) {
-          return { commonDir: dotGit, isWorktree: false };
+          return { gitDir: dotGit, commonDir: dotGit, isWorktree: false };
         }
       } else {
         const gitDir = worktreeGitDir(dotGit, dir);
         if (gitDir !== null) {
-          return { commonDir: stripWorktreesSuffix(gitDir), isWorktree: true };
+          return { gitDir, commonDir: stripWorktreesSuffix(gitDir), isWorktree: true };
         }
       }
     }

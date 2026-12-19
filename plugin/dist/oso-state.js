@@ -2780,7 +2780,12 @@ function checkpointPairsOf(repository) {
   if (working === void 0 || index === void 0) return void 0;
   return [`checkpoint_tree=${working}`, `checkpoint_index=${index}`];
 }
+function holdsAPlanOf(stateFile, session) {
+  const content = readFileIfPresent(stateFile, "skip") ?? "";
+  return stateValue(content, "mode") === "plan" && stateValue(content, "session") === session;
+}
 function holdIfChangedSinceCheckpoint(stateFile, session, repository) {
+  if (!holdsAPlanOf(stateFile, session)) return void 0;
   return withLock(stateFile, session, () => {
     const content = readFileIfPresent(stateFile, "skip") ?? "";
     if (stateValue(content, "mode") !== "plan" || stateValue(content, "session") !== session) return void 0;
@@ -3015,7 +3020,7 @@ function pendingLaunchesText(pending) {
 // core/src/state/known-keys.ts
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended"];
 var ENUM_VALUES = {
   mode: ["plan"],
   verify_green: ["true", "false"],
@@ -3051,24 +3056,24 @@ function pairRejection(pair) {
 // core/src/state/adopt.ts
 import { mkdirSync as mkdirSync4, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
 import path11 from "node:path";
-function adoptState({ cwd, session, from, ownerGone }) {
+function adoptState({ cwd, session, from, ownerGone, hostSession }) {
   const stateFile = armableStateFileFor(cwd);
   mkdirSync4(stateRootDirectory(), { recursive: true });
-  const taken = withLock(stateFile, session, () => takeOver(stateFile, session, from, ownerGone));
+  const taken = withLock(stateFile, session, () => takeOver(stateFile, session, from, ownerGone, hostSession));
   if (taken.kind === "refused") return taken;
   const repository = readValue(stateFile, "repo_path") || cwd;
   const held = holdIfChangedSinceCheckpoint(stateFile, session, repository);
   return { kind: "adopted", from: taken.from, stateFile, held };
 }
-function takeOver(stateFile, session, from, ownerGone) {
+function takeOver(stateFile, session, from, ownerGone, hostSession) {
   const live = readStateFile(stateFile);
   if (live.kind === "unreadable") throw new StateFileUnreadableError(stateFile, live.cause);
-  if (live.kind === "ok" && holdsMode(live.content)) return takeOverLive(stateFile, live.content, session, from, ownerGone);
-  return takeOverParked(stateFile, session, from);
+  if (live.kind === "ok" && holdsMode(live.content)) return takeOverLive(stateFile, live.content, session, from, ownerGone, hostSession);
+  return takeOverParked(stateFile, session, from, hostSession);
 }
-function takeOverLive(stateFile, content, session, from, ownerGone) {
+function takeOverLive(stateFile, content, session, from, ownerGone, hostSession) {
   const owner = stateValue(content, "session");
-  if (owner === session) return { kind: "refused", reason: "this worktree's plan is already this session's" };
+  if (owner === session) return takeOverHostSession(stateFile, session, stateValue(content, "host_session"), hostSession);
   if (from !== void 0 && from !== owner) return { kind: "refused", reason: `this worktree's plan belongs to session ${owner}, not ${from}` };
   if (!ownerGone) {
     return {
@@ -3076,11 +3081,11 @@ function takeOverLive(stateFile, content, session, from, ownerGone) {
       reason: `session ${owner} still holds this worktree's plan and nothing shows that it ended; if the operator confirms it no longer runs, adopt again with --owner-gone`
     };
   }
-  recordTakeover(stateFile, content, session, owner);
+  recordTakeover(stateFile, content, session, owner, hostSession);
   logEvent({ event: "adopt", session, command: owner });
   return { kind: "taken", from: owner };
 }
-function takeOverParked(stateFile, session, from) {
+function takeOverParked(stateFile, session, from, hostSession) {
   const parked = parkedPlansFor(stateFile, session);
   if (parked.length === 0) return { kind: "refused", reason: "no ended session left a plan parked for this worktree" };
   const chosen = from === void 0 ? parked : parked.filter((entry) => entry.session === from);
@@ -3092,14 +3097,23 @@ function takeOverParked(stateFile, session, from) {
   renameSync3(first.file, stateFile);
   const parkedDirectory = path11.dirname(first.file);
   if (entriesOfDirectory(parkedDirectory).length === 0) rmSync4(parkedDirectory, { recursive: true, force: true });
-  recordTakeover(stateFile, readFileIfPresent(stateFile) ?? "", session, first.session);
+  recordTakeover(stateFile, readFileIfPresent(stateFile) ?? "", session, first.session, hostSession);
   logEvent({ event: "adopt", session, command: first.session });
   return { kind: "taken", from: first.session };
 }
-function recordTakeover(stateFile, content, session, previous) {
+function takeOverHostSession(stateFile, session, holder, hostSession) {
+  if (hostSession === void 0 || holder === "" || holder === hostSession) {
+    return { kind: "refused", reason: "this worktree's plan is already this session's" };
+  }
+  writeStatePairs(stateFile, [`host_session=${hostSession}`], session);
+  logEvent({ event: "adopt", session, command: holder });
+  return { kind: "taken", from: holder };
+}
+function recordTakeover(stateFile, content, session, previous, hostSession) {
   const earlier = adoptedFromOf(content).filter((entry) => entry !== session && entry !== previous);
   const pairs = [`adopted_from=${[...earlier, previous].join(",")}`];
   if (stateValue(content, "plan_approval_session") !== "") pairs.push(`plan_approval_session=${session}`);
+  if (hostSession !== void 0) pairs.push(`host_session=${hostSession}`);
   writeStatePairs(stateFile, pairs, session, ["owner_ended"]);
 }
 
@@ -3909,7 +3923,8 @@ function runAdopt(sessionId, remaining) {
     else throw new UsageError();
   }
   if (from === "") throw new UsageError();
-  const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone });
+  const hostSession = sanitizeSession(process.env["OSO_HOST_SESSION"] ?? "") || void 0;
+  const outcome = adoptState({ cwd: process.cwd(), session: sessionId, from, ownerGone, hostSession });
   if (outcome.kind === "refused") throw new RefusedError("adopt", outcome.reason);
   process.stdout.write(`oso-state: adopt: took over the plan of session ${outcome.from}
 `);

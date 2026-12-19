@@ -23,6 +23,7 @@ import {
   type HeldPlan,
 } from "@oso-code/core";
 import { deriveRootId } from "./identity.ts";
+import { foreignPlanMessage, hostSessionOf, isForeignToPlan, recordHostSession } from "./ownership.ts";
 import { approvedPlanFor } from "./plan-state.ts";
 import { DIRECT_CALL, type OsoTool, type OsoToolContext, type ToolHost } from "./tool.ts";
 import { messageOf } from "./tool.ts";
@@ -92,8 +93,15 @@ type HeldReading =
   | Readonly<{ kind: "unreadable"; cause: string }>
   | Readonly<{ kind: "held"; anchor: string; plan: HeldDocument; previous: readonly string[] }>;
 
+function refuseAForeignSession(call: OsoToolContext, directory: string, toolId: string): void {
+  if (isForeignToPlan(call.sessionID, directory)) {
+    throw new Error(`${toolId} raised no prompt: ${foreignPlanMessage(hostSessionOf(directory))}`);
+  }
+}
+
 async function approveOnOperatorGrant(host: ToolHost, plan: string, call: OsoToolContext): Promise<ToolResult> {
   const directory = await host.directoryOf(call.sessionID);
+  refuseAForeignSession(call, directory, PLAN_APPROVAL_TOOL_ID);
   const owner = deriveRootId(directory);
   const presentation = { host, call, directory, owner, digest: sha256Hex(plan), plan, targets: repositoriesToHold(directory, plan) };
   const held = heldPlanReadingOf(directory, owner);
@@ -174,6 +182,7 @@ async function approveTheWholePlan(presentation: PlanPresentation, unavailableDe
   await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, { digest, characters: plan.length, ...(elsewhere.length > 0 ? { repositories: elsewhere } : {}) });
   promoteThePresentedPlan(home, owner, digest);
   publishInto(others, directory, owner, digest, plan);
+  recordHostSession(targets, owner, call.sessionID);
   const granted = `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}.`
     + ` Execution may begin against that exact document, and the operational plan is amendable under ${owner}.`
     + publishedNote(elsewhere);
@@ -246,6 +255,7 @@ async function supersedeOnOperatorGrant(
   else if (held.approval === "pending") withdrawThePendingPlan(anchor, owner, held.digest);
   const others = targets.filter((repository) => repository !== anchor);
   publishInto(others, directory, owner, digest, plan);
+  recordHostSession(targets, owner, call.sessionID);
   const through = delta.kind === "computed"
     ? `through the delta whose digest is ${delta.digest}`
     : `with no delta digest, because the delta could not be computed: ${delta.cause}`;
@@ -283,6 +293,7 @@ function deltaMetadataOf(delta: DeltaReading): Readonly<{ deltaDigest: string } 
 
 async function cancelOnOperatorGrant(host: ToolHost, call: OsoToolContext): Promise<ToolResult> {
   const directory = await host.directoryOf(call.sessionID);
+  refuseAForeignSession(call, directory, PLAN_CANCEL_TOOL_ID);
   const owner = deriveRootId(directory);
   const held = heldPlanReadingOf(directory, owner);
   if (held.kind === "unreadable") throw new Error(`${PLAN_CANCEL_TOOL_ID} cannot read the held plan: ${held.cause}`);

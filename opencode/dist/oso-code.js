@@ -711,6 +711,17 @@ function runClockLine(content, thisSessionStarted) {
   const sessionStarted = thisSessionStarted ?? recorded("session_started");
   return `The clock: run started ${recorded("run_started")}, session started ${sessionStarted}, now ${isoTimestamp()}.`;
 }
+function writeStateValues(cwd, sessionId, pairs) {
+  const stateFile = stateFileFor(cwd);
+  mkdirSync(stateRootDirectory(), { recursive: true });
+  withLock(stateFile, sessionId, () => {
+    writeStatePairs(stateFile, pairs, sessionId);
+    logSet(sessionId, pairs);
+  });
+}
+function logSet(sessionId, pairs) {
+  logEvent({ event: `set:${pairs.join(" ")}`, session: sessionId });
+}
 function clearStateFile(stateFile) {
   rmSync(stateFile, { force: true });
 }
@@ -1921,6 +1932,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 }
 
 // core/src/verdict/checkpoint.ts
+var HELD_CHANGES_NOTICE = "oso-code: the files of this plan changed while this session was away, or no record of them exists. verify, commit and close-slice stay refused until the changes are reviewed: read git status and git diff HEAD, ask the operator whether to keep them (an unattended run parks and waits), then run oso-state accept-changes.";
 var CHANGED_SINCE_CHECKPOINT = "changed-since-checkpoint";
 function checkpointPairsOf(repository) {
   const working = workingTreeOf(repository);
@@ -1943,6 +1955,7 @@ function takeCheckpoint(stateFile, session, repository) {
   });
 }
 function holdIfChangedSinceCheckpoint(stateFile, session, repository) {
+  if (!holdsAPlanOf(stateFile, session)) return void 0;
   return withLock(stateFile, session, () => {
     const content = readFileIfPresent(stateFile, "skip") ?? "";
     if (stateValue(content, "mode") !== "plan" || stateValue(content, "session") !== session) return void 0;
@@ -4738,7 +4751,7 @@ function isDirectory2(target) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 
@@ -5452,7 +5465,7 @@ function heldChangesLineOn({ envelope, sessionId, stateFile }) {
   if (content === void 0 || stateValue(content, "session") !== sessionId) return void 0;
   const held = holdIfChangedSinceCheckpoint(stateFile, sessionId, stateValue(content, "repo_path") || envelope.cwd);
   if (held === void 0) return void 0;
-  return "oso-code: the files of this plan changed while this session was away, or no record of them exists. verify, commit and close-slice stay refused until the changes are reviewed: read git status and git diff HEAD, ask the operator whether to keep them (an unattended run parks and waits), then run oso-state accept-changes.";
+  return HELD_CHANGES_NOTICE;
 }
 function positionOutcomeOn({ envelope, sessionId, opening, stateFile }) {
   const content = readFileIfPresent(stateFile, "skip");
@@ -6597,7 +6610,7 @@ import { existsSync as existsSync8, readFileSync as readFileSync5, statSync as s
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 function deriveRootId(cwd) {
   const meta = findGitMetadata(cwd);
-  return hashId(meta === null ? resolve(cwd) : meta.commonDir);
+  return hashId(meta === null ? resolve(cwd) : meta.gitDir);
 }
 function commonDirOf(cwd) {
   const meta = findGitMetadata(cwd);
@@ -6619,12 +6632,12 @@ function findGitMetadata(cwd) {
       }
       if (isDir) {
         if (isRealGitDir(dotGit)) {
-          return { commonDir: dotGit, isWorktree: false };
+          return { gitDir: dotGit, commonDir: dotGit, isWorktree: false };
         }
       } else {
         const gitDir = worktreeGitDir(dotGit, dir);
         if (gitDir !== null) {
-          return { commonDir: stripWorktreesSuffix(gitDir), isWorktree: true };
+          return { gitDir, commonDir: stripWorktreesSuffix(gitDir), isWorktree: true };
         }
       }
     }
@@ -6666,6 +6679,105 @@ function stripWorktreesSuffix(gitDir) {
 }
 function hashId(input) {
   return createHash2("sha256").update(input).digest("hex").slice(0, 16);
+}
+
+// opencode/plugin/oso/ownership.ts
+var parents = /* @__PURE__ */ new Map();
+var WRITING_OSO_STATE_VERBS = /* @__PURE__ */ new Set([
+  "set",
+  "clear",
+  "close",
+  "close-slice",
+  "reopen-slice",
+  "accept-changes",
+  "resume",
+  "capture-plan",
+  "approve-plan",
+  "cancel-plan",
+  "amend-plan",
+  "child-plan",
+  "restore-plan",
+  "deny-pattern",
+  "verify",
+  "mark",
+  "env-report",
+  "applier-launch",
+  "applier-done"
+]);
+var WRITING_GIT_VERBS = /* @__PURE__ */ new Set([
+  "add",
+  "commit",
+  "commit-tree",
+  "update-ref",
+  "push",
+  "merge",
+  "rebase",
+  "reset",
+  "cherry-pick",
+  "checkout",
+  "switch",
+  "restore",
+  "stash",
+  "apply",
+  "am",
+  "rm",
+  "mv",
+  "clean"
+]);
+var GIT_OPTIONS_WITH_A_VALUE = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace"]);
+var WRITING_TOOLS = /^(edit|write|patch|.*fix_apply)$/u;
+function recordSessionParent(sessionID, parentID) {
+  if (sessionID !== "" && parentID !== void 0 && parentID !== "") parents.set(sessionID, parentID);
+}
+function hostSessionOf(directory) {
+  return readValue(stateFileFor(directory), "host_session") ?? "";
+}
+function recordHostSession(repositories, owner, sessionID) {
+  for (const repository of repositories) writeStateValues(repository, owner, [`host_session=${sessionID}`]);
+}
+function sessionBelongsToPlan(sessionID, holder) {
+  const seen = /* @__PURE__ */ new Set();
+  for (let current = sessionID; current !== void 0 && !seen.has(current); current = parents.get(current)) {
+    if (current === holder) return true;
+    seen.add(current);
+  }
+  return false;
+}
+function isForeignToPlan(sessionID, directory) {
+  const holder = hostSessionOf(directory);
+  return holder !== "" && sessionID !== "" && !sessionBelongsToPlan(sessionID, holder);
+}
+function foreignPlanMessage(holder) {
+  return `oso-code: session ${holder} holds this worktree's plan, so this session does not write in it. Work from a worktree of its own (git worktree add), or ask the operator to run oso-state adopt here.`;
+}
+function ownershipRefusal(input, output) {
+  const sessionID = input.sessionID ?? "";
+  const directory = input.cwd ?? process.cwd();
+  const holder = hostSessionOf(directory);
+  if (holder === "" || sessionID === "" || sessionBelongsToPlan(sessionID, holder)) return void 0;
+  return writesTheWorktree(input.tool, output.args ?? {}) ? foreignPlanMessage(holder) : void 0;
+}
+function writesTheWorktree(tool, args) {
+  if (WRITING_TOOLS.test(tool)) return true;
+  if (tool !== "shell") return false;
+  const command = typeof args["command"] === "string" ? args["command"] : typeof args["script"] === "string" ? args["script"] : "";
+  return command.split(/[;&|\n]+/u).some(segmentWrites);
+}
+function segmentWrites(segment) {
+  const tokens = segment.trim().split(/\s+/u).map((token) => token.replace(/^["']+|["']+$/gu, ""));
+  const osoState = tokens.findIndex((token) => token.endsWith("oso-state") || token.endsWith("oso-state}"));
+  if (osoState !== -1) return WRITING_OSO_STATE_VERBS.has(verbAfter(tokens, osoState, /* @__PURE__ */ new Set(["--session", "--repo"])) ?? "");
+  const git = tokens.findIndex((token) => token === "git" || token.endsWith("/git"));
+  if (git !== -1) return WRITING_GIT_VERBS.has(verbAfter(tokens, git, GIT_OPTIONS_WITH_A_VALUE) ?? "");
+  return false;
+}
+function verbAfter(tokens, at, optionsWithAValue) {
+  for (let index = at + 1; index < tokens.length; index += 1) {
+    const token = tokens[index] ?? "";
+    if (optionsWithAValue.has(token)) index += 1;
+    else if (!token.startsWith("-")) return token;
+  }
+  return void 0;
 }
 
 // opencode/plugin/oso/plan-state.ts
@@ -6736,8 +6848,14 @@ function planCancelTool(host) {
     execute: async (_input, call) => cancelOnOperatorGrant(host, call)
   };
 }
+function refuseAForeignSession(call, directory, toolId) {
+  if (isForeignToPlan(call.sessionID, directory)) {
+    throw new Error(`${toolId} raised no prompt: ${foreignPlanMessage(hostSessionOf(directory))}`);
+  }
+}
 async function approveOnOperatorGrant(host, plan, call) {
   const directory = await host.directoryOf(call.sessionID);
+  refuseAForeignSession(call, directory, PLAN_APPROVAL_TOOL_ID);
   const owner = deriveRootId(directory);
   const presentation = { host, call, directory, owner, digest: sha256Hex(plan), plan, targets: repositoriesToHold(directory, plan) };
   const held = heldPlanReadingOf(directory, owner);
@@ -6808,6 +6926,7 @@ async function approveTheWholePlan(presentation, unavailableDelta) {
   await askOperator(host, call, PLAN_APPROVAL_TOOL_ID, digest, { digest, characters: plan.length, ...elsewhere.length > 0 ? { repositories: elsewhere } : {} });
   promoteThePresentedPlan(home, owner, digest);
   publishInto(others, directory, owner, digest, plan);
+  recordHostSession(targets, owner, call.sessionID);
   const granted = `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}. Execution may begin against that exact document, and the operational plan is amendable under ${owner}.` + publishedNote(elsewhere);
   const metadata = { digest, owner, session: call.sessionID };
   if (unavailableDelta === void 0) return { content: granted, metadata };
@@ -6860,6 +6979,7 @@ async function supersedeOnOperatorGrant(presentation, { anchor, plan: held, prev
   else if (held.approval === "pending") withdrawThePendingPlan(anchor, owner, held.digest);
   const others = targets.filter((repository) => repository !== anchor);
   publishInto(others, directory, owner, digest, plan);
+  recordHostSession(targets, owner, call.sessionID);
   const through = delta.kind === "computed" ? `through the delta whose digest is ${delta.digest}` : `with no delta digest, because the delta could not be computed: ${delta.cause}`;
   return {
     content: `The operator granted ${PLAN_APPROVAL_TOOL_ID} for the plan document whose digest is ${digest}, over the base plan whose digest is ${held.digest}, ${through}. The new document superseded the previous plan, whose snapshot stays on disk as history, and the operational plan is amendable under ${owner}. Update the Engram oso/{change}/plan topic with the new document.${publishedNote(others)}`,
@@ -6885,6 +7005,7 @@ function deltaMetadataOf(delta) {
 }
 async function cancelOnOperatorGrant(host, call) {
   const directory = await host.directoryOf(call.sessionID);
+  refuseAForeignSession(call, directory, PLAN_CANCEL_TOOL_ID);
   const owner = deriveRootId(directory);
   const held = heldPlanReadingOf(directory, owner);
   if (held.kind === "unreadable") throw new Error(`${PLAN_CANCEL_TOOL_ID} cannot read the held plan: ${held.cause}`);
@@ -7112,6 +7233,10 @@ function runToolGate(route, input, output) {
   return allowVerdict;
 }
 function firstToolGateRefusal(input, output) {
+  const foreign = ownershipRefusal(input, output);
+  if (foreign !== void 0) {
+    return foreign;
+  }
   for (const route of routes) {
     if (route.hook !== "execute.before" || !matchesTool(route.matcher, input.tool)) {
       continue;
@@ -7586,17 +7711,17 @@ function checkGateRoutes() {
     recordTrace({ origin: "gate-routes", detail: messageOf2(err), severity: "enforcement" });
   }
 }
-function identityEnvFor(cwd) {
-  return { ...publishIdentity(cwd), OSO_STATE_BIN: stateBinPath2() };
+function identityEnvFor(cwd, sessionID) {
+  return { ...publishIdentity(cwd), OSO_STATE_BIN: stateBinPath2(), ...sessionID === "" ? {} : { OSO_HOST_SESSION: sessionID } };
 }
 var shellCallers = /* @__PURE__ */ new Map();
-function rememberShellCaller(args, directory) {
-  if (typeof args.command === "string") shellCallers.set(args.command, directory);
+function rememberShellCaller(args, directory, sessionID) {
+  if (typeof args.command === "string") shellCallers.set(args.command, { directory, sessionID });
 }
 function shellCallerOf(command, cwd) {
-  const directory = shellCallers.get(command);
+  const caller = shellCallers.get(command);
   shellCallers.delete(command);
-  return directory ?? cwd;
+  return caller ?? { directory: cwd, sessionID: "" };
 }
 async function sessionOf(ctx, sessions, sessionID) {
   const known = sessions.get(sessionID);
@@ -7605,6 +7730,7 @@ async function sessionOf(ctx, sessions, sessionID) {
   }
   try {
     const { location, parentID } = await ctx.session.get({ sessionID });
+    recordSessionParent(sessionID, parentID);
     const session = { directory: location.directory, primary: parentID === void 0 };
     sessions.set(sessionID, session);
     return session;
@@ -7625,6 +7751,7 @@ function sweepStaleWorktrees(directory) {
 }
 function endSessions(directory) {
   for (const sessionID of busSessions) {
+    if (isForeignToPlan(sessionID, directory)) continue;
     runLifecycleGate("teardown", { sessionID, directory, moment: "end" });
   }
   busSessions.clear();
@@ -7632,8 +7759,12 @@ function endSessions(directory) {
   sweepStaleWorktrees(directory);
 }
 function anchorCreatedSession(event, directory) {
-  const anchor = runCreatedSessionAnchor(event, directory);
   const sessionID = event.data?.sessionID ?? "";
+  if (isForeignToPlan(sessionID, directory)) return;
+  const anchor = runCreatedSessionAnchor(event, directory);
+  if (event.type === "session.created" && sessionID !== "" && event.data?.parentID === void 0) {
+    queueSystemAdvice(pendingAdvice, sessionID, heldChangesAdviceOf(directory));
+  }
   if (anchor?.kind === "context") {
     queueSystemAdvice(pendingAdvice, sessionID, anchor.text);
   } else if (anchor?.kind === "failed") {
@@ -7651,6 +7782,7 @@ function followSessionEvents(ctx) {
           busSessions.add(sessionID);
         }
         trackSessionEvent(sessionEvent);
+        if (sessionEvent.type === "session.created") recordSessionParent(sessionID, sessionEvent.data?.parentID);
         anchorCreatedSession(sessionEvent, ctx.location.directory);
       }
     } catch (err) {
@@ -7661,9 +7793,35 @@ function followSessionEvents(ctx) {
   })();
   return () => closing.abort();
 }
+function ownRepositoryOf(directory) {
+  return readValue(stateFileFor(directory), "repo_path") || directory;
+}
+function ownerOf(directory) {
+  return publishIdentity(directory).OSO_AGENT;
+}
+function heldChangesAdviceOf(directory) {
+  try {
+    const held = holdIfChangedSinceCheckpoint(stateFileFor(directory), ownerOf(directory), ownRepositoryOf(directory));
+    return held === void 0 ? "" : HELD_CHANGES_NOTICE;
+  } catch (err) {
+    recordTrace({ origin: "checkpoint.resume", detail: messageOf2(err), severity: "advisory" });
+    return "";
+  }
+}
+function checkpointTheTurn(directory) {
+  try {
+    takeCheckpoint(stateFileFor(directory), ownerOf(directory), ownRepositoryOf(directory));
+  } catch (err) {
+    recordTrace({ origin: "checkpoint.idle", detail: messageOf2(err), severity: "advisory" });
+  }
+}
 async function continueOnIdle(ctx, sessions, sessionID) {
   const { directory, primary } = await sessionOf(ctx, sessions, sessionID);
   markSessionLive(sessionID, directory);
+  if (isForeignToPlan(sessionID, directory)) {
+    return;
+  }
+  checkpointTheTurn(directory);
   dropSystemAdvice(pendingAdvice, sessionID);
   trackSessionEvent({ type: "session.idle", data: { sessionID } });
   if (primary) {
@@ -7702,7 +7860,7 @@ async function setup(ctx) {
   });
   await ctx.tool.hook("execute.before", async (call) => {
     const { directory } = await sessionOf(ctx, sessions, call.sessionID);
-    rememberShellCaller(call.input ?? {}, directory);
+    rememberShellCaller(call.input ?? {}, directory, call.sessionID);
     const refusal = firstToolGateRefusal(
       { tool: call.tool, sessionID: call.sessionID, callID: call.id, cwd: directory },
       { args: call.input ?? {} }
@@ -7713,7 +7871,8 @@ async function setup(ctx) {
   });
   await ctx.shell.hook("create.before", (creation) => {
     try {
-      Object.assign(creation.env, identityEnvFor(shellCallerOf(creation.command, creation.cwd)));
+      const caller = shellCallerOf(creation.command, creation.cwd);
+      Object.assign(creation.env, identityEnvFor(caller.directory, caller.sessionID));
     } catch (err) {
       recordTrace({ origin: "create.before", detail: messageOf2(err), severity: "advisory" });
     }

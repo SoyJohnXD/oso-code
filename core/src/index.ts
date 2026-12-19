@@ -1,5 +1,6 @@
 export { AUTO_TEXT_TURN_UNREADABLE_EVENT, DELEGATIONS_RETURN_IN_TURN_HOST, PUSHES_WITHOUT_PROGRESS_CAP, RUN_HELD_EVENT } from "./gates/autocontinue.ts";
 export { runGate } from "./gates/dispatch.ts";
+export { HELD_CHANGES_NOTICE, holdIfChangedSinceCheckpoint, takeCheckpoint } from "./verdict/checkpoint.ts";
 export {
   hostEnvelope,
   type GateVerdict,

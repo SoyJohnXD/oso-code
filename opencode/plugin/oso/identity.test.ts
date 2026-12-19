@@ -61,10 +61,11 @@ function commitInto(tree: string, home: string, marker: string, file: string) {
   return spawnSync("git", ["commit", "-m", file], { cwd: tree, encoding: "utf8", env });
 }
 
-test("a child worktree resolves to its root's session id", () => {
+test("a child worktree resolves to an identity of its own, distinct from its root's", () => {
   const fixture = makeRepo();
   try {
-    assert.equal(deriveRootId(fixture.child), fixture.rootId);
+    assert.notEqual(deriveRootId(fixture.child), fixture.rootId);
+    assert.equal(deriveRootId(fixture.child), deriveRootId(join(fixture.child, "missing-subdir")));
     assert.equal(deriveRootId(fixture.root), fixture.rootId);
     assert.equal(deriveRootId(join(fixture.root, "missing-subdir")), fixture.rootId);
     assert.equal(roleOf(fixture.child), "child");
@@ -89,14 +90,14 @@ test("a directory outside any repository takes its identity from the directory i
   }
 });
 
-test("publishIdentity publishes OSO_AGENT as the root session id for both root and child", () => {
+test("publishIdentity publishes a different OSO_AGENT for a root and for its child worktree", () => {
   const fixture = makeRepo();
   try {
     const childVars = publishIdentity(fixture.child);
-    assert.equal(childVars.OSO_AGENT, fixture.rootId);
+    assert.equal(childVars.OSO_AGENT, deriveRootId(fixture.child));
     const rootVars = publishIdentity(fixture.root);
     assert.equal(rootVars.OSO_AGENT, fixture.rootId);
-    assert.equal(childVars.OSO_AGENT, rootVars.OSO_AGENT);
+    assert.notEqual(childVars.OSO_AGENT, rootVars.OSO_AGENT);
   } finally {
     rmSync(fixture.base, { recursive: true, force: true });
   }
@@ -149,7 +150,7 @@ test("the identity published for a worktree is the marker the shared pre-commit 
     mkdirSync(home, { recursive: true });
     runGit(fixture.root, ["config", "core.hooksPath", SHARED_GIT_HOOKS_DIR]);
     const marker = publishIdentity(fixture.child).OSO_AGENT;
-    assert.equal(marker, fixture.rootId);
+    assert.notEqual(marker, fixture.rootId);
 
     armStateUnder(home, fixture.child, marker, ["mode=plan", "verify_green=false"]);
     const denied = commitInto(fixture.child, home, marker, "red-agent.txt");

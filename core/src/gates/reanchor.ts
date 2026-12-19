@@ -1,4 +1,4 @@
-import { holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
+import { HELD_CHANGES_NOTICE, holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
 import { ALLOWED, type GateOutcome, type HookEnvelope, type SessionStartVerdict } from "../hosts/envelope.ts";
 import {
   isDirectory,
@@ -71,11 +71,7 @@ function heldChangesLineOn({ envelope, sessionId, stateFile }: Reanchoring): str
   if (content === undefined || stateValue(content, "session") !== sessionId) return undefined;
   const held = holdIfChangedSinceCheckpoint(stateFile, sessionId, stateValue(content, "repo_path") || envelope.cwd);
   if (held === undefined) return undefined;
-  return (
-    "oso-code: the files of this plan changed while this session was away, or no record of them exists. " +
-    "verify, commit and close-slice stay refused until the changes are reviewed: read git status and git diff HEAD, " +
-    "ask the operator whether to keep them (an unattended run parks and waits), then run oso-state accept-changes."
-  );
+  return HELD_CHANGES_NOTICE;
 }
 
 function positionOutcomeOn({ envelope, sessionId, opening, stateFile }: Reanchoring): GateOutcome<SessionStartVerdict> {

@@ -2,6 +2,11 @@ import { spawnSync } from "node:child_process";
 import { logEvent, NO_CHECKPOINT, readFileIfPresent, RESUME_HOLD_KEY, stateValue, withLock, writeStatePairs } from "../state/store.ts";
 import { committedTreeOf, stagedTreeOf, workingTreeOf } from "./green-receipt.ts";
 
+export const HELD_CHANGES_NOTICE =
+  "oso-code: the files of this plan changed while this session was away, or no record of them exists. " +
+  "verify, commit and close-slice stay refused until the changes are reviewed: read git status and git diff HEAD, " +
+  "ask the operator whether to keep them (an unattended run parks and waits), then run oso-state accept-changes.";
+
 const CHANGED_SINCE_CHECKPOINT = "changed-since-checkpoint";
 
 function checkpointPairsOf(repository: string): readonly string[] | undefined {
@@ -28,6 +33,7 @@ export function takeCheckpoint(stateFile: string, session: string, repository: s
 }
 
 export function holdIfChangedSinceCheckpoint(stateFile: string, session: string, repository: string): string | undefined {
+  if (!holdsAPlanOf(stateFile, session)) return undefined;
   return withLock(stateFile, session, () => {
     const content = readFileIfPresent(stateFile, "skip") ?? "";
     if (stateValue(content, "mode") !== "plan" || stateValue(content, "session") !== session) return undefined;

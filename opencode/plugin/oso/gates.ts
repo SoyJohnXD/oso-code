@@ -12,6 +12,7 @@ import {
 import { publishIdentity } from "./identity.ts";
 import { stateBinPath } from "./installed-tree.ts";
 import type { SessionEvent } from "./continuation-rail.ts";
+import { ownershipRefusal } from "./ownership.ts";
 import { messageOf } from "./tool.ts";
 
 export interface ToolExecuteInput {
@@ -169,6 +170,10 @@ export function runToolGate(
 }
 
 export function firstToolGateRefusal(input: ToolExecuteInput, output: ToolExecuteOutput): string | undefined {
+  const foreign = ownershipRefusal(input, output);
+  if (foreign !== undefined) {
+    return foreign;
+  }
   for (const route of routes) {
     if (route.hook !== "execute.before" || !matchesTool(route.matcher, input.tool)) {
       continue;

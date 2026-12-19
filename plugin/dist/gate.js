@@ -1916,6 +1916,7 @@ function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
 }
 
 // core/src/verdict/checkpoint.ts
+var HELD_CHANGES_NOTICE = "oso-code: the files of this plan changed while this session was away, or no record of them exists. verify, commit and close-slice stay refused until the changes are reviewed: read git status and git diff HEAD, ask the operator whether to keep them (an unattended run parks and waits), then run oso-state accept-changes.";
 var CHANGED_SINCE_CHECKPOINT = "changed-since-checkpoint";
 function checkpointPairsOf(repository) {
   const working = workingTreeOf(repository);
@@ -1938,6 +1939,7 @@ function takeCheckpoint(stateFile, session, repository) {
   });
 }
 function holdIfChangedSinceCheckpoint(stateFile, session, repository) {
+  if (!holdsAPlanOf(stateFile, session)) return void 0;
   return withLock(stateFile, session, () => {
     const content = readFileIfPresent(stateFile, "skip") ?? "";
     if (stateValue(content, "mode") !== "plan" || stateValue(content, "session") !== session) return void 0;
@@ -4252,7 +4254,7 @@ function isDirectory2(target) {
 var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index"];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", "closed_slices", "started_slices", "resume_hold", "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended"];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 
@@ -4966,7 +4968,7 @@ function heldChangesLineOn({ envelope, sessionId, stateFile }) {
   if (content === void 0 || stateValue(content, "session") !== sessionId) return void 0;
   const held = holdIfChangedSinceCheckpoint(stateFile, sessionId, stateValue(content, "repo_path") || envelope.cwd);
   if (held === void 0) return void 0;
-  return "oso-code: the files of this plan changed while this session was away, or no record of them exists. verify, commit and close-slice stay refused until the changes are reviewed: read git status and git diff HEAD, ask the operator whether to keep them (an unattended run parks and waits), then run oso-state accept-changes.";
+  return HELD_CHANGES_NOTICE;
 }
 function positionOutcomeOn({ envelope, sessionId, opening, stateFile }) {
   const content = readFileIfPresent(stateFile, "skip");
