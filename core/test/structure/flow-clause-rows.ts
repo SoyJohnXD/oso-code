@@ -213,7 +213,7 @@ export const ROWS: readonly Row[] = [
           "**A reversible engineering choice is recommended, not asked** — only what no category in 3 covers.",
           "A choice that touches any of these is the operator's even when it looks reversible.",
           "a recap never puts your words in their mouth",
-          "never as a question-tool call in the same turn",
+          "asked one at a time through the host's question tool",
           "When in doubt whether a choice is reversible, it is not: ask it.",
           "A contract option that cannot express every listed case is not viable.",
           "**Coherence pass**, yours, before the document is shown — no agent.",
@@ -278,6 +278,18 @@ export const ROWS: readonly Row[] = [
           "Nothing edits code after this write",
         ],
       },
+    ],
+  },
+  {
+    contract: "plan takes over another session's plan only by adoption, releases held changes only after review, and amends an approved plan through lanes that reopen a started slice first",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["`SHARED/takeover.md`", "`SHARED/amendments.md`", "Read only this change"] },
+      {
+        files: ["plugin/skills/_shared/takeover.md"],
+        tokens: ["`oso-state adopt`", "`--owner-gone`", "never because time passed", "`oso-state accept-changes`", "Ask the operator whether to keep those changes"],
+      },
+      { files: ["plugin/skills/_shared/amendments.md"], tokens: ["`oso-state reopen-slice S<n>`", "a closed slice is never redefined"] },
+      { files: ["plugin/skills/plan/references/claude.md"], tokens: ["`oso-state plan-delta <file>`", "`oso-state cancel-delta`", "`ExitPlanMode`"] },
     ],
   },
 ];
