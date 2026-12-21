@@ -23,9 +23,10 @@ const MESSAGE_ORDER = ["what happened", "what it means for the operator", "what 
 
 const DOMAIN_SCOPE = "only to oso-code's own harness terms, never to the same words used in another domain";
 
-const KEPT_TERMS = ["slice", "ola/wave", "launched model name"];
+const KEPT_TERMS = "Keep: ola/wave, the launched model name.";
 
 const GLOSSARY: readonly (readonly [term: string, rendering: string])[] = [
+  ["slice", "paso"],
   ["ledger", "decisiones acordadas"],
   ["applier", "subagente que implementa"],
   ["gate", "control"],
@@ -83,10 +84,10 @@ for (const [file, level] of CLARITY_HOMES) {
       for (const phrase of MESSAGE_ORDER) assert.ok(prose.includes(phrase), `Clarity lacks "${phrase}"`);
     });
 
-    test("scopes the glossary to oso-code's own terms and keeps the slice and ola terms", () => {
+    test("scopes the glossary to oso-code's own terms and keeps only the ola term and the model name", () => {
       assert.ok(prose.includes(DOMAIN_SCOPE), "Clarity lacks the domain-scope sentence");
       assert.ok(prose.includes("quality gate"), "Clarity lacks the Sonar quality gate example");
-      for (const term of KEPT_TERMS) assert.ok(prose.includes(term), `Clarity does not keep "${term}"`);
+      assert.ok(prose.includes(KEPT_TERMS), `Clarity does not state "${KEPT_TERMS}"`);
     });
 
     for (const [term, rendering] of GLOSSARY) {

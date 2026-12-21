@@ -73,7 +73,7 @@ Save once: `mem_save(title: "oso/preferences — this project's operator record"
 
 Goal: what the operator wants, one level above code, and how much planning it needs. Done when the operator approves the intent and the size.
 
-When the request is clear and nothing in it is challenged, do not spend a turn on it alone: present the intent, the size and §2's impact summary together in one plain-text message that ends the turn, as the reference file's delivery contract requires. The operator's reply approves them unless it changes them; §3's decisions then come one at a time. Present the intent alone first only when the request is unclear, a challenge applies, or a mock is needed.
+When the request is clear and unchallenged, present the intent, the size and §2's impact summary together in one plain-text message that ends the turn, as the reference file's delivery contract requires. The operator's reply approves them unless it changes them. Present the intent alone first only when the request is unclear, a challenge applies, or a mock is needed.
 
 Show, at the operator's explanation depth, **Intent** (two or three sentences), **In-scope / Out-of-scope**, and **Visible outcome**. Apply the challenge rule to the request itself here. A bug rather than a change: offer the fix skill.
 
@@ -231,7 +231,7 @@ You build in this conversation, holding the ledger, the impact map and the rubri
 2. **Build** — the slice's goal within its `Files`, to the rubric and the ledger decisions it rests on. A decision the code shows was wrong or missing stops the slice: bring it to the operator as a §3 question, never settle it yourself. Delegate only where it pays: an explorer for an unread area; for a large slice whose parts are separable, the `oso-applier` agent in the slice's repository with the slice, its ledger decisions verbatim and the rubric path, its report read before step 3.
 3. **Verify** — `oso-state verify` runs the slice's approved Verify commands and records a receipt bound to the files as they are. On a red check, fix and verify again; after two fixes that leave the same check red, stop and bring the operator the diagnosis — the check, what you tried, what you think is wrong. Under AUTO or a ROADMAP, `SHARED/unattended.md` routes it. When verify refuses because oso's git hook does not run in this repository, report its fix line to the operator; never work around it.
 4. **Commit** — read the changed-file list verify printed: a change you did not make stops the slice for the operator. Then, in its own call, `git add -A && git commit -m "<conventional commit>"`, no option before `commit`, never `--no-verify`, no AI credit or `Co-Authored-By` trailer, never push. A refusal that files changed after the receipt means verify again on the final files. A warning about files outside the plan lets the commit stand; the final review judges each file.
-5. **Close the slice** — `oso-state close-slice S<n>`, one line. Local state carries progress; no `mem_update` per slice. The last slice's close runs straight into §8, with no «go».
+5. **Close the slice** — `oso-state close-slice S<n>`. Local state carries progress; no `mem_update` per slice. The last slice's close runs straight into §8, with no «go».
 
 Any edit to an approved slice after its receipt needs a fresh `oso-state verify` before its commit. Edits during §8 are not slices: they run the checks §8 names and commit on its green write. A material change to the plan goes back to the operator through the reference file's amendment lane.
 

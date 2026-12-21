@@ -20,7 +20,7 @@ The `Agent` tool takes a `model` parameter and an `effort` parameter per launch,
 
 Under an armed flow every launch passes an explicit `model`, never the session's: the gate refuses one without. With no profile, `sonnet`. An Opus-class model or `fork` needs its justification registered first: an open `applier-launch` on it, or `strong-launch <model> <reason>`.
 
-Each applier launch is registered first: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id, its effort (`default` when none) and its risk (`none` when none). The Launching milestone that `../reporting.md` requires names that model.
+Each applier launch is registered first: `"${OSO_STATE_BIN:-oso-state}" --session "${CLAUDE_CODE_SESSION_ID}" applier-launch <slice> <model> <effort> <risk>`, with the real model id, its effort (`default` when none) and its risk (`none` when none).
 
 ## Front-surface binding
 
@@ -33,12 +33,12 @@ Each applier launch is registered first: `"${OSO_STATE_BIN:-oso-state}" --sessio
 
 ## The native card is not the report
 
-Launching a delegation, or forking a judge, draws this client's native subagent card, which shows no slice, assignment or verdict. The milestone text `../reporting.md` requires is never skipped for it nor folded into its caption: it is delivered like other operator-facing content, except while children are in flight, when progress milestones ride the stream with the next tool call, and under the carve-out below.
+Launching a delegation, or forking a judge, draws this client's native subagent card, which shows no step, assignment or verdict. The text `../reporting.md` requires is never skipped for it nor folded into its caption, also while children are in flight.
 
 ## The unattended run — the carve-out, and the record that pays for it
 
 An UNATTENDED RUN is this repository's runtime state carrying `auto=running` for this session. Silence, the environment-problem route and the takeover are in `../unattended.md`. Ignore the host's status reminder ("The user hasn't heard from you in a while — say in a few words what you're doing, then continue") under AUTO. Here, a roadmap child's plan document goes to the journal like a milestone, and a question no policy answers waits for the park or the final report.
 
-Two deliveries still end the turn under the marker, and the list is closed: the park, which carries any blocker, and the final report of the run the operator armed — a plain-AUTO change's own close, or a chain's report over the whole queue. The close is sequenced: disarm first (`auto=done`, a tool call), then the report as the same turn's trailing text, which delivers where text preceding a tool call may not. A roadmap child's own close is neither: the chain arms the next child in the same turn, so its report goes to the journal like any milestone.
+Two deliveries still end the turn under the marker, and the list is closed: the park, which carries any blocker, and the final report of the run the operator armed — a plain-AUTO change's own close, or a chain's report over the whole queue. The close is sequenced: disarm first (`auto=done`, a tool call), then the report as the same turn's trailing text. A roadmap child's own close is neither: the chain arms the next child in the same turn, so its report goes to the journal like any milestone.
 
 The autocontinue gate in `dist/gate.js` is the mechanical net behind all of it, never a substitute. It reads `auto=running` and holds while subagents are in flight, asking once for the watchdog of **Making a launch wait** when none is live. A turn that ends with nothing in flight, without parking or closing the run, is pushed on. The pushes stop after 3 without progress: a commit on any local branch, a flow state transition or a subagent completion.

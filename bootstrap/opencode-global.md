@@ -29,8 +29,9 @@ Applies to every reply, in every conversation.
 
 ## Glossary
 
-Applies only to oso-code's own harness terms, never to the same words used in another domain (a Sonar "quality gate" stays a quality gate). Keep: slice, ola/wave, the launched model name. Spanish renderings:
+Applies only to oso-code's own harness terms, never to the same words used in another domain (a Sonar "quality gate" stays a quality gate). Keep: ola/wave, the launched model name. Spanish renderings:
 
+- slice → "paso"
 - ledger → "decisiones acordadas"
 - applier → "subagente que implementa"
 - judges by function → "revisión de deuda", "revisión crítica", "revisión de seguridad"
