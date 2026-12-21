@@ -22,6 +22,7 @@ const RUBRIC = "plugin/skills/_shared/rubric.md";
 const FRONT_SURFACE = "plugin/skills/_shared/front-surface.md";
 export const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
 export const ROADMAP_SKILL = "plugin/skills/roadmap/SKILL.md";
+const DECIDED_INPUT = "plugin/skills/_shared/decided-input.md";
 const UNATTENDED = "plugin/skills/_shared/unattended.md";
 const DEBT_SWEEP = "plugin/skills/debt-sweep/SKILL.md";
 
@@ -195,6 +196,32 @@ export const ROWS: readonly Row[] = [
           "When no ledger is provided and the report lists no decided rows",
         ],
       },
+    ],
+  },
+  {
+    contract: "what the operator arrived with decided is listed at the start, shown with destinations at approval, and leaves only by their answer",
+    targets: [
+      {
+        files: [DECIDED_INPUT],
+        tokens: [
+          "Write the rule, never its subject",
+          "literal or illustrative",
+          "Save the list and its count at once",
+          "never by silence or by your judgment",
+          "| Id | Decided | Destination |",
+          "**A row sent to a slice is readable in that slice**",
+          "**Queda fuera o para después**",
+          "A request that explores an idea gets no list",
+        ],
+      },
+      { files: ["plugin/skills/_shared/amendments.md"], tokens: ["Moving or rewriting a decided row (`R<n>`) is never one: the operator answers it first"] },
+    ],
+  },
+  {
+    contract: "both hosts run check-plan before the operator is asked to approve",
+    targets: [
+      { files: ["plugin/skills/plan/references/claude.md"], tokens: ["First run `oso-state check-plan <plan file>`"] },
+      { files: ["opencode/skills/oso-plan/references/opencode.md"], tokens: ["run `oso-state check-plan <file>` and fix what it refuses. Then deliver it"] },
     ],
   },
   {

@@ -121,6 +121,11 @@ test("every item the task brings is stated in the proposal and the fixture never
   assert.doesNotMatch(proposal, /assum/i);
 });
 
+test("the skill's own examples come from another domain, so a run is never handed the answers", () => {
+  const skill = readFileSync(path.join(repositoryRoot, "plugin", "skills", "_shared", "decided-input.md"), "utf8");
+  assert.doesNotMatch(skill, /--quiet|\bstores?\b|\bbranch|refund|pesos|--force|e-?mail|SendGrid|SQLite|90 days|exit code|percentage/i);
+});
+
 test("a spread gives the median between its extremes", () => {
   assert.deepEqual(spreadOf([9, 1, 4]), { median: 4, min: 1, max: 9 });
   assert.deepEqual(spreadOf([1, 4]), { median: 2.5, min: 1, max: 4 });

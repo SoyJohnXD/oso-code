@@ -4,7 +4,7 @@ Read when an approved plan has to change. The reference file names the host's ap
 
 ## Three lanes, the lightest that fits
 
-1. **A mechanical correction with one unambiguous fix** — a wrong path or command, a typo, nothing a decision covers. Fix it through `oso-state amend-plan`, record it in the ledger and tell the operator in one line.
+1. **A mechanical correction with one unambiguous fix** — a wrong path or command, a typo, nothing a decision covers. Moving or rewriting a decided row (`R<n>`) is never one: the operator answers it first. Fix it through `oso-state amend-plan`, record it in the ledger and tell the operator in one line.
 2. **A bounded change** — a slice added or reworded, a verification changed, no decision reopened. The operator sees only the difference from the approved plan, through the host's approval control, and the document published afterwards is exactly the one that difference came from.
 3. **A substantial rethink** — a decision reopened or the scope moved. The complete document goes back through the full approval.
 
