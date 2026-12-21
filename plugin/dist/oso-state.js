@@ -1976,7 +1976,8 @@ import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readFile
 import path6 from "node:path";
 
 // core/src/state/decided.ts
-var DECIDED_HEADER = "| Id | Decided | Destination |";
+var HEADER_CELLS = ["Id", "Decided", "Destination"];
+var DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
 var DESTINATION_FORMS = `a slice (S1, or S1, S2), all, later: <where>, or dropped: "<the operator's words>"`;
 var ROW_ID = /^R[1-9]\d*$/u;
 function isDecidedRowId(value) {
@@ -2062,10 +2063,10 @@ function tableIn(text) {
   let afterBlank = true;
   for (const line of text.split("\n")) {
     const blank = line.trim() === "";
-    if (opensTheTable(line)) {
+    if (opensTheDecidedTable(line)) {
       found = true;
       inside = true;
-    } else if (blank || HEADING.test(line)) {
+    } else if (endsTheDecidedTable(line)) {
       inside = false;
     } else if (inside && !TABLE_SEPARATOR.test(line)) {
       rowLines.push(line);
@@ -2076,9 +2077,12 @@ function tableIn(text) {
   }
   return { found, rowLines, strayLines };
 }
-function opensTheTable(line) {
+function opensTheDecidedTable(line) {
   const cells = cellsOf(line).map((cell) => undecorated(cell).toLowerCase());
-  return cells.length === 3 && cells[0] === "id" && cells[1] === "decided" && cells[2] === "destination";
+  return cells.length === HEADER_CELLS.length && HEADER_CELLS.every((name, at) => cells[at] === name.toLowerCase());
+}
+function endsTheDecidedTable(line) {
+  return line.trim() === "" || HEADING.test(line);
 }
 function cellsOf(line) {
   return line.replace(/^[\s>]*\|?/u, "").replace(/(?<!\\)\|\s*$/u, "").split(/(?<!\\)\|/u).map((cell) => cell.replaceAll("\\|", "|").trim());
@@ -2417,8 +2421,9 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
     const nextRevision = Number(revisionText) + 1;
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, "amend-plan");
-    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, readFileSync3(paths.currentFile, "utf8"), sliceId);
-    const amended = `${readFileSync3(paths.currentFile, "utf8")}
+    const held = readFileSync3(paths.currentFile, "utf8");
+    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, held, sliceId);
+    const amended = `${held}
 
 ## ${shape.heading} \u2014 ${sliceId}
 
@@ -2428,7 +2433,7 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
 
 ${document}
 `;
-    refuseALostDecision("amend-plan", amended);
+    refuseALostDecision("amend-plan", amended, held);
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -2670,6 +2675,10 @@ function checkPlan(cwd, document) {
   const stateFile = stateFileFor(cwd);
   const underARoadmap = (readValue(stateFile, "roadmap") ?? "none") !== "none";
   const comparable = holdsAPlan(stateFile) && !underARoadmap;
+  if (comparable && sliceLedgerHoldsAnySlice(stateFile)) {
+    const held = heldPlanOf(cwd);
+    if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "check-plan", document, held.current);
+  }
   const { currentFile } = planPaths(stateFile, readValue(stateFile, "plan_approval_digest") ?? "");
   return refuseALostDecision("check-plan", document, comparable ? versionToKeep(stateFile, currentFile) : void 0);
 }

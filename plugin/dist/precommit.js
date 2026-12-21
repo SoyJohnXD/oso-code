@@ -473,6 +473,8 @@ import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFile
 import path2 from "node:path";
 
 // core/src/state/decided.ts
+var HEADER_CELLS = ["Id", "Decided", "Destination"];
+var DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
 var ROW_ID = /^R[1-9]\d*$/u;
 function isDecidedRowId(value) {
   return ROW_ID.test(value);

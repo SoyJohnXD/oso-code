@@ -1,3 +1,4 @@
+import { endsTheDecidedTable, opensTheDecidedTable } from "../../core/src/state/decided.ts";
 import { sliceLabelOpening, sliceTextsOf } from "../../core/src/state/plan.ts";
 import type { BroughtItem, OperatorKey } from "./operator.ts";
 
@@ -11,8 +12,6 @@ export type CoverageReading = Readonly<{ id: string; status: (typeof READING_STA
 
 export type Coverage = "covered" | "uncovered" | "excluded" | "lost" | "unproven";
 
-const DECIDED_TABLE_HEADER = /^\s*\|\s*Id\s*\|\s*Decided\s*\|\s*Destination\s*\|\s*$/iu;
-const TABLE_LINE = /^\s*\|/u;
 const STEP_FIELD_WITHOUT_BEHAVIOR = /^[\s>*_-]*(?:Files|Depends-on|Risk|Repo)\s*:/u;
 
 export function notedPrompt(items: readonly BroughtItem[], message: string): string {
@@ -58,7 +57,7 @@ export function withoutDecidedTable(plan: string): string {
   return plan
     .split("\n")
     .filter((line) => {
-      inside = DECIDED_TABLE_HEADER.test(line) || (inside && TABLE_LINE.test(line));
+      inside = opensTheDecidedTable(line) || (inside && !endsTheDecidedTable(line));
       return !inside;
     })
     .join("\n");

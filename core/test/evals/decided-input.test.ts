@@ -57,8 +57,11 @@ test("a quote the plan does not hold leaves the item unproven instead of trustin
 
 test("the judge reads the plan without its table of decided rows", () => {
   const table = ["| Id | Decided | Destination |", "|---|---|---|", "| R1 | exit with 1 | S1 |"].join("\n");
-  const stripped = withoutDecidedTable(`before\n${table}\nafter\n| kept | table |`);
-  assert.equal(stripped, "before\nafter\n| kept | table |");
+  const decorated = table.replace("| Id |", "| **Id** |");
+  const quoted = table.replaceAll("| Id", "> | Id").replaceAll("|---|---|---|", "> |---|---|---|").replaceAll("| R1", "> | R1");
+  for (const shape of [table, decorated, quoted]) {
+    assert.equal(withoutDecidedTable(`before\n${shape}\n\nafter\n| kept | table |`), "before\n\nafter\n| kept | table |");
+  }
 });
 
 test("the operator rejects the assumptions it was shown, names what is missing and settles the example", () => {

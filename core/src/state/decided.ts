@@ -10,7 +10,8 @@ export type DecidedSection = Readonly<{ text: string; slices: readonly Readonly<
 
 export type DecidedReading = Readonly<{ rows: readonly DecidedRow[]; ids: readonly string[]; refusals: readonly string[] }>;
 
-const DECIDED_HEADER = "| Id | Decided | Destination |";
+const HEADER_CELLS = ["Id", "Decided", "Destination"] as const;
+const DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
 const DESTINATION_FORMS = 'a slice (S1, or S1, S2), all, later: <where>, or dropped: "<the operator\'s words>"';
 const ROW_ID = /^R[1-9]\d*$/u;
 
@@ -106,10 +107,10 @@ function tableIn(text: string): Readonly<{ found: boolean; rowLines: readonly st
   let afterBlank = true;
   for (const line of text.split("\n")) {
     const blank = line.trim() === "";
-    if (opensTheTable(line)) {
+    if (opensTheDecidedTable(line)) {
       found = true;
       inside = true;
-    } else if (blank || HEADING.test(line)) {
+    } else if (endsTheDecidedTable(line)) {
       inside = false;
     } else if (inside && !TABLE_SEPARATOR.test(line)) {
       rowLines.push(line);
@@ -121,9 +122,13 @@ function tableIn(text: string): Readonly<{ found: boolean; rowLines: readonly st
   return { found, rowLines, strayLines };
 }
 
-function opensTheTable(line: string): boolean {
+export function opensTheDecidedTable(line: string): boolean {
   const cells = cellsOf(line).map((cell) => undecorated(cell).toLowerCase());
-  return cells.length === 3 && cells[0] === "id" && cells[1] === "decided" && cells[2] === "destination";
+  return cells.length === HEADER_CELLS.length && HEADER_CELLS.every((name, at) => cells[at] === name.toLowerCase());
+}
+
+export function endsTheDecidedTable(line: string): boolean {
+  return line.trim() === "" || HEADING.test(line);
 }
 
 function cellsOf(line: string): readonly string[] {

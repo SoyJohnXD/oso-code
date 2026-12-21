@@ -225,6 +225,17 @@ describe("an amendment may carry rows alone", () => {
     });
   });
 
+  test("an amendment whose code fence would swallow the held table is refused by the rows it hides", () => {
+    const unclosed = SEVEN_ROWS.replace("## What you decided", "```text\nnever closed\n\n## What you decided");
+    withHeldPlan(unclosed, ({ oso }) => {
+      const held = oso(["show"]).stdout;
+      const refused = oso(["amend-plan", "S9"], "A note:\n\n```text\nan example\n```\n");
+      assert.equal(refused.exit, 1);
+      assert.match(refused.stderr, /amend-plan is refused: R1 was in the plan held here and is gone/u);
+      assert.equal(oso(["show"]).stdout, held);
+    });
+  });
+
   test("an amended row without a valid destination is refused and the plan stays as it was", () => {
     withHeldPlan(planWith(...rowsTo("S1", 3)), ({ oso }) => {
       const before = oso(["show"]).stdout;
@@ -246,6 +257,17 @@ describe("check-plan reads without writing", () => {
       assert.match(oso(["check-plan", "bare.md"]).stderr, /requires slice S1 to name failing-check/u);
       assert.match(oso(["check-plan", "absent.md"]).stderr, /check-plan cannot read absent\.md/u);
       assert.equal(oso(["show"]).stdout, before);
+    });
+  });
+
+  test("a started slice that the new version redefines is refused as publishing refuses it", () => {
+    withHeldPlan(SEVEN_ROWS, ({ repository, oso }) => {
+      const redefined = SEVEN_ROWS.replace("a.txt holds 1.", "a.txt holds something else.");
+      writeFiles(repository, { "same.md": SEVEN_ROWS, "redefined.md": redefined });
+      assert.equal(oso(["set", "mode=plan", "active_slice=S1", "verify_green=false", "execution=thin"]).exit, 0);
+      assert.equal(oso(["check-plan", "same.md"]).exit, 0);
+      assert.match(oso(["check-plan", "redefined.md"]).stderr, /check-plan is refused: slice S1 is started/u);
+      assert.match(oso(["capture-plan", sha256Hex(redefined)], redefined).stderr, /capture-plan is refused: slice S1 is started/u);
     });
   });
 

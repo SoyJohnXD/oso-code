@@ -1630,6 +1630,8 @@ import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync4, readFile
 import path7 from "node:path";
 
 // core/src/state/decided.ts
+var HEADER_CELLS = ["Id", "Decided", "Destination"];
+var DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
 var ROW_ID = /^R[1-9]\d*$/u;
 function isDecidedRowId(value) {
   return ROW_ID.test(value);

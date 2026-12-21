@@ -414,12 +414,13 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
     const nextRevision = Number(revisionText) + 1;
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, "amend-plan");
-    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, readFileSync(paths.currentFile, "utf8"), sliceId);
+    const held = readFileSync(paths.currentFile, "utf8");
+    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, held, sliceId);
     const amended =
-      `${readFileSync(paths.currentFile, "utf8")}\n\n## ${shape.heading} — ${sliceId}\n\n` +
+      `${held}\n\n## ${shape.heading} — ${sliceId}\n\n` +
       `- Added-at: ${store.isoTimestamp()}\n- Requested-by: operator\n- Classification: ${shape.classification}\n\n` +
       `${document}\n`;
-    refuseALostDecision("amend-plan", amended);
+    refuseALostDecision("amend-plan", amended, held);
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     store.logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -751,6 +752,10 @@ export function checkPlan(cwd: string, document: string): readonly DecidedRow[] 
   const stateFile = store.stateFileFor(cwd);
   const underARoadmap = (store.readValue(stateFile, "roadmap") ?? "none") !== "none";
   const comparable = holdsAPlan(stateFile) && !underARoadmap;
+  if (comparable && sliceLedgerHoldsAnySlice(stateFile)) {
+    const held = heldPlanOf(cwd);
+    if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "check-plan", document, held.current);
+  }
   const { currentFile } = planPaths(stateFile, store.readValue(stateFile, "plan_approval_digest") ?? "");
   return refuseALostDecision("check-plan", document, comparable ? versionToKeep(stateFile, currentFile) : undefined);
 }

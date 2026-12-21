@@ -1,6 +1,6 @@
 # decided-input: does a plan keep what the operator arrived with?
 
-Task `p`, run on 2026-12-21 with Sonnet (`claude-sonnet-5-6`), its default effort and Claude Code 2.1.354. Three runs per side point; they do not prove. Transcripts stay in `evals/results-local/`, which is not committed.
+Task `p`, run on 2026-12-21 with Sonnet (`claude-sonnet-5-6`), its default effort and Claude Code 2.1.354. Three runs before and six after point; they do not prove. Transcripts stay in `evals/results-local/`, which is not committed.
 
 ## Before: the harness at `21b07037`
 
