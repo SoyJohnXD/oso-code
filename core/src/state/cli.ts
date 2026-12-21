@@ -36,6 +36,7 @@ import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
 import { checkPlanReport, planDeltaReport, runCancelDelta } from "./plan-delta.ts";
+import { decidedReportOf, renderDecidedReport } from "./decided-report.ts";
 import { adoptState, recordTakeover } from "./adopt.ts";
 import { closedSlicesOf, closedValueWith, headCommitOf, isAncestorOfHead, startedSlicesOf, startedValueWith, startedValueWithout } from "./slice-ledger.ts";
 import * as store from "./store.ts";
@@ -125,7 +126,9 @@ refused for any other model.
 report reads this repository's slice records and prints the armed slice, the
 escalated slices, launches by route, tokens by model and by role, the
 inline-written share and the launches since the armed slice's arming that no
-applier-done answers; --json prints the same fields as one JSON object.
+applier-done answers; --json prints the same fields as one JSON object. A plan
+with decided rows adds each row, its destination and whether every slice it goes
+to is closed, read in that slice's own repository.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -523,8 +526,10 @@ function runReport(remaining: readonly string[]): number {
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === undefined ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
-  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...withProgress, thin } : withProgress)}\n`);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin));
+  const decided = decidedReportOf(process.cwd());
+  const fields = { ...withProgress, ...(anyThin && { thin }), ...(decided.kind !== "none" && { decided }) };
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}\n`);
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderDecidedReport(decided));
   return 0;
 }
 

@@ -772,7 +772,7 @@ export function refuseALostDecision(verb: string, document: string, before?: str
   throw new PlanFailure(`${verb} is refused: ${[...new Set(refusals)].join("; ")}${anotherChange}`);
 }
 
-function decidedReadingOf(document: string): DecidedReading {
+export function decidedReadingOf(document: string): DecidedReading {
   const sections = withoutFencedLines(document)
     .split(AMENDMENT_SECTION_START)
     .map((text) => ({ text, slices: sliceBlocksIn(text) }));

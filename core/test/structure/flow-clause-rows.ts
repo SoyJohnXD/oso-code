@@ -182,6 +182,22 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "the final review reads the decided rows itself, holds every one as an obligation, and never skips conformance while there are rows",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: [
+          '`"${OSO_STATE_BIN:-oso-state}" report` yourself',
+          "every row is an obligation beside the ledger",
+          "judge it on the full diff",
+          "is the operator's decision, never a finding",
+          "With rows present the conformance axis always runs, with or without a ledger",
+          "When no ledger is provided and the report lists no decided rows",
+        ],
+      },
+    ],
+  },
+  {
     contract: "an unattended close parks on a severe finding left open in any repository and pushes nothing",
     targets: [
       { files: PLAN_FLOWS, tokens: ["Under AUTO, an open `blocker` or `structural` finding, or an open conformance gap, parks the run as `SHARED/unattended.md` states and no PR opens"] },

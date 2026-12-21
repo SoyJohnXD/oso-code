@@ -3505,6 +3505,57 @@ function runCancelDelta(cwd, sessionId) {
   });
 }
 
+// core/src/state/decided-report.ts
+function decidedReportOf(cwd) {
+  try {
+    const held = heldPlanOf(cwd);
+    if (held.kind === "none") return held;
+    const { rows, refusals } = decidedReadingOf(held.current);
+    if (refusals.length > 0) return { kind: "unreadable", reason: refusals.join("; ") };
+    if (rows.length === 0) return { kind: "none" };
+    const here = gitTopLevelOf(cwd) ?? cwd;
+    return { kind: "rows", rows: rows.map((row) => ({ ...row, ...deliveryOf(row, held, here) })) };
+  } catch (error) {
+    if (error instanceof PlanFailure) return { kind: "unreadable", reason: error.message };
+    throw error;
+  }
+}
+function deliveryOf({ destination }, held, here) {
+  if (destination.kind === "all") return { state: "whole change" };
+  if (destination.kind !== "slices") return { state: destination.kind };
+  const slices = destination.slices.map((slice) => sliceDeliveryOf(slice, held, here));
+  return { state: slices.every(({ closed }) => closed) ? "delivered" : "pending", slices };
+}
+function sliceDeliveryOf(slice, held, here) {
+  const home = sliceRepositoryOf(held.root, approvedSliceText(held.current, slice) ?? "", here);
+  if (home.kind === "unresolved") return { slice, closed: false, note: `unknown, ${home.reason}` };
+  const repository = home.kind === "here" ? here : home.repository;
+  const stateFile = stateFileFor(repository);
+  const place = home.kind === "here" ? "" : ` in ${repository}`;
+  const planThere = readValue(stateFile, "plan_child_digest") ?? readValue(stateFile, "plan_approval_digest");
+  if (planThere !== held.identity) {
+    return { slice, closed: false, note: `unknown, ${repository} does not hold this plan` };
+  }
+  const closing = closedSlicesOf(stateFile).find((entry) => namesTheSameSlice(entry.slice, slice));
+  return closing === void 0 ? { slice, closed: false, note: `open${place}` } : { slice, closed: true, note: `closed at ${closing.sha.slice(0, 8)}${place}` };
+}
+function renderDecidedReport(report2) {
+  if (report2.kind === "none") return "";
+  if (report2.kind === "unreadable") return `
+decided rows  unreadable: ${report2.reason}
+`;
+  return `
+decided rows
+${report2.rows.map((row) => `  ${row.id}  ${standingOf(row)}  ${row.decided}
+`).join("")}`;
+}
+function standingOf(row) {
+  if ("slices" in row) return `${row.state} (${row.slices.map(({ slice, note }) => `${slice} ${note}`).join(", ")})`;
+  if (row.destination.kind === "later") return `later: ${row.destination.where}`;
+  if (row.destination.kind === "dropped") return `dropped: "${row.destination.words}"`;
+  return "whole change, judged at the final review";
+}
+
 // core/src/state/adopt.ts
 import { mkdirSync as mkdirSync5, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
 import path12 from "node:path";
@@ -3813,7 +3864,9 @@ refused for any other model.
 report reads this repository's slice records and prints the armed slice, the
 escalated slices, launches by route, tokens by model and by role, the
 inline-written share and the launches since the armed slice's arming that no
-applier-done answers; --json prints the same fields as one JSON object.
+applier-done answers; --json prints the same fields as one JSON object. A plan
+with decided rows adds each row, its destination and whether every slice it goes
+to is closed, read in that slice's own repository.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -4196,9 +4249,11 @@ function runReport(remaining) {
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === void 0 ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
-  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...withProgress, thin } : withProgress)}
+  const decided = decidedReportOf(process.cwd());
+  const fields = { ...withProgress, ...anyThin && { thin }, ...decided.kind !== "none" && { decided } };
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}
 `);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin));
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderDecidedReport(decided));
   return 0;
 }
 function sliceProgressOf(stateFile) {

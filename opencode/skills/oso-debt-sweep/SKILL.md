@@ -58,6 +58,15 @@ A second axis, judged and reported apart from debt. The PLAN mode's orchestrator
 
 Judge the change against the ledger and flag every gap. A trace is executable implementation — the code, configuration, or instruction that enacts a decision and makes the change behave as it was decided. A comment naming a decision is never one: it is over-documentation, so it lands in the debt section as a finding and leaves the decision unimplemented here. The two sections stay separate for exactly this — a citation that counted as a trace would clear conformance with the very artifact the debt axis is flagging.
 
+**The decided rows.** Run `"${OSO_STATE_BIN:-oso-state}" report` yourself, from the repository given, whatever the payload says. When the plan holds rows — what the operator arrived with already decided — it lists each one with its destination and the state of its slices, and every row is an obligation beside the ledger:
+
+- A row sent to slices is judged on what those slices changed. `delivered` says they closed, never that the code does what the row says: check it. `pending` at the close is **unimplemented**.
+- A row sent to `all` holds over the whole change: judge it on the full diff, never on one slice.
+- A row under `later` or `dropped` is the operator's decision, never a finding; code that builds it anyway is **scope-creep**.
+- `decided rows unreadable` is a finding: name the reason it prints.
+
+Name each row in the report with its verdict, one line each. With rows present the conformance axis always runs, with or without a ledger. When the command does not run, say so with its error; its rows are then unjudged, and conformance is not clean.
+
 - **Unimplemented** — a decision with no trace in the diff.
 - **Contradicts-decision** — an implementation that does the opposite of, or diverges from, a decision.
 - **Scope-creep** — work traceable to no decision and no in-scope item.
@@ -65,7 +74,7 @@ Judge the change against the ledger and flag every gap. A trace is executable im
 
 Read the ledger's mock fidelity mark: under DIRECTION (the default) a refinement of a mock element is no finding unless it drops the element's intent; under CONTRACT every approved element is an obligation.
 
-When no ledger is provided (direct operator invocation on a branch, or any non-plan flow), report `no ledger provided — conformance axis skipped`, run the debt axis alone, and NEVER fabricate a ledger to judge against.
+When no ledger is provided and the report lists no decided rows (direct operator invocation on a branch, or any non-plan flow), report `no ledger provided — conformance axis skipped`, run the debt axis alone, and NEVER fabricate a ledger to judge against.
 
 ## 3. Report
 
@@ -82,8 +91,8 @@ Otherwise, two labeled sections, never merged — a conformance gap must never h
 
 **Ledger conformance** — end with exactly one of:
 
-- `Conformance: clean` — every decision is implemented and every change traces to a decision or in-scope item.
-- `Conformance: findings` — each gap tagged (unimplemented | contradicts-decision | scope-creep | partial), with the decision or scope item it violates and the file evidence.
-- `Conformance: skipped — no ledger provided` — direct-branch or non-plan invocation; the debt axis ran alone.
+- `Conformance: clean` — every decision and every decided row is implemented and every change traces to a decision or in-scope item.
+- `Conformance: findings` — each gap tagged (unimplemented | contradicts-decision | scope-creep | partial), with the decision, row or scope item it violates and the file evidence.
+- `Conformance: skipped — no ledger provided` — direct-branch or non-plan invocation with no decided rows; the debt axis ran alone.
 
 Always list separately any functional bugs found (reported, never fixed here — they are not sweep material). Save nothing to engram — the orchestrator owns persistence. Your final message is data for the orchestrator, not prose for a user.

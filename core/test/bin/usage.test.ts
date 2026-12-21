@@ -68,7 +68,9 @@ const REPORT_PARAGRAPH =
   "\nreport reads this repository's slice records and prints the armed slice, the\n" +
   "escalated slices, launches by route, tokens by model and by role, the\n" +
   "inline-written share and the launches since the armed slice's arming that no\n" +
-  "applier-done answers; --json prints the same fields as one JSON object.\n";
+  "applier-done answers; --json prints the same fields as one JSON object. A plan\n" +
+  "with decided rows adds each row, its destination and whether every slice it goes\n" +
+  "to is closed, read in that slice's own repository.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed.\n";
