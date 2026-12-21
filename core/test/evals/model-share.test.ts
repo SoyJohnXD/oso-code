@@ -5,7 +5,7 @@ import { summarizeRuns, type SummarizedRun } from "../../../evals/lib/summary.ts
 import { usageTokensByModel } from "../../../evals/lib/transcript.ts";
 
 const OPUS = "claude-opus-4-7";
-const SONNET = "claude-sonnet-5-5";
+const SONNET = "claude-sonnet-5-6";
 
 const assistant = (id: string, model: string, input: number, output: number, cacheRead = 0, cacheCreation = 0) =>
   JSON.stringify({

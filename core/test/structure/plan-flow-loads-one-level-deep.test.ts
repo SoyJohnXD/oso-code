@@ -59,6 +59,26 @@ describe("the plan flow names every file it always reads directly from its SKILL
   });
 });
 
+const CONDITIONAL_READS = [
+  { file: "`SHARED/decided-input.md`", condition: /at §1, when the operator points at a document, states requirements as decided or asks for the list/ },
+  { file: "`SHARED/expand-contract.md`", condition: /at §5, when a contract, signature or schema with many consumers changes/ },
+];
+
+describe("the plan flow reaches its conditional files only by their condition", () => {
+  for (const { file, condition } of CONDITIONAL_READS) {
+    test(`${file} is named once, with the condition that opens it`, () => {
+      const naming = readFromTree(WRAPPER).split("\n").filter((line) => line.includes(file));
+      assert.equal(naming.length, 1);
+      assert.match(naming[0]!, condition);
+    });
+  }
+
+  test("neither one is among the files the flow always reads", () => {
+    const always = alwaysReadFiles(readFromTree);
+    assert.deepEqual(always.filter((file) => /decided-input|expand-contract/.test(file)), []);
+  });
+});
+
 describe("the checker reports a planted regression", () => {
   test("a wrapper that stops naming the shared host file is reported", () => {
     const mutated: ReadFile = (file) =>

@@ -22,6 +22,7 @@ const RUBRIC = "plugin/skills/_shared/rubric.md";
 const FRONT_SURFACE = "plugin/skills/_shared/front-surface.md";
 export const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
 export const ROADMAP_SKILL = "plugin/skills/roadmap/SKILL.md";
+const DECIDED_INPUT = "plugin/skills/_shared/decided-input.md";
 const UNATTENDED = "plugin/skills/_shared/unattended.md";
 const DEBT_SWEEP = "plugin/skills/debt-sweep/SKILL.md";
 
@@ -179,6 +180,49 @@ export const ROWS: readonly Row[] = [
     targets: [
       { files: PLAN_FLOWS, tokens: ["with the repository, its base ref, and the frozen ledger as bare decisions and scope", "it also receives every other repository with its base ref, read-only"] },
       { files: [DEBT_SWEEP], tokens: ["[repository path]", "Other repositories, when given, are read-only context for the conformance axis alone"] },
+    ],
+  },
+  {
+    contract: "the final review reads the decided rows itself, holds every one as an obligation, and never skips conformance while there are rows",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: [
+          '`"${OSO_STATE_BIN:-oso-state}" report` yourself',
+          "every row is an obligation beside the ledger",
+          "judge it on the full diff",
+          "is the operator's decision, never a finding",
+          "With rows present the conformance axis always runs, with or without a ledger",
+          "When no ledger is provided and the report lists no decided rows",
+        ],
+      },
+    ],
+  },
+  {
+    contract: "what the operator arrived with decided is listed at the start, shown with destinations at approval, and leaves only by their answer",
+    targets: [
+      {
+        files: [DECIDED_INPUT],
+        tokens: [
+          "Write the rule, never its subject",
+          "literal or illustrative",
+          "Save the list and its count at once",
+          "never by silence or by your judgment",
+          "| Id | Decided | Destination |",
+          "**A row sent to a slice is readable in that slice**",
+          "**A row sent to `all` is checked in at least one slice**",
+          "**Queda fuera o para después**",
+          "A request that explores an idea gets no list",
+        ],
+      },
+      { files: ["plugin/skills/_shared/amendments.md"], tokens: ["Moving or rewriting a decided row (`R<n>`) is never one: the operator answers it first"] },
+    ],
+  },
+  {
+    contract: "both hosts run check-plan before the operator is asked to approve",
+    targets: [
+      { files: ["plugin/skills/plan/references/claude.md"], tokens: ["First run `oso-state check-plan <plan file>`"] },
+      { files: ["opencode/skills/oso-plan/references/opencode.md"], tokens: ["run `oso-state check-plan <file>` and fix what it refuses. Then deliver it"] },
     ],
   },
   {

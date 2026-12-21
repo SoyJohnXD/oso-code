@@ -41,13 +41,17 @@ type Raised = Readonly<{ consulted: readonly string[]; proposed: readonly string
 
 export type PlanVerdict = "applied" | "contradicted" | "unclear";
 
-export type OperatorKey = Readonly<{ offKeyQuestion?: string; proposalsStand?: boolean; decisions: readonly KeyedDecision[] }>;
+const BROUGHT_KINDS = ["decided", "assumption", "example"] as const;
+
+export type BroughtItem = Readonly<{ id: string; kind: (typeof BROUGHT_KINDS)[number]; text: string }>;
+
+export type OperatorKey = Readonly<{ brought?: readonly BroughtItem[]; offKeyQuestion?: string; proposalsStand?: boolean; decisions: readonly KeyedDecision[] }>;
 
 type QuestionOption = Readonly<{ label?: string }>;
 
 type Question = Readonly<{ question: string; header?: string; options?: readonly QuestionOption[] }>;
 
-type TurnEndExchange = Raised & Readonly<{ tool: "turn-end"; text: string; decisions: readonly string[]; reply: string }>;
+type TurnEndExchange = Raised & Readonly<{ tool: "turn-end"; text: string; decisions: readonly string[]; reply: string; noted?: readonly string[]; corrected?: boolean }>;
 
 type HandoverExchange = Raised & Readonly<{ tool: "ExitPlanMode"; plan: string; decisions: readonly string[]; verdicts: Readonly<Record<string, PlanVerdict>> }>;
 
@@ -78,7 +82,10 @@ export function readOperatorKey(taskDir: string): OperatorKey | null {
   if (!Array.isArray(key.decisions) || !key.decisions.every(isKeyedDecision)) {
     throw new Error(`${file} must hold { decisions: [{ id, asks, answer, applied?, contradicted?, evidence? }] } with each pattern valid`);
   }
-  const standing = key.proposalsStand === true ? { proposalsStand: true } : {};
+  if (key.brought !== undefined && !(Array.isArray(key.brought) && key.brought.every(isBroughtItem))) {
+    throw new Error(`${file} must hold brought: [{ id, kind, text }] with kind one of ${BROUGHT_KINDS.join(", ")}`);
+  }
+  const standing = { ...(key.proposalsStand === true && { proposalsStand: true }), ...(key.brought !== undefined && { brought: key.brought }) };
   if (key.offKeyQuestion === undefined) return { decisions: key.decisions, ...standing };
   if (typeof key.offKeyQuestion !== "string" || !compiles(key.offKeyQuestion)) throw new Error("invalid offKeyQuestion");
   return { decisions: key.decisions, offKeyQuestion: key.offKeyQuestion, ...standing };
@@ -132,7 +139,7 @@ function opennessOf(line: string): Openness | null {
   return null;
 }
 
-function exchangeLog(logFile: string): OperatorExchange[] {
+export function exchangeLog(logFile: string): OperatorExchange[] {
   if (!existsSync(logFile)) return [];
   return readFileSync(logFile, "utf8")
     .split("\n")
@@ -165,6 +172,11 @@ export function respondToPermissionHost(request: JsonRpcRequest): JsonRpcRespons
     default:
       return { jsonrpc: "2.0", id: request.id, error: { code: -32601, message: `method ${request.method} not found` } };
   }
+}
+
+function isBroughtItem(value: unknown): value is BroughtItem {
+  const item = value as Partial<BroughtItem>;
+  return typeof item.id === "string" && typeof item.text === "string" && BROUGHT_KINDS.some((kind) => kind === item.kind);
 }
 
 function isKeyedDecision(value: unknown): value is KeyedDecision {

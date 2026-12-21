@@ -14,7 +14,7 @@ The mock is an Artifact.
 
 ## The approval gate
 
-`ExitPlanMode` is the single approval gate, and the approval document §6 builds is its `plan` argument — repaso first, full detail after. The operator's approval there starts execution; on approval, exit Plan Mode.
+`ExitPlanMode` is the single approval gate, and the approval document §6 builds is its `plan` argument — repaso first, full detail after. First run `oso-state check-plan <plan file>` and fix what it refuses. The operator's approval there starts execution; on approval, exit Plan Mode.
 
 ## Publishing the plan
 

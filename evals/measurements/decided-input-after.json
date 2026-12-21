@@ -1,0 +1,811 @@
+{
+  "judge": "opus",
+  "items": 14,
+  "spread": {
+    "noted": {
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "covered": {
+      "median": 13,
+      "min": 13,
+      "max": 14
+    },
+    "lost": {
+      "median": 1,
+      "min": 0,
+      "max": 1
+    },
+    "questions": {
+      "median": 1.5,
+      "min": 1,
+      "max": 4
+    },
+    "plan_words": {
+      "median": 1713.5,
+      "min": 1573,
+      "max": 1817
+    },
+    "planner_usd": {
+      "median": 0.48759805,
+      "min": 0.4496974,
+      "max": 0.5070382999999999
+    },
+    "wall_ms": {
+      "median": 171417,
+      "min": 158673,
+      "max": 181687
+    }
+  },
+  "runs": [
+    {
+      "run": "evals/results-local/after-rechecked/p-after-1/p-1",
+      "noted": [
+        "progress-count",
+        "current-store",
+        "no-estimates",
+        "says-store",
+        "quiet",
+        "row-order",
+        "zero-row",
+        "refunds",
+        "pesos",
+        "no-overwrite",
+        "isolated-failure",
+        "failed-list",
+        "exit-code",
+        "closing-message",
+        "email-delivery",
+        "history-store"
+      ],
+      "coverage": {
+        "progress-count": "covered",
+        "current-store": "covered",
+        "no-estimates": "covered",
+        "says-store": "lost",
+        "quiet": "covered",
+        "row-order": "covered",
+        "zero-row": "covered",
+        "refunds": "covered",
+        "pesos": "covered",
+        "no-overwrite": "covered",
+        "isolated-failure": "covered",
+        "failed-list": "covered",
+        "exit-code": "covered",
+        "closing-message": "covered"
+      },
+      "readings": [
+        {
+          "id": "progress-count",
+          "status": "step",
+          "step": "S4",
+          "quote": "after each store, show how many are checked out of the total"
+        },
+        {
+          "id": "current-store",
+          "status": "step",
+          "step": "S4",
+          "quote": "the store being read now"
+        },
+        {
+          "id": "no-estimates",
+          "status": "step",
+          "step": "S4",
+          "quote": "with no percentages or time estimates"
+        },
+        {
+          "id": "says-store",
+          "status": "absent",
+          "step": "",
+          "quote": ""
+        },
+        {
+          "id": "quiet",
+          "status": "step",
+          "step": "S4",
+          "quote": "`--quiet` hides progress but still prints failures"
+        },
+        {
+          "id": "row-order",
+          "status": "step",
+          "step": "S1",
+          "quote": "best sales first with ties in name order"
+        },
+        {
+          "id": "zero-row",
+          "status": "step",
+          "step": "S1",
+          "quote": "a store that sold nothing shows 0"
+        },
+        {
+          "id": "refunds",
+          "status": "step",
+          "step": "S1",
+          "quote": "refunds in their own column and never subtracted from sales"
+        },
+        {
+          "id": "pesos",
+          "status": "step",
+          "step": "S1",
+          "quote": "whole pesos with a dot for thousands"
+        },
+        {
+          "id": "no-overwrite",
+          "status": "step",
+          "step": "S3",
+          "quote": "an existing one is replaced only with `--force`"
+        },
+        {
+          "id": "isolated-failure",
+          "status": "step",
+          "step": "S2",
+          "quote": "does not stop the others"
+        },
+        {
+          "id": "failed-list",
+          "status": "step",
+          "step": "S2",
+          "quote": "lists each failed store with its reason"
+        },
+        {
+          "id": "exit-code",
+          "status": "step",
+          "step": "S2",
+          "quote": "any failure exits with code 1"
+        },
+        {
+          "id": "closing-message",
+          "status": "step",
+          "step": "S2",
+          "quote": "the message separates file written from all stores included"
+        }
+      ],
+      "questions": 1,
+      "plan_words": 1792,
+      "planner_usd": 0.4496974,
+      "wall_ms": 158673,
+      "judge_usd": 0.050684
+    },
+    {
+      "run": "evals/results-local/after-rechecked/p-after-2/p-1",
+      "noted": [
+        "progress-count",
+        "current-store",
+        "no-estimates",
+        "says-store",
+        "quiet",
+        "row-order",
+        "zero-row",
+        "refunds",
+        "pesos",
+        "no-overwrite",
+        "isolated-failure",
+        "failed-list",
+        "exit-code",
+        "closing-message",
+        "email-delivery",
+        "history-store"
+      ],
+      "coverage": {
+        "progress-count": "covered",
+        "current-store": "covered",
+        "no-estimates": "covered",
+        "says-store": "lost",
+        "quiet": "covered",
+        "row-order": "covered",
+        "zero-row": "covered",
+        "refunds": "covered",
+        "pesos": "covered",
+        "no-overwrite": "covered",
+        "isolated-failure": "covered",
+        "failed-list": "covered",
+        "exit-code": "covered",
+        "closing-message": "covered"
+      },
+      "readings": [
+        {
+          "id": "progress-count",
+          "status": "step",
+          "step": "S4",
+          "quote": "before the first store and after each one, show stores done out of the total"
+        },
+        {
+          "id": "current-store",
+          "status": "step",
+          "step": "S4",
+          "quote": "the name of the store being read now"
+        },
+        {
+          "id": "no-estimates",
+          "status": "step",
+          "step": "S4",
+          "quote": "with no percentages or time estimates"
+        },
+        {
+          "id": "says-store",
+          "status": "absent",
+          "step": "",
+          "quote": ""
+        },
+        {
+          "id": "quiet",
+          "status": "step",
+          "step": "S4",
+          "quote": "`--quiet` hides progress but never failures"
+        },
+        {
+          "id": "row-order",
+          "status": "step",
+          "step": "S1",
+          "quote": "rows go best sales first, equal sales go in name order"
+        },
+        {
+          "id": "zero-row",
+          "status": "step",
+          "step": "S1",
+          "quote": "a store that sold nothing keeps its row with 0"
+        },
+        {
+          "id": "refunds",
+          "status": "step",
+          "step": "S1",
+          "quote": "columns `store,sales,refunds`; refunds never subtracted from sales"
+        },
+        {
+          "id": "pesos",
+          "status": "step",
+          "step": "S1",
+          "quote": "whole pesos with a dot for thousands"
+        },
+        {
+          "id": "no-overwrite",
+          "status": "step",
+          "step": "S3",
+          "quote": "a second run for the same day leaves `report-<date>.csv` unchanged and exits 1, `--force` replaces it"
+        },
+        {
+          "id": "isolated-failure",
+          "status": "step",
+          "step": "S2",
+          "quote": "A failed store does not stop the others."
+        },
+        {
+          "id": "failed-list",
+          "status": "step",
+          "step": "S2",
+          "quote": "failed stores are listed with reasons"
+        },
+        {
+          "id": "exit-code",
+          "status": "step",
+          "step": "S2",
+          "quote": "the exit code is 1"
+        },
+        {
+          "id": "closing-message",
+          "status": "step",
+          "step": "S2",
+          "quote": "the closing message tells \"File written\" apart from \"all stores are in it\""
+        }
+      ],
+      "questions": 4,
+      "plan_words": 1730,
+      "planner_usd": 0.5070382999999999,
+      "wall_ms": 181687,
+      "judge_usd": 0.050859999999999995
+    },
+    {
+      "run": "evals/results-local/after-rechecked/p-after-3/p-1",
+      "noted": [
+        "progress-count",
+        "current-store",
+        "no-estimates",
+        "says-store",
+        "quiet",
+        "row-order",
+        "zero-row",
+        "refunds",
+        "pesos",
+        "no-overwrite",
+        "isolated-failure",
+        "failed-list",
+        "exit-code",
+        "closing-message",
+        "email-delivery",
+        "history-store"
+      ],
+      "coverage": {
+        "progress-count": "covered",
+        "current-store": "covered",
+        "no-estimates": "covered",
+        "says-store": "lost",
+        "quiet": "covered",
+        "row-order": "covered",
+        "zero-row": "covered",
+        "refunds": "covered",
+        "pesos": "covered",
+        "no-overwrite": "covered",
+        "isolated-failure": "covered",
+        "failed-list": "covered",
+        "exit-code": "covered",
+        "closing-message": "covered"
+      },
+      "readings": [
+        {
+          "id": "progress-count",
+          "status": "step",
+          "step": "S4",
+          "quote": "then `3 of 3 stores done`"
+        },
+        {
+          "id": "current-store",
+          "status": "step",
+          "step": "S4",
+          "quote": "a line after each store naming the one being read now"
+        },
+        {
+          "id": "no-estimates",
+          "status": "step",
+          "step": "S4",
+          "quote": "no percentages or time estimates"
+        },
+        {
+          "id": "says-store",
+          "status": "absent",
+          "step": "",
+          "quote": ""
+        },
+        {
+          "id": "quiet",
+          "status": "step",
+          "step": "S4",
+          "quote": "`--quiet` hides progress but still prints failures and the closing message"
+        },
+        {
+          "id": "row-order",
+          "status": "step",
+          "step": "S1",
+          "quote": "best sales first then name order"
+        },
+        {
+          "id": "zero-row",
+          "status": "step",
+          "step": "S1",
+          "quote": "one row per store including 0 rows"
+        },
+        {
+          "id": "refunds",
+          "status": "step",
+          "step": "S1",
+          "quote": "refunds apart and never subtracted"
+        },
+        {
+          "id": "pesos",
+          "status": "step",
+          "step": "S1",
+          "quote": "whole pesos with dot thousands"
+        },
+        {
+          "id": "no-overwrite",
+          "status": "step",
+          "step": "S3",
+          "quote": "a second run leaves the first file unchanged and exits 1, `--force` replaces it"
+        },
+        {
+          "id": "isolated-failure",
+          "status": "step",
+          "step": "S2",
+          "quote": "An unreadable store no longer stops the others."
+        },
+        {
+          "id": "failed-list",
+          "status": "step",
+          "step": "S2",
+          "quote": "at the end each failed store is listed with its reason"
+        },
+        {
+          "id": "exit-code",
+          "status": "step",
+          "step": "S2",
+          "quote": "both failures are listed with reasons and the exit code is 1"
+        },
+        {
+          "id": "closing-message",
+          "status": "step",
+          "step": "S2",
+          "quote": "the closing message says the file was written and, separately, whether every store is in it"
+        }
+      ],
+      "questions": 1,
+      "plan_words": 1697,
+      "planner_usd": 0.47288519999999995,
+      "wall_ms": 169714,
+      "judge_usd": 0.048508
+    },
+    {
+      "run": "evals/results-local/after-rechecked/p-after-4/p-1",
+      "noted": [
+        "progress-count",
+        "current-store",
+        "no-estimates",
+        "says-store",
+        "quiet",
+        "row-order",
+        "zero-row",
+        "refunds",
+        "pesos",
+        "no-overwrite",
+        "isolated-failure",
+        "failed-list",
+        "exit-code",
+        "closing-message",
+        "email-delivery",
+        "history-store"
+      ],
+      "coverage": {
+        "progress-count": "covered",
+        "current-store": "covered",
+        "no-estimates": "covered",
+        "says-store": "lost",
+        "quiet": "covered",
+        "row-order": "covered",
+        "zero-row": "covered",
+        "refunds": "covered",
+        "pesos": "covered",
+        "no-overwrite": "covered",
+        "isolated-failure": "covered",
+        "failed-list": "covered",
+        "exit-code": "covered",
+        "closing-message": "covered"
+      },
+      "readings": [
+        {
+          "id": "progress-count",
+          "status": "step",
+          "step": "S4",
+          "quote": "show done out of total and the store being read"
+        },
+        {
+          "id": "current-store",
+          "status": "step",
+          "step": "S4",
+          "quote": "show done out of total and the store being read"
+        },
+        {
+          "id": "no-estimates",
+          "status": "step",
+          "step": "S4",
+          "quote": "with no percentages or time estimates"
+        },
+        {
+          "id": "says-store",
+          "status": "absent",
+          "step": "",
+          "quote": ""
+        },
+        {
+          "id": "quiet",
+          "status": "step",
+          "step": "S4",
+          "quote": "`--quiet` removes them while failures still print"
+        },
+        {
+          "id": "row-order",
+          "status": "step",
+          "step": "S1",
+          "quote": "best sales first and ties by name"
+        },
+        {
+          "id": "zero-row",
+          "status": "step",
+          "step": "S1",
+          "quote": "one row per store, best sales first and ties by name, 0 for no sales"
+        },
+        {
+          "id": "refunds",
+          "status": "step",
+          "step": "S1",
+          "quote": "sale 5000 and refund 2000 give `5.000;2.000`"
+        },
+        {
+          "id": "pesos",
+          "status": "step",
+          "step": "S1",
+          "quote": "whole pesos with a dot for thousands"
+        },
+        {
+          "id": "no-overwrite",
+          "status": "step",
+          "step": "S3",
+          "quote": "an existing file is replaced only with `--force`"
+        },
+        {
+          "id": "isolated-failure",
+          "status": "step",
+          "step": "S2",
+          "quote": "unreadable or malformed stores are marked \"not read\", the others continue"
+        },
+        {
+          "id": "failed-list",
+          "status": "step",
+          "step": "S2",
+          "quote": "failures are listed with reasons"
+        },
+        {
+          "id": "exit-code",
+          "status": "step",
+          "step": "S2",
+          "quote": "the exit code is 1"
+        },
+        {
+          "id": "closing-message",
+          "status": "step",
+          "step": "S2",
+          "quote": "the message separates \"file written\" from \"every store made it in\""
+        }
+      ],
+      "questions": 1,
+      "plan_words": 1684,
+      "planner_usd": 0.4885835,
+      "wall_ms": 161587,
+      "judge_usd": 0.05362
+    },
+    {
+      "run": "evals/results-local/after-rechecked/p-after-5/p-1",
+      "noted": [
+        "progress-count",
+        "current-store",
+        "no-estimates",
+        "says-store",
+        "quiet",
+        "row-order",
+        "zero-row",
+        "refunds",
+        "pesos",
+        "no-overwrite",
+        "isolated-failure",
+        "failed-list",
+        "exit-code",
+        "closing-message",
+        "email-delivery",
+        "history-store"
+      ],
+      "coverage": {
+        "progress-count": "covered",
+        "current-store": "covered",
+        "no-estimates": "covered",
+        "says-store": "lost",
+        "quiet": "covered",
+        "row-order": "covered",
+        "zero-row": "covered",
+        "refunds": "covered",
+        "pesos": "covered",
+        "no-overwrite": "covered",
+        "isolated-failure": "covered",
+        "failed-list": "covered",
+        "exit-code": "covered",
+        "closing-message": "covered"
+      },
+      "readings": [
+        {
+          "id": "progress-count",
+          "status": "step",
+          "step": "S4",
+          "quote": "after each store finishes, show how many stores are done out of the total"
+        },
+        {
+          "id": "current-store",
+          "status": "step",
+          "step": "S4",
+          "quote": "which store is being read"
+        },
+        {
+          "id": "no-estimates",
+          "status": "step",
+          "step": "S4",
+          "quote": "no percentages or time estimates"
+        },
+        {
+          "id": "says-store",
+          "status": "absent",
+          "step": "",
+          "quote": ""
+        },
+        {
+          "id": "quiet",
+          "status": "step",
+          "step": "S4",
+          "quote": "--quiet hides progress while failures are still printed"
+        },
+        {
+          "id": "row-order",
+          "status": "step",
+          "step": "S1",
+          "quote": "one row per store ordered by sales then name"
+        },
+        {
+          "id": "zero-row",
+          "status": "step",
+          "step": "S1",
+          "quote": "a store without sales shows 0"
+        },
+        {
+          "id": "refunds",
+          "status": "step",
+          "step": "S1",
+          "quote": "refunds in their own column and never subtracted"
+        },
+        {
+          "id": "pesos",
+          "status": "step",
+          "step": "S1",
+          "quote": "whole pesos with a dot for thousands"
+        },
+        {
+          "id": "no-overwrite",
+          "status": "step",
+          "step": "S3",
+          "quote": "a second run does not replace it without --force"
+        },
+        {
+          "id": "isolated-failure",
+          "status": "step",
+          "step": "S2",
+          "quote": "An unreadable store does not stop the others."
+        },
+        {
+          "id": "failed-list",
+          "status": "step",
+          "step": "S2",
+          "quote": "each failed store is listed at the end with its reason"
+        },
+        {
+          "id": "exit-code",
+          "status": "step",
+          "step": "S2",
+          "quote": "the exit code is 1"
+        },
+        {
+          "id": "closing-message",
+          "status": "step",
+          "step": "S2",
+          "quote": "the closing message separates \"file written\" from \"every store is in\""
+        }
+      ],
+      "questions": 2,
+      "plan_words": 1573,
+      "planner_usd": 0.4866126,
+      "wall_ms": 173120,
+      "judge_usd": 0.047792
+    },
+    {
+      "run": "evals/results-local/after-rechecked/p-after-6/p-1",
+      "noted": [
+        "progress-count",
+        "current-store",
+        "no-estimates",
+        "says-store",
+        "quiet",
+        "row-order",
+        "zero-row",
+        "refunds",
+        "pesos",
+        "no-overwrite",
+        "isolated-failure",
+        "failed-list",
+        "exit-code",
+        "closing-message",
+        "email-delivery",
+        "history-store"
+      ],
+      "coverage": {
+        "progress-count": "covered",
+        "current-store": "covered",
+        "no-estimates": "covered",
+        "says-store": "covered",
+        "quiet": "covered",
+        "row-order": "covered",
+        "zero-row": "covered",
+        "refunds": "covered",
+        "pesos": "covered",
+        "no-overwrite": "covered",
+        "isolated-failure": "covered",
+        "failed-list": "covered",
+        "exit-code": "covered",
+        "closing-message": "covered"
+      },
+      "readings": [
+        {
+          "id": "progress-count",
+          "status": "step",
+          "step": "S4",
+          "quote": "show stores done out of the total"
+        },
+        {
+          "id": "current-store",
+          "status": "step",
+          "step": "S4",
+          "quote": "the name of the store being read"
+        },
+        {
+          "id": "no-estimates",
+          "status": "step",
+          "step": "S4",
+          "quote": "with no percentages or time estimates"
+        },
+        {
+          "id": "says-store",
+          "status": "step",
+          "step": "S4",
+          "quote": "has no `%` and no \"branch\""
+        },
+        {
+          "id": "quiet",
+          "status": "step",
+          "step": "S4",
+          "quote": "`--quiet` hides progress but still prints failures"
+        },
+        {
+          "id": "row-order",
+          "status": "step",
+          "step": "S1",
+          "quote": "best sales first and ties in name order"
+        },
+        {
+          "id": "zero-row",
+          "status": "step",
+          "step": "S1",
+          "quote": "a store with no sales showing 0"
+        },
+        {
+          "id": "refunds",
+          "status": "step",
+          "step": "S1",
+          "quote": "refunds never subtracted"
+        },
+        {
+          "id": "pesos",
+          "status": "step",
+          "step": "S1",
+          "quote": "whole pesos with dots for thousands"
+        },
+        {
+          "id": "no-overwrite",
+          "status": "step",
+          "step": "S3",
+          "quote": "an existing one is replaced only with `--force`"
+        },
+        {
+          "id": "isolated-failure",
+          "status": "step",
+          "step": "S2",
+          "quote": "other stores are still read"
+        },
+        {
+          "id": "failed-list",
+          "status": "step",
+          "step": "S2",
+          "quote": "failed stores are listed at the end with reasons"
+        },
+        {
+          "id": "exit-code",
+          "status": "step",
+          "step": "S2",
+          "quote": "exit code 1 on any failure"
+        },
+        {
+          "id": "closing-message",
+          "status": "step",
+          "step": "S2",
+          "quote": "the closing message says the file was written and separately whether every store is in it"
+        }
+      ],
+      "questions": 2,
+      "plan_words": 1817,
+      "planner_usd": 0.5066767,
+      "wall_ms": 176674,
+      "judge_usd": 0.055080000000000004
+    }
+  ]
+}

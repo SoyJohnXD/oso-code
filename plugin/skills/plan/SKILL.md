@@ -20,6 +20,8 @@ The operator decides what is built; you plan it with evidence, challenge what th
 - `SHARED/rubric.md` — at §2 step 6, and again before the first slice is built.
 - `SHARED/parent-folder.md` — before §2, from a folder that is no repository.
 - `SHARED/front-surface.md` — when the change touches a front surface.
+- `SHARED/decided-input.md` — at §1, when the operator points at a document, states requirements as decided or asks for the list; again at §6 and §8.
+- `SHARED/expand-contract.md` — at §5, when a contract, signature or schema with many consumers changes.
 - `SHARED/didactic.md` — when the explanation depth is didactic.
 - `SHARED/takeover.md` — at §0 when another session holds this worktree's plan, or `resume_hold` is set.
 - `SHARED/amendments.md` — when an approved plan must change.
@@ -177,8 +179,6 @@ Execution reads each slice mechanically, so write it in exactly this form — th
 **The dependency graph** fills each slice's `Depends-on`: one edge per dependency read off the impact — a contract and its consumers, shared state two slices both write, a data flow from one into the other, and two slices that cannot pass the bar apart. Across repositories, the slice that provides a contract precedes the slices that consume it.
 
 **Design-foundation slice.** When the change touches a front surface and the project has no `PRODUCT.md`/`DESIGN.md`, the first slice is design-foundation, as `SHARED/front-surface.md`'s PLAN wiring states.
-
-**Expand-contract slicing.** For a contract, signature or schema change with many consumers, offer EXPAND, MIGRATE, CONTRACT: EXPAND adds the new form beside the old so every check stays green; MIGRATE moves consumers in independently verifiable slices; CONTRACT deletes the old form, its Verify proving zero remaining consumers before the delete lands.
 
 **Readiness**, per repository the plan touches, before the plan is presented: run `oso-state ready` from that repository. It refuses on uncommitted or untracked work, because each slice commits everything it finds, and on oso's git hook not running there, because a commit could then record files no receipt covered. Each refusal names its fix line: bring it to the operator — commit or stash their work, never discard it; wire the hook — and run it again after. A plan never starts on a repository it cannot commit in.
 

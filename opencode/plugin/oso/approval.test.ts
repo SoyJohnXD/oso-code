@@ -721,6 +721,25 @@ const UNCOMPUTABLE_DELTA = {
   refusedBy: "present-plan",
 };
 
+const DECIDED_TABLE = "## What you decided\n\n| Id | Decided | Destination |\n|---|---|---|\n";
+
+test("a plan whose decided row has no destination is refused before the operator is asked", async () => {
+  await withApprovalFixture(granted, async (fixture, call) => {
+    const lost = `${PLAN_DOCUMENT}\n${DECIDED_TABLE}| R1 | keep the header | all |\n| R2 | keep the footer | |\n`;
+    await assert.rejects(() => present(fixture, lost, call), /capture-plan is refused: R2 has no destination/);
+    assert.equal(fixture.asked.length, 0);
+  });
+});
+
+test("a revision that loses a decided row of the held plan is refused before its delta is shown", async () => {
+  await withApprovalFixture(granted, async (fixture, call) => {
+    await present(fixture, `${PLAN_DOCUMENT}\n${DECIDED_TABLE}| R1 | keep the header | all |\n| R2 | keep the footer | all |\n`, call);
+    const shorter = `${REVISED_DOCUMENT}\n${DECIDED_TABLE}| R1 | keep the header | all |\n`;
+    await assert.rejects(() => present(fixture, shorter, call), /present-plan is refused: R2 was in the plan held here/);
+    assert.equal(fixture.asked.length, 1);
+  });
+});
+
 const SECOND_STEP_ROUTES = [{ name: "a computed delta", spoil: () => undefined }, UNCOMPUTABLE_DELTA];
 
 for (const { name, spoil } of SECOND_STEP_ROUTES) {

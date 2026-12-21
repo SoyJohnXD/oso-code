@@ -1975,6 +1975,158 @@ import path7 from "node:path";
 import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path6 from "node:path";
 
+// core/src/state/decided.ts
+var HEADER_CELLS = ["Id", "Decided", "Destination"];
+var DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
+var DESTINATION_FORMS = `a slice (S1, or S1, S2), all, later: <where>, or dropped: "<the operator's words>"`;
+var ROW_ID = /^R[1-9]\d*$/u;
+function isDecidedRowId(value) {
+  return ROW_ID.test(value);
+}
+function readDecidedRows(sections, knownSlices) {
+  const refusals = [];
+  const effective = /* @__PURE__ */ new Map();
+  for (const { text, slices } of sections) {
+    for (const { label } of slices.filter((slice) => tableIn(slice.text).found)) {
+      refusals.push(`the table of decided rows sits inside slice ${label}; give it a heading of its own, outside the slices`);
+    }
+    const table = tableIn(text);
+    refusals.push(...table.strayLines.map((line) => `the row ${line.trim()} is cut off from its table; remove the blank line above it`));
+    const inThisSection = /* @__PURE__ */ new Set();
+    for (const line of table.rowLines) {
+      const row = rowCellsOf(line);
+      if (typeof row === "string") {
+        refusals.push(row);
+        continue;
+      }
+      if (inThisSection.has(row.id)) refusals.push(`${row.id} appears twice; keep one row for each id`);
+      inThisSection.add(row.id);
+      effective.set(row.id, row);
+    }
+  }
+  const ids = [...effective.keys()].sort((left, right) => rowNumberOf(left) - rowNumberOf(right));
+  refusals.push(...numbersSkippedBy(ids).map((id) => `${id} is missing from the numbering; a decided row is never deleted, only sent to later or dropped`));
+  const rows = ids.flatMap((id) => {
+    const { decided, destination: written } = effective.get(id);
+    const destination = destinationOf(id, written, knownSlices);
+    if (typeof destination !== "string") return [{ id, decided, destination }];
+    refusals.push(destination);
+    return [];
+  });
+  return { rows, ids, refusals };
+}
+function rowsLostSince(before, now) {
+  return before.ids.filter((id) => !now.ids.includes(id));
+}
+function renderDecidedRows(rows) {
+  if (rows.length === 0) return `no decided rows (they are read under the header ${DECIDED_HEADER})
+`;
+  const idsByDestination = /* @__PURE__ */ new Map();
+  for (const { id, destination } of rows) {
+    for (const name of destination.kind === "slices" ? destination.slices : [destination.kind]) {
+      idsByDestination.set(name, [...idsByDestination.get(name) ?? [], id]);
+    }
+  }
+  const lines = [...idsByDestination].map(([name, ids]) => `  ${name}: ${ids.length} (${ids.join(", ")})
+`);
+  return `${rows.length} decided ${rows.length === 1 ? "row" : "rows"}
+${lines.join("")}`;
+}
+function withoutFencedLines(document) {
+  const lines = document.split("\n");
+  const visible = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    const closing = closingFenceOf(lines, at);
+    visible.push(...closing === void 0 ? [lines[at]] : lines.slice(at, closing + 1).map(() => ""));
+    at = closing ?? at;
+  }
+  return visible.join("\n");
+}
+var FENCE = /^[\s>]*(?:[-*+]\s+)?(`{3,}|~{3,})(.*)$/u;
+function closingFenceOf(lines, openingAt2) {
+  const [, opening, info = ""] = FENCE.exec(lines[openingAt2]) ?? [];
+  if (opening === void 0 || opening.startsWith("`") && info.includes("`")) return void 0;
+  const closingAt = lines.findIndex((line, at) => {
+    const [, marker, rest = ""] = at > openingAt2 ? FENCE.exec(line) ?? [] : [];
+    return marker !== void 0 && marker.startsWith(opening) && rest.trim() === "";
+  });
+  return closingAt === -1 ? void 0 : closingAt;
+}
+var TABLE_SEPARATOR = /^[\s>|:]*-[\s|:-]*$/u;
+var HEADING = /^[\s>]*#{1,6}\s/u;
+var ROW_OPENING = /^[\s>]*\|\s*R\d+\s*\|/u;
+function tableIn(text) {
+  const rowLines = [];
+  const strayLines = [];
+  let found = false;
+  let inside = false;
+  let afterBlank = true;
+  for (const line of text.split("\n")) {
+    const blank = line.trim() === "";
+    if (opensTheDecidedTable(line)) {
+      found = true;
+      inside = true;
+    } else if (endsTheDecidedTable(line)) {
+      inside = false;
+    } else if (inside && !TABLE_SEPARATOR.test(line)) {
+      rowLines.push(line);
+    } else if (found && !inside && afterBlank && ROW_OPENING.test(line)) {
+      strayLines.push(line);
+    }
+    afterBlank = blank;
+  }
+  return { found, rowLines, strayLines };
+}
+function opensTheDecidedTable(line) {
+  const cells = cellsOf(line).map((cell) => undecorated(cell).toLowerCase());
+  return cells.length === HEADER_CELLS.length && HEADER_CELLS.every((name, at) => cells[at] === name.toLowerCase());
+}
+function endsTheDecidedTable(line) {
+  return line.trim() === "" || HEADING.test(line);
+}
+function cellsOf(line) {
+  return line.replace(/^[\s>]*\|?/u, "").replace(/(?<!\\)\|\s*$/u, "").split(/(?<!\\)\|/u).map((cell) => cell.replaceAll("\\|", "|").trim());
+}
+function undecorated(cell) {
+  return cell.replace(/^[`*_\s]+|[`*_\s]+$/gu, "");
+}
+function rowCellsOf(line) {
+  const cells = cellsOf(line);
+  const [written = "", decided = "", destination = ""] = cells;
+  const id = undecorated(written);
+  if (!isDecidedRowId(id)) return `the row ${line.trim()} has no id of the form R1, R2\u2026`;
+  if (cells.length !== 3) return `${id} has ${cells.length} cells where the table has 3; write a | inside a cell as \\|`;
+  if (decided === "") return `${id} does not say what was decided`;
+  return { id, decided, destination };
+}
+function rowNumberOf(id) {
+  return Number(id.slice(1));
+}
+function numbersSkippedBy(ids) {
+  const last = ids.at(-1);
+  if (last === void 0) return [];
+  return Array.from({ length: rowNumberOf(last) }, (_, index) => `R${index + 1}`).filter((id) => !ids.includes(id));
+}
+function destinationOf(id, written, knownSlices) {
+  const cell = undecorated(written);
+  if (cell === "") return `${id} has no destination; give it ${DESTINATION_FORMS}`;
+  if (cell.toLowerCase() === "all") return { kind: "all" };
+  const [, keyword, text = ""] = /^(later|dropped)\s*:(.*)$/iu.exec(cell) ?? [];
+  if (keyword !== void 0) {
+    const said = text.replace(/^[\s"'“”«»]+|[\s"'“”«»]+$/gu, "");
+    if (keyword.toLowerCase() === "later") return said === "" ? `${id} is left for later without saying where; write later: <where>` : { kind: "later", where: said };
+    return said === "" ? `${id} is dropped without the operator's words; write dropped: "<their words>"` : { kind: "dropped", words: said };
+  }
+  const slices = [];
+  for (const name of cell.split(",").map(undecorated)) {
+    const number = /^(?:S|Slice\s+)(\d+)$/iu.exec(name)?.[1];
+    if (number === void 0) return `${id} goes to "${name}", which is no destination; give it ${DESTINATION_FORMS}`;
+    if (!knownSlices.has(`S${number}`)) return `${id} goes to S${number}, a slice this plan does not have`;
+    slices.push(`S${number}`);
+  }
+  return { kind: "slices", slices };
+}
+
 // core/src/state/slice-ledger.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 var LIST_SEPARATOR = ",";
@@ -2081,6 +2233,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
     refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "capture-plan", sha256Hex(document));
     const republishing = holdsAPlan(stateFile);
+    refuseALostDecision("capture-plan", document, republishing ? versionToKeep(stateFile, paths.currentFile) : void 0);
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
       if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
@@ -2268,8 +2421,9 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
     const nextRevision = Number(revisionText) + 1;
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     refuseAnOperationalPlanChangedOutsideTheLanes(stateFile, paths, "amend-plan");
-    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, readFileSync3(paths.currentFile, "utf8"), sliceId);
-    const amended = `${readFileSync3(paths.currentFile, "utf8")}
+    const held = readFileSync3(paths.currentFile, "utf8");
+    refuseRedefiningAStartedOrClosedSlice(stateFile, "amend-plan", document, held, sliceId);
+    const amended = `${held}
 
 ## ${shape.heading} \u2014 ${sliceId}
 
@@ -2279,6 +2433,7 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
 
 ${document}
 `;
+    refuseALostDecision("amend-plan", amended, held);
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -2290,6 +2445,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
   if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
   if (sha256Hex(document) !== digest) throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
   refuseASliceNamingNoCheck("child-plan", document);
+  refuseALostDecision("child-plan", document);
   refuseArmingOutsideARepository(cwd);
   const planning = from === void 0 ? cwd : path6.resolve(cwd, from);
   if (!isInsideGitRepository(planning)) {
@@ -2499,6 +2655,7 @@ function refuseReplacingAHeldPlanWhileASliceIsActive(cwd, verb) {
 }
 var EXECUTION_AMENDMENT_HEADING = "Execution amendment";
 var PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
+var AMENDMENT_SECTION_START = new RegExp(`^(?=## (?:${EXECUTION_AMENDMENT_HEADING}|${PLAN_MODE_FEEDBACK_HEADING}) \u2014 \\S+$)`, "mu");
 function amendmentShapeFor(approval) {
   if (approval === "approved") return { heading: EXECUTION_AMENDMENT_HEADING, classification: "in-scope" };
   if (approval === "pending") return { heading: PLAN_MODE_FEEDBACK_HEADING, classification: "feedback" };
@@ -2511,6 +2668,40 @@ var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
 var FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+function checkPlan(cwd, document) {
+  if (document.length === 0) throw new PlanFailure("check-plan requires a non-empty plan document");
+  refuseASliceNamingNoCheck("check-plan", document);
+  refuseASliceOutsideItsRepository("check-plan", document, planRootOf(cwd));
+  const stateFile = stateFileFor(cwd);
+  const underARoadmap = (readValue(stateFile, "roadmap") ?? "none") !== "none";
+  const comparable = holdsAPlan(stateFile) && !underARoadmap;
+  if (comparable && sliceLedgerHoldsAnySlice(stateFile)) {
+    const held = heldPlanOf(cwd);
+    if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "check-plan", document, held.current);
+  }
+  const { currentFile } = planPaths(stateFile, readValue(stateFile, "plan_approval_digest") ?? "");
+  return refuseALostDecision("check-plan", document, comparable ? versionToKeep(stateFile, currentFile) : void 0);
+}
+function versionToKeep(stateFile, currentFile) {
+  const holdsAChildPlan = readValue(stateFile, "plan_child_digest") !== void 0;
+  return holdsAChildPlan || !isPrivateRegularFile(currentFile) ? void 0 : readFileSync3(currentFile, "utf8");
+}
+function refuseALostDecision(verb, document, before) {
+  const reading = decidedReadingOf(document);
+  const lost = before === void 0 ? [] : rowsLostSince(decidedReadingOf(before), reading);
+  const refusals = [
+    ...reading.refusals,
+    ...lost.map((id) => `${id} was in the plan held here and is gone; keep its row and, if the operator dropped it, write dropped: "<their words>"`)
+  ];
+  if (refusals.length === 0) return reading.rows;
+  const anotherChange = lost.length === 0 ? "" : "; if this plan is another change, close the held one first with oso-state close";
+  throw new PlanFailure(`${verb} is refused: ${[...new Set(refusals)].join("; ")}${anotherChange}`);
+}
+function decidedReadingOf(document) {
+  const sections = withoutFencedLines(document).split(AMENDMENT_SECTION_START).map((text) => ({ text, slices: sliceBlocksIn(text) }));
+  const slices = new Set(sliceBlocksIn(document).map(({ label }) => `S${/\d+$/u.exec(label)[0]}`));
+  return readDecidedRows(sections, slices);
+}
 function holdsAPlan(stateFile) {
   const approval = readValue(stateFile, "plan_approval");
   return approval !== void 0 && approval !== "cancelled";
@@ -2585,8 +2776,8 @@ function headingLevelOf(line) {
   return heading === null ? void 0 : heading[1]?.length;
 }
 function sliceLabelOpening(line) {
-  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated)?.[1];
+  const undecorated2 = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
+  return SLICE_LABEL.exec(undecorated2)?.[1];
 }
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
@@ -2608,6 +2799,7 @@ function sliceFieldOf(sliceText, name) {
 }
 function namesTheSameSlice(label, slice) {
   if (label === slice) return true;
+  if (isDecidedRowId(label)) return false;
   const number = /\d+$/.exec(label)?.[0];
   return number !== void 0 && (slice === number || slice === `S${number}`);
 }
@@ -3282,7 +3474,7 @@ function droppedAmendmentReport(amendments) {
 // core/src/state/plan-delta.ts
 function planDeltaReport(cwd, sessionId, file) {
   const stateFile = armableStateFileFor(cwd);
-  const candidate = candidateText(cwd, file);
+  const candidate = documentText("plan-delta", cwd, file);
   if (candidate.length === 0) throw new PlanFailure("plan-delta requires a non-empty candidate document");
   mkdirSync4(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
@@ -3293,17 +3485,21 @@ function planDeltaReport(cwd, sessionId, file) {
     if (pending !== "") {
       throw new PlanFailure(`a delta candidate (${pending}) is already pending; publish it or run oso-state cancel-delta first`);
     }
+    refuseALostDecision("plan-delta", candidate, held.current);
     const report2 = renderPlanDelta(planDeltaOf({ base: held.document, next: candidate, current: held.current }));
     writeStatePairs(stateFile, [`${DELTA_CANDIDATE_KEY}=${sha256Hex(candidate)}`], sessionId);
     logEvent({ event: "plan-delta-candidate", session: sessionId, command: sha256Hex(candidate) });
     return report2;
   });
 }
-function candidateText(cwd, file) {
+function checkPlanReport(cwd, file) {
+  return renderDecidedRows(checkPlan(cwd, documentText("check-plan", cwd, file)));
+}
+function documentText(verb, cwd, file) {
   try {
     return readFileSync4(path11.resolve(cwd, file), "utf8");
   } catch (cause) {
-    throw new PlanFailure(`plan-delta cannot read ${file}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    throw new PlanFailure(`${verb} cannot read ${file}: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
 }
 function runCancelDelta(cwd, sessionId) {
@@ -3316,6 +3512,57 @@ function runCancelDelta(cwd, sessionId) {
     logEvent({ event: "plan-delta-cancelled", session: sessionId });
     return 0;
   });
+}
+
+// core/src/state/decided-report.ts
+function decidedReportOf(cwd) {
+  try {
+    const held = heldPlanOf(cwd);
+    if (held.kind === "none") return held;
+    const { rows, refusals } = decidedReadingOf(held.current);
+    if (refusals.length > 0) return { kind: "unreadable", reason: refusals.join("; ") };
+    if (rows.length === 0) return { kind: "none" };
+    const here = gitTopLevelOf(cwd) ?? cwd;
+    return { kind: "rows", rows: rows.map((row) => ({ ...row, ...deliveryOf(row, held, here) })) };
+  } catch (error) {
+    if (error instanceof PlanFailure) return { kind: "unreadable", reason: error.message };
+    throw error;
+  }
+}
+function deliveryOf({ destination }, held, here) {
+  if (destination.kind === "all") return { state: "whole change" };
+  if (destination.kind !== "slices") return { state: destination.kind };
+  const slices = destination.slices.map((slice) => sliceDeliveryOf(slice, held, here));
+  return { state: slices.every(({ closed }) => closed) ? "delivered" : "pending", slices };
+}
+function sliceDeliveryOf(slice, held, here) {
+  const home = sliceRepositoryOf(held.root, approvedSliceText(held.current, slice) ?? "", here);
+  if (home.kind === "unresolved") return { slice, closed: false, note: `unknown, ${home.reason}` };
+  const repository = home.kind === "here" ? here : home.repository;
+  const stateFile = stateFileFor(repository);
+  const place = home.kind === "here" ? "" : ` in ${repository}`;
+  const planThere = readValue(stateFile, "plan_child_digest") ?? readValue(stateFile, "plan_approval_digest");
+  if (planThere !== held.identity) {
+    return { slice, closed: false, note: `unknown, ${repository} does not hold this plan` };
+  }
+  const closing = closedSlicesOf(stateFile).find((entry) => namesTheSameSlice(entry.slice, slice));
+  return closing === void 0 ? { slice, closed: false, note: `open${place}` } : { slice, closed: true, note: `closed at ${closing.sha.slice(0, 8)}${place}` };
+}
+function renderDecidedReport(report2) {
+  if (report2.kind === "none") return "";
+  if (report2.kind === "unreadable") return `
+decided rows  unreadable: ${report2.reason}
+`;
+  return `
+decided rows
+${report2.rows.map((row) => `  ${row.id}  ${standingOf(row)}  ${row.decided}
+`).join("")}`;
+}
+function standingOf(row) {
+  if ("slices" in row) return `${row.state} (${row.slices.map(({ slice, note }) => `${slice} ${note}`).join(", ")})`;
+  if (row.destination.kind === "later") return `later: ${row.destination.where}`;
+  if (row.destination.kind === "dropped") return `dropped: "${row.destination.words}"`;
+  return "whole change, judged at the final review";
 }
 
 // core/src/state/adopt.ts
@@ -3553,6 +3800,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> reopen-slice <n>
        oso-state --session <id> accept-changes
        oso-state --session <id> adopt [--from <session>] [--owner-gone]
+       oso-state --session <id> check-plan <file>
        oso-state --session <id> plan-delta <file>
        oso-state --session <id> cancel-delta
        oso-state --session <id> event <type> [detail]
@@ -3584,6 +3832,12 @@ before failing-check: in the approved plan) under thin execution
 receipt bound to the plan digest and the exact files; any later change makes
 the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible.
+
+check-plan reads a plan document before the operator approves it and writes
+nothing: it refuses what publishing would refuse, and prints how many decided
+rows (the table headed | Id | Decided | Destination |) go to each destination.
+A row without a destination, sent to a slice the plan lacks, repeated, skipped
+in the numbering or dropped since the plan held here is refused by name.
 
 --repo runs the verb in the git repository <path> names, as if started there.
 A folder that is no git repository is never armed: there, set of mode,
@@ -3619,7 +3873,9 @@ refused for any other model.
 report reads this repository's slice records and prints the armed slice, the
 escalated slices, launches by route, tokens by model and by role, the
 inline-written share and the launches since the armed slice's arming that no
-applier-done answers; --json prints the same fields as one JSON object.
+applier-done answers; --json prints the same fields as one JSON object. A plan
+with decided rows adds each row, its destination and whether every slice it goes
+to is closed, read in that slice's own repository.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -3734,6 +3990,8 @@ function dispatch(argv) {
       return runAcceptChanges(sessionId, remaining);
     case "adopt":
       return runAdopt(sessionId, remaining);
+    case "check-plan":
+      return runCheckPlan(remaining);
     case "plan-delta":
       return runPlanDelta(sessionId, remaining);
     case "cancel-delta":
@@ -4000,9 +4258,11 @@ function runReport(remaining) {
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === void 0 ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
-  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...withProgress, thin } : withProgress)}
+  const decided = decidedReportOf(process.cwd());
+  const fields = { ...withProgress, ...anyThin && { thin }, ...decided.kind !== "none" && { decided } };
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}
 `);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin));
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderDecidedReport(decided));
   return 0;
 }
 function sliceProgressOf(stateFile) {
@@ -4203,6 +4463,11 @@ function runAcceptChanges(sessionId, remaining) {
     }
     return 0;
   });
+}
+function runCheckPlan(remaining) {
+  if (remaining.length !== 1) throw new UsageError();
+  process.stdout.write(`oso-state: check-plan: ${checkPlanReport(process.cwd(), remaining[0])}`);
+  return 0;
 }
 function runPlanDelta(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();

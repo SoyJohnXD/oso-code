@@ -1628,6 +1628,16 @@ import path8 from "node:path";
 // core/src/state/plan.ts
 import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync3 } from "node:fs";
 import path7 from "node:path";
+
+// core/src/state/decided.ts
+var HEADER_CELLS = ["Id", "Decided", "Destination"];
+var DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
+var ROW_ID = /^R[1-9]\d*$/u;
+function isDecidedRowId(value) {
+  return ROW_ID.test(value);
+}
+
+// core/src/state/plan.ts
 var PlanFailure = class extends Error {
 };
 var PLAN_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
@@ -1722,6 +1732,9 @@ function privatePlanText(file, label) {
   if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);
   return readFileSync2(file, "utf8");
 }
+var EXECUTION_AMENDMENT_HEADING = "Execution amendment";
+var PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
+var AMENDMENT_SECTION_START = new RegExp(`^(?=## (?:${EXECUTION_AMENDMENT_HEADING}|${PLAN_MODE_FEEDBACK_HEADING}) \u2014 \\S+$)`, "mu");
 var THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES = "Depends-on";
 var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
 var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
@@ -1779,6 +1792,7 @@ function sliceFieldOf(sliceText, name) {
 }
 function namesTheSameSlice(label, slice) {
   if (label === slice) return true;
+  if (isDecidedRowId(label)) return false;
   const number = /\d+$/.exec(label)?.[0];
   return number !== void 0 && (slice === number || slice === `S${number}`);
 }

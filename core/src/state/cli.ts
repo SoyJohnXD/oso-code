@@ -35,7 +35,8 @@ import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } 
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
-import { planDeltaReport, runCancelDelta } from "./plan-delta.ts";
+import { checkPlanReport, planDeltaReport, runCancelDelta } from "./plan-delta.ts";
+import { decidedReportOf, renderDecidedReport } from "./decided-report.ts";
 import { adoptState, recordTakeover } from "./adopt.ts";
 import { closedSlicesOf, closedValueWith, headCommitOf, isAncestorOfHead, startedSlicesOf, startedValueWith, startedValueWithout } from "./slice-ledger.ts";
 import * as store from "./store.ts";
@@ -52,6 +53,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> reopen-slice <n>
        oso-state --session <id> accept-changes
        oso-state --session <id> adopt [--from <session>] [--owner-gone]
+       oso-state --session <id> check-plan <file>
        oso-state --session <id> plan-delta <file>
        oso-state --session <id> cancel-delta
        oso-state --session <id> event <type> [detail]
@@ -83,6 +85,12 @@ before failing-check: in the approved plan) under thin execution
 receipt bound to the plan digest and the exact files; any later change makes
 the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible.
+
+check-plan reads a plan document before the operator approves it and writes
+nothing: it refuses what publishing would refuse, and prints how many decided
+rows (the table headed | Id | Decided | Destination |) go to each destination.
+A row without a destination, sent to a slice the plan lacks, repeated, skipped
+in the numbering or dropped since the plan held here is refused by name.
 
 --repo runs the verb in the git repository <path> names, as if started there.
 A folder that is no git repository is never armed: there, set of mode,
@@ -118,7 +126,9 @@ refused for any other model.
 report reads this repository's slice records and prints the armed slice, the
 escalated slices, launches by route, tokens by model and by role, the
 inline-written share and the launches since the armed slice's arming that no
-applier-done answers; --json prints the same fields as one JSON object.
+applier-done answers; --json prints the same fields as one JSON object. A plan
+with decided rows adds each row, its destination and whether every slice it goes
+to is closed, read in that slice's own repository.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -237,6 +247,8 @@ function dispatch(argv: readonly string[]): number {
       return runAcceptChanges(sessionId, remaining);
     case "adopt":
       return runAdopt(sessionId, remaining);
+    case "check-plan":
+      return runCheckPlan(remaining);
     case "plan-delta":
       return runPlanDelta(sessionId, remaining);
     case "cancel-delta":
@@ -514,8 +526,10 @@ function runReport(remaining: readonly string[]): number {
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === undefined ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
-  if (flag === "--json") process.stdout.write(`${JSON.stringify(anyThin ? { ...withProgress, thin } : withProgress)}\n`);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin));
+  const decided = decidedReportOf(process.cwd());
+  const fields = { ...withProgress, ...(anyThin && { thin }), ...(decided.kind !== "none" && { decided }) };
+  if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}\n`);
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderDecidedReport(decided));
   return 0;
 }
 
@@ -728,6 +742,12 @@ function runAcceptChanges(sessionId: string, remaining: readonly string[]): numb
     }
     return 0;
   });
+}
+
+function runCheckPlan(remaining: readonly string[]): number {
+  if (remaining.length !== 1) throw new UsageError();
+  process.stdout.write(`oso-state: check-plan: ${checkPlanReport(process.cwd(), remaining[0] as string)}`);
+  return 0;
 }
 
 function runPlanDelta(sessionId: string, remaining: readonly string[]): number {

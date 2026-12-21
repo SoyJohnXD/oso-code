@@ -53,10 +53,10 @@ test("a topic with no description is still offered by its id", () => {
   assert.match(classifierPrompt(input("hola", { topics: ["logger"] })), /^- logger: no description; read the id$/m);
 });
 
-test("the prompt for tasks m, n and o leaks no answer, no key pattern and no run or model label", () => {
+test("the prompt for tasks m, n, o and p leaks no answer, no key pattern and no run or model label", () => {
   const answerTokens = /half[- ]up|America\/New_York|New York|\bUSD\b|Retry-After|2 seconds|cheapest|three decimals|kilogram|integer cents|one code per order|names the code|free shipping|\blabels?\b|tracking|src\/http\/client\.ts|payments module|shippingCents|\b422\b|expiresOn|refused|never/i;
-  const runLabels = /\b(?:eval|evals|oso|sonnet|opus|haiku|claude|fable|operator-key|solo|task [mno])\b/i;
-  for (const task of ["m", "n", "o"]) {
+  const runLabels = /\b(?:eval|evals|oso|sonnet|opus|haiku|claude|fable|operator-key|solo|task [mnop])\b/i;
+  for (const task of ["m", "n", "o", "p"]) {
     const key = taskKey(task);
     const topics = [...new Set(key.decisions.map((decision) => decision.id))];
     const prompt = classifierPrompt(input("Plan ready.", { topics }));

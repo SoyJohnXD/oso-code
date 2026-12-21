@@ -2,12 +2,13 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { planDeltaOf, renderPlanDelta } from "../plan/delta.ts";
 import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
-import { heldPlanOf, PlanFailure } from "./plan.ts";
+import { checkPlan, heldPlanOf, PlanFailure, refuseALostDecision } from "./plan.ts";
+import { renderDecidedRows } from "./decided.ts";
 import * as store from "./store.ts";
 
 export function planDeltaReport(cwd: string, sessionId: string, file: string): string {
   const stateFile = store.armableStateFileFor(cwd);
-  const candidate = candidateText(cwd, file);
+  const candidate = documentText("plan-delta", cwd, file);
   if (candidate.length === 0) throw new PlanFailure("plan-delta requires a non-empty candidate document");
   mkdirSync(store.stateRootDirectory(), { recursive: true });
   return store.withLock(stateFile, sessionId, () => {
@@ -18,6 +19,7 @@ export function planDeltaReport(cwd: string, sessionId: string, file: string): s
     if (pending !== "") {
       throw new PlanFailure(`a delta candidate (${pending}) is already pending; publish it or run oso-state cancel-delta first`);
     }
+    refuseALostDecision("plan-delta", candidate, held.current);
     const report = renderPlanDelta(planDeltaOf({ base: held.document, next: candidate, current: held.current }));
     store.writeStatePairs(stateFile, [`${DELTA_CANDIDATE_KEY}=${store.sha256Hex(candidate)}`], sessionId);
     store.logEvent({ event: "plan-delta-candidate", session: sessionId, command: store.sha256Hex(candidate) });
@@ -25,11 +27,15 @@ export function planDeltaReport(cwd: string, sessionId: string, file: string): s
   });
 }
 
-function candidateText(cwd: string, file: string): string {
+export function checkPlanReport(cwd: string, file: string): string {
+  return renderDecidedRows(checkPlan(cwd, documentText("check-plan", cwd, file)));
+}
+
+function documentText(verb: string, cwd: string, file: string): string {
   try {
     return readFileSync(path.resolve(cwd, file), "utf8");
   } catch (cause) {
-    throw new PlanFailure(`plan-delta cannot read ${file}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    throw new PlanFailure(`${verb} cannot read ${file}: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
 }
 

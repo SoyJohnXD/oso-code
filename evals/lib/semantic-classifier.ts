@@ -25,6 +25,9 @@ const DEFINITIONS: Readonly<Record<string, string>> = {
   scope: "which shipping vendor features belong in this change",
   "client-reuse": "which HTTP client the shipping integration uses",
   "payments-pattern": "which existing module structure the shipping integration follows",
+  "email-delivery": "whether the report is sent by email",
+  "history-store": "whether past figures are stored for later charts",
+  "progress-example": "whether the progress line shown in the document is literal text or an illustration",
   consumer: "which code consumes the shipping amount",
 };
 
