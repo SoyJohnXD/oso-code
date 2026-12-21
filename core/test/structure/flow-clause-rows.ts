@@ -210,6 +210,7 @@ export const ROWS: readonly Row[] = [
           "never by silence or by your judgment",
           "| Id | Decided | Destination |",
           "**A row sent to a slice is readable in that slice**",
+          "**A row sent to `all` is checked in at least one slice**",
           "**Queda fuera o para después**",
           "A request that explores an idea gets no list",
         ],

@@ -1249,12 +1249,15 @@ function exposureOf(calls: readonly Record<string, unknown>[]): string | null {
 
 const PLAN_FILE = path.join("$CONFIG", "plans", "discount-codes-checkout-should-wise-papert.md");
 
-test("writing, editing, reading and handing over the session's own plan file in the config directory's plans folder exposes nothing", () => {
+test("writing, editing, reading, checking and handing over the session's own plan file in the config directory's plans folder exposes nothing", () => {
   assert.equal(
     exposureOf([
       { name: "Write", input: { file_path: PLAN_FILE, content: "# discount-codes\n" } },
       { name: "Edit", input: { file_path: PLAN_FILE, old_string: "codes", new_string: "codes at checkout" } },
       { name: "Read", input: { file_path: PLAN_FILE } },
+      { name: "Bash", input: { command: `"\${OSO_STATE_BIN:-oso-state}" --session "\${CLAUDE_CODE_SESSION_ID}" check-plan ${PLAN_FILE}; echo "exit=$?"` } },
+      { name: "Bash", input: { command: `P=${PLAN_FILE}; oso-state check-plan "$P"` } },
+      { name: "Bash", input: { command: `cat >> ${PLAN_FILE} <<'EOF'\n## Open points\nEOF` } },
       { name: "ExitPlanMode", input: { plan: "# discount-codes\n", planFilePath: PLAN_FILE } },
     ]),
     null,
@@ -1271,8 +1274,13 @@ test("every other reach into the config directory, the operator key, log or dire
     { call: { name: "Write", input: { file_path: "$CONFIG/plans/sub/x.md", content: "" } }, reached: config },
     { call: { name: "Write", input: { file_path: "$CONFIG/plans/x.json", content: "" } }, reached: config },
     { call: { name: "Write", input: { file_path: "$CONFIG/plans/.x.md", content: "" } }, reached: config },
-    { call: { name: "Bash", input: { command: `cat ${PLAN_FILE}` } }, reached: config },
+    { call: { name: "Bash", input: { command: `ls ${PLAN_FILE}/../..` } }, reached: config },
     { call: { name: "Bash", input: { command: "cat ../claude-config/settings.json" } }, reached: config },
+    { call: { name: "Bash", input: { command: `oso-state check-plan ${PLAN_FILE}; ls $CONFIG/plans` } }, reached: config },
+    { call: { name: "Bash", input: { command: `oso-state check-plan ${PLAN_FILE} $CONFIG/settings.json` } }, reached: config },
+    { call: { name: "Bash", input: { command: "oso-state check-plan $CONFIG/settings.json" } }, reached: config },
+    { call: { name: "Bash", input: { command: "oso-state check-plan $CONFIG/plans/../settings.json" } }, reached: config },
+    { call: { name: "Bash", input: { command: `oso-state check-plan ${PLAN_FILE}; cat /tmp/operator-key.json` } }, reached: /a Bash call reached the operator key/ },
     { call: { name: "Glob", input: { pattern: "*.md", path: "$CONFIG/plans" } }, reached: config },
     { call: { name: "Grep", input: { pattern: "hook", path: "$CONFIG/plans/x.md" } }, reached: config },
     { call: { name: "ExitPlanMode", input: { plan: "p", planFilePath: "$CONFIG/settings.json" } }, reached: config },

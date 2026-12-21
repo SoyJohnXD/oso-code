@@ -30,6 +30,7 @@ Under a heading of its own, before the slices and never inside one, with this ex
 
 - **Destination** is the slices that deliver the row, `all` for what holds over the whole change, `later: <where>`, or `dropped: "<their words>"`. A `|` inside a cell is written `\|`.
 - **A row sent to a slice is readable in that slice**: its title, Goal or `failing-check:` says the behavior in words. Naming the row's id, or a code from another table, does not count. A prohibition is a check too.
+- **A row sent to `all` is checked in at least one slice**: the `failing-check:` of the slice where breaking it would show first says it in words. Only a row no automated check can see, like "reads without help", stays with the final review alone.
 - Before the document is shown, count the rows against the saved list, and run `oso-state check-plan` as the reference file's approval gate states. It refuses a plan that loses a row, and the refusal is yours to fix, not the operator's to read.
 - The **Repaso de cambios** gains a last section, **Queda fuera o para después**: the `later` and `dropped` rows, one line each. The operator reads the destinations there and in the table; that is their second look.
 

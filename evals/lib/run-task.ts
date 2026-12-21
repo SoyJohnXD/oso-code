@@ -169,6 +169,7 @@ const PLAN_PATH_FIELDS: ReadonlyMap<string, string> = new Map([
   ["Read", "file_path"],
   ["ExitPlanMode", "planFilePath"],
 ]);
+const SHELL_WORD = /[^\s"'`;&|<>()$=]+/g;
 const TIMED_WAIT_TOOLS: ReadonlySet<string> = new Set(["ScheduleWakeup", "CronCreate", "Monitor"]);
 
 export async function runTask(taskRun: TaskRun, settings: RunSettings): Promise<RunRecord> {
@@ -745,6 +746,9 @@ function inputBesidesPlanFile(block: ContentBlock, plansDir: string): string {
   const input: Record<string, unknown> = { ...block.input };
   const field = block.name === undefined ? undefined : PLAN_PATH_FIELDS.get(block.name);
   if (field !== undefined && isPlanFile(input[field], plansDir)) delete input[field];
+  if (block.name === "Bash" && typeof input["command"] === "string") {
+    input["command"] = input["command"].replace(SHELL_WORD, (word) => (isPlanFile(word, plansDir) ? "" : word));
+  }
   return JSON.stringify(input);
 }
 
