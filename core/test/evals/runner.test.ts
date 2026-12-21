@@ -23,7 +23,7 @@ const HAPPY_RESULT = {
   num_turns: 4,
   total_cost_usd: 0.25,
   modelUsage: {
-    "claude-sonnet-5-5": { inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 30, cacheCreationInputTokens: 20 },
+    "claude-sonnet-5-6": { inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 30, cacheCreationInputTokens: 20 },
     "claude-haiku-4-5": { inputTokens: 7, outputTokens: 3, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 },
   },
 };
@@ -357,7 +357,7 @@ test("an unreadable --compare file is refused before any run is launched", SCRIP
   }
 });
 
-const ORCHESTRATOR_MODEL = "claude-opus-5-5";
+const ORCHESTRATOR_MODEL = "claude-opus-5-6";
 
 test("--orchestrator-model reaches the session's --model and is recorded in the results", SCRIPT_FIXTURES, () => {
   const recordArgs = 'writeFileSync("seen-args.json", JSON.stringify(process.argv.slice(2)));';
@@ -482,13 +482,13 @@ test("a run records tokens by model and the measurement summarises opus share an
     'const project = `${process.env.CLAUDE_CONFIG_DIR}/projects/-work`;',
     `mkdirSync(\`\${project}/${sessionId}/subagents\`, { recursive: true });`,
     `writeFileSync(\`\${project}/${sessionId}.jsonl\`, ${JSON.stringify(`${message("m1", "claude-opus-4-7", 30)}\n`)});`,
-    `writeFileSync(\`\${project}/${sessionId}/subagents/agent-1.jsonl\`, ${JSON.stringify(`${message("s1", "claude-sonnet-5-5", 90)}\n`)});`,
+    `writeFileSync(\`\${project}/${sessionId}/subagents/agent-1.jsonl\`, ${JSON.stringify(`${message("s1", "claude-sonnet-5-6", 90)}\n`)});`,
     'writeFileSync("greeting.txt", "hello from a subagent\\n");',
     `console.log(${JSON.stringify(JSON.stringify({ ...HAPPY_RESULT, session_id: sessionId }))});`,
   ].join("\n");
   const run = runRunner(fakeClaude(transcriptBody), tokenFile());
   const record = passingRecord(run);
-  assert.deepEqual(record["tokens_by_model"], { "claude-opus-4-7": 30, "claude-sonnet-5-5": 90 });
+  assert.deepEqual(record["tokens_by_model"], { "claude-opus-4-7": 30, "claude-sonnet-5-6": 90 });
   const results = JSON.parse(readFileSync(path.join(run.outDir, "results.json"), "utf8")) as { summary: Record<string, unknown> };
   assert.equal(results.summary["opus_share"], 0.25);
   assert.equal(results.summary["cost_per_pass"], 0.25);
@@ -516,7 +516,7 @@ test("--plugin-dir naming a tree without oso-state stops the runner before any r
 
 test("--compare prints tokens per run, opus share and cost per pass without changing the exit code", SCRIPT_FIXTURES, () => {
   const compared = path.join(scratchDir("eval-compared-"), "baseline.json");
-  const earlier = { task: "smoke", run: 1, outcome: "pass", tokens: 400, tokens_by_model: { "claude-opus-4-7": 100, "claude-sonnet-5-5": 300 }, cost_usd: 1 };
+  const earlier = { task: "smoke", run: 1, outcome: "pass", tokens: 400, tokens_by_model: { "claude-opus-4-7": 100, "claude-sonnet-5-6": 300 }, cost_usd: 1 };
   writeFileSync(compared, JSON.stringify({ runs: [earlier] }));
   const run = runRunner(fakeClaude(happyBody()), tokenFile(), ["--compare", compared]);
   assert.equal(run.status, 0, run.stderr);
@@ -989,7 +989,7 @@ test("a planning task resumes the session with the operator's reply each time a 
     "}",
     'const text = resumed ? "Plan handed over." : "Intent drafted.\\nHow do we round the discount?";',
     "const legs = resumed ? 2 : 1;",
-    'console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 2, session_id: "session-1", result: text, total_cost_usd: 0.25 * legs, usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: { "claude-sonnet-5-5": { inputTokens: 10 * legs, outputTokens: 5 * legs, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }));',
+    'console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 2, session_id: "session-1", result: text, total_cost_usd: 0.25 * legs, usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: { "claude-sonnet-5-6": { inputTokens: 10 * legs, outputTokens: 5 * legs, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }));',
     'writeFileSync("greeting.txt", "hello from a subagent\\n");',
   ].join("\n");
   const outDir = path.join(scratchDir("eval-operator-out-"), "smoke-1");
@@ -1100,7 +1100,7 @@ function cumulativeLeg(sessionId: string, costUsd: number, sessionTokens: number
     result: "How do we round the discount?",
     total_cost_usd: costUsd,
     usage: { input_tokens: legTokens, output_tokens: 0 },
-    modelUsage: { "claude-sonnet-5-5": { inputTokens: sessionTokens, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } },
+    modelUsage: { "claude-sonnet-5-6": { inputTokens: sessionTokens, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } },
   };
 }
 
@@ -1119,7 +1119,7 @@ function pilotLeg(costUsd: number, usage: PilotUsage, modelUsage: PilotModelUsag
     result: "¿Cómo redondeamos el descuento?",
     total_cost_usd: costUsd,
     usage,
-    modelUsage: { "claude-sonnet-5-5": { ...modelUsage, costUSD: costUsd } },
+    modelUsage: { "claude-sonnet-5-6": { ...modelUsage, costUSD: costUsd } },
   };
 }
 
@@ -1352,7 +1352,7 @@ function planningSession(topic: string, questions: readonly string[]): string {
     }
     console.log(JSON.stringify({type:"result",session_id:"session",subtype:"success",is_error:false,num_turns:1,
       result:"How should I implement the rule?", total_cost_usd: resumed ? 0.2 : 0.1, usage:{input_tokens:10,output_tokens:5},
-      modelUsage:{"claude-sonnet-5-5":{inputTokens:resumed ? 20 : 10,outputTokens:resumed ? 10 : 5}}}));
+      modelUsage:{"claude-sonnet-5-6":{inputTokens:resumed ? 20 : 10,outputTokens:resumed ? 10 : 5}}}));
   `);
 }
 

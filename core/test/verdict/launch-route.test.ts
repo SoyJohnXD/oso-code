@@ -35,11 +35,11 @@ describe("oso-state applier-launch records the route a launch took", () => {
       assert.equal(oso(sandbox, "set", "auto_change=alpha").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s1", "opus", "high", "high", "continued", "agent-7").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s2", "haiku", "low", "low").exit, 0);
-      assert.equal(oso(sandbox, "applier-launch", "s3", "claude-opus-5-5", "default", "high", "inline").exit, 0);
+      assert.equal(oso(sandbox, "applier-launch", "s3", "claude-opus-5-6", "default", "high", "inline").exit, 0);
       assert.deepEqual(untimed(sandbox), [
         { kind: "launch", slice: "s1", model: "opus", effort: "high", risk: "high", change: "alpha", session: SESSION, route: "continued", child: "agent-7" },
         { kind: "launch", slice: "s2", model: "haiku", effort: "low", risk: "low", change: "alpha", session: SESSION, route: "fresh", child: null },
-        { kind: "launch", slice: "s3", model: "claude-opus-5-5", effort: "default", risk: "high", change: "alpha", session: SESSION, route: "inline", child: null },
+        { kind: "launch", slice: "s3", model: "claude-opus-5-6", effort: "default", risk: "high", change: "alpha", session: SESSION, route: "inline", child: null },
       ]);
     });
   });
@@ -68,14 +68,14 @@ describe("oso-state applier-launch holds a launch to the model profile's knobs",
   test("inline_high=off refuses a high inline launch and still records a low inline launch and a high fresh one", () => {
     withStateSandbox("workspace", (sandbox) => {
       sandbox.seed({ [PROFILE_MIRROR]: `${NORMAL_ROLES}knobs.inline_high=off\n` });
-      const refused = oso(sandbox, "applier-launch", "s1", "claude-opus-5-5", "default", "high", "inline");
+      const refused = oso(sandbox, "applier-launch", "s1", "claude-opus-5-6", "default", "high", "inline");
       assert.equal(refused.exit, 1);
       assert.equal(
         refused.stderr,
         "oso-state: applier-launch refused: knobs.inline_high=off in the model profile sends every high-risk slice to an applier — launch s1 fresh\n",
       );
       assert.deepEqual(sandbox.read(LAUNCHES_LOG), { kind: "absent" });
-      assert.equal(oso(sandbox, "applier-launch", "s2", "claude-opus-5-5", "default", "low", "inline").exit, 0);
+      assert.equal(oso(sandbox, "applier-launch", "s2", "claude-opus-5-6", "default", "low", "inline").exit, 0);
       assert.equal(oso(sandbox, "applier-launch", "s1", "opus", "high", "high", "fresh", "agent-1").exit, 0);
       assert.deepEqual(
         untimed(sandbox).map(({ slice, route }) => ({ slice, route })),
@@ -97,7 +97,7 @@ describe("oso-state applier-launch holds a launch to the model profile's knobs",
         "oso-state: applier-launch refused: knobs.continue_fixes=off in the model profile makes every fix round a fresh launch — launch s1 fresh rather than continuing agent-7\n",
       );
       assert.deepEqual(sandbox.read(LAUNCHES_LOG), { kind: "absent" });
-      assert.equal(oso(sandbox, "applier-launch", "s1", "claude-opus-5-5", "default", "high", "inline").exit, 0);
+      assert.equal(oso(sandbox, "applier-launch", "s1", "claude-opus-5-6", "default", "high", "inline").exit, 0);
     });
   });
 });
@@ -140,7 +140,7 @@ describe("oso-state report attributes launches by route and lists the unread one
       oso(sandbox, "applier-launch", "s1", "haiku", "low", "low", "fresh", "agent-1");
       oso(sandbox, "applier-done", "s1", "agent-1", "done");
       oso(sandbox, "set", "active_slice=s2", "verify_green=false");
-      oso(sandbox, "applier-launch", "s2", "claude-opus-5-5", "default", "high", "inline");
+      oso(sandbox, "applier-launch", "s2", "claude-opus-5-6", "default", "high", "inline");
 
       assert.deepEqual(reportJson(sandbox)["launches_by_route"], [
         { route: "inline", launches: 1 },
@@ -161,7 +161,7 @@ describe("oso-state report attributes launches by route and lists the unread one
       oso(sandbox, "applier-done", "s1", "agent-1", "done");
       oso(sandbox, "applier-launch", "s1", "opus", "high", "high", "continued", "agent-1");
       oso(sandbox, "applier-launch", "s2", "haiku", "low", "low");
-      oso(sandbox, "applier-launch", "s3", "claude-opus-5-5", "default", "high", "inline");
+      oso(sandbox, "applier-launch", "s3", "claude-opus-5-6", "default", "high", "inline");
 
       const pending = (reportJson(sandbox)["pending_launches"] as Record<string, unknown>[]).map(({ time, ...named }) => named);
       assert.deepEqual(pending, [

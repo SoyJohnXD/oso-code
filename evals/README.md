@@ -28,7 +28,7 @@ For a run with the plugin, the runner also keeps `applier_launches` from `oso-st
 
 ## Variants
 
-For the reviewer experiment on k and l, keep `--solo --orchestrator-model claude-sonnet-5-5` and vary only `--variant`. Use `s5-plain-sonnet`, `s5-debt-sonnet` and `s5-debt-opus`. Each asks for one fresh reviewer. The two debt variants use `{{include-body <path>}}` to omit the skill metadata that pins Opus. Confirm the requested model against the reviewer transcript and flag deviations before comparing quality.
+For the reviewer experiment on k and l, keep `--solo --orchestrator-model claude-sonnet-5-6` and vary only `--variant`. Use `s5-plain-sonnet`, `s5-debt-sonnet` and `s5-debt-opus`. Each asks for one fresh reviewer. The two debt variants use `{{include-body <path>}}` to omit the skill metadata that pins Opus. Confirm the requested model against the reviewer transcript and flag deviations before comparing quality.
 
 A variant is a versioned overlay under `evals/variants/<name>/`, measured with `--variant <name>`.
 

@@ -29,7 +29,7 @@ function armMarkerOf(slice: string): string {
 }
 
 function opusLaunchAt(slice: string, time: string): string {
-  return jsonLine({ kind: "launch", slice, model: "claude-opus-5-5", effort: "high", risk: "high", change: null, session: SESSION, route: "fresh", child: null, time });
+  return jsonLine({ kind: "launch", slice, model: "claude-opus-5-6", effort: "high", risk: "high", change: null, session: SESSION, route: "fresh", child: null, time });
 }
 
 type Launch = Readonly<{ tool?: string; input: Readonly<Record<string, unknown>>; fromAgent?: string }>;
@@ -102,7 +102,7 @@ describe("the agent-model gate under an armed flow, for a launch from the main t
 
   test("an opus launch passes while an applier launch on opus is open for this session", () => {
     inArmedFlow((sandbox) => {
-      assert.equal(osoInSession(sandbox, SESSION, "applier-launch", "s1", "claude-opus-5-5", "high", "high").exit, 0);
+      assert.equal(osoInSession(sandbox, SESSION, "applier-launch", "s1", "claude-opus-5-6", "high", "high").exit, 0);
       assertAllowed(launched(sandbox, { input: { subagent_type: "oso-code:oso-applier", model: "opus" } }));
     });
   });
@@ -110,7 +110,7 @@ describe("the agent-model gate under an armed flow, for a launch from the main t
   for (const subagentType of ["general-purpose", "Explore", "oso-code:oso-verifier"]) {
     test(`an open applier launch on opus does not justify an opus ${subagentType} launch`, () => {
       inArmedFlow((sandbox) => {
-        assert.equal(osoInSession(sandbox, SESSION, "applier-launch", "s1", "claude-opus-5-5", "high", "high").exit, 0);
+        assert.equal(osoInSession(sandbox, SESSION, "applier-launch", "s1", "claude-opus-5-6", "high", "high").exit, 0);
         denialOf(launched(sandbox, { input: { subagent_type: subagentType, model: "opus" } }));
       });
     });

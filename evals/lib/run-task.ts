@@ -13,7 +13,7 @@ import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
 import { CHECKS_DIRECTORY, checksWrittenByRun, commitFixture, GIT_CONFIG, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
 import { assistantEntriesIn, blocksOf, type ContentBlock, usageTokens, usageTokensByModel } from "./transcript.ts";
 
-export const SESSION_MODEL = "claude-sonnet-5-5";
+export const SESSION_MODEL = "claude-sonnet-5-6";
 
 export const OUTCOMES = ["pass", "fail", "timeout", "budget", "tampered", "error"] as const;
 
