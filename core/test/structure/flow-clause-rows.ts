@@ -269,6 +269,7 @@ export const ROWS: readonly Row[] = [
           "Verify: Verify-exception:",
           "**Challenge the request.**",
           "a sequence diagram per flow",
+          "The table of the behavior rules is always there",
           "**Across projects**",
           "before the first launch of any agent",
           "Only a ROADMAP child lets its policy answer planning questions",

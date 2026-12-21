@@ -54,7 +54,7 @@ The operator decides what is built; you plan it with evidence, challenge what th
 
 ## 0. Resume
 
-Goal: continue a change where it stopped, since re-planning re-asks answered questions. Done when the recorded position is reported and resumed.
+Goal: continue a change where it stopped. Done when the recorded position is reported and resumed.
 
 Read only this change: `mem_search(query: "oso/{change}")`, then `mem_get_observation` on its `oso/index` row, self-healing it against its `oso/{change}/plan` or `/summary` observation — a `mem_update` merge, never a whole-index read. Fetch `{change}`'s ledger and plan, report the position, and ask nothing the ledger answers. Progress lives in the local state: `oso-state report` lists closed slices as `S<n>@<commit>`; Engram holds the plan and ledger, not each slice. A plan another session left here is taken over as `SHARED/takeover.md` states, never by `clear`.
 
@@ -94,7 +94,7 @@ Size sets depth, never the floor: §2 steps 5–6, the freeze checklist and the 
 
 ## 2. Impact analysis
 
-Goal: every place the change reaches, found from evidence, because a reach nobody found becomes a defect in execution. Done when every reached element is listed with its evidence, every lens and derived category is covered or N/A with a reason, and the absence of more is confirmed.
+Goal: every place the change reaches, found from evidence. Done when every reached element is listed with its evidence, every lens and derived category is covered or N/A with a reason, and the absence of more is confirmed.
 
 1. **Dependencies in the code.** From each element the change touches — function, type, endpoint, table, event, config key, style token — search its references directly and follow them to their consumers, transitively while the consumer's behavior can change. Note the tests that cover each consumer and the ones that do not.
 2. **Traceability outside the code.** Documentation, configuration, schemas, fixtures, migrations, generated outputs, feature flags and operational runbooks that describe or depend on what changes.
@@ -152,22 +152,23 @@ Ask only where the repository has no answer.
 
 **Doubt pass**, before the freeze. Offered and recommended, at any size, when a derived category came from a migrations, security or rollback surface, and offered for every multi-project change. On acceptance, invoke the doubt-pass judge with only the intent, the impact and the bare decisions — never the rationale. `Doubt Pass: clean` lets freeze proceed; `Doubt Pass: findings` reach the operator grouped as `SHARED/reporting.md` states, the ones the recorded rationale answers counted as resolved, and a finding that changes a decision returns it to `proposed`; `Doubt Pass: blocked` — resolve what it names missing and invoke it again fresh. Re-run only after major ledger changes, at most 3 cycles; two or more cycles with zero findings is doubt theater — name it and stop. Record exactly one outcome: `completed` with its result, `declined by the operator` naming the surface that triggered it, or `N/A — no migration, security, rollback or multi-project surface`.
 
-**Freeze.** Render every question as a checklist, each mapped to a decision with its state, a delegated mark or a reasoned N/A. Every item still `pending` or `proposed` is listed by name with the assumption it would become ("I would pick Y because Z"). The operator's next reply freezes: each item it changes or reopens is settled as answered, or returns to §3 if reopened, and every other listed item becomes `accepted`. Never re-ask items the reply left standing. An `accepted` item that the sort puts in the operator's categories (3) is never mixed with the rest: the approval document lists those first, apart, under **Decided by me without your answer**, each with what it fixes and the consequence the operator would notice; reversible engineering choices (4) stay with the other accepted items.
+**Freeze.** Render every question as a checklist, each mapped to a decision with its state, a delegated mark or a reasoned N/A. Every item still `pending` or `proposed` is listed by name with the assumption it would become ("I would pick Y because Z"). The operator's next reply freezes: each item it changes or reopens is settled as answered, or returns to §3 if reopened, and every other listed item becomes `accepted`. Never re-ask items the reply left standing. The same message offers §4's maps, once; no answer is a no. An `accepted` item that the sort puts in the operator's categories (3) is never mixed with the rest: the approval document lists those first, apart, under **Decided by me without your answer**, each with what it fixes and the consequence the operator would notice; reversible engineering choices (4) stay with the other accepted items.
 
 On freeze, save the ledger once: `mem_save(title: "oso/{change}/ledger — {human description}", topic_key: "oso/{change}/ledger", type: "architecture", capture_prompt: false, content: intent + impact + scope + every ledger entry with its state)`.
 
 ## 4. Understanding the design
 
-Goal: the operator can see that what will be built is what they decided. Done when it is drawn, before the slices are cut; the operator reads it in the approval document, with no confirmation apart. Skipped for a small change.
+Goal: the operator can see that what will be built is what they decided. Done before the slices are cut; they read it in the approval document.
 
-Draw only what the change has, in Mermaid, each diagram followed by two or three lines naming the decisions it shows:
+The table of the behavior rules is always there: input, expected result and the mistake each check catches.
 
-- a sequence diagram per flow that crosses components or services — the request, each call, each failure branch the decisions settled;
-- a flowchart or state diagram for logic with branches or states;
-- a context view of the projects and contracts for a multi-project change;
-- a table of the behavior rules with their input, expected result and the mistake each check catches.
+A map is drawn only on a yes to the freeze's offer, or when the operator asks for one, at any moment and size: a specific request gets that map alone. In Mermaid, naming the decisions it shows:
 
-A diagram that disagrees with a decision is a finding: fix the plan or reopen the decision.
+- a sequence diagram per flow that crosses components or services — each call and each failure branch the decisions settled;
+- a flowchart or state diagram for branches or states;
+- a context view of the projects and contracts for a multi-project change.
+
+Quote every label that carries punctuation and never write `;` in an arrow's text: both break the render. A map that disagrees with a decision is a finding: fix the plan or reopen the decision.
 
 ## 5. Slices
 
@@ -208,9 +209,9 @@ Record the slices and the disposition, dated, in the ledger.
 2. **Decisiones acordadas que lo moldean** — the frozen decisions that shaped this design, and why they matter.
 3. **Cómo va a funcionar** — how the pieces connect once the change is live.
 
-Then the full detail: the ledger with every decision's state (**Decided by me without your answer** first), the impact summary, §4's diagrams, the slices with their fields, and the verification bar. The detail opens with a compact **Planning disposition**: the size; intent approved; impact analysed; ledger frozen with the doubt-pass outcome; design drawn or skipped for size; slicing completed with the slice count and the repositories; readiness passed; approval document ready.
+Then the full detail: the ledger with every decision's state (**Decided by me without your answer** first), the impact summary, §4's rules and maps, the slices with their fields, and the verification bar. The detail opens with a compact **Planning disposition**: the size; intent approved; impact analysed; ledger frozen with the doubt-pass outcome; maps drawn or declined; slicing completed with the slice count and the repositories; readiness passed; approval document ready.
 
-No confirmation loop, no question round and no design confirmation apart: one delivery, and there is exactly one approval gate, named by the reference file — hand it the document; only that native control approves. A material change after presentation invalidates approval: re-present the complete plan and pass the gate again.
+No confirmation loop, question round or design confirmation apart: one delivery, and there is exactly one approval gate, named by the reference file — hand it the document; only that native control approves. A material change after presentation invalidates approval: re-present the complete plan and pass the gate again.
 
 **On approval**, cross the reference file's execution boundary, then:
 
@@ -241,9 +242,9 @@ Any edit to an approved slice after its receipt needs a fresh `oso-state verify`
 
 ## 8. Close
 
-Goal: the change judged fresh, every finding fixed or in the operator's hands, recorded and committed — judged by someone else, since the author is the wrong judge of its own change. Done when `oso-state close` has run in every repository the plan touched.
+Goal: the change judged fresh, every finding fixed or in the operator's hands, recorded and committed — judged by someone else. Done when `oso-state close` has run in every repository the plan touched.
 
-Under a ROADMAP nobody is there to say the work is done, so the machine entry condition stands in: the last slice is green, committed and closed. Under AUTO the close owes the operator one final report, sequenced with its disarm per `SHARED/unattended.md`. Steps 1 to 4 run per repository the plan touched.
+Under a ROADMAP the machine entry condition stands in for the operator: the last slice is green, committed and closed. Under AUTO the close owes the operator one final report, sequenced with its disarm per `SHARED/unattended.md`. Steps 1 to 4 run per repository the plan touched.
 
 1. **The full bar, once** — arm `oso-state set mode=plan active_slice=close verify_green=false`, run every check command of the Verification row, fix what is red, and run them again until all are green at zero warnings. Commit those fixes once the bar is green: `oso-state set verify_green=true`, then commit as §7 step 4.
 2. **What execution recorded** — `oso-state report` lists each Verify-exception and each file committed outside the plan; add the copies the ledger kept from before each amendment. Both go to the final reviewer with the change, and to the operator's final report.

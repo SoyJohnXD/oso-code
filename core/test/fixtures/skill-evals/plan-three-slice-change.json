@@ -31,9 +31,10 @@
       ]
     },
     {
-      "behavior": "Draws the flows that cross the serializer, the endpoint and the button so the operator can confirm the design",
+      "behavior": "Offers the map of the flows that cross the serializer, the endpoint and the button once, and draws it only on a yes",
       "anchors": [
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 4\\. Understanding the design" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "The same message offers §4's maps, once; no answer is a no" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "a sequence diagram per flow that crosses components or services" }
       ]
     },
