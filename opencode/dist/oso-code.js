@@ -8124,6 +8124,19 @@ async function lastReplyOf(ctx, sessionID) {
     return { unreadable: messageOf2(error) };
   }
 }
+async function announceStep(ctx, { directory, primary }, sessionID) {
+  try {
+    if (!primary || isForeignToPlan(sessionID, directory)) {
+      return;
+    }
+    const notice = takeStepNotice(publishIdentity(directory).OSO_AGENT);
+    if (notice !== void 0) {
+      await ctx.session.synthetic({ sessionID, text: notice, description: notice, resume: false, delivery: "steer" });
+    }
+  } catch (err) {
+    recordTrace({ origin: "step-notice", detail: messageOf2(err), severity: "advisory", sessionID });
+  }
+}
 async function setup(ctx) {
   sweepStaleWorktrees(ctx.location.directory);
   checkGateRoutes();
@@ -8138,7 +8151,8 @@ async function setup(ctx) {
     editor.add(planCancelTool(host));
   });
   await ctx.tool.hook("execute.before", async (call) => {
-    const { directory } = await sessionOf(ctx, sessions, call.sessionID);
+    const session = await sessionOf(ctx, sessions, call.sessionID);
+    const { directory } = session;
     rememberShellCaller(call.input ?? {}, directory, call.sessionID);
     const refusal = firstToolGateRefusal(
       { tool: call.tool, sessionID: call.sessionID, callID: call.id, cwd: directory },
@@ -8147,6 +8161,7 @@ async function setup(ctx) {
     if (refusal !== void 0) {
       throw new Error(refusal);
     }
+    await announceStep(ctx, session, call.sessionID);
   });
   await ctx.shell.hook("create.before", (creation) => {
     try {

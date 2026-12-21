@@ -16,7 +16,7 @@ import {
   type LifecycleGateInput,
 } from "./oso/gates.ts";
 import { commonDirOf, publishIdentity } from "./oso/identity.ts";
-import { holdIfChangedSinceCheckpoint, HELD_CHANGES_NOTICE, readValue, stateFileFor, takeCheckpoint } from "@oso-code/core";
+import { holdIfChangedSinceCheckpoint, HELD_CHANGES_NOTICE, readValue, stateFileFor, takeCheckpoint, takeStepNotice } from "@oso-code/core";
 import { stateBinPath } from "./oso/installed-tree.ts";
 import {
   buildStaleAdvice,
@@ -279,6 +279,21 @@ async function lastReplyOf(ctx: Plugin.Context, sessionID: HostSessionID): Promi
   }
 }
 
+/** Shown inside the turn in flight: any other delivery opens a model turn of its own per notice. */
+async function announceStep(ctx: Plugin.Context, { directory, primary }: KnownSession, sessionID: HostSessionID): Promise<void> {
+  try {
+    if (!primary || isForeignToPlan(sessionID, directory)) {
+      return;
+    }
+    const notice = takeStepNotice(publishIdentity(directory).OSO_AGENT);
+    if (notice !== undefined) {
+      await ctx.session.synthetic({ sessionID, text: notice, description: notice, resume: false, delivery: "steer" });
+    }
+  } catch (err) {
+    recordTrace({ origin: "step-notice", detail: messageOf(err), severity: "advisory", sessionID });
+  }
+}
+
 async function setup(ctx: Plugin.Context): Promise<() => void> {
   sweepStaleWorktrees(ctx.location.directory);
   checkGateRoutes();
@@ -293,7 +308,8 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
     editor.add(planCancelTool(host));
   });
   await ctx.tool.hook("execute.before", async (call) => {
-    const { directory } = await sessionOf(ctx, sessions, call.sessionID);
+    const session = await sessionOf(ctx, sessions, call.sessionID);
+    const { directory } = session;
     rememberShellCaller((call.input ?? {}) as Record<string, unknown>, directory, call.sessionID);
     const refusal = firstToolGateRefusal(
       { tool: call.tool, sessionID: call.sessionID, callID: call.id, cwd: directory },
@@ -302,6 +318,7 @@ async function setup(ctx: Plugin.Context): Promise<() => void> {
     if (refusal !== undefined) {
       throw new Error(refusal);
     }
+    await announceStep(ctx, session, call.sessionID);
   });
   await ctx.shell.hook("create.before", (creation) => {
     try {

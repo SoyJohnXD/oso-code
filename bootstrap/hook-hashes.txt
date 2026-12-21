@@ -11,4 +11,4 @@
 3aaa67c6df371430b5ec708eb9f7314104998fde2507d25a02a3c419435e30dc  plugin/git-hooks/pre-commit
 7da464b42293f2e843f82deed090373fb9117320cbcdddf2a814bb2135b6cab0  plugin/bin/oso-state
 609158e6c5fbc237939fa3ddf7faab80ab690bdc0c8d584414a885130103c4e8  plugin/bin/package.json
-4b5b0396a7daf0d342cc003a81ea706f78042079d17c9a7fb773bdad19ae76dd  opencode/dist/oso-code.js
+77d263eb9dba18d51d5416388d0b317630914abf219afd8d738073c5787513ce  opencode/dist/oso-code.js
