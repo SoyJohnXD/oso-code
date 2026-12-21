@@ -354,10 +354,11 @@ var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var RESUME_HOLD_KEY = "resume_hold";
 var STARTED_SLICES_KEY = "started_slices";
 var CLOSED_SLICES_KEY = "closed_slices";
+var ANNOUNCED_STEP_KEY = "announced_step";
 var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, ANNOUNCED_STEP_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 
@@ -1388,7 +1389,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
         ...planRootPairOf(planRoot)
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...republishing ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...republishing && sliceLedgerHoldsAnySlice(stateFile) ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -1402,7 +1403,9 @@ function refuseADocumentThatIsNotTheDeltaCandidate(stateFile, verb, digest) {
 }
 var PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "plan_presented_turn"];
 function heldPlanOf(cwd) {
-  const stateFile = stateFileFor(cwd);
+  return heldPlanIn(stateFileFor(cwd));
+}
+function heldPlanIn(stateFile) {
   const approval = readValue(stateFile, "plan_approval");
   if (approval === void 0 || approval === "cancelled") return { kind: "none" };
   if (approval !== "pending" && approval !== "approved") {
@@ -1781,7 +1784,7 @@ var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:
 var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
-var FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+var FIRST_PLAN_KEYS_TO_DROP = [...SLICE_LEDGER_KEYS, ANNOUNCED_STEP_KEY];
 function versionToKeep(stateFile, currentFile) {
   const holdsAChildPlan = readValue(stateFile, "plan_child_digest") !== void 0;
   return holdsAChildPlan || !isPrivateRegularFile(currentFile) ? void 0 : readFileSync2(currentFile, "utf8");
@@ -1832,6 +1835,18 @@ function refusalForGuardedSlice(verb, slice, state) {
   const way = state === "closed" ? "a closed slice is never redefined; add a new slice instead" : `reopen it first with oso-state reopen-slice ${slice}`;
   return `${verb} is refused: slice ${slice} is ${state}, so its definition cannot change; ${way}`;
 }
+function plannedStepsIn(document) {
+  const titles = /* @__PURE__ */ new Map();
+  for (const { label, text } of sliceBlocksIn(document)) {
+    const slice = label.replace(/^\D+/u, "S");
+    titles.set(slice, sliceTitleIn(text) || (titles.get(slice) ?? ""));
+  }
+  return [...titles].map(([slice, title]) => ({ slice, title }));
+}
+function sliceTitleIn(sliceText) {
+  const [header = ""] = sliceText.split("\n");
+  return undecorated2(header).replace(SLICE_LABEL, "").replaceAll("`", "").replace(/[*_.\s]+$/u, "").trim();
+}
 function refuseASliceNamingNoCheck(verb, document) {
   const uncheckedSlice = firstSliceNamingNoCheck(document);
   if (uncheckedSlice === void 0) return;
@@ -1871,8 +1886,10 @@ function headingLevelOf(line) {
   return heading === null ? void 0 : heading[1]?.length;
 }
 function sliceLabelOpening(line) {
-  const undecorated2 = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated2)?.[1];
+  return SLICE_LABEL.exec(undecorated2(line))?.[1];
+}
+function undecorated2(line) {
+  return line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
 }
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
@@ -2976,6 +2993,9 @@ function preToolUseRun(verdict) {
       return { exit: GATE_ERROR_EXIT, stdout: "", stderr: gateErrorText(verdict.subject) };
   }
 }
+function noticeRun(notice) {
+  return spoken(JSON.stringify({ systemMessage: notice }));
+}
 function denyEnvelope(reason) {
   return JSON.stringify({
     hookSpecificOutput: {
@@ -3035,6 +3055,65 @@ function endedEnvelope(reason) {
   return JSON.stringify({ continue: false, stopReason: reason, systemMessage: reason });
 }
 
+// core/src/state/progress.ts
+import path11 from "node:path";
+var FINAL_REVIEW = "close";
+function takeStepNotice(sessionId) {
+  const stateFiles = stateFilesOfSession(sessionId);
+  if (stateFiles.some((stateFile) => readValue(stateFile, "auto") === "running")) return void 0;
+  for (const stateFile of stateFiles) {
+    if (unannouncedRunIn(stateFile, sessionId) === void 0) continue;
+    const notice = withLock(stateFile, sessionId, () => announce(stateFile, sessionId));
+    if (notice !== void 0) return notice;
+  }
+  return void 0;
+}
+function announce(stateFile, sessionId) {
+  const run = unannouncedRunIn(stateFile, sessionId);
+  if (run === void 0) return void 0;
+  const notice = noticeOf(run, stateFile);
+  if (notice !== void 0) writeStatePairs(stateFile, [`${ANNOUNCED_STEP_KEY}=${run.slice}`], sessionId);
+  return notice;
+}
+function unannouncedRunIn(stateFile, sessionId) {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !ownsAPlan(read.content, sessionId)) return void 0;
+  const slice = stateValue(read.content, "active_slice");
+  const announced = stateValue(read.content, ANNOUNCED_STEP_KEY);
+  if (slice === "" || slice === "none" || slice === announced) return void 0;
+  return { slice, announced };
+}
+function ownsAPlan(content, sessionId) {
+  return stateSays(content, "mode", "plan") && stateValue(content, "session") === sessionId;
+}
+function noticeOf({ slice, announced }, stateFile) {
+  const held = heldPlanIn(stateFile);
+  if (held.kind === "none" || held.approval !== "approved") return void 0;
+  const steps = plannedStepsIn(held.current);
+  const closed = closedSlicesOf(stateFile).map((entry) => entry.slice);
+  if (slice === FINAL_REVIEW) {
+    const reviewed = held.root === void 0 ? void 0 : oneOfSeveralRepositories(held.current, held.root, stateFile);
+    return reviewed === void 0 ? finalReviewNotice(steps, closed) : `Empieza la revisi\xF3n final de ${path11.basename(reviewed)}.`;
+  }
+  const position = positionOf2(steps, slice);
+  const step = steps[position - 1];
+  if (step === void 0) return void 0;
+  const finished = closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${positionOf2(steps, announced)} listo. ` : "";
+  return `${finished}Paso ${position} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
+}
+function oneOfSeveralRepositories(document, root, stateFile) {
+  const others = repositoriesOfPlan(document, root);
+  return others.length === 0 ? void 0 : [root, ...others].find((repository) => stateFileFor(repository) === stateFile);
+}
+function finalReviewNotice(steps, closed) {
+  const everyStepClosed = steps.length > 0 && steps.every((step) => closed.some((entry) => namesTheSameSlice(step.slice, entry)));
+  if (!everyStepClosed) return "Empieza la revisi\xF3n final.";
+  return `${steps.length === 1 ? "El \xFAnico paso est\xE1 listo" : `Los ${steps.length} pasos est\xE1n listos`}. Empieza la revisi\xF3n final.`;
+}
+function positionOf2(steps, slice) {
+  return steps.findIndex((step) => namesTheSameSlice(step.slice, slice)) + 1;
+}
+
 // core/src/prose/routes.ts
 var EXPLORER_AGENT = "oso-explorer";
 var APPLIER_AGENT_BY_TIER = {
@@ -3079,14 +3158,14 @@ var AGENT_ROLES = [
 ];
 
 // core/src/verdict/launch.ts
-import path11 from "node:path";
+import path12 from "node:path";
 var LAUNCH_RISKS = ["low", "high", "none"];
 var LAUNCH_EFFORTS = ["low", "medium", "high", "xhigh", "max", "default"];
 var LAUNCH_ROUTES = ["inline", "fresh", "continued"];
 var DEFAULT_LAUNCH_ROUTE = "fresh";
 var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
-  return path11.join(runsDirectoryOf(stateFile), "launches.jsonl");
+  return path12.join(runsDirectoryOf(stateFile), "launches.jsonl");
 }
 var ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 function isSliceId(value) {
@@ -3154,7 +3233,7 @@ function launchClosedBy(open, read) {
 }
 
 // core/src/verdict/strong-launch.ts
-import path12 from "node:path";
+import path13 from "node:path";
 var STRONG_MODEL_TOKEN = /(?:^|[^a-z])(opus|fable)(?:[^a-z]|$)/i;
 var FORK_AGENT = "fork";
 function strongModelClassOf(model) {
@@ -3165,7 +3244,7 @@ function strongClassOfReason(model) {
   return model === FORK_AGENT ? FORK_AGENT : strongModelClassOf(model);
 }
 function strongLaunchesFileFor(stateFile) {
-  return path12.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
+  return path13.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
 }
 function consumeStrongLaunchReason(file, session, strongClass) {
   const unused = unusedReasonsIn(readJsonLines(file).flatMap((fields) => strongLaunchRecordOf(fields) ?? []));
@@ -3264,7 +3343,7 @@ import { existsSync as existsSync6 } from "node:fs";
 
 // core/src/gates/thin-commit-line.ts
 import { realpathSync as realpathSync3 } from "node:fs";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // core/src/shell/lexed-word.ts
 var UNREAD_PAYLOAD_MARKER = "!unread-payload";
@@ -3470,7 +3549,7 @@ function commitDirectoriesOf(command, cwd, assignments = []) {
   for (let position = 0; position < options.length; position += 1) {
     const token = options[position];
     if (token === "-C") {
-      directory = physicalPathOf(path13.resolve(directory, options[position + 1] ?? ""));
+      directory = physicalPathOf(path14.resolve(directory, options[position + 1] ?? ""));
       position += 1;
       continue;
     }
@@ -3479,7 +3558,7 @@ function commitDirectoriesOf(command, cwd, assignments = []) {
     named.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
   named.push(...assignments.filter((assignment) => ASSIGNED_REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
-  return [directory, ...named.map((value) => SPELLED_THROUGH_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path13.resolve(directory, value)))];
+  return [directory, ...named.map((value) => SPELLED_THROUGH_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path14.resolve(directory, value)))];
 }
 function physicalPathOf(target) {
   try {
@@ -4710,7 +4789,7 @@ function lineVerdict(commandLine, judge2) {
 
 // core/src/shell/working-directory.ts
 import { realpathSync as realpathSync4, statSync as statSync3 } from "node:fs";
-import path14 from "node:path";
+import path15 from "node:path";
 var DIRECTORY_CHANGING_WORDS = /* @__PURE__ */ new Set(["cd", "pushd"]);
 var DIRECTORY_STACK_WORDS = /* @__PURE__ */ new Set(["popd"]);
 var EXPORTING_WORDS = /* @__PURE__ */ new Set(["export", "declare", "typeset", "local", "readonly"]);
@@ -4907,18 +4986,18 @@ function cdChangeOf(words) {
 }
 function resolvedTarget(from, target, { physical, cdPath }) {
   if (target === "" || target.startsWith("~") || SPELLED_BY_AN_EXPANSION.test(target)) return void 0;
-  if (path14.isAbsolute(target)) return physical ? realPathOf(target) : existingDirectory(path14.resolve(target));
+  if (path15.isAbsolute(target)) return physical ? realPathOf(target) : existingDirectory(path15.resolve(target));
   if (from === void 0) return void 0;
   if (cdPath === void 0 || RELATIVE_TO_HERE.test(target)) return landing(from, target, physical);
   if (SPELLED_BY_AN_EXPANSION.test(cdPath)) return void 0;
   for (const entry of cdPath.split(":")) {
-    const found = landing(entry === "" ? from : path14.resolve(from, entry), target, physical);
+    const found = landing(entry === "" ? from : path15.resolve(from, entry), target, physical);
     if (found !== void 0) return found;
   }
   return landing(from, target, physical);
 }
 function landing(base, target, physical) {
-  return physical ? realPathOf(`${base}${path14.sep}${target}`) : existingDirectory(path14.resolve(base, target));
+  return physical ? realPathOf(`${base}${path15.sep}${target}`) : existingDirectory(path15.resolve(base, target));
 }
 function existingDirectory(target) {
   return isDirectory2(target) ? target : void 0;
@@ -5731,7 +5810,7 @@ function closingLines(unattendedRun) {
 }
 
 // core/src/gates/stale.ts
-import path15 from "node:path";
+import path16 from "node:path";
 var ROADMAP_DISARMED_SENTINEL = "none";
 var ROADMAP_PLACEHOLDER = "{roadmap}";
 var STALE_GATE = {
@@ -5764,7 +5843,7 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear --force`;
   const adoptCommand = `${stateBin} --session ${quoted(sessionId)} adopt`;
-  const leftByAnother = `oso-code: this repository's own runtime state (${path15.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
+  const leftByAnother = `oso-code: this repository's own runtime state (${path16.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
   const mode = stateValue(content, "mode");
   if (RETIRED_MODES.has(mode)) {
     return `${leftByAnother} \u2014 it was armed by the retired ${mode} mode, which nothing resumes any more, so ${clearCommand} drops it.`;
@@ -5784,7 +5863,7 @@ function skillPrefixFor(host) {
 }
 function stateBinPath(caller) {
   if (caller.stateBin !== "") return caller.stateBin;
-  return path15.join(pluginRootDirectory(), "bin", "oso-state");
+  return path16.join(pluginRootDirectory(), "bin", "oso-state");
 }
 function quoted(value) {
   return `"${value}"`;
@@ -5792,7 +5871,7 @@ function quoted(value) {
 
 // core/src/gates/statebin.ts
 import { appendFileSync as appendFileSync4 } from "node:fs";
-import path16 from "node:path";
+import path17 from "node:path";
 var STATEBIN_GATE = {
   gate: "statebin",
   errorSubject: "the state-bin gate",
@@ -5801,7 +5880,7 @@ var STATEBIN_GATE = {
 function judgeStatebin(_request) {
   const envFile = process.env["CLAUDE_ENV_FILE"];
   if (envFile === void 0 || envFile === "") return NO_VERDICT;
-  const stateBin = path16.join(pluginRootDirectory(), "bin", "oso-state");
+  const stateBin = path17.join(pluginRootDirectory(), "bin", "oso-state");
   appendFileSync4(envFile, `export OSO_STATE_BIN=${stateBin}
 `);
   return NO_VERDICT;
@@ -5809,7 +5888,7 @@ function judgeStatebin(_request) {
 
 // core/src/gates/teardown.ts
 import { existsSync as existsSync7, readdirSync as readdirSync2, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync4 } from "node:fs";
-import path17 from "node:path";
+import path18 from "node:path";
 var ABANDONED_STATE_DAYS = 7;
 var EVENTS_LOG_RETENTION_DAYS = 30;
 var SECONDS_PER_DAY = 86400;
@@ -5890,7 +5969,7 @@ function clearRoadmapInFlightOf(sessionId, retained) {
   }
 }
 function rotateAgedEventsLog() {
-  const eventsLog = path17.join(stateRootDirectory(), "events.jsonl");
+  const eventsLog = path18.join(stateRootDirectory(), "events.jsonl");
   if (!olderThanDays(eventsLog, EVENTS_LOG_RETENTION_DAYS)) return;
   renameSync3(eventsLog, `${eventsLog}.1`);
 }
@@ -5898,10 +5977,10 @@ function pruneAbandonedState(sessionId, ownStates) {
   if (sessionId === "") return;
   const parkedRoot = parkedRootDirectory();
   for (const session of entriesOfDirectory(parkedRoot)) {
-    const parked = path17.join(parkedRoot, session);
+    const parked = path18.join(parkedRoot, session);
     if (!olderThanDays(parked, ABANDONED_STATE_DAYS)) continue;
     for (const name of entriesOfDirectory(parked)) {
-      if (!holdsApprovedPlan(path17.join(parked, name))) rmSync6(path17.join(parked, name), { force: true });
+      if (!holdsApprovedPlan(path18.join(parked, name))) rmSync6(path18.join(parked, name), { force: true });
     }
     if (entriesOfDirectory(parked).length === 0) rmSync6(parked, { recursive: true, force: true });
   }
@@ -5926,7 +6005,7 @@ function stateValueOf(stateFile, key) {
   return read.kind === "ok" ? stateValue(read.content, key) : "";
 }
 function stateFilesSorted() {
-  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path17.join(stateRootDirectory(), name)).filter((target) => isFile(target));
+  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path18.join(stateRootDirectory(), name)).filter((target) => isFile(target));
 }
 function directoryEntries(directory) {
   try {
@@ -5941,10 +6020,10 @@ function isFile(target) {
 }
 
 // core/src/gates/unknown.ts
-import path20 from "node:path";
+import path21 from "node:path";
 
 // core/src/install/opencode.ts
-import path18 from "node:path";
+import path19 from "node:path";
 
 // core/src/install/backup.ts
 var DISK_BLOCK_SIZE_BYTES = 512;
@@ -6012,37 +6091,37 @@ function literalHeadOf(pattern) {
 
 // core/src/install/opencode.ts
 function opencodePathsFor(homeDirectory2, environment) {
-  const configHome = path18.join(environment["XDG_CONFIG_HOME"] ?? path18.join(homeDirectory2, ".config"), "opencode");
-  const stateRoot = path18.join(homeDirectory2, ".local", "state", "oso-code");
+  const configHome = path19.join(environment["XDG_CONFIG_HOME"] ?? path19.join(homeDirectory2, ".config"), "opencode");
+  const stateRoot = path19.join(homeDirectory2, ".local", "state", "oso-code");
   return {
     homeDirectory: homeDirectory2,
     configHome,
-    configFile: path18.join(configHome, "opencode.json"),
-    globalFile: path18.join(configHome, "AGENTS.md"),
+    configFile: path19.join(configHome, "opencode.json"),
+    globalFile: path19.join(configHome, "AGENTS.md"),
     stateRoot,
     backupsRoot: stateRoot
   };
 }
 
 // core/src/install/opencode-install-layout.ts
-import path19 from "node:path";
+import path20 from "node:path";
 function openCodeInstallTargets(paths) {
   return {
-    skills: path19.join(paths.configHome, "skill"),
-    agents: path19.join(paths.configHome, "agent"),
-    commands: path19.join(paths.configHome, "command"),
-    plugin: path19.join(paths.configHome, "plugin"),
-    hooks: path19.join(paths.configHome, "hooks"),
-    gitHooks: path19.join(paths.configHome, "git-hooks"),
-    stateBin: path19.join(paths.configHome, "bin"),
-    dist: path19.join(paths.configHome, "dist"),
-    engramPlugin: path19.join(paths.configHome, "plugins", "engram.ts"),
-    impeccableMount: path19.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
-    impeccableOptOut: path19.join(paths.stateRoot, "impeccable-opt-out"),
-    ownerRegistry: path19.join(paths.stateRoot, "opencode-install-registry"),
-    restoreExercisedMarker: path19.join(paths.stateRoot, ".install-restore-verified-opencode"),
-    planArtifactRoot: path19.join(paths.stateRoot, "plans"),
-    installRecord: path19.join(paths.configHome, "oso-code-install.json")
+    skills: path20.join(paths.configHome, "skill"),
+    agents: path20.join(paths.configHome, "agent"),
+    commands: path20.join(paths.configHome, "command"),
+    plugin: path20.join(paths.configHome, "plugin"),
+    hooks: path20.join(paths.configHome, "hooks"),
+    gitHooks: path20.join(paths.configHome, "git-hooks"),
+    stateBin: path20.join(paths.configHome, "bin"),
+    dist: path20.join(paths.configHome, "dist"),
+    engramPlugin: path20.join(paths.configHome, "plugins", "engram.ts"),
+    impeccableMount: path20.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
+    impeccableOptOut: path20.join(paths.stateRoot, "impeccable-opt-out"),
+    ownerRegistry: path20.join(paths.stateRoot, "opencode-install-registry"),
+    restoreExercisedMarker: path20.join(paths.stateRoot, ".install-restore-verified-opencode"),
+    planArtifactRoot: path20.join(paths.stateRoot, "plans"),
+    installRecord: path20.join(paths.configHome, "oso-code-install.json")
   };
 }
 function isOpenCodeInstallRecord(parsed) {
@@ -6103,7 +6182,7 @@ function deniedUntilASliceIsArmed(toolName, session) {
   });
 }
 function harnessTreeTargetOf(envelope) {
-  const targets = writeTargetsOf(envelope).map((target) => path20.resolve(envelope.cwd, target));
+  const targets = writeTargetsOf(envelope).map((target) => path21.resolve(envelope.cwd, target));
   if (targets.length === 0) return void 0;
   const harnessTree = installedHarnessTree();
   return targets.find((target) => harnessTree.some((directory) => liesWithin(directory, target)));
@@ -6114,8 +6193,8 @@ function installedHarnessTree() {
   return [targets.skills, targets.agents, targets.commands, targets.plugin, targets.hooks, paths.stateRoot];
 }
 function liesWithin(directory, target) {
-  const relative = path20.relative(directory, target);
-  const escapes = relative === ".." || relative.startsWith(`..${path20.sep}`) || path20.isAbsolute(relative);
+  const relative = path21.relative(directory, target);
+  const escapes = relative === ".." || relative.startsWith(`..${path21.sep}`) || path21.isAbsolute(relative);
   return !escapes;
 }
 function readAllowlist(argv) {
@@ -6141,16 +6220,16 @@ function allowlistCarries(allowlist, toolName) {
 
 // core/src/gates/version.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import path24 from "node:path";
+import path25 from "node:path";
 
 // core/src/install/opencode-host.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { mkdtempSync as mkdtempSync2, rmSync as rmSync7 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import path22 from "node:path";
+import path23 from "node:path";
 
 // core/src/install/verify-claude.ts
-import path21 from "node:path";
+import path22 from "node:path";
 function compareVersionsAscending(a, b) {
   const segmentsOf = (value) => value.split(/(\d+)/).filter((segment) => segment !== "");
   const left = segmentsOf(a);
@@ -6169,9 +6248,9 @@ function collapsedNewlines(text) {
   return text.replace(/\n+$/, "").replace(/\n/g, " ");
 }
 function firstExecutableOnPath(environment, binaryName) {
-  const entries = (environment["PATH"] ?? "").split(path21.delimiter).filter((entry) => entry !== "");
+  const entries = (environment["PATH"] ?? "").split(path22.delimiter).filter((entry) => entry !== "");
   for (const entry of entries) {
-    const candidate = path21.join(entry, binaryName);
+    const candidate = path22.join(entry, binaryName);
     if (isExecutableRegularFile(candidate)) return candidate;
   }
   return void 0;
@@ -6230,7 +6309,7 @@ function versionFieldOf(probeOutput) {
   return versionLineReadingOf(strippedPerLine, OPENCODE_VERSION_LINE);
 }
 function probedVersion(environment, binaryPath) {
-  const probeHome = mkdtempSync2(path22.join(environment["TMPDIR"] ?? tmpdir2(), PROBE_HOME_PREFIX));
+  const probeHome = mkdtempSync2(path23.join(environment["TMPDIR"] ?? tmpdir2(), PROBE_HOME_PREFIX));
   try {
     const run = spawnSync3(binaryPath, ["--version"], {
       env: probeEnvironment(environment, probeHome),
@@ -6248,15 +6327,15 @@ function probeEnvironment(environment, probeHome) {
     HOME: probeHome,
     USERPROFILE: probeHome,
     TMPDIR: probeHome,
-    XDG_CONFIG_HOME: path22.join(probeHome, ".config"),
-    XDG_STATE_HOME: path22.join(probeHome, ".local", "state"),
-    XDG_CACHE_HOME: path22.join(probeHome, ".cache"),
-    XDG_DATA_HOME: path22.join(probeHome, ".local", "share")
+    XDG_CONFIG_HOME: path23.join(probeHome, ".config"),
+    XDG_STATE_HOME: path23.join(probeHome, ".local", "state"),
+    XDG_CACHE_HOME: path23.join(probeHome, ".cache"),
+    XDG_DATA_HOME: path23.join(probeHome, ".local", "share")
   };
 }
 
 // core/src/install/opencode-trust.ts
-import path23 from "node:path";
+import path24 from "node:path";
 
 // core/src/install/trust.ts
 import { readFileSync as readFileSync4 } from "node:fs";
@@ -6282,11 +6361,11 @@ var INSTALLED_TREE_MAP = [
   { published: "plugin/bin/", installed: "bin/" }
 ];
 function openCodeTrustTargetUnder(rootKind, root, published) {
-  if (rootKind === "source") return path23.join(root, ...published.split("/"));
+  if (rootKind === "source") return path24.join(root, ...published.split("/"));
   const mapped = INSTALLED_TREE_MAP.find((row) => row.published === published || row.published.endsWith("/") && published.startsWith(row.published));
   if (mapped === void 0) return void 0;
   const relative = mapped.published.endsWith("/") ? `${mapped.installed}${published.slice(mapped.published.length)}` : mapped.installed;
-  return path23.join(root, ...relative.split("/"));
+  return path24.join(root, ...relative.split("/"));
 }
 
 // core/src/install/pins.ts
@@ -6382,10 +6461,10 @@ function judgeVersion({ envelope }) {
   return { verdict: { kind: "context", additionalContext: context }, events: [] };
 }
 function pluginManifestFile() {
-  return path24.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
+  return path25.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
 }
 function publishedReleaseCacheFile() {
-  return path24.join(stateRootDirectory(), "published-release");
+  return path25.join(stateRootDirectory(), "published-release");
 }
 function repositorySlugOf(repositoryUrl) {
   if (!repositoryUrl.startsWith(GITHUB_URL_PREFIX) || repositoryUrl.length === GITHUB_URL_PREFIX.length) {
@@ -6396,7 +6475,7 @@ function repositorySlugOf(repositoryUrl) {
 }
 function marketplaceServesRepository(repositorySlug) {
   const claudeDir = claudeConfigDirFrom(homeDirectoryFrom(process.platform, process.env), process.env);
-  const marketplacesFile = path24.join(claudeDir, "plugins", "known_marketplaces.json");
+  const marketplacesFile = path25.join(claudeDir, "plugins", "known_marketplaces.json");
   const registrations = readFileOrEmpty(marketplacesFile).replace(/\s/g, "");
   return registrations.includes(`"repo":"${repositorySlug}"`);
 }
@@ -6415,7 +6494,7 @@ function cachedPublishedRelease(cacheFile) {
 function refreshPublishedReleaseCache(cacheFile, repositorySlug) {
   try {
     writeFileAtomically(
-      path24.dirname(cacheFile),
+      path25.dirname(cacheFile),
       cacheFile,
       fetchedHighestReleaseVersion(repositorySlug),
       ".published-release."
@@ -6514,7 +6593,7 @@ function runGate(argv, envelope) {
   const [name, ...gateArguments] = argv;
   const request = { envelope, argv: gateArguments };
   const escalated = envelope.stopHookActive;
-  if (name === PRE_TOOL_USE_ROUTE) return runPreToolUseGates(claudeGatesMatching(envelope.toolName), request);
+  if (name === PRE_TOOL_USE_ROUTE) return withStepNotice(runPreToolUseGates(claudeGatesMatching(envelope.toolName), request), envelope);
   const run = routed(PRE_TOOL_USE_GATES, name, request, preToolUseRun, gateErrorRun) ?? routed(SESSION_START_GATES, name, request, sessionStartRun, loudRun) ?? routed(NO_VERDICT_GATES, name, request, sessionEndRun, loudRun) ?? routed(STOP_GATES, name, request, (verdict) => stopRun(verdict, escalated), loudRun);
   return run ?? gateErrorRun(`${THE_GATE_ENTRY_POINT} (unknown gate '${name ?? ""}')`);
 }
@@ -6526,6 +6605,15 @@ function runPreToolUseGates(gates, request) {
     stderr: runs.map((run) => run.stderr).join(""),
     events: runs.flatMap((run) => run.events)
   };
+}
+function withStepNotice(run, envelope) {
+  if (run.verdict.kind !== "allow" || envelope.agentId !== "") return run;
+  try {
+    const notice = takeStepNotice(hookSessionId(envelope));
+    return notice === void 0 ? run : { ...run, stdout: noticeRun(notice).stdout };
+  } catch (cause) {
+    return { ...run, stderr: run.stderr + explainedCause(cause) };
+  }
 }
 var NOTHING_DENIED = { ...UNSPOKEN, verdict: { kind: "allow" }, events: [] };
 function claudeGatesMatching(toolName) {
@@ -6854,8 +6942,8 @@ function worktreeGitDir(dotGit, baseDir) {
   if (raw === "") {
     return null;
   }
-  const path26 = isAbsolute(raw) ? raw : join(baseDir, raw);
-  return resolve(path26);
+  const path27 = isAbsolute(raw) ? raw : join(baseDir, raw);
+  return resolve(path27);
 }
 function stripWorktreesSuffix(gitDir) {
   const marker = `${sep}worktrees${sep}`;
@@ -7314,7 +7402,7 @@ function planDocumentOf(args) {
 }
 
 // opencode/plugin/oso/gates.ts
-import path25 from "node:path";
+import path26 from "node:path";
 
 // opencode/plugin/oso/installed-tree.ts
 import { dirname as dirname2, resolve as resolve2 } from "node:path";
@@ -7347,7 +7435,7 @@ function composeEnvelope(input, output) {
   const { path: targetPath, patchText, workdir } = args;
   return hostEnvelope(callerFor(cwd), {
     sessionId: input.sessionID ?? "",
-    cwd: typeof workdir === "string" && workdir !== "" ? path25.resolve(cwd, workdir) : cwd,
+    cwd: typeof workdir === "string" && workdir !== "" ? path26.resolve(cwd, workdir) : cwd,
     toolName: input.tool,
     commandLine: commandLineFor(args),
     filePath: typeof targetPath === "string" ? targetPath : "",
@@ -7670,9 +7758,9 @@ var MARKER_SUFFIX = ".json";
 function markerPath(commonDir, sessionId) {
   return join2(commonDir, `${MARKER_PREFIX}${sessionId}${MARKER_SUFFIX}`);
 }
-function readMarkerFile(path26) {
+function readMarkerFile(path27) {
   try {
-    return normalizeMarker(JSON.parse(readFileSync6(path26, "utf8")));
+    return normalizeMarker(JSON.parse(readFileSync6(path27, "utf8")));
   } catch {
     return null;
   }
@@ -7742,8 +7830,8 @@ function holdsLiveAutoRunAmong(commonDir, markers) {
 function listStale(commonDir) {
   const orphans = [];
   for (const marker of staleMarkers(commonDir)) {
-    for (const path26 of marker.worktrees) {
-      orphans.push({ path: path26, sessionId: marker.sessionId });
+    for (const path27 of marker.worktrees) {
+      orphans.push({ path: path27, sessionId: marker.sessionId });
     }
   }
   return orphans;
@@ -7795,11 +7883,11 @@ function sweepStale(commonDir, options = {}) {
   const git = options.git ?? "git";
   for (const marker of staleMarkers(commonDir)) {
     let tornDown = true;
-    for (const path26 of marker.worktrees) {
-      if (removeWorktree(commonDir, path26, git)) {
-        reaped.push(path26);
+    for (const path27 of marker.worktrees) {
+      if (removeWorktree(commonDir, path27, git)) {
+        reaped.push(path27);
       } else {
-        left.push(path26);
+        left.push(path27);
         tornDown = false;
       }
     }
@@ -7809,9 +7897,9 @@ function sweepStale(commonDir, options = {}) {
   }
   return { reaped, left };
 }
-function removeWorktree(commonDir, path26, git) {
+function removeWorktree(commonDir, path27, git) {
   const cwd = dirname3(commonDir);
-  if (!runGit(git, ["worktree", "remove", path26], cwd)) {
+  if (!runGit(git, ["worktree", "remove", path27], cwd)) {
     return false;
   }
   runGit(git, ["worktree", "prune"], cwd);

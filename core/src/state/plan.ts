@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { type DecidedReading, type DecidedRow, isDecidedRowId, readDecidedRows, rowsLostSince, withoutFencedLines } from "./decided.ts";
-import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
+import { ANNOUNCED_STEP_KEY, DELTA_CANDIDATE_KEY } from "./known-keys.ts";
 import * as store from "./store.ts";
 import { closedSlicesOf, SLICE_LEDGER_KEYS, startedSlicesOf } from "./slice-ledger.ts";
 import * as transitions from "./transitions.ts";
@@ -111,7 +111,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
         ...planRootPairOf(planRoot),
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...(republishing ? [] : FIRST_PLAN_KEYS_TO_DROP), ...(planRoot === undefined ? ["plan_root"] : [])],
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...(republishing && sliceLedgerHoldsAnySlice(stateFile) ? [] : FIRST_PLAN_KEYS_TO_DROP), ...(planRoot === undefined ? ["plan_root"] : [])],
     );
     store.logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -141,7 +141,10 @@ export type HeldPlan =
     }>;
 
 export function heldPlanOf(cwd: string): HeldPlan {
-  const stateFile = store.stateFileFor(cwd);
+  return heldPlanIn(store.stateFileFor(cwd));
+}
+
+export function heldPlanIn(stateFile: string): HeldPlan {
   const approval = store.readValue(stateFile, "plan_approval");
   if (approval === undefined || approval === "cancelled") return { kind: "none" };
   if (approval !== "pending" && approval !== "approved") {
@@ -739,7 +742,7 @@ const MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 const SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 export const MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
 
-const FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+const FIRST_PLAN_KEYS_TO_DROP = [...SLICE_LEDGER_KEYS, ANNOUNCED_STEP_KEY];
 
 /**
  * What every publishing verb refuses, read without writing: the check that runs before the operator is asked to approve.
@@ -823,7 +826,23 @@ function refusalForGuardedSlice(verb: string, slice: string, state: string): str
 export function plannedSliceCountOf(cwd: string): number {
   const held = heldPlanOf(cwd);
   if (held.kind === "none") return 0;
-  return new Set(sliceBlocksIn(held.current).map(({ label }) => /\d+$/.exec(label)?.[0] ?? label)).size;
+  return plannedStepsIn(held.current).length;
+}
+
+export type PlannedStep = Readonly<{ slice: string; title: string }>;
+
+export function plannedStepsIn(document: string): readonly PlannedStep[] {
+  const titles = new Map<string, string>();
+  for (const { label, text } of sliceBlocksIn(document)) {
+    const slice = label.replace(/^\D+/u, "S");
+    titles.set(slice, sliceTitleIn(text) || (titles.get(slice) ?? ""));
+  }
+  return [...titles].map(([slice, title]) => ({ slice, title }));
+}
+
+function sliceTitleIn(sliceText: string): string {
+  const [header = ""] = sliceText.split("\n");
+  return undecorated(header).replace(SLICE_LABEL, "").replaceAll("`", "").replace(/[*_.\s]+$/u, "").trim();
 }
 
 type SliceBlock = Readonly<{ label: string; text: string }>;
@@ -874,8 +893,11 @@ function headingLevelOf(line: string): number | undefined {
 }
 
 export function sliceLabelOpening(line: string): string | undefined {
-  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated)?.[1];
+  return SLICE_LABEL.exec(undecorated(line))?.[1];
+}
+
+function undecorated(line: string): string {
+  return line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
 }
 
 export function approvedSliceText(document: string, slice: string): string | undefined {

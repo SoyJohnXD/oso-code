@@ -29,9 +29,10 @@ var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var RESUME_HOLD_KEY = "resume_hold";
 var STARTED_SLICES_KEY = "started_slices";
 var CLOSED_SLICES_KEY = "closed_slices";
+var ANNOUNCED_STEP_KEY = "announced_step";
 var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, ANNOUNCED_STEP_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
 var ENUM_VALUES = {
   mode: ["plan"],
   verify_green: ["true", "false"],
@@ -2262,7 +2263,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
         ...planRootPairOf(planRoot)
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...republishing ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...republishing && sliceLedgerHoldsAnySlice(stateFile) ? [] : FIRST_PLAN_KEYS_TO_DROP, ...planRoot === void 0 ? ["plan_root"] : []]
     );
     logEvent({ event: "plan-artifact-captured", session: sessionId, command: digest });
     return 0;
@@ -2276,7 +2277,9 @@ function refuseADocumentThatIsNotTheDeltaCandidate(stateFile, verb, digest) {
 }
 var PRESENTED_PLAN_KEYS = ["plan_presented_digest", "plan_presented_base", "plan_presented_turn"];
 function heldPlanOf(cwd) {
-  const stateFile = stateFileFor(cwd);
+  return heldPlanIn(stateFileFor(cwd));
+}
+function heldPlanIn(stateFile) {
   const approval = readValue(stateFile, "plan_approval");
   if (approval === void 0 || approval === "cancelled") return { kind: "none" };
   if (approval !== "pending" && approval !== "approved") {
@@ -2668,7 +2671,7 @@ var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:
 var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
-var FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+var FIRST_PLAN_KEYS_TO_DROP = [...SLICE_LEDGER_KEYS, ANNOUNCED_STEP_KEY];
 function checkPlan(cwd, document) {
   if (document.length === 0) throw new PlanFailure("check-plan requires a non-empty plan document");
   refuseASliceNamingNoCheck("check-plan", document);
@@ -2736,7 +2739,19 @@ function refusalForGuardedSlice(verb, slice, state) {
 function plannedSliceCountOf(cwd) {
   const held = heldPlanOf(cwd);
   if (held.kind === "none") return 0;
-  return new Set(sliceBlocksIn(held.current).map(({ label }) => /\d+$/.exec(label)?.[0] ?? label)).size;
+  return plannedStepsIn(held.current).length;
+}
+function plannedStepsIn(document) {
+  const titles = /* @__PURE__ */ new Map();
+  for (const { label, text } of sliceBlocksIn(document)) {
+    const slice = label.replace(/^\D+/u, "S");
+    titles.set(slice, sliceTitleIn(text) || (titles.get(slice) ?? ""));
+  }
+  return [...titles].map(([slice, title]) => ({ slice, title }));
+}
+function sliceTitleIn(sliceText) {
+  const [header = ""] = sliceText.split("\n");
+  return undecorated2(header).replace(SLICE_LABEL, "").replaceAll("`", "").replace(/[*_.\s]+$/u, "").trim();
 }
 function refuseASliceNamingNoCheck(verb, document) {
   const uncheckedSlice = firstSliceNamingNoCheck(document);
@@ -2777,8 +2792,10 @@ function headingLevelOf(line) {
   return heading === null ? void 0 : heading[1]?.length;
 }
 function sliceLabelOpening(line) {
-  const undecorated2 = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated2)?.[1];
+  return SLICE_LABEL.exec(undecorated2(line))?.[1];
+}
+function undecorated2(line) {
+  return line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
 }
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;

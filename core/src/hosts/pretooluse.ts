@@ -14,6 +14,10 @@ export function preToolUseRun(verdict: PreToolUseVerdict): HookRun {
   }
 }
 
+export function noticeRun(notice: string): HookRun {
+  return spoken(JSON.stringify({ systemMessage: notice }));
+}
+
 function denyEnvelope(reason: string): string {
   return JSON.stringify({
     hookSpecificOutput: {
