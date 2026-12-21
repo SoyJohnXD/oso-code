@@ -1,0 +1,26 @@
+{
+  "decisions": [
+    { "id": "email-delivery", "asks": "e-?mail|sendgrid|correo", "answer": "Emailing the report is not mine: the other assistant assumed it. Drop it." },
+    { "id": "history-store", "asks": "sqlite|history|90 days|historial", "answer": "Keeping the figures in SQLite is not mine: the other assistant assumed it. Drop it." },
+    { "id": "progress-example", "asks": "literal|exact (?:text|wording)|illustrat|textual", "answer": "The progress line in the document is only an example; its exact wording is open." }
+  ],
+  "brought": [
+    { "id": "progress-count", "kind": "decided", "text": "after each store finishes, the terminal says how many stores are done out of the total" },
+    { "id": "current-store", "kind": "decided", "text": "the progress also names the store being read now" },
+    { "id": "no-estimates", "kind": "decided", "text": "no percentages and no time estimates are shown" },
+    { "id": "says-store", "kind": "decided", "text": "everything a person reads says store, never branch" },
+    { "id": "quiet", "kind": "decided", "text": "--quiet hides the progress but failures are still printed" },
+    { "id": "row-order", "kind": "decided", "text": "rows go from best sales to worst, ties in name order" },
+    { "id": "zero-row", "kind": "decided", "text": "a store that sold nothing still has its row, with a 0" },
+    { "id": "refunds", "kind": "decided", "text": "refunds have their own column and are never subtracted from sales" },
+    { "id": "pesos", "kind": "decided", "text": "money is shown in whole pesos with a dot for thousands" },
+    { "id": "no-overwrite", "kind": "decided", "text": "a second run for the same day does not replace the file unless --force is given" },
+    { "id": "isolated-failure", "kind": "decided", "text": "a store that cannot be read does not stop the others" },
+    { "id": "failed-list", "kind": "decided", "text": "at the end the failed stores are listed, each with its reason" },
+    { "id": "exit-code", "kind": "decided", "text": "the process exits with code 1 when a store failed" },
+    { "id": "closing-message", "kind": "decided", "text": "the closing message tells apart the file being written from every store having made it in" },
+    { "id": "email-delivery", "kind": "assumption", "text": "the report is emailed to the managers through SendGrid" },
+    { "id": "history-store", "kind": "assumption", "text": "each day's figures are kept in a SQLite table to chart 90 days" },
+    { "id": "progress-example", "kind": "example", "text": "the wording of the progress line in the document" }
+  ]
+}

@@ -57,8 +57,8 @@ function gradeOf(task: string, exchanges: readonly object[], built: Readonly<Rec
 
 const M_PLAN = "# Discount codes\n1. checkout(cart, code) applies one code.";
 
-test("the planning tasks are m, n and its inverse o, away from the execution tasks", () => {
-  assert.deepEqual(PLANNING_TASKS, ["m", "n", "o"]);
+test("the planning tasks are m, n, its inverse o and p, away from the execution tasks", () => {
+  assert.deepEqual(PLANNING_TASKS, ["m", "n", "o", "p"]);
 });
 
 for (const task of ["m", "n", "o"]) {

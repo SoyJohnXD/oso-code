@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { createServer, type Server } from "node:net";
 import path from "node:path";
 import { CALL_LIMIT, classifyMessage } from "./calibration-model.ts";
+import { correctionOf, type ListExchange, notedPrompt, parseNoted } from "./decided-input.ts";
 import { classifierPrompt } from "./semantic-classifier.ts";
 import { operatorReply, semanticInput } from "./semantic-operator.ts";
 import { answeredDecisions, answerToolCall, withHeader, type OperatorKey } from "./operator.ts";
@@ -25,26 +26,44 @@ export function operatorUsage(dir: string) {
   };
 }
 
-export function liveAnswer(key: OperatorKey, channel: "turn" | "question", text: string, history: ReadonlySet<string>, dir: string, bin: string, token: string) {
+type OperatorHost = Readonly<{ dir: string; bin: string; token: string }>;
+
+export function liveAnswer(key: OperatorKey, channel: "turn" | "question", text: string, history: ReadonlySet<string>, host: OperatorHost) {
   const input = semanticInput(key, channel, text, [...history]);
-  const log = path.join(dir, OPERATOR_COSTS);
-  try {
-    const usage = operatorUsage(dir);
-    if (usage.failed || !token) throw new Error("operator unavailable");
-    const { interpretation, answered, reply } = operatorReply(key, input, () => {
-      if ((usage.calls + 1) * CALL_LIMIT > OPERATOR_LIMIT) throw new Error("operator budget exhausted");
-      appendFileSync(log, JSON.stringify({ reserve_usd: CALL_LIMIT }) + "\n", { mode: 0o600 });
-      const result = classifyMessage(classifierPrompt(input), token, bin);
-      appendFileSync(log, JSON.stringify(result) + "\n");
-      if (!result.raw || result.model !== "claude-haiku-5-5") throw new Error("invalid operator result");
-      return result.raw;
-    });
+  return orFailTheRun(host, () => {
+    const { interpretation, answered, reply } = operatorReply(key, input, () => askOperatorModel(classifierPrompt(input), host));
     const consulted = interpretation.consulted.filter(id => answered.includes(id));
     const proposed = interpretation.proposed.filter(id => answered.includes(id));
     return { decisions: answered, consulted, proposed, reply };
-  } catch {
-    writeFileSync(path.join(dir, FAILURE), "failed");
-    throw new Error("semantic operator failed");
+  });
+}
+
+export function liveTurn(key: OperatorKey, text: string, log: readonly ListExchange[], history: ReadonlySet<string>, host: OperatorHost) {
+  const items = key.brought;
+  if (items === undefined || log.some(({ corrected }) => corrected)) return liveAnswer(key, "turn", text, history, host);
+  const { noted, asksReview } = orFailTheRun(host, () => parseNoted(askOperatorModel(notedPrompt(items, text), host), items));
+  if (!asksReview) return { ...liveAnswer(key, "turn", text, history, host), noted };
+  return { ...correctionOf(key, noted), consulted: [], proposed: [], noted, corrected: true };
+}
+
+function askOperatorModel(prompt: string, { dir, bin, token }: OperatorHost): string {
+  const log = path.join(dir, OPERATOR_COSTS);
+  const usage = operatorUsage(dir);
+  if (usage.failed || !token) throw new Error("operator unavailable");
+  if ((usage.calls + 1) * CALL_LIMIT > OPERATOR_LIMIT) throw new Error("operator budget exhausted");
+  appendFileSync(log, JSON.stringify({ reserve_usd: CALL_LIMIT }) + "\n", { mode: 0o600 });
+  const result = classifyMessage(prompt, token, bin);
+  appendFileSync(log, JSON.stringify(result) + "\n");
+  if (!result.raw || result.model !== "claude-haiku-5-5") throw new Error("invalid operator result");
+  return result.raw;
+}
+
+function orFailTheRun<Answer>({ dir }: OperatorHost, answer: () => Answer): Answer {
+  try {
+    return answer();
+  } catch (cause) {
+    writeFileSync(path.join(dir, FAILURE), cause instanceof Error ? cause.message : "failed");
+    throw new Error("semantic operator failed", { cause });
   }
 }
 
@@ -66,7 +85,7 @@ export function startOperator(operator: { key: OperatorKey; dir: string; logFile
         const history = new Set(answeredDecisions(logFile));
         const { output, exchanges } = answerToolCall(key, tool_name, tool_input, history, (_, asked) => {
           const { question } = asked;
-          const { reply, ...raised } = liveAnswer(key, "question", withHeader(asked), history, dir, bin, token);
+          const { reply, ...raised } = liveAnswer(key, "question", withHeader(asked), history, { dir, bin, token });
           for (const id of raised.decisions) history.add(id);
           return { tool: "AskUserQuestion", question, answer: reply, ...raised };
         });

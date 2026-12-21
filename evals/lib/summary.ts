@@ -75,3 +75,11 @@ function summarize(runs: readonly SummarizedRun[], spentUsd: number): Summary {
     criteria_passed: countState(runs, "criteria", "pass"),
   };
 }
+
+export function spreadOf(values: readonly number[]): Readonly<{ median: number; min: number; max: number }> | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length / 2;
+  const median = Number.isInteger(middle) ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[Math.floor(middle)]!;
+  return { median, min: sorted[0]!, max: sorted.at(-1)! };
+}

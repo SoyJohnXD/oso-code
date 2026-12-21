@@ -5,9 +5,9 @@ import path from "node:path";
 import { setProfile } from "../../core/src/install/profile.ts";
 import type { RouteRow } from "../../core/src/verdict/report.ts";
 import { measureClarity, type Clarity } from "./clarity.ts";
-import { liveAnswer, operatorEndpoint, operatorUsage, startOperator, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
+import { liveTurn, operatorEndpoint, operatorUsage, startOperator, OPERATOR_COSTS, OPERATOR_LIMIT } from "./live-operator.ts";
 import { readInterrupt, triggeredSession, type Interrupt } from "./interrupt.ts";
-import { answeredDecisions, OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
+import { answeredDecisions, exchangeLog, OPERATOR_KEY_FILE, OPERATOR_LOG_FILE, OPERATOR_TOOLS, type OperatorKey, PERMISSION_PROMPT_TOOL, planHandedOver, readOperatorKey, replyToTurnEnd } from "./operator.ts";
 import { PLANNING_GRADER, PLANNING_GRADER_ENV } from "./planning-grade.ts";
 import { gradeScopeInRepo, readScopeSpec, type ScopeResult } from "./scope.ts";
 import { CHECKS_DIRECTORY, checksWrittenByRun, commitFixture, GIT_CONFIG, installChecks, OUTPUT_FILE, RESULT_TEXT_FILE, runChecked } from "./workspace.ts";
@@ -351,7 +351,7 @@ async function converseWithOperator(sandbox: Sandbox, taskRun: TaskRun, settings
     const text = result.result ?? "";
     const history = answeredDecisions(operator.logFile);
     const exchange = settings.semanticOperator
-      ? { tool: "turn-end", text, ...liveAnswer(operator.key, "turn", text, history, operator.dir, settings.claudeBin, settings.token) }
+      ? { tool: "turn-end", text, ...liveTurn(operator.key, text, exchangeLog(operator.logFile).filter((exchange) => exchange.tool === "turn-end"), history, { dir: operator.dir, bin: settings.claudeBin, token: settings.token }) }
       : replyToTurnEnd(operator.key, text, history);
     appendFileSync(operator.logFile, `${JSON.stringify(exchange)}\n`);
     renameSync(path.join(taskRun.outDir, OUTPUT_FILE), path.join(taskRun.outDir, `claude-output-leg-${leg}.json`));
