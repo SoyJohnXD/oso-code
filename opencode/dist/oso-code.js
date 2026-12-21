@@ -1145,6 +1145,139 @@ import path5 from "node:path";
 import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync3 } from "node:fs";
 import path3 from "node:path";
 
+// core/src/state/decided.ts
+var DESTINATION_FORMS = `a slice (S1, or S1, S2), all, later: <where>, or dropped: "<the operator's words>"`;
+var ROW_ID = /^R[1-9]\d*$/u;
+function isDecidedRowId(value) {
+  return ROW_ID.test(value);
+}
+function readDecidedRows(sections, knownSlices) {
+  const refusals = [];
+  const effective = /* @__PURE__ */ new Map();
+  for (const { text, slices } of sections) {
+    for (const { label } of slices.filter((slice) => tableIn(slice.text).found)) {
+      refusals.push(`the table of decided rows sits inside slice ${label}; give it a heading of its own, outside the slices`);
+    }
+    const table = tableIn(text);
+    refusals.push(...table.strayLines.map((line) => `the row ${line.trim()} is cut off from its table; remove the blank line above it`));
+    const inThisSection = /* @__PURE__ */ new Set();
+    for (const line of table.rowLines) {
+      const row = rowCellsOf(line);
+      if (typeof row === "string") {
+        refusals.push(row);
+        continue;
+      }
+      if (inThisSection.has(row.id)) refusals.push(`${row.id} appears twice; keep one row for each id`);
+      inThisSection.add(row.id);
+      effective.set(row.id, row);
+    }
+  }
+  const ids = [...effective.keys()].sort((left, right) => rowNumberOf(left) - rowNumberOf(right));
+  refusals.push(...numbersSkippedBy(ids).map((id) => `${id} is missing from the numbering; a decided row is never deleted, only sent to later or dropped`));
+  const rows = ids.flatMap((id) => {
+    const { decided, destination: written } = effective.get(id);
+    const destination = destinationOf(id, written, knownSlices);
+    if (typeof destination !== "string") return [{ id, decided, destination }];
+    refusals.push(destination);
+    return [];
+  });
+  return { rows, ids, refusals };
+}
+function rowsLostSince(before, now) {
+  return before.ids.filter((id) => !now.ids.includes(id));
+}
+function withoutFencedLines(document) {
+  const lines = document.split("\n");
+  const visible = [];
+  for (let at = 0; at < lines.length; at += 1) {
+    const closing = closingFenceOf(lines, at);
+    visible.push(...closing === void 0 ? [lines[at]] : lines.slice(at, closing + 1).map(() => ""));
+    at = closing ?? at;
+  }
+  return visible.join("\n");
+}
+var FENCE = /^[\s>]*(?:[-*+]\s+)?(`{3,}|~{3,})(.*)$/u;
+function closingFenceOf(lines, openingAt) {
+  const [, opening, info = ""] = FENCE.exec(lines[openingAt]) ?? [];
+  if (opening === void 0 || opening.startsWith("`") && info.includes("`")) return void 0;
+  const closingAt = lines.findIndex((line, at) => {
+    const [, marker, rest = ""] = at > openingAt ? FENCE.exec(line) ?? [] : [];
+    return marker !== void 0 && marker.startsWith(opening) && rest.trim() === "";
+  });
+  return closingAt === -1 ? void 0 : closingAt;
+}
+var TABLE_SEPARATOR = /^[\s>|:]*-[\s|:-]*$/u;
+var HEADING = /^[\s>]*#{1,6}\s/u;
+var ROW_OPENING = /^[\s>]*\|\s*R\d+\s*\|/u;
+function tableIn(text) {
+  const rowLines = [];
+  const strayLines = [];
+  let found = false;
+  let inside = false;
+  let afterBlank = true;
+  for (const line of text.split("\n")) {
+    const blank = line.trim() === "";
+    if (opensTheTable(line)) {
+      found = true;
+      inside = true;
+    } else if (blank || HEADING.test(line)) {
+      inside = false;
+    } else if (inside && !TABLE_SEPARATOR.test(line)) {
+      rowLines.push(line);
+    } else if (found && !inside && afterBlank && ROW_OPENING.test(line)) {
+      strayLines.push(line);
+    }
+    afterBlank = blank;
+  }
+  return { found, rowLines, strayLines };
+}
+function opensTheTable(line) {
+  const cells = cellsOf(line).map((cell) => undecorated(cell).toLowerCase());
+  return cells.length === 3 && cells[0] === "id" && cells[1] === "decided" && cells[2] === "destination";
+}
+function cellsOf(line) {
+  return line.replace(/^[\s>]*\|?/u, "").replace(/(?<!\\)\|\s*$/u, "").split(/(?<!\\)\|/u).map((cell) => cell.replaceAll("\\|", "|").trim());
+}
+function undecorated(cell) {
+  return cell.replace(/^[`*_\s]+|[`*_\s]+$/gu, "");
+}
+function rowCellsOf(line) {
+  const cells = cellsOf(line);
+  const [written = "", decided = "", destination = ""] = cells;
+  const id = undecorated(written);
+  if (!isDecidedRowId(id)) return `the row ${line.trim()} has no id of the form R1, R2\u2026`;
+  if (cells.length !== 3) return `${id} has ${cells.length} cells where the table has 3; write a | inside a cell as \\|`;
+  if (decided === "") return `${id} does not say what was decided`;
+  return { id, decided, destination };
+}
+function rowNumberOf(id) {
+  return Number(id.slice(1));
+}
+function numbersSkippedBy(ids) {
+  const last = ids.at(-1);
+  if (last === void 0) return [];
+  return Array.from({ length: rowNumberOf(last) }, (_, index) => `R${index + 1}`).filter((id) => !ids.includes(id));
+}
+function destinationOf(id, written, knownSlices) {
+  const cell = undecorated(written);
+  if (cell === "") return `${id} has no destination; give it ${DESTINATION_FORMS}`;
+  if (cell.toLowerCase() === "all") return { kind: "all" };
+  const [, keyword, text = ""] = /^(later|dropped)\s*:(.*)$/iu.exec(cell) ?? [];
+  if (keyword !== void 0) {
+    const said = text.replace(/^[\s"'“”«»]+|[\s"'“”«»]+$/gu, "");
+    if (keyword.toLowerCase() === "later") return said === "" ? `${id} is left for later without saying where; write later: <where>` : { kind: "later", where: said };
+    return said === "" ? `${id} is dropped without the operator's words; write dropped: "<their words>"` : { kind: "dropped", words: said };
+  }
+  const slices = [];
+  for (const name of cell.split(",").map(undecorated)) {
+    const number = /^(?:S|Slice\s+)(\d+)$/iu.exec(name)?.[1];
+    if (number === void 0) return `${id} goes to "${name}", which is no destination; give it ${DESTINATION_FORMS}`;
+    if (!knownSlices.has(`S${number}`)) return `${id} goes to S${number}, a slice this plan does not have`;
+    slices.push(`S${number}`);
+  }
+  return { kind: "slices", slices };
+}
+
 // core/src/state/slice-ledger.ts
 var LIST_SEPARATOR = ",";
 var SHA_SEPARATOR = "@";
@@ -1222,6 +1355,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
     refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "capture-plan", sha256Hex(document));
     const republishing = holdsAPlan(stateFile);
+    refuseALostDecision("capture-plan", document, republishing ? versionToKeep(stateFile, paths.currentFile) : void 0);
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
       if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
@@ -1314,6 +1448,7 @@ function runPresentPlan(cwd, sessionId, digest, document, turn) {
     if (held.kind === "none") throw new PlanFailure("present-plan requires a held plan; capture a first plan instead");
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "present-plan");
     if (held.digest === digest) throw new PlanFailure("the held plan is already this document");
+    refuseALostDecision("present-plan", document, versionToKeep(stateFile, paths.currentFile));
     writePresentedSnapshot(paths, document);
     writeStatePairs(
       stateFile,
@@ -1343,6 +1478,7 @@ function runSupersedePlan(cwd, sessionId, digest) {
     if (heldBeforeSupersede.kind === "none") throw new PlanFailure("supersede-plan requires a held plan");
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "supersede-plan");
     refuseRedefiningAStartedOrClosedSlice(stateFile, "supersede-plan", document, heldBeforeSupersede.current);
+    refuseALostDecision("supersede-plan", document, versionToKeep(stateFile, paths.currentFile));
     const revisionText = readValue(stateFile, "plan_revision") ?? "0";
     if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
     promotePresentedSnapshot(paths, "the presented document");
@@ -1633,6 +1769,7 @@ function refuseReplacingAHeldPlanWhileASliceIsActive(cwd, verb) {
 }
 var EXECUTION_AMENDMENT_HEADING = "Execution amendment";
 var PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
+var AMENDMENT_SECTION_START = new RegExp(`^(?=## (?:${EXECUTION_AMENDMENT_HEADING}|${PLAN_MODE_FEEDBACK_HEADING}) \u2014 \\S+$)`, "mu");
 var VERIFY_CHECK_TOKENS = ["failing-check:", "Verify-exception:"];
 var THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES = "Depends-on";
 var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
@@ -1640,6 +1777,26 @@ var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
 var FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+function versionToKeep(stateFile, currentFile) {
+  const holdsAChildPlan = readValue(stateFile, "plan_child_digest") !== void 0;
+  return holdsAChildPlan || !isPrivateRegularFile(currentFile) ? void 0 : readFileSync2(currentFile, "utf8");
+}
+function refuseALostDecision(verb, document, before) {
+  const reading = decidedReadingOf(document);
+  const lost = before === void 0 ? [] : rowsLostSince(decidedReadingOf(before), reading);
+  const refusals = [
+    ...reading.refusals,
+    ...lost.map((id) => `${id} was in the plan held here and is gone; keep its row and, if the operator dropped it, write dropped: "<their words>"`)
+  ];
+  if (refusals.length === 0) return reading.rows;
+  const anotherChange = lost.length === 0 ? "" : "; if this plan is another change, close the held one first with oso-state close";
+  throw new PlanFailure(`${verb} is refused: ${[...new Set(refusals)].join("; ")}${anotherChange}`);
+}
+function decidedReadingOf(document) {
+  const sections = withoutFencedLines(document).split(AMENDMENT_SECTION_START).map((text) => ({ text, slices: sliceBlocksIn(text) }));
+  const slices = new Set(sliceBlocksIn(document).map(({ label }) => `S${/\d+$/u.exec(label)[0]}`));
+  return readDecidedRows(sections, slices);
+}
 function holdsAPlan(stateFile) {
   const approval = readValue(stateFile, "plan_approval");
   return approval !== void 0 && approval !== "cancelled";
@@ -1709,8 +1866,8 @@ function headingLevelOf(line) {
   return heading === null ? void 0 : heading[1]?.length;
 }
 function sliceLabelOpening(line) {
-  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated)?.[1];
+  const undecorated2 = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
+  return SLICE_LABEL.exec(undecorated2)?.[1];
 }
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
@@ -1733,6 +1890,7 @@ function sliceFieldOf(sliceText, name) {
 }
 function namesTheSameSlice(label, slice) {
   if (label === slice) return true;
+  if (isDecidedRowId(label)) return false;
   const number = /\d+$/.exec(label)?.[0];
   return number !== void 0 && (slice === number || slice === `S${number}`);
 }

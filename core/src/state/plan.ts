@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
+import { type DecidedReading, type DecidedRow, isDecidedRowId, readDecidedRows, rowsLostSince, withoutFencedLines } from "./decided.ts";
 import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
 import * as store from "./store.ts";
 import { closedSlicesOf, SLICE_LEDGER_KEYS, startedSlicesOf } from "./slice-ledger.ts";
@@ -82,6 +83,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
     store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
     refuseADocumentThatIsNotTheDeltaCandidate(stateFile, "capture-plan", store.sha256Hex(document));
     const republishing = holdsAPlan(stateFile);
+    refuseALostDecision("capture-plan", document, republishing ? versionToKeep(stateFile, paths.currentFile) : undefined);
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
       if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
@@ -194,6 +196,7 @@ export function runPresentPlan(cwd: string, sessionId: string, digest: string, d
     if (held.kind === "none") throw new PlanFailure("present-plan requires a held plan; capture a first plan instead");
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "present-plan");
     if (held.digest === digest) throw new PlanFailure("the held plan is already this document");
+    refuseALostDecision("present-plan", document, versionToKeep(stateFile, paths.currentFile));
     writePresentedSnapshot(paths, document);
     store.writeStatePairs(
       stateFile,
@@ -224,6 +227,7 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
     if (heldBeforeSupersede.kind === "none") throw new PlanFailure("supersede-plan requires a held plan");
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "supersede-plan");
     refuseRedefiningAStartedOrClosedSlice(stateFile, "supersede-plan", document, heldBeforeSupersede.current);
+    refuseALostDecision("supersede-plan", document, versionToKeep(stateFile, paths.currentFile));
     const revisionText = store.readValue(stateFile, "plan_revision") ?? "0";
     if (!/^[0-9]+$/.test(revisionText)) throw new PlanFailure("current plan has no valid revision");
     promotePresentedSnapshot(paths, "the presented document");
@@ -415,6 +419,7 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
       `${readFileSync(paths.currentFile, "utf8")}\n\n## ${shape.heading} — ${sliceId}\n\n` +
       `- Added-at: ${store.isoTimestamp()}\n- Requested-by: operator\n- Classification: ${shape.classification}\n\n` +
       `${document}\n`;
+    refuseALostDecision("amend-plan", amended);
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     store.logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -427,6 +432,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
   if (document.length === 0) throw new PlanFailure("child-plan requires a non-empty plan document on stdin");
   if (store.sha256Hex(document) !== digest) throw new PlanFailure("child-plan: the document on stdin does not hash to the digest given");
   refuseASliceNamingNoCheck("child-plan", document);
+  refuseALostDecision("child-plan", document);
   store.refuseArmingOutsideARepository(cwd);
   const planning = from === undefined ? cwd : path.resolve(cwd, from);
   if (!store.isInsideGitRepository(planning)) {
@@ -717,6 +723,7 @@ export function refuseReplacingAHeldPlanWhileASliceIsActive(cwd: string, verb: s
 
 export const EXECUTION_AMENDMENT_HEADING = "Execution amendment";
 export const PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
+const AMENDMENT_SECTION_START = new RegExp(`^(?=## (?:${EXECUTION_AMENDMENT_HEADING}|${PLAN_MODE_FEEDBACK_HEADING}) — \\S+$)`, "mu");
 
 function amendmentShapeFor(approval: string | undefined): { heading: string; classification: string } {
   if (approval === "approved") return { heading: EXECUTION_AMENDMENT_HEADING, classification: "in-scope" };
@@ -732,6 +739,46 @@ const SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[�
 export const MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
 
 const FIRST_PLAN_KEYS_TO_DROP = SLICE_LEDGER_KEYS;
+
+/**
+ * What every publishing verb refuses, read without writing: the check that runs before the operator is asked to approve.
+ * A roadmap's child is compared with no earlier version, because the plan held here is another change's.
+ */
+export function checkPlan(cwd: string, document: string): readonly DecidedRow[] {
+  if (document.length === 0) throw new PlanFailure("check-plan requires a non-empty plan document");
+  refuseASliceNamingNoCheck("check-plan", document);
+  refuseASliceOutsideItsRepository("check-plan", document, planRootOf(cwd));
+  const stateFile = store.stateFileFor(cwd);
+  const underARoadmap = (store.readValue(stateFile, "roadmap") ?? "none") !== "none";
+  const comparable = holdsAPlan(stateFile) && !underARoadmap;
+  const { currentFile } = planPaths(stateFile, store.readValue(stateFile, "plan_approval_digest") ?? "");
+  return refuseALostDecision("check-plan", document, comparable ? versionToKeep(stateFile, currentFile) : undefined);
+}
+
+function versionToKeep(stateFile: string, currentFile: string): string | undefined {
+  const holdsAChildPlan = store.readValue(stateFile, "plan_child_digest") !== undefined;
+  return holdsAChildPlan || !store.isPrivateRegularFile(currentFile) ? undefined : readFileSync(currentFile, "utf8");
+}
+
+export function refuseALostDecision(verb: string, document: string, before?: string): readonly DecidedRow[] {
+  const reading = decidedReadingOf(document);
+  const lost = before === undefined ? [] : rowsLostSince(decidedReadingOf(before), reading);
+  const refusals = [
+    ...reading.refusals,
+    ...lost.map((id) => `${id} was in the plan held here and is gone; keep its row and, if the operator dropped it, write dropped: "<their words>"`),
+  ];
+  if (refusals.length === 0) return reading.rows;
+  const anotherChange = lost.length === 0 ? "" : "; if this plan is another change, close the held one first with oso-state close";
+  throw new PlanFailure(`${verb} is refused: ${[...new Set(refusals)].join("; ")}${anotherChange}`);
+}
+
+function decidedReadingOf(document: string): DecidedReading {
+  const sections = withoutFencedLines(document)
+    .split(AMENDMENT_SECTION_START)
+    .map((text) => ({ text, slices: sliceBlocksIn(text) }));
+  const slices = new Set(sliceBlocksIn(document).map(({ label }) => `S${/\d+$/u.exec(label)![0]}`));
+  return readDecidedRows(sections, slices);
+}
 
 function holdsAPlan(stateFile: string): boolean {
   const approval = store.readValue(stateFile, "plan_approval");
@@ -855,6 +902,7 @@ export function sliceFieldOf(sliceText: string, name: "Files" | "Verify" | "Repo
 
 export function namesTheSameSlice(label: string, slice: string): boolean {
   if (label === slice) return true;
+  if (isDecidedRowId(label)) return false;
   const number = /\d+$/.exec(label)?.[0];
   return number !== undefined && (slice === number || slice === `S${number}`);
 }

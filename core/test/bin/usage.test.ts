@@ -29,6 +29,7 @@ const CLOSE_SLICE_LINE =
   "       oso-state --session <id> reopen-slice <n>\n" +
   "       oso-state --session <id> accept-changes\n" +
   "       oso-state --session <id> adopt [--from <session>] [--owner-gone]\n" +
+  "       oso-state --session <id> check-plan <file>\n" +
   "       oso-state --session <id> plan-delta <file>\n" +
   "       oso-state --session <id> cancel-delta\n";
 const DENY_PATTERN_LINE = "       oso-state --session <id> deny-pattern add <pattern>\n";
@@ -78,6 +79,11 @@ const ENV_REPORT_PARAGRAPH =
   "receipt bound to the plan digest and the exact files; any later change makes\n" +
   "the commit refuse until verify runs again. A Verify-exception slice is\n" +
   "receipted without commands and stays visible.\n" +
+  "\ncheck-plan reads a plan document before the operator approves it and writes\n" +
+  "nothing: it refuses what publishing would refuse, and prints how many decided\n" +
+  "rows (the table headed | Id | Decided | Destination |) go to each destination.\n" +
+  "A row without a destination, sent to a slice the plan lacks, repeated, skipped\n" +
+  "in the numbering or dropped since the plan held here is refused by name.\n" +
   "\n--repo runs the verb in the git repository <path> names, as if started there.\n" +
   "A folder that is no git repository is never armed: there, set of mode,\n" +
   "active_slice, verify_green, execution or auto, capture-plan, approve-plan,\n" +
