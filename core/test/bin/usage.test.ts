@@ -43,7 +43,7 @@ const SCAN_LINES =
 const APPLIER_LAUNCH_LINE =
   "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n" +
   "       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>\n";
-const REPORT_LINE = "       oso-state report [--json]\n";
+const REPORT_LINE = "       oso-state report [--json|--reviews]\n";
 const APPLIER_PARAGRAPH =
   "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
   "(low, medium, high, xhigh, max or default) and its risk (low, high or none). Its\n" +
@@ -61,6 +61,8 @@ const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result>\n" +
   "       oso-state --session <id> verify\n" +
   "       oso-state --session <id> ready\n" +
+  "       oso-state --session <id> review record\n" +
+  "       oso-state --session <id> review left <finding and why it stays open>\n" +
   "       oso-state --session <id> env-report [--park] <text>\n" +
   "       oso-state --session <id> strong-launch <model> <reason>\n" +
   "       oso-state --session <id> --repo <path> <any verb above>\n";
@@ -72,7 +74,10 @@ const REPORT_PARAGRAPH =
   "with decided rows adds each row, its destination and whether every slice it goes\n" +
   "to is closed, read in that slice's own repository. An approved plan adds whether\n" +
   "its full bar passed on the current files, and each command that failed and then\n" +
-  "passed on the same files.\n";
+  "passed on the same files; then the final review: what was left open, each round\n" +
+  "with its verdicts and its important and minor findings, and the files changed\n" +
+  "after the last one, or not recorded when nobody stored a report. --reviews\n" +
+  "prints the stored reports whole.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed.\n";
@@ -85,6 +90,12 @@ const ENV_REPORT_PARAGRAPH =
   "receipted without commands and stays visible. With active_slice=close it runs\n" +
   "the plan's \"Full bar:\" line for this repository instead, and the closing commit\n" +
   "needs that receipt; a plan with no such line closes on verify_green.\n" +
+  "\n" +
+  "review record stores the final reviewer's report, read whole from stdin, with\n" +
+  "the files it reviewed; a report without its Debt Sweep and Conformance verdicts\n" +
+  "is refused by name, a blocked one is stored and never counted as a round. review\n" +
+  "left notes one finding that stays open after the newest review, and why. Both\n" +
+  "need an approved plan, and neither ever blocks a commit or a close.\n" +
   "\ncheck-plan reads a plan document before the operator approves it and writes\n" +
   "nothing: it refuses what publishing would refuse, and prints how many decided\n" +
   "rows (the table headed | Id | Decided | Destination |) go to each destination.\n" +

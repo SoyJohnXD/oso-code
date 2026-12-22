@@ -34,6 +34,7 @@ import { appendMarker, newlyArmedSliceOf, switchedSliceOf, readVerdicts, SLICE_M
 import { readUsage, usageFileFor } from "../verdict/usage.ts";
 import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } from "../verdict/strong-launch.ts";
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
+import { recordLeft, recordReview, renderReviewReports, renderReviewStanding, reviewStandingOf } from "../verdict/review.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
 import { checkPlanReport, planDeltaReport, runCancelDelta } from "./plan-delta.ts";
@@ -69,6 +70,8 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
        oso-state --session <id> verify
        oso-state --session <id> ready
+       oso-state --session <id> review record
+       oso-state --session <id> review left <finding and why it stays open>
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
        oso-state --session <id> --repo <path> <any verb above>
@@ -78,7 +81,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state scan abstractions <ref>
        oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]
        oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>
-       oso-state report [--json]
+       oso-state report [--json|--reviews]
 
 verify runs the armed slice's approved Verify commands (the backticked commands
 before failing-check: in the approved plan) under thin execution
@@ -88,6 +91,12 @@ the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible. With active_slice=close it runs
 the plan's "Full bar:" line for this repository instead, and the closing commit
 needs that receipt; a plan with no such line closes on verify_green.
+
+review record stores the final reviewer's report, read whole from stdin, with
+the files it reviewed; a report without its Debt Sweep and Conformance verdicts
+is refused by name, a blocked one is stored and never counted as a round. review
+left notes one finding that stays open after the newest review, and why. Both
+need an approved plan, and neither ever blocks a commit or a close.
 
 check-plan reads a plan document before the operator approves it and writes
 nothing: it refuses what publishing would refuse, and prints how many decided
@@ -135,7 +144,10 @@ applier-done answers; --json prints the same fields as one JSON object. A plan
 with decided rows adds each row, its destination and whether every slice it goes
 to is closed, read in that slice's own repository. An approved plan adds whether
 its full bar passed on the current files, and each command that failed and then
-passed on the same files.
+passed on the same files; then the final review: what was left open, each round
+with its verdicts and its important and minor findings, and the files changed
+after the last one, or not recorded when nobody stored a report. --reviews
+prints the stored reports whole.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -288,6 +300,8 @@ function dispatch(argv: readonly string[]): number {
       return runMark(sessionId, remaining);
     case "verify":
       return runVerify(sessionId, remaining);
+    case "review":
+      return runReview(sessionId, remaining);
     case "ready":
       return runReady(remaining);
     case "applier-launch":
@@ -521,22 +535,46 @@ function escalateOnBlockedStreak(stateFile: string, slice: string, change: strin
 
 function runReport(remaining: readonly string[]): number {
   const [flag, ...rest] = remaining;
-  if (rest.length > 0 || (flag !== undefined && flag !== "--json")) throw new UsageError();
+  if (rest.length > 0 || (flag !== undefined && flag !== "--json" && flag !== "--reviews")) throw new UsageError();
   const stateFile = store.stateFileFor(process.cwd());
+  const planDigest = approvedPlanDigestOf(process.cwd());
+  if (flag === "--reviews") {
+    process.stdout.write(renderReviewReports(stateFile, planDigest));
+    return 0;
+  }
   const verdicts = readVerdicts(verdictsFileFor(stateFile));
   const activeSlice = activeSliceIn(stateFile);
   const launchesRead = { log: readLaunchLog(launchesFileFor(stateFile)), windowStart: launchWindowStartOf(verdicts.entries, activeSlice) };
   const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
-  const planDigest = approvedPlanDigestOf(process.cwd());
   const thin = thinFindingsOf(stateFile, planDigest);
   const closing = closingEvidenceOf(process.cwd(), stateFile, planDigest);
+  const review = planDigest === undefined ? undefined : reviewStandingOf(process.cwd(), stateFile, planDigest);
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === undefined ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
   const decided = decidedReportOf(process.cwd());
-  const fields = { ...withProgress, ...(anyThin && { thin }), ...(closing !== undefined && { closing }), ...(decided.kind !== "none" && { decided }) };
+  const fields = { ...withProgress, ...(anyThin && { thin }), ...(closing !== undefined && { closing }), ...(review !== undefined && { review }), ...(decided.kind !== "none" && { decided }) };
   if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}\n`);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderDecidedReport(decided));
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderReviewStanding(review) + renderDecidedReport(decided));
+  return 0;
+}
+
+function runReview(sessionId: string, remaining: readonly string[]): number {
+  const [subject, finding, ...rest] = remaining;
+  const recording = subject === "record" && finding === undefined;
+  const leaving = subject === "left" && finding !== undefined && finding.trim() !== "" && rest.length === 0;
+  if (!recording && !leaving) throw new UsageError();
+  const planDigest = approvedPlanDigestOf(process.cwd());
+  if (planDigest === undefined) throw new RefusedError("review", "no approved plan is held here, so there is nothing to store the review against");
+  const place = { cwd: process.cwd(), stateFile: store.stateFileFor(process.cwd()), session: sessionId, planDigest };
+  if (leaving) {
+    const refusal = recordLeft(place, finding.trim().replace(/\s+/gu, " "));
+    if (refusal !== undefined) throw new RefusedError("review left", refusal);
+    return 0;
+  }
+  const recorded = recordReview(place, readStdin());
+  if ("refusal" in recorded) throw new RefusedError("review record", recorded.refusal);
+  process.stdout.write(`oso-state: review stored; rounds counted for this plan: ${recorded.round}\n`);
   return 0;
 }
 

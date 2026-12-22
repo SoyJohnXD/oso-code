@@ -7064,6 +7064,7 @@ var WRITING_OSO_STATE_VERBS = /* @__PURE__ */ new Set([
   "restore-plan",
   "deny-pattern",
   "verify",
+  "review",
   "mark",
   "env-report",
   "applier-launch",

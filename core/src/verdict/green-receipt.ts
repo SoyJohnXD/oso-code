@@ -174,6 +174,10 @@ export function committedTreeOf(cwd: string): string | undefined {
   return gitOutput(cwd, ["rev-parse", "HEAD^{tree}"]);
 }
 
+export function filesBetween(cwd: string, before: string, after: string): readonly string[] | undefined {
+  return gitOutput(cwd, ["diff-tree", "-r", "--name-only", "-z", before, after])?.split("\0").filter((entry) => entry !== "");
+}
+
 function gitOutput(cwd: string, argv: readonly string[], env: NodeJS.ProcessEnv = process.env): string | undefined {
   const run = spawnSync("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
   return run.status === 0 ? run.stdout.trim() : undefined;

@@ -4,7 +4,7 @@ const parents = new Map<string, string>();
 
 const WRITING_OSO_STATE_VERBS: ReadonlySet<string> = new Set([
   "set", "clear", "close", "close-slice", "reopen-slice", "accept-changes", "resume", "capture-plan", "approve-plan",
-  "cancel-plan", "amend-plan", "child-plan", "restore-plan", "deny-pattern", "verify", "mark", "env-report",
+  "cancel-plan", "amend-plan", "child-plan", "restore-plan", "deny-pattern", "verify", "review", "mark", "env-report",
   "applier-launch", "applier-done", "plan-delta", "cancel-delta", "strong-launch",
 ]);
 
