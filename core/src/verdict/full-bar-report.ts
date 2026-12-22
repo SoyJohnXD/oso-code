@@ -1,0 +1,63 @@
+import { fullBarOf, heldPlanOf } from "../state/plan.ts";
+import { CLOSING_SLICE } from "../state/known-keys.ts";
+import { type CommandRun, type GreenReceiptRecord, receiptsOfPlan, workingTreeOf } from "./green-receipt.ts";
+
+export type FullBarStanding =
+  | Readonly<{ state: "unchecked"; reason: string }>
+  | Readonly<{ state: "not-run" }>
+  | Readonly<{ state: "failed"; commands: readonly CommandRun[] }>
+  | Readonly<{ state: "stale" }>
+  | Readonly<{ state: "passed" }>;
+
+export type ClosingEvidence = Readonly<{ full_bar: FullBarStanding; unstable: readonly string[] }>;
+
+export function closingEvidenceOf(cwd: string, stateFile: string, planDigest: string | undefined): ClosingEvidence | undefined {
+  if (planDigest === undefined) return undefined;
+  const receipts = receiptsOfPlan(stateFile, planDigest);
+  return { full_bar: fullBarStandingOf(cwd, receipts), unstable: unstableCommandsOf(receipts) };
+}
+
+function fullBarStandingOf(cwd: string, receipts: readonly GreenReceiptRecord[]): FullBarStanding {
+  const bar = fullBarOf(heldPlanOf(cwd), cwd);
+  if (bar.kind === "absent") return { state: "unchecked", reason: bar.reason };
+  const newest = receipts.filter(({ slice }) => slice === CLOSING_SLICE).at(-1);
+  if (newest === undefined) return { state: "not-run" };
+  if (!newest.passed) return { state: "failed", commands: newest.commands.filter(({ exit }) => exit !== 0) };
+  const ran = newest.commands.map(({ command }) => command);
+  const sameCommands = ran.length === bar.commands.length && ran.every((command, index) => command === bar.commands[index]);
+  return { state: sameCommands && newest.tree === workingTreeOf(cwd) ? "passed" : "stale" };
+}
+
+function unstableCommandsOf(receipts: readonly GreenReceiptRecord[]): readonly string[] {
+  const failed = new Set<string>();
+  const unstable = new Set<string>();
+  for (const { tree, commands } of receipts) {
+    for (const { command, exit } of commands) {
+      const run = `${tree} ${command}`;
+      if (exit !== 0) failed.add(run);
+      else if (failed.has(run)) unstable.add(command);
+    }
+  }
+  return [...unstable];
+}
+
+export function renderClosingEvidence(evidence: ClosingEvidence | undefined): string {
+  if (evidence === undefined) return "";
+  const unstable = evidence.unstable.map((command) => `unstable  ${command} failed and then passed on the same files\n`);
+  return `\nfull bar  ${standingText(evidence.full_bar)}\n${unstable.join("")}`;
+}
+
+function standingText(standing: FullBarStanding): string {
+  switch (standing.state) {
+    case "unchecked":
+      return `not checked by oso: ${standing.reason}`;
+    case "not-run":
+      return "not run yet";
+    case "failed":
+      return `failed: ${standing.commands.map(({ command, exit }) => `${command} exited ${exit}`).join(", ") || "it did not finish, or its commands changed the files"}`;
+    case "stale":
+      return "passed on other files or other commands; run oso-state verify again";
+    case "passed":
+      return "passed on the current files";
+  }
+}

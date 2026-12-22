@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import path from "node:path";
 import { type DecidedReading, type DecidedRow, isDecidedRowId, readDecidedRows, rowsLostSince, withoutFencedLines } from "./decided.ts";
 import { ANNOUNCED_STEP_KEY, DELTA_CANDIDATE_KEY } from "./known-keys.ts";
+import { type FullBarReading, readFullBars } from "./full-bar.ts";
 import * as store from "./store.ts";
 import { closedSlicesOf, SLICE_LEDGER_KEYS, startedSlicesOf } from "./slice-ledger.ts";
 import * as transitions from "./transitions.ts";
@@ -78,6 +79,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
   refuseASliceNamingNoCheck("capture-plan", document);
   const planRoot = planRootOf(cwd, root);
   refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
+  refuseAnUnreadableFullBar("capture-plan", document, planRoot);
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     store.refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
@@ -193,6 +195,7 @@ export function runPresentPlan(cwd: string, sessionId: string, digest: string, d
     throw new PlanFailure("present-plan requires the SHA-256 digest of the document it presents");
   }
   refuseASliceNamingNoCheck("present-plan", document);
+  refuseAnUnreadableFullBar("present-plan", document, planRootOf(cwd));
   return store.withLock(stateFile, sessionId, () => {
     store.refuseGateWritesByAForeignSession(stateFile, sessionId);
     const held = heldPlanOf(cwd);
@@ -424,6 +427,7 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
       `- Added-at: ${store.isoTimestamp()}\n- Requested-by: operator\n- Classification: ${shape.classification}\n\n` +
       `${document}\n`;
     refuseALostDecision("amend-plan", amended, held);
+    if (namesAFullBar(document)) refuseAnUnreadableFullBar("amend-plan", amended, store.readValue(stateFile, "plan_root"));
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     store.logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -456,6 +460,7 @@ export function runChildPlan(cwd: string, sessionId: string, digest: string, doc
   if (store.sha256Hex(roadmapSnapshot) !== roadmapDigest) throw new PlanFailure("the approved roadmap no longer hashes to its digest");
   const planRoot = store.readValue(roadmapState, "plan_root") ?? planRootOf(planning);
   refuseASliceOutsideItsRepository("child-plan", document, planRoot);
+  refuseAnUnreadableFullBar("child-plan", document, planRoot);
   const stateFile = store.stateFileFor(cwd);
   return store.withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
@@ -573,6 +578,50 @@ function refuseASliceOutsideItsRepository(verb: string, document: string, planRo
     const named = namedRepositoryOf(planRoot, text);
     if (named.kind === "unresolved") throw new PlanFailure(`${verb} is refused: slice ${label}: ${named.reason}`);
   }
+}
+
+export type ApprovedFullBar = Readonly<{ kind: "commands"; commands: readonly string[] }> | Readonly<{ kind: "absent"; reason: string }>;
+
+export function fullBarOf(held: HeldPlan, cwd: string): ApprovedFullBar {
+  if (held.kind === "none") return { kind: "absent", reason: "no plan is held" };
+  const { bars, refusals } = fullBarReadingOf(held.current);
+  if (refusals.length > 0) return { kind: "absent", reason: refusals.join("; ") };
+  const here = store.gitTopLevelOf(cwd);
+  const root = held.root ?? here;
+  const bar = root === undefined ? undefined : bars.find(({ repository }) => resolvesTo(repositoryNamedBy(root, repository), here));
+  return bar === undefined ? { kind: "absent", reason: "the plan has no Full bar line for this repository" } : { kind: "commands", commands: bar.commands };
+}
+
+function resolvesTo(named: NamedRepository, repository: string | undefined): boolean {
+  return named.kind === "resolved" && named.repository === repository;
+}
+
+function fullBarReadingOf(document: string): FullBarReading {
+  return readFullBars(sectionsOf(document));
+}
+
+function namesAFullBar(document: string): boolean {
+  const { bars, refusals } = fullBarReadingOf(document);
+  return bars.length > 0 || refusals.length > 0;
+}
+
+function refuseAnUnreadableFullBar(verb: string, document: string, planRoot: string | undefined): void {
+  const { bars, refusals } = fullBarReadingOf(document);
+  const places = planRoot === undefined ? [] : bars.map(({ repository }) => ({ repository, named: repositoryNamedBy(planRoot, repository) }));
+  const unresolved = places.flatMap(({ repository, named }) => (named.kind === "unresolved" ? [`the Full bar line of ${repository} names no repository: ${named.reason}`] : []));
+  const resolved = places.flatMap(({ named }) => (named.kind === "resolved" ? [named.repository] : []));
+  const repeated = resolved.filter((repository, index) => resolved.indexOf(repository) !== index).map((repository) => `the plan has more than one Full bar line for ${repository}`);
+  const reasons = [...refusals, ...unresolved, ...repeated];
+  if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
+}
+
+export function repositoriesWithoutAFullBar(cwd: string, document: string): readonly string[] {
+  const root = planRootOf(cwd);
+  if (root === undefined) return [];
+  const resolvedOf = (named: NamedRepository) => (named.kind === "resolved" ? [named.repository] : []);
+  const covered = new Set(fullBarReadingOf(document).bars.flatMap(({ repository }) => resolvedOf(repositoryNamedBy(root, repository))));
+  const touched = new Set(sliceBlocksIn(document).flatMap(({ text }) => resolvedOf(namedRepositoryOf(root, text))));
+  return [...touched].filter((repository) => !covered.has(repository));
 }
 
 export function runRestorePlan(cwd: string, sessionId: string, digest: string, root?: string): number {
@@ -755,6 +804,7 @@ export function checkPlan(cwd: string, document: string): readonly DecidedRow[] 
   if (document.length === 0) throw new PlanFailure("check-plan requires a non-empty plan document");
   refuseASliceNamingNoCheck("check-plan", document);
   refuseASliceOutsideItsRepository("check-plan", document, planRootOf(cwd));
+  refuseAnUnreadableFullBar("check-plan", document, planRootOf(cwd));
   const stateFile = store.stateFileFor(cwd);
   const underARoadmap = (store.readValue(stateFile, "roadmap") ?? "none") !== "none";
   const comparable = holdsAPlan(stateFile) && !underARoadmap;
@@ -783,10 +833,12 @@ export function refuseALostDecision(verb: string, document: string, before?: str
   throw new PlanFailure(`${verb} is refused: ${[...new Set(refusals)].join("; ")}${anotherChange}`);
 }
 
+function sectionsOf(document: string): readonly string[] {
+  return withoutFencedLines(document).split(AMENDMENT_SECTION_START);
+}
+
 export function decidedReadingOf(document: string): DecidedReading {
-  const sections = withoutFencedLines(document)
-    .split(AMENDMENT_SECTION_START)
-    .map((text) => ({ text, slices: sliceBlocksIn(text) }));
+  const sections = sectionsOf(document).map((text) => ({ text, slices: sliceBlocksIn(text) }));
   const slices = new Set(sliceBlocksIn(document).map(({ label }) => `S${/\d+$/u.exec(label)![0]}`));
   return readDecidedRows(sections, slices);
 }

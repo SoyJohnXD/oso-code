@@ -27,6 +27,7 @@ import {
 } from "../verdict/launch.ts";
 import { acceptHeldChanges, changedPathsVsHead, holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
 import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, stagedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
+import { closingEvidenceOf, renderClosingEvidence } from "../verdict/full-bar-report.ts";
 import { readinessOf } from "../verdict/readiness.ts";
 import { renderThinFindings, thinFindingsOf } from "../verdict/scope.ts";
 import { appendMarker, newlyArmedSliceOf, switchedSliceOf, readVerdicts, SLICE_MARKS, verdictsFileFor } from "../verdict/record.ts";
@@ -84,13 +85,17 @@ before failing-check: in the approved plan) under thin execution
 (mode=plan execution=thin), each with its own exit status, and records a green
 receipt bound to the plan digest and the exact files; any later change makes
 the commit refuse until verify runs again. A Verify-exception slice is
-receipted without commands and stays visible.
+receipted without commands and stays visible. With active_slice=close it runs
+the plan's "Full bar:" line for this repository instead, and the closing commit
+needs that receipt; a plan with no such line closes on verify_green.
 
 check-plan reads a plan document before the operator approves it and writes
 nothing: it refuses what publishing would refuse, and prints how many decided
 rows (the table headed | Id | Decided | Destination |) go to each destination.
 A row without a destination, sent to a slice the plan lacks, repeated, skipped
 in the numbering or dropped since the plan held here is refused by name.
+So is a "Full bar:" line that is empty, repeated for a repository or not all
+backticked commands; a repository the plan changes without one gets a notice.
 
 --repo runs the verb in the git repository <path> names, as if started there.
 A folder that is no git repository is never armed: there, set of mode,
@@ -128,7 +133,9 @@ escalated slices, launches by route, tokens by model and by role, the
 inline-written share and the launches since the armed slice's arming that no
 applier-done answers; --json prints the same fields as one JSON object. A plan
 with decided rows adds each row, its destination and whether every slice it goes
-to is closed, read in that slice's own repository.
+to is closed, read in that slice's own repository. An approved plan adds whether
+its full bar passed on the current files, and each command that failed and then
+passed on the same files.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -520,14 +527,16 @@ function runReport(remaining: readonly string[]): number {
   const activeSlice = activeSliceIn(stateFile);
   const launchesRead = { log: readLaunchLog(launchesFileFor(stateFile)), windowStart: launchWindowStartOf(verdicts.entries, activeSlice) };
   const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
-  const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
+  const planDigest = approvedPlanDigestOf(process.cwd());
+  const thin = thinFindingsOf(stateFile, planDigest);
+  const closing = closingEvidenceOf(process.cwd(), stateFile, planDigest);
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === undefined ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
   const decided = decidedReportOf(process.cwd());
-  const fields = { ...withProgress, ...(anyThin && { thin }), ...(decided.kind !== "none" && { decided }) };
+  const fields = { ...withProgress, ...(anyThin && { thin }), ...(closing !== undefined && { closing }), ...(decided.kind !== "none" && { decided }) };
   if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}\n`);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderDecidedReport(decided));
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderDecidedReport(decided));
   return 0;
 }
 
@@ -744,7 +753,9 @@ function runAcceptChanges(sessionId: string, remaining: readonly string[]): numb
 
 function runCheckPlan(remaining: readonly string[]): number {
   if (remaining.length !== 1) throw new UsageError();
-  process.stdout.write(`oso-state: check-plan: ${checkPlanReport(process.cwd(), remaining[0] as string)}`);
+  const { rows, notices } = checkPlanReport(process.cwd(), remaining[0] as string);
+  process.stdout.write(`oso-state: check-plan: ${rows}`);
+  process.stderr.write(notices.map((notice) => `oso-state: check-plan: ${notice}\n`).join(""));
   return 0;
 }
 

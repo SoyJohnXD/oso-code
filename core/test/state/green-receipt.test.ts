@@ -587,3 +587,133 @@ describe("files outside the approved plan are warned and recorded at commit, nev
     });
   });
 });
+
+const CLOSING_BAR = "Full bar: `grep -q 1 counter.txt`; `test -f counter.txt`";
+
+function planWithBar(bar: string): string {
+  return `${planWithVerify(COUNTER_HOLDS_ONE)}\n## Verification bar\n\n${bar}\n`;
+}
+
+function armClose({ oso }: Project): void {
+  assert.equal(oso("--session", SESSION, "set", "active_slice=close", "verify_green=true").exit, 0);
+}
+
+function closingEvidence({ oso }: Project): { full_bar: Record<string, unknown>; unstable: string[] } {
+  return JSON.parse(oso("report", "--json").stdout).closing;
+}
+
+describe("the closing commit rests on the plan's full bar, run on the files it records", () => {
+  test("verify_green alone never commits the close; the bar's receipt does, until a file changes", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      const { repository, verify, commit, hook } = project;
+      armClose(project);
+      writeFiles(repository, { "counter.txt": "1\n" });
+      assert.equal(commit(), "deny");
+      assert.deepEqual(closingEvidence(project).full_bar, { state: "not-run" });
+      const run = verify();
+      assert.equal(run.exit, 0, run.stderr);
+      assert.match(run.stdout, /verify close: grep -q 1 counter\.txt exited 0\n.*verify close: test -f counter\.txt exited 0/u);
+      assert.equal(commit(), "allow");
+      assert.deepEqual(closingEvidence(project).full_bar, { state: "passed" });
+      writeFiles(repository, { "counter.txt": "1\nreviewed\n" });
+      assert.equal(commit(), "deny");
+      git(repository, "add", "-A");
+      const stale = hook();
+      assert.equal(stale.exit, 1);
+      assert.match(stale.stderr, /files changed after the close's green receipt; run oso-state verify again/u);
+      assert.deepEqual(closingEvidence(project).full_bar, { state: "stale" });
+    });
+  });
+
+  test("the receipt still counts once the files are committed, and after the state is closed", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      const { repository, verify, oso } = project;
+      armClose(project);
+      writeFiles(repository, { "counter.txt": "1\n" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      git(repository, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fix: review");
+      assert.equal(oso("--session", SESSION, "close").exit, 0);
+      assert.match(oso("report").stdout, /^full bar {2}passed on the current files$/mu);
+    });
+  });
+
+  test("a red command is named in the report and refuses the commit", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      armClose(project);
+      assert.equal(project.verify().exit, 1);
+      assert.equal(project.commit(), "deny");
+      assert.match(project.oso("report").stdout, /^full bar {2}failed: grep -q 1 counter\.txt exited 1$/mu);
+    });
+  });
+
+  test("a plan with no Full bar line closes on verify_green as before, and the report says nobody checked it", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), (project) => {
+      writeFiles(project.repository, { "counter.txt": "1\n" });
+      armClose(project);
+      assert.equal(project.commit(), "allow");
+      assert.match(project.verify().stderr, /the plan has no Full bar line for this repository.*close on verify_green/u);
+      assert.match(project.oso("report").stdout, /^full bar {2}not checked by oso: the plan has no Full bar line/mu);
+    });
+  });
+});
+
+describe("a command with two outcomes on the same files is reported as unstable", () => {
+  const FLAG = "`test -f .git/flag`; failing-check: the flag.";
+
+  test("it failed and then passed with no change in the code", () => {
+    withThinSlice(planWithVerify(FLAG), (project) => {
+      assert.equal(project.verify().exit, 1);
+      writeFileSync(path.join(project.repository, ".git", "flag"), "");
+      assert.equal(project.verify().exit, 0);
+      assert.deepEqual(closingEvidence(project).unstable, ["test -f .git/flag"]);
+      assert.match(project.oso("report").stdout, /^unstable {2}test -f \.git\/flag failed and then passed on the same files$/mu);
+    });
+  });
+
+  test("a failure answered by a change in the code is not", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), (project) => {
+      assert.equal(project.verify().exit, 1);
+      writeFiles(project.repository, { "counter.txt": "1\n" });
+      assert.equal(project.verify().exit, 0);
+      assert.deepEqual(closingEvidence(project).unstable, []);
+    });
+  });
+});
+
+describe("check-plan reads the Full bar line before the operator approves", () => {
+  const checked = (bar: string) =>
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, oso }) => {
+      writeFiles(repository, { "plan.md": planWithBar(bar) });
+      return oso("--session", SESSION, "check-plan", "plan.md");
+    });
+
+  test("a readable line passes in silence, with a closing period and in bold too", () => {
+    for (const bar of [CLOSING_BAR, `${CLOSING_BAR}.`, "- **Full bar:** `npm test`"]) {
+      const run = checked(bar);
+      assert.deepEqual([run.exit, run.stderr], [0, ""], bar);
+    }
+  });
+
+  test("an empty, repeated, unclosed or prose line is refused with its reason", () => {
+    const refused: readonly (readonly [string, RegExp])[] = [
+      ["Full bar:", /names no command in backticks/u],
+      [`${CLOSING_BAR}\n${CLOSING_BAR}`, /more than one Full bar line for the planning repository/u],
+      ["Full bar: `npm test", /leaves a backtick unclosed/u],
+      ["Full bar: run `npm test`", /text outside backticks \(run\)/u],
+      [`${CLOSING_BAR}\nFull bar (./): \`true\``, /more than one Full bar line for/u],
+      ["Full bar (../elsewhere): `npm test`", /names no repository/u],
+    ];
+    for (const [bar, reason] of refused) {
+      const run = checked(bar);
+      assert.equal(run.exit, 1, bar);
+      assert.match(run.stderr, reason);
+    }
+  });
+
+  test("a plan without the line is accepted with a notice", () => {
+    const run = checked("");
+    assert.equal(run.exit, 0);
+    assert.match(run.stderr, /no Full bar line for .*project, so its closing commit will rest on verify_green/u);
+  });
+});

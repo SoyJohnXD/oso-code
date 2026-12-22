@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { approvedSliceText, divergentRepositoryOf, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
+import { backtickedCommandsOf, leavesABacktickOpen } from "../state/backticked-commands.ts";
+import { CLOSING_SLICE } from "../state/known-keys.ts";
+import { approvedSliceText, divergentRepositoryOf, fullBarOf, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
 import { adoptedFromOf, gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, resumeHoldRefusal, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
 import { appendJsonLine } from "./record.ts";
 
@@ -39,7 +41,6 @@ type ApprovedSlice = Readonly<{ digest: string; revision: string; verify: Approv
 const FAILING_CHECK = /failing-check:/iu;
 const VERIFY_EXCEPTION = "Verify-exception:";
 const WORD = /[\p{L}\p{N}]/u;
-const COMMAND_SEPARATORS = /^[\s;,]*$/u;
 
 function receiptsFileFor(stateFile: string): string {
   return path.join(runsDirectoryOf(stateFile), "receipts.jsonl");
@@ -59,22 +60,15 @@ function exceptionOf(reason: string): ApprovedVerify {
 }
 
 function commandsOf(field: string): ApprovedVerify {
+  if (leavesABacktickOpen(field)) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
   const parts = field.split("`");
-  if (parts.length % 2 === 0) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
   const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
   if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
   const before = parts.slice(0, delimiter + 1).map((part, index) => (index === delimiter ? (part.split(FAILING_CHECK)[0] ?? "") : part));
   if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
     return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
-  const prose = before.filter((_, index) => index % 2 === 0).find((part) => !COMMAND_SEPARATORS.test(part));
-  if (prose !== undefined) {
-    return { kind: "missing", reason: `its Verify line has text outside backticks before failing-check: (${prose.trim()}); every command goes in backticks, separated by ; or ,` };
-  }
-  const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
-  if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
-  if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
-  return { kind: "commands", commands };
+  return backtickedCommandsOf(before.join("`"), "Verify", " before failing-check:");
 }
 
 function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
@@ -82,18 +76,39 @@ function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {
   if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
   const integrity = planIntegrityRefusal(held);
   if (integrity !== undefined) return { refusal: integrity };
+  if (slice === CLOSING_SLICE) return approvedCloseOf(cwd, held);
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === undefined) return { refusal: `the approved plan has no slice ${slice}` };
   const here = gitTopLevelOf(cwd);
-  const divergent = here === undefined ? undefined : divergentRepositoryOf(held, here);
-  if (divergent !== undefined) return { refusal: `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing` };
+  const divergence = divergenceRefusal(held, here);
+  if (divergence !== undefined) return { refusal: divergence };
   const repository = here === undefined ? { kind: "unresolved" as const, reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
-  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify: approvedVerifyOf(sliceText) };
+  return approvedAs(cwd, held, approvedVerifyOf(sliceText));
 }
 
-function planIntegrityRefusal(held: Extract<HeldPlan, { kind: "held" }>): string | undefined {
+type HeldDocument = Extract<HeldPlan, { kind: "held" }>;
+
+function approvedCloseOf(cwd: string, held: HeldDocument): ApprovedSlice {
+  const divergence = divergenceRefusal(held, gitTopLevelOf(cwd));
+  if (divergence !== undefined) return { refusal: divergence };
+  const bar = fullBarOf(held, cwd);
+  if (bar.kind === "absent") return { refusal: `the close has no recorded bar here: ${bar.reason}; run the project's checks yourself and close on verify_green` };
+  return approvedAs(cwd, held, bar);
+}
+
+function approvedAs(cwd: string, held: HeldDocument, verify: ApprovedVerify): ApprovedSlice {
+  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify };
+}
+
+function divergenceRefusal(held: HeldDocument, here: string | undefined): string | undefined {
+  const divergent = here === undefined ? undefined : divergentRepositoryOf(held, here);
+  if (divergent === undefined) return undefined;
+  return `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing`;
+}
+
+function planIntegrityRefusal(held: HeldDocument): string | undefined {
   if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
   if (held.currentDigest === undefined || sha256Hex(held.current) !== held.currentDigest) {
     return "the operational plan changed outside an approval or an amendment; publish it again through the amendment lane";
@@ -118,6 +133,7 @@ export function receiptGovernsSlice(cwd: string, slice: string | undefined): boo
   if (slice === undefined) return true;
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved" || planIntegrityRefusal(held) !== undefined) return true;
+  if (slice === CLOSING_SLICE) return fullBarOf(held, cwd).kind === "commands";
   return approvedSliceText(held.current, slice) !== undefined;
 }
 
@@ -234,11 +250,18 @@ function parsedReceipt(line: string): GreenReceiptRecord | undefined {
   }
 }
 
-export function verifyExceptionsOf(stateFile: string, planDigest: string): readonly Readonly<{ slice: string; reason: string }>[] {
+export function receiptsOfPlan(stateFile: string, planDigest: string): readonly GreenReceiptRecord[] {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
+  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.plan_digest === planDigest).map(withReadableCommands);
+}
+
+function withReadableCommands(receipt: GreenReceiptRecord): GreenReceiptRecord {
+  return { ...receipt, commands: Array.isArray(receipt.commands) ? receipt.commands.filter(isCommandRun) : [] };
+}
+
+export function verifyExceptionsOf(stateFile: string, planDigest: string): readonly Readonly<{ slice: string; reason: string }>[] {
   const reasons = new Map<string, string>();
-  for (const receipt of content.split("\n").flatMap((line) => parsedReceipt(line) ?? [])) {
-    if (receipt.plan_digest !== planDigest) continue;
+  for (const receipt of receiptsOfPlan(stateFile, planDigest)) {
     if (receipt.passed === true && typeof receipt.exception === "string") reasons.set(receipt.slice, receipt.exception);
     else reasons.delete(receipt.slice);
   }
@@ -272,15 +295,16 @@ export type ThinCommitPlace = Readonly<{ stateFile: string; session: string; sli
 
 export function thinCommitRefusal(cwd: string, { stateFile, session, slice, tree }: ThinCommitPlace): string | undefined {
   if (slice === undefined) return "no slice is armed; arm the slice and run oso-state verify before committing";
+  const step = slice === CLOSING_SLICE ? "the close" : `slice ${slice}`;
   const held = resumeHoldRefusal(stateFile);
   if (held !== undefined) return held;
   const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
-  if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
-  if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
+  if (newest.kind === "none") return `${step} has no green receipt; run oso-state verify`;
+  if (newest.kind === "unreadable") return `a receipt record after ${step}'s newest one is unreadable; run oso-state verify`;
   const { receipt } = newest;
   const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
-  if (mismatch !== undefined) return `slice ${slice}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
+  if (mismatch !== undefined) return `${step}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
   if (tree === undefined) return "git could not read the files this commit would record";
-  if (tree !== receipt.tree) return `files changed after slice ${slice}'s green receipt; run oso-state verify again on the final files`;
+  if (tree !== receipt.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
   return undefined;
 }

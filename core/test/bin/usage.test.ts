@@ -70,7 +70,9 @@ const REPORT_PARAGRAPH =
   "inline-written share and the launches since the armed slice's arming that no\n" +
   "applier-done answers; --json prints the same fields as one JSON object. A plan\n" +
   "with decided rows adds each row, its destination and whether every slice it goes\n" +
-  "to is closed, read in that slice's own repository.\n";
+  "to is closed, read in that slice's own repository. An approved plan adds whether\n" +
+  "its full bar passed on the current files, and each command that failed and then\n" +
+  "passed on the same files.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed.\n";
@@ -80,12 +82,16 @@ const ENV_REPORT_PARAGRAPH =
   "(mode=plan execution=thin), each with its own exit status, and records a green\n" +
   "receipt bound to the plan digest and the exact files; any later change makes\n" +
   "the commit refuse until verify runs again. A Verify-exception slice is\n" +
-  "receipted without commands and stays visible.\n" +
+  "receipted without commands and stays visible. With active_slice=close it runs\n" +
+  "the plan's \"Full bar:\" line for this repository instead, and the closing commit\n" +
+  "needs that receipt; a plan with no such line closes on verify_green.\n" +
   "\ncheck-plan reads a plan document before the operator approves it and writes\n" +
   "nothing: it refuses what publishing would refuse, and prints how many decided\n" +
   "rows (the table headed | Id | Decided | Destination |) go to each destination.\n" +
   "A row without a destination, sent to a slice the plan lacks, repeated, skipped\n" +
   "in the numbering or dropped since the plan held here is refused by name.\n" +
+  "So is a \"Full bar:\" line that is empty, repeated for a repository or not all\n" +
+  "backticked commands; a repository the plan changes without one gets a notice.\n" +
   "\n--repo runs the verb in the git repository <path> names, as if started there.\n" +
   "A folder that is no git repository is never armed: there, set of mode,\n" +
   "active_slice, verify_green, execution or auto, capture-plan, approve-plan,\n" +

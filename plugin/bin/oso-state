@@ -1974,6 +1974,24 @@ import { copyFileSync, existsSync as existsSync3, mkdtempSync, rmSync as rmSync3
 import { tmpdir } from "node:os";
 import path7 from "node:path";
 
+// core/src/state/backticked-commands.ts
+var COMMAND_SEPARATORS = /^[\s;,]*$/u;
+function leavesABacktickOpen(text) {
+  return text.split("`").length % 2 === 0;
+}
+function backtickedCommandsOf(text, line, end = "") {
+  if (leavesABacktickOpen(text)) return { kind: "missing", reason: `its ${line} line leaves a backtick unclosed` };
+  const parts = text.split("`");
+  const prose = parts.filter((_, index) => index % 2 === 0).find((part) => !COMMAND_SEPARATORS.test(part));
+  if (prose !== void 0) {
+    return { kind: "missing", reason: `its ${line} line has text outside backticks${end} (${prose.trim()}); every command goes in backticks, separated by ; or ,` };
+  }
+  const commands = parts.filter((_, index) => index % 2 === 1).map((command) => command.trim());
+  if (commands.some((command) => command === "")) return { kind: "missing", reason: `its ${line} line names an empty command` };
+  if (commands.length === 0) return { kind: "missing", reason: `its ${line} line names no command in backticks${end}` };
+  return { kind: "commands", commands };
+}
+
 // core/src/state/plan.ts
 import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync3, realpathSync as realpathSync3, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
 import path6 from "node:path";
@@ -2130,6 +2148,30 @@ function destinationOf(id, written, knownSlices) {
   return { kind: "slices", slices };
 }
 
+// core/src/state/full-bar.ts
+var FULL_BAR_LINE = /^[\s>*_-]*Full bar(?:\s*\(([^)]*)\))?\s*[*_]*\s*:[*_]*\s*(.*)$/u;
+var CLOSING_PERIOD = /\.\s*$/u;
+var PLANNING_REPOSITORY = ".";
+function readFullBars(sections) {
+  const bars = /* @__PURE__ */ new Map();
+  const refusals = [];
+  for (const section of sections) {
+    const named = /* @__PURE__ */ new Set();
+    for (const line of section.split("\n")) {
+      const match = FULL_BAR_LINE.exec(line);
+      if (match === null) continue;
+      const repository = (match[1] ?? "").replaceAll("`", "").trim() || PLANNING_REPOSITORY;
+      const place = repository === PLANNING_REPOSITORY ? "the planning repository" : repository;
+      if (named.has(repository)) refusals.push(`the plan has more than one Full bar line for ${place}`);
+      named.add(repository);
+      const read = backtickedCommandsOf((match[2] ?? "").replace(CLOSING_PERIOD, ""), "Full bar");
+      if (read.kind === "missing") refusals.push(`the plan cannot close ${place}: ${read.reason}`);
+      else bars.set(repository, { repository, commands: read.commands });
+    }
+  }
+  return { bars: [...bars.values()], refusals };
+}
+
 // core/src/state/slice-ledger.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 var LIST_SEPARATOR = ",";
@@ -2231,6 +2273,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
   refuseASliceNamingNoCheck("capture-plan", document);
   const planRoot = planRootOf(cwd, root);
   refuseASliceOutsideItsRepository("capture-plan", document, planRoot);
+  refuseAnUnreadableFullBar("capture-plan", document, planRoot);
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
@@ -2439,6 +2482,7 @@ function runAmendPlan(cwd, sessionId, sliceId, document) {
 ${document}
 `;
     refuseALostDecision("amend-plan", amended, held);
+    if (namesAFullBar(document)) refuseAnUnreadableFullBar("amend-plan", amended, readValue(stateFile, "plan_root"));
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -2470,6 +2514,7 @@ function runChildPlan(cwd, sessionId, digest, document, from) {
   if (sha256Hex(roadmapSnapshot) !== roadmapDigest) throw new PlanFailure("the approved roadmap no longer hashes to its digest");
   const planRoot = readValue(roadmapState, "plan_root") ?? planRootOf(planning);
   refuseASliceOutsideItsRepository("child-plan", document, planRoot);
+  refuseAnUnreadableFullBar("child-plan", document, planRoot);
   const stateFile = stateFileFor(cwd);
   return withLock(stateFile, sessionId, () => {
     refuseReplacingAHeldPlanWhileASliceIsActive(cwd, "child-plan");
@@ -2565,6 +2610,42 @@ function refuseASliceOutsideItsRepository(verb, document, planRoot) {
     const named = namedRepositoryOf(planRoot, text);
     if (named.kind === "unresolved") throw new PlanFailure(`${verb} is refused: slice ${label}: ${named.reason}`);
   }
+}
+function fullBarOf(held, cwd) {
+  if (held.kind === "none") return { kind: "absent", reason: "no plan is held" };
+  const { bars, refusals } = fullBarReadingOf(held.current);
+  if (refusals.length > 0) return { kind: "absent", reason: refusals.join("; ") };
+  const here = gitTopLevelOf(cwd);
+  const root = held.root ?? here;
+  const bar = root === void 0 ? void 0 : bars.find(({ repository }) => resolvesTo(repositoryNamedBy(root, repository), here));
+  return bar === void 0 ? { kind: "absent", reason: "the plan has no Full bar line for this repository" } : { kind: "commands", commands: bar.commands };
+}
+function resolvesTo(named, repository) {
+  return named.kind === "resolved" && named.repository === repository;
+}
+function fullBarReadingOf(document) {
+  return readFullBars(sectionsOf(document));
+}
+function namesAFullBar(document) {
+  const { bars, refusals } = fullBarReadingOf(document);
+  return bars.length > 0 || refusals.length > 0;
+}
+function refuseAnUnreadableFullBar(verb, document, planRoot) {
+  const { bars, refusals } = fullBarReadingOf(document);
+  const places = planRoot === void 0 ? [] : bars.map(({ repository }) => ({ repository, named: repositoryNamedBy(planRoot, repository) }));
+  const unresolved = places.flatMap(({ repository, named }) => named.kind === "unresolved" ? [`the Full bar line of ${repository} names no repository: ${named.reason}`] : []);
+  const resolved = places.flatMap(({ named }) => named.kind === "resolved" ? [named.repository] : []);
+  const repeated = resolved.filter((repository, index) => resolved.indexOf(repository) !== index).map((repository) => `the plan has more than one Full bar line for ${repository}`);
+  const reasons = [...refusals, ...unresolved, ...repeated];
+  if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
+}
+function repositoriesWithoutAFullBar(cwd, document) {
+  const root = planRootOf(cwd);
+  if (root === void 0) return [];
+  const resolvedOf = (named) => named.kind === "resolved" ? [named.repository] : [];
+  const covered = new Set(fullBarReadingOf(document).bars.flatMap(({ repository }) => resolvedOf(repositoryNamedBy(root, repository))));
+  const touched = new Set(sliceBlocksIn(document).flatMap(({ text }) => resolvedOf(namedRepositoryOf(root, text))));
+  return [...touched].filter((repository) => !covered.has(repository));
 }
 function runRestorePlan(cwd, sessionId, digest, root) {
   if (!isValidPlanDigest(digest)) throw new PlanFailure("restore-plan requires one lowercase SHA-256 digest");
@@ -2677,6 +2758,7 @@ function checkPlan(cwd, document) {
   if (document.length === 0) throw new PlanFailure("check-plan requires a non-empty plan document");
   refuseASliceNamingNoCheck("check-plan", document);
   refuseASliceOutsideItsRepository("check-plan", document, planRootOf(cwd));
+  refuseAnUnreadableFullBar("check-plan", document, planRootOf(cwd));
   const stateFile = stateFileFor(cwd);
   const underARoadmap = (readValue(stateFile, "roadmap") ?? "none") !== "none";
   const comparable = holdsAPlan(stateFile) && !underARoadmap;
@@ -2702,8 +2784,11 @@ function refuseALostDecision(verb, document, before) {
   const anotherChange = lost.length === 0 ? "" : "; if this plan is another change, close the held one first with oso-state close";
   throw new PlanFailure(`${verb} is refused: ${[...new Set(refusals)].join("; ")}${anotherChange}`);
 }
+function sectionsOf(document) {
+  return withoutFencedLines(document).split(AMENDMENT_SECTION_START);
+}
 function decidedReadingOf(document) {
-  const sections = withoutFencedLines(document).split(AMENDMENT_SECTION_START).map((text) => ({ text, slices: sliceBlocksIn(text) }));
+  const sections = sectionsOf(document).map((text) => ({ text, slices: sliceBlocksIn(text) }));
   const slices = new Set(sliceBlocksIn(document).map(({ label }) => `S${/\d+$/u.exec(label)[0]}`));
   return readDecidedRows(sections, slices);
 }
@@ -2833,7 +2918,6 @@ var LAUNCH_FAILED_EXIT = 127;
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
 var WORD = /[\p{L}\p{N}]/u;
-var COMMAND_SEPARATORS = /^[\s;,]*$/u;
 function receiptsFileFor(stateFile) {
   return path7.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
@@ -2849,37 +2933,46 @@ function exceptionOf(reason) {
   return WORD.test(stated) ? { kind: "exception", reason } : { kind: "missing", reason: "its Verify-exception states no reason" };
 }
 function commandsOf(field) {
+  if (leavesABacktickOpen(field)) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
   const parts = field.split("`");
-  if (parts.length % 2 === 0) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
   const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
   if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
   const before = parts.slice(0, delimiter + 1).map((part, index) => index === delimiter ? part.split(FAILING_CHECK)[0] ?? "" : part);
   if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
     return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
   }
-  const prose = before.filter((_, index) => index % 2 === 0).find((part) => !COMMAND_SEPARATORS.test(part));
-  if (prose !== void 0) {
-    return { kind: "missing", reason: `its Verify line has text outside backticks before failing-check: (${prose.trim()}); every command goes in backticks, separated by ; or ,` };
-  }
-  const commands = before.filter((_, index) => index % 2 === 1).map((command) => command.trim());
-  if (commands.some((command) => command === "")) return { kind: "missing", reason: "its Verify line names an empty command" };
-  if (commands.length === 0) return { kind: "missing", reason: "its Verify line names no command in backticks before failing-check:" };
-  return { kind: "commands", commands };
+  return backtickedCommandsOf(before.join("`"), "Verify", " before failing-check:");
 }
 function approvedSliceOf(cwd, slice) {
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved") return { refusal: "no approved plan is held" };
   const integrity = planIntegrityRefusal(held);
   if (integrity !== void 0) return { refusal: integrity };
+  if (slice === CLOSING_SLICE) return approvedCloseOf(cwd, held);
   const sliceText = approvedSliceText(held.current, slice);
   if (sliceText === void 0) return { refusal: `the approved plan has no slice ${slice}` };
   const here = gitTopLevelOf(cwd);
-  const divergent = here === void 0 ? void 0 : divergentRepositoryOf(held, here);
-  if (divergent !== void 0) return { refusal: `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing` };
+  const divergence = divergenceRefusal(held, here);
+  if (divergence !== void 0) return { refusal: divergence };
   const repository = here === void 0 ? { kind: "unresolved", reason: "git could not read this repository" } : sliceRepositoryOf(held.root, sliceText, here);
   if (repository.kind === "elsewhere") return { refusal: `slice ${slice} belongs to ${repository.repository}; arm, verify and commit it from there` };
   if (repository.kind === "unresolved") return { refusal: `slice ${slice} has no repository oso can resolve: ${repository.reason}` };
-  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify: approvedVerifyOf(sliceText) };
+  return approvedAs(cwd, held, approvedVerifyOf(sliceText));
+}
+function approvedCloseOf(cwd, held) {
+  const divergence = divergenceRefusal(held, gitTopLevelOf(cwd));
+  if (divergence !== void 0) return { refusal: divergence };
+  const bar = fullBarOf(held, cwd);
+  if (bar.kind === "absent") return { refusal: `the close has no recorded bar here: ${bar.reason}; run the project's checks yourself and close on verify_green` };
+  return approvedAs(cwd, held, bar);
+}
+function approvedAs(cwd, held, verify) {
+  return { digest: held.identity, revision: readValue(stateFileFor(cwd), "plan_revision") ?? "0", verify };
+}
+function divergenceRefusal(held, here) {
+  const divergent = here === void 0 ? void 0 : divergentRepositoryOf(held, here);
+  if (divergent === void 0) return void 0;
+  return `${divergent} holds another version of this plan than this repository; publish the same plan in both before verifying or committing`;
 }
 function planIntegrityRefusal(held) {
   if (sha256Hex(held.document) !== held.digest) return "the approved plan snapshot no longer hashes to its approved digest";
@@ -2902,6 +2995,7 @@ function receiptGovernsSlice(cwd, slice) {
   if (slice === void 0) return true;
   const held = heldPlanOf(cwd);
   if (held.kind === "none" || held.approval !== "approved" || planIntegrityRefusal(held) !== void 0) return true;
+  if (slice === CLOSING_SLICE) return fullBarOf(held, cwd).kind === "commands";
   return approvedSliceText(held.current, slice) !== void 0;
 }
 function workingTreeOf(cwd) {
@@ -3003,11 +3097,16 @@ function parsedReceipt(line) {
     return void 0;
   }
 }
-function verifyExceptionsOf(stateFile, planDigest) {
+function receiptsOfPlan(stateFile, planDigest) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
+  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.plan_digest === planDigest).map(withReadableCommands);
+}
+function withReadableCommands(receipt) {
+  return { ...receipt, commands: Array.isArray(receipt.commands) ? receipt.commands.filter(isCommandRun) : [] };
+}
+function verifyExceptionsOf(stateFile, planDigest) {
   const reasons = /* @__PURE__ */ new Map();
-  for (const receipt of content.split("\n").flatMap((line) => parsedReceipt(line) ?? [])) {
-    if (receipt.plan_digest !== planDigest) continue;
+  for (const receipt of receiptsOfPlan(stateFile, planDigest)) {
     if (receipt.passed === true && typeof receipt.exception === "string") reasons.set(receipt.slice, receipt.exception);
     else reasons.delete(receipt.slice);
   }
@@ -3036,16 +3135,17 @@ function receiptMismatch(receipt, approved) {
 }
 function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
+  const step = slice === CLOSING_SLICE ? "the close" : `slice ${slice}`;
   const held = resumeHoldRefusal(stateFile);
   if (held !== void 0) return held;
   const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
-  if (newest.kind === "none") return `slice ${slice} has no green receipt; run oso-state verify`;
-  if (newest.kind === "unreadable") return `a receipt record after slice ${slice}'s newest one is unreadable; run oso-state verify`;
+  if (newest.kind === "none") return `${step} has no green receipt; run oso-state verify`;
+  if (newest.kind === "unreadable") return `a receipt record after ${step}'s newest one is unreadable; run oso-state verify`;
   const { receipt } = newest;
   const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
-  if (mismatch !== void 0) return `slice ${slice}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
+  if (mismatch !== void 0) return `${step}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
   if (tree === void 0) return "git could not read the files this commit would record";
-  if (tree !== receipt.tree) return `files changed after slice ${slice}'s green receipt; run oso-state verify again on the final files`;
+  if (tree !== receipt.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
   return void 0;
 }
 
@@ -3095,6 +3195,57 @@ function changedPathsVsHead(repository) {
   const run = spawnSync4("git", ["-C", repository, "diff-tree", "-r", "--name-only", "-z", head, working], { encoding: "utf8" });
   if (run.status !== 0) return void 0;
   return run.stdout.split("\0").filter((entry) => entry !== "");
+}
+
+// core/src/verdict/full-bar-report.ts
+function closingEvidenceOf(cwd, stateFile, planDigest) {
+  if (planDigest === void 0) return void 0;
+  const receipts = receiptsOfPlan(stateFile, planDigest);
+  return { full_bar: fullBarStandingOf(cwd, receipts), unstable: unstableCommandsOf(receipts) };
+}
+function fullBarStandingOf(cwd, receipts) {
+  const bar = fullBarOf(heldPlanOf(cwd), cwd);
+  if (bar.kind === "absent") return { state: "unchecked", reason: bar.reason };
+  const newest = receipts.filter(({ slice }) => slice === CLOSING_SLICE).at(-1);
+  if (newest === void 0) return { state: "not-run" };
+  if (!newest.passed) return { state: "failed", commands: newest.commands.filter(({ exit }) => exit !== 0) };
+  const ran = newest.commands.map(({ command }) => command);
+  const sameCommands = ran.length === bar.commands.length && ran.every((command, index) => command === bar.commands[index]);
+  return { state: sameCommands && newest.tree === workingTreeOf(cwd) ? "passed" : "stale" };
+}
+function unstableCommandsOf(receipts) {
+  const failed = /* @__PURE__ */ new Set();
+  const unstable = /* @__PURE__ */ new Set();
+  for (const { tree, commands } of receipts) {
+    for (const { command, exit } of commands) {
+      const run = `${tree} ${command}`;
+      if (exit !== 0) failed.add(run);
+      else if (failed.has(run)) unstable.add(command);
+    }
+  }
+  return [...unstable];
+}
+function renderClosingEvidence(evidence) {
+  if (evidence === void 0) return "";
+  const unstable = evidence.unstable.map((command) => `unstable  ${command} failed and then passed on the same files
+`);
+  return `
+full bar  ${standingText(evidence.full_bar)}
+${unstable.join("")}`;
+}
+function standingText(standing) {
+  switch (standing.state) {
+    case "unchecked":
+      return `not checked by oso: ${standing.reason}`;
+    case "not-run":
+      return "not run yet";
+    case "failed":
+      return `failed: ${standing.commands.map(({ command, exit }) => `${command} exited ${exit}`).join(", ") || "it did not finish, or its commands changed the files"}`;
+    case "stale":
+      return "passed on other files or other commands; run oso-state verify again";
+    case "passed":
+      return "passed on the current files";
+  }
 }
 
 // core/src/verdict/readiness.ts
@@ -3305,7 +3456,7 @@ function planDeltaOf({ base, next, current }) {
   if (base.length === 0) throw new PlanDeltaError("plan delta requires a non-empty base document");
   if (next.length === 0) throw new PlanDeltaError("plan delta requires a non-empty next document");
   return {
-    segments: alignedSegments(sectionsOf(base), sectionsOf(next)),
+    segments: alignedSegments(sectionsOf2(base), sectionsOf2(next)),
     droppedAmendments: amendmentsIn(current ?? "").filter(({ text }) => !next.includes(text))
   };
 }
@@ -3313,7 +3464,7 @@ function renderPlanDelta(delta) {
   return [...segmentReport(delta.segments), ...droppedAmendmentReport(delta.droppedAmendments), ""].join("\n");
 }
 var LINE_WITH_TERMINATOR = /[^\n]*\n|[^\n]+$/g;
-function sectionsOf(document) {
+function sectionsOf2(document) {
   const sections = [];
   const occurrences = /* @__PURE__ */ new Map();
   const nextOccurrence = (scope) => {
@@ -3512,7 +3663,13 @@ function planDeltaReport(cwd, sessionId, file) {
   });
 }
 function checkPlanReport(cwd, file) {
-  return renderDecidedRows(checkPlan(cwd, documentText("check-plan", cwd, file)));
+  const document = documentText("check-plan", cwd, file);
+  return {
+    rows: renderDecidedRows(checkPlan(cwd, document)),
+    notices: repositoriesWithoutAFullBar(cwd, document).map(
+      (repository) => `no Full bar line for ${repository}, so its closing commit will rest on verify_green and not on a recorded run`
+    )
+  };
 }
 function documentText(verb, cwd, file) {
   try {
@@ -3850,13 +4007,17 @@ before failing-check: in the approved plan) under thin execution
 (mode=plan execution=thin), each with its own exit status, and records a green
 receipt bound to the plan digest and the exact files; any later change makes
 the commit refuse until verify runs again. A Verify-exception slice is
-receipted without commands and stays visible.
+receipted without commands and stays visible. With active_slice=close it runs
+the plan's "Full bar:" line for this repository instead, and the closing commit
+needs that receipt; a plan with no such line closes on verify_green.
 
 check-plan reads a plan document before the operator approves it and writes
 nothing: it refuses what publishing would refuse, and prints how many decided
 rows (the table headed | Id | Decided | Destination |) go to each destination.
 A row without a destination, sent to a slice the plan lacks, repeated, skipped
 in the numbering or dropped since the plan held here is refused by name.
+So is a "Full bar:" line that is empty, repeated for a repository or not all
+backticked commands; a repository the plan changes without one gets a notice.
 
 --repo runs the verb in the git repository <path> names, as if started there.
 A folder that is no git repository is never armed: there, set of mode,
@@ -3894,7 +4055,9 @@ escalated slices, launches by route, tokens by model and by role, the
 inline-written share and the launches since the armed slice's arming that no
 applier-done answers; --json prints the same fields as one JSON object. A plan
 with decided rows adds each row, its destination and whether every slice it goes
-to is closed, read in that slice's own repository.
+to is closed, read in that slice's own repository. An approved plan adds whether
+its full bar passed on the current files, and each command that failed and then
+passed on the same files.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -4272,15 +4435,17 @@ function runReport(remaining) {
   const activeSlice = activeSliceIn(stateFile);
   const launchesRead = { log: readLaunchLog(launchesFileFor(stateFile)), windowStart: launchWindowStartOf(verdicts.entries, activeSlice) };
   const metrics = verdictMetrics(verdicts, activeSlice, launchesRead, readUsage(usageFileFor(stateFile)));
-  const thin = thinFindingsOf(stateFile, approvedPlanDigestOf(process.cwd()));
+  const planDigest = approvedPlanDigestOf(process.cwd());
+  const thin = thinFindingsOf(stateFile, planDigest);
+  const closing = closingEvidenceOf(process.cwd(), stateFile, planDigest);
   const anyThin = thin.verify_exceptions.length > 0 || thin.out_of_plan.length > 0;
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === void 0 ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
   const decided = decidedReportOf(process.cwd());
-  const fields = { ...withProgress, ...anyThin && { thin }, ...decided.kind !== "none" && { decided } };
+  const fields = { ...withProgress, ...anyThin && { thin }, ...closing !== void 0 && { closing }, ...decided.kind !== "none" && { decided } };
   if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}
 `);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderDecidedReport(decided));
+  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderDecidedReport(decided));
   return 0;
 }
 function sliceProgressOf(stateFile) {
@@ -4484,7 +4649,10 @@ function runAcceptChanges(sessionId, remaining) {
 }
 function runCheckPlan(remaining) {
   if (remaining.length !== 1) throw new UsageError();
-  process.stdout.write(`oso-state: check-plan: ${checkPlanReport(process.cwd(), remaining[0])}`);
+  const { rows, notices } = checkPlanReport(process.cwd(), remaining[0]);
+  process.stdout.write(`oso-state: check-plan: ${rows}`);
+  process.stderr.write(notices.map((notice) => `oso-state: check-plan: ${notice}
+`).join(""));
   return 0;
 }
 function runPlanDelta(sessionId, remaining) {
