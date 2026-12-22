@@ -1,6 +1,6 @@
 import path from "node:path";
 import { ANNOUNCED_STEP_KEY, CLOSING_SLICE } from "./known-keys.ts";
-import { heldPlanIn, namesTheSameSlice, plannedStepsIn, repositoriesOfPlan, type PlannedStep } from "./plan.ts";
+import { heldPlanIn, namesTheSameSlice, plannedStepsIn, workedRepositoriesOf, type PlannedStep } from "./plan.ts";
 import { closedSlicesOf } from "./slice-ledger.ts";
 import { readStateFile, readValue, stateFileFor, stateFilesOfSession, stateSays, stateValue, withLock, writeStatePairs } from "./store.ts";
 
@@ -56,7 +56,7 @@ function noticeOf(slice: string, stateFile: string): string | undefined {
   const held = heldPlanIn(stateFile);
   if (held.kind === "none" || held.approval !== "approved") return undefined;
   const steps = plannedStepsIn(held.current);
-  const repositories = held.root === undefined ? [] : [held.root, ...repositoriesOfPlan(held.current, held.root)];
+  const repositories = held.root === undefined ? [] : workedRepositoriesOf(held.current, held.root);
   const stateFiles = repositories.length > 1 ? repositories.map((repository) => stateFileFor(repository)) : [stateFile];
   const closed = stateFiles.flatMap((file) => closedSlicesOf(file).map((entry) => entry.slice));
   if (slice === CLOSING_SLICE) {
@@ -64,11 +64,12 @@ function noticeOf(slice: string, stateFile: string): string | undefined {
     return reviewed === undefined ? finalReviewNotice(steps, closed) : `Empieza la revisión final de ${path.basename(reviewed)}.`;
   }
   const position = positionOf(steps, slice);
-  const step = steps[position - 1];
+  const step = steps[position];
   if (step === undefined) return undefined;
   const announced = stateFiles.map(announcementIn).reduce((latest, one) => (one.at > latest.at ? one : latest)).slice;
-  const finished = closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${positionOf(steps, announced)} listo. ` : "";
-  return `${finished}Paso ${position} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
+  const before = positionOf(steps, announced);
+  const finished = before !== -1 && closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${before + 1} listo. ` : "";
+  return `${finished}Paso ${position + 1} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
 }
 
 function finalReviewNotice(steps: readonly PlannedStep[], closed: readonly string[]): string {
@@ -78,5 +79,5 @@ function finalReviewNotice(steps: readonly PlannedStep[], closed: readonly strin
 }
 
 function positionOf(steps: readonly PlannedStep[], slice: string): number {
-  return steps.findIndex((step) => namesTheSameSlice(step.slice, slice)) + 1;
+  return steps.findIndex((step) => namesTheSameSlice(step.slice, slice));
 }

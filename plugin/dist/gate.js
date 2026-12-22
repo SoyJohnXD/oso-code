@@ -1059,7 +1059,7 @@ function leavesTheFolder(folder, named2) {
   const relative = path2.relative(folder, path2.resolve(folder, named2));
   return relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
 }
-function repositoriesOfPlan(document, root) {
+function workedRepositoriesOf(document, root) {
   const repositories = /* @__PURE__ */ new Set();
   const slices = sliceBlocksIn(document);
   for (const { label, text } of slices) {
@@ -1074,8 +1074,6 @@ function repositoriesOfPlan(document, root) {
       repositories.add(named2.repository);
     }
   }
-  const planning = gitTopLevelOf(root);
-  if (planning !== void 0) repositories.delete(planning);
   return [...repositories];
 }
 function privatePlanText(file, label) {
@@ -1202,7 +1200,7 @@ function noticeOf(slice, stateFile) {
   const held = heldPlanIn(stateFile);
   if (held.kind === "none" || held.approval !== "approved") return void 0;
   const steps = plannedStepsIn(held.current);
-  const repositories = held.root === void 0 ? [] : [held.root, ...repositoriesOfPlan(held.current, held.root)];
+  const repositories = held.root === void 0 ? [] : workedRepositoriesOf(held.current, held.root);
   const stateFiles = repositories.length > 1 ? repositories.map((repository) => stateFileFor(repository)) : [stateFile];
   const closed = stateFiles.flatMap((file) => closedSlicesOf(file).map((entry) => entry.slice));
   if (slice === CLOSING_SLICE) {
@@ -1210,11 +1208,12 @@ function noticeOf(slice, stateFile) {
     return reviewed === void 0 ? finalReviewNotice(steps, closed) : `Empieza la revisi\xF3n final de ${path3.basename(reviewed)}.`;
   }
   const position = positionOf(steps, slice);
-  const step = steps[position - 1];
+  const step = steps[position];
   if (step === void 0) return void 0;
   const announced = stateFiles.map(announcementIn).reduce((latest, one) => one.at > latest.at ? one : latest).slice;
-  const finished = closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${positionOf(steps, announced)} listo. ` : "";
-  return `${finished}Paso ${position} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
+  const before = positionOf(steps, announced);
+  const finished = before !== -1 && closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${before + 1} listo. ` : "";
+  return `${finished}Paso ${position + 1} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
 }
 function finalReviewNotice(steps, closed) {
   const everyStepClosed = steps.length > 0 && steps.every((step) => closed.some((entry) => namesTheSameSlice(step.slice, entry)));
@@ -1222,7 +1221,7 @@ function finalReviewNotice(steps, closed) {
   return `${steps.length === 1 ? "El \xFAnico paso est\xE1 listo" : `Los ${steps.length} pasos est\xE1n listos`}. Empieza la revisi\xF3n final.`;
 }
 function positionOf(steps, slice) {
-  return steps.findIndex((step) => namesTheSameSlice(step.slice, slice)) + 1;
+  return steps.findIndex((step) => namesTheSameSlice(step.slice, slice));
 }
 
 // core/src/hosts/background-tasks.ts

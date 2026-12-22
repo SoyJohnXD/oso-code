@@ -633,6 +633,11 @@ function operationalPlanToRestore(paths: PlanPaths, snapshot: string): string {
  * whose children carry no slices yet, every repository its children's Repo lines name.
  */
 export function repositoriesOfPlan(document: string, root: string): readonly string[] {
+  const planning = store.gitTopLevelOf(root);
+  return workedRepositoriesOf(document, root).filter((repository) => repository !== planning);
+}
+
+export function workedRepositoriesOf(document: string, root: string): readonly string[] {
   const repositories = new Set<string>();
   const slices = sliceBlocksIn(document);
   for (const { label, text } of slices) {
@@ -647,8 +652,6 @@ export function repositoriesOfPlan(document: string, root: string): readonly str
       repositories.add(named.repository);
     }
   }
-  const planning = store.gitTopLevelOf(root);
-  if (planning !== undefined) repositories.delete(planning);
   return [...repositories];
 }
 

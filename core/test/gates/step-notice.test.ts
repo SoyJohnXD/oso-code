@@ -189,6 +189,31 @@ describe("the operator is told once that a step began", () => {
     });
   });
 
+  test("a closed step the republished plan no longer carries is not named", () => {
+    withApprovedPlan(planOf(3), ({ begin, notice, publish }) => {
+      begin(1, 0);
+      assert.equal(notice(), "Paso 1 de 3: parte 1 del carrito");
+      begin(2, 1);
+      publish(planOf(3).replace(/- \*\*S1[\s\S]*?(?=- \*\*S2)/u, ""));
+      begin(2, 1);
+      assert.equal(notice(), "Paso 1 de 2: parte 2 del carrito");
+    });
+  });
+
+  test("a plan opened from a parent folder that works in one repository says its steps are done", () => {
+    withStateSandbox("workspace", (sandbox) =>
+      withHookEnvironment({ HOME: sandbox.home }, () => {
+        const tienda = sandbox.seedGitRepository("work/tienda", { "a.txt": "0\n" });
+        const document = planOf(2, ["tienda", "tienda"]);
+        runCapturePlan(tienda, SESSION, sha256Hex(document), document, path.dirname(tienda));
+        runApprovePlan(tienda, SESSION, sha256Hex(document));
+        writeStateValues(tienda, SESSION, ["execution=thin", "active_slice=close", "closed_slices=S1@abc,S2@def"]);
+        const run = runGate(["pretooluse"], spawnedEnvelope(payloadOf(path.dirname(tienda)), process.env));
+        assert.equal(saidBy(run), "Los 2 pasos están listos. Empieza la revisión final.");
+      }),
+    );
+  });
+
   test("a new plan with no step begun announces its own first step", () => {
     withApprovedPlan(planOf(2), ({ begin, notice, publish, repository }) => {
       begin(1, 0);
