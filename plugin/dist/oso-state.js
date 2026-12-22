@@ -2147,25 +2147,39 @@ function destinationOf(id, written, knownSlices) {
 // core/src/state/full-bar.ts
 var FULL_BAR_LINE = /^[\s>*_-]*Full bar(?:\s*\(([^)]*)\))?\s*[*_]*\s*:[*_]*\s*(.*)$/u;
 var CLOSING_PERIOD = /\.\s*$/u;
+var BLOCK_START = /^\s*(?:$|#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||```|~~~)/u;
+var BLOCK_MARKERS = /^(?:\s|>|[-*+]\s|\d+[.)]\s)*/u;
+var OPENS_WITH_A_COMMAND = /^`(?!``)/u;
+var TRAILING_SEPARATOR = /[;,]\s*$/u;
 var PLANNING_REPOSITORY = ".";
 function readFullBars(sections) {
   const bars = /* @__PURE__ */ new Map();
   const refusals = [];
   for (const section of sections) {
     const named = /* @__PURE__ */ new Set();
-    for (const line of section.split("\n")) {
+    const lines = section.split("\n");
+    for (const [index, line] of lines.entries()) {
       const match = FULL_BAR_LINE.exec(line);
       if (match === null) continue;
       const repository = (match[1] ?? "").replaceAll("`", "").trim() || PLANNING_REPOSITORY;
       const place = repository === PLANNING_REPOSITORY ? "the planning repository" : repository;
       if (named.has(repository)) refusals.push(`the plan has more than one Full bar line for ${place}`);
       named.add(repository);
-      const read = backtickedCommandsOf((match[2] ?? "").replace(CLOSING_PERIOD, ""), "Full bar");
-      if (read.kind === "missing") refusals.push(`the plan cannot close ${place}: ${read.reason}`);
+      const { text, next } = entryAt(match[2] ?? "", lines.slice(index + 1));
+      const read = backtickedCommandsOf(text.replace(CLOSING_PERIOD, ""), "Full bar");
+      if (TRAILING_SEPARATOR.test(text) || OPENS_WITH_A_COMMAND.test(next)) {
+        refusals.push(`the plan cannot close ${place}: its Full bar line goes on in another block; write every command in the same line, or, if that block is not part of it, start it with a word`);
+      } else if (read.kind === "missing") refusals.push(`the plan cannot close ${place}: ${read.reason}`);
       else bars.set(repository, { repository, commands: read.commands });
     }
   }
   return { bars: [...bars.values()], refusals };
+}
+function entryAt(first, following) {
+  const end = following.findIndex((line) => BLOCK_START.test(line) || FULL_BAR_LINE.test(line));
+  const wrapped = end === -1 ? following : following.slice(0, end);
+  const next = following.slice(wrapped.length).map((line) => line.replace(BLOCK_MARKERS, "")).find((line) => line !== "") ?? "";
+  return { text: [first, ...wrapped.map((line) => line.trim())].join(" "), next };
 }
 
 // core/src/state/slice-ledger.ts
@@ -3026,11 +3040,14 @@ function committedTreeOf(cwd) {
   return gitOutput2(cwd, ["rev-parse", "HEAD^{tree}"]);
 }
 function filesBetween(cwd, before, after) {
-  return gitOutput2(cwd, ["diff-tree", "-r", "--name-only", "-z", before, after])?.split("\0").filter((entry) => entry !== "");
+  return rawGitOutput(cwd, ["diff-tree", "-r", "--name-only", "-z", before, after])?.split("\0").filter((entry) => entry !== "");
 }
 function gitOutput2(cwd, argv, env = process.env) {
+  return rawGitOutput(cwd, argv, env)?.trim();
+}
+function rawGitOutput(cwd, argv, env = process.env) {
   const run = spawnSync3("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
-  return run.status === 0 ? run.stdout.trim() : void 0;
+  return run.status === 0 ? run.stdout : void 0;
 }
 function exitOf(command, cwd) {
   const bash = process.env["CLAUDE_CODE_GIT_BASH_PATH"] || "bash";
@@ -3076,14 +3093,14 @@ function verifySlice({ cwd, stateFile, session, slice }) {
   if (!passed) return { kind: "refused", reason: "the Verify commands changed the working tree; run verify again on the settled files" };
   return { kind: "receipted", receipt };
 }
-function newestReceiptOf(stateFile, sessions, slice) {
+function newestReceiptOf(stateFile, slice, writtenHere) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   let newest = { kind: "none" };
   for (const line of content.split("\n")) {
     if (line.trim() === "") continue;
     const receipt = parsedReceipt(line);
     if (receipt === void 0) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
-    else if (sessions.includes(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
+    else if (writtenHere(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
   }
   return newest;
 }
@@ -3132,19 +3149,27 @@ function receiptMismatch(receipt, approved) {
   if ((verify.kind === "exception" ? verify.reason : null) !== receipt.exception) return "its Verify-exception differs from the approved one";
   return void 0;
 }
+function judgedReceiptOf(cwd, slice, newest) {
+  if (newest.kind !== "found") return newest;
+  const { receipt } = newest;
+  const reason = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
+  return reason === void 0 ? { kind: "valid", tree: receipt.tree } : { kind: "invalid", receipt: withReadableCommands(receipt), reason };
+}
+function closingReceiptOf(cwd, stateFile) {
+  return judgedReceiptOf(cwd, CLOSING_SLICE, newestReceiptOf(stateFile, CLOSING_SLICE, () => true));
+}
 function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
   const step = slice === CLOSING_SLICE ? "the close" : `slice ${slice}`;
   const held = resumeHoldRefusal(stateFile);
   if (held !== void 0) return held;
-  const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
+  const sessions = [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")];
+  const newest = judgedReceiptOf(cwd, slice, newestReceiptOf(stateFile, slice, (writer) => sessions.includes(writer)));
   if (newest.kind === "none") return `${step} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after ${step}'s newest one is unreadable; run oso-state verify`;
-  const { receipt } = newest;
-  const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
-  if (mismatch !== void 0) return `${step}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
+  if (newest.kind === "invalid") return `${step}'s green receipt is not valid: ${newest.reason}; run oso-state verify`;
   if (tree === void 0) return "git could not read the files this commit would record";
-  if (tree !== receipt.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
+  if (tree !== newest.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
   return void 0;
 }
 
@@ -3196,18 +3221,20 @@ function changedPathsVsHead(repository) {
 // core/src/verdict/full-bar-report.ts
 function closingEvidenceOf(cwd, stateFile, planDigest) {
   if (planDigest === void 0) return void 0;
-  const receipts = receiptsOfPlan(stateFile, planDigest);
-  return { full_bar: fullBarStandingOf(cwd, receipts), unstable: unstableCommandsOf(receipts) };
+  return { full_bar: fullBarStandingOf(cwd, stateFile, planDigest), unstable: unstableCommandsOf(receiptsOfPlan(stateFile, planDigest)) };
 }
-function fullBarStandingOf(cwd, receipts) {
+function fullBarStandingOf(cwd, stateFile, planDigest) {
   const bar = fullBarOf(heldPlanOf(cwd), cwd);
   if (bar.kind === "absent") return { state: "unchecked", reason: bar.reason };
-  const newest = receipts.filter(({ slice }) => slice === CLOSING_SLICE).at(-1);
-  if (newest === void 0) return { state: "not-run" };
-  if (!newest.passed) return { state: "failed", commands: newest.commands.filter(({ exit }) => exit !== 0) };
-  const ran = newest.commands.map(({ command }) => command);
-  const sameCommands = ran.length === bar.commands.length && ran.every((command, index) => command === bar.commands[index]);
-  return { state: sameCommands && newest.tree === workingTreeOf(cwd) ? "passed" : "stale" };
+  const newest = closingReceiptOf(cwd, stateFile);
+  if (newest.kind === "none") return { state: "not-run" };
+  if (newest.kind === "unreadable") return { state: "stale", reason: "a later receipt record is unreadable" };
+  if (newest.kind === "valid") {
+    return newest.tree === workingTreeOf(cwd) ? { state: "passed" } : { state: "stale", reason: "files changed after it passed" };
+  }
+  const { receipt, reason } = newest;
+  if (receipt.plan_digest !== planDigest) return { state: "not-run" };
+  return receipt.passed ? { state: "stale", reason } : { state: "failed", commands: receipt.commands.filter(({ exit }) => exit !== 0) };
 }
 function unstableCommandsOf(receipts) {
   const failed = /* @__PURE__ */ new Set();
@@ -3238,7 +3265,7 @@ function standingText(standing) {
     case "failed":
       return `failed: ${standing.commands.map(({ command, exit }) => `${command} exited ${exit}`).join(", ") || "it did not finish, or its commands changed the files"}`;
     case "stale":
-      return "passed on other files or other commands; run oso-state verify again";
+      return `no longer valid: ${standing.reason}; run oso-state verify again`;
     case "passed":
       return "passed on the current files";
   }
@@ -3488,9 +3515,17 @@ function recordReview(place, report2) {
   return { round: roundsOf(reviewsIn(place.stateFile, place.planDigest)).length };
 }
 function recordLeft(place, finding) {
+  return recordOpenFinding(place, "left", finding);
+}
+function recordSettled(place, finding) {
+  const open = findingsLeftIn(recordsIn(place.stateFile, place.planDigest));
+  if (!open.includes(finding)) return `no finding is left open with that text; open: ${open.join(" | ") || "none"}`;
+  return recordOpenFinding(place, "settled", finding);
+}
+function recordOpenFinding(place, kind, finding) {
   const stamp = stampAt(place);
   if (stamp === void 0) return "git could not read the working files";
-  const record = { kind: "left", ...stamp, finding };
+  const record = { kind, ...stamp, finding };
   return appendJsonLine(reviewsFileFor(place.stateFile), place.session, () => record) ? void 0 : "the finding could not be written";
 }
 function recordsIn(stateFile, planDigest) {
@@ -3498,9 +3533,17 @@ function recordsIn(stateFile, planDigest) {
   return lines.flatMap((line) => {
     const record = jsonObjectOf(line);
     if (record === void 0 || record["plan_digest"] !== planDigest) return [];
-    if (record["kind"] === "left" && typeof record["finding"] === "string") return [record];
+    if ((record["kind"] === "left" || record["kind"] === "settled") && typeof record["finding"] === "string") return [record];
     return record["kind"] === "review" && typeof record["report"] === "string" ? [record] : [];
   });
+}
+function findingsLeftIn(records) {
+  const open = /* @__PURE__ */ new Set();
+  for (const record of records) {
+    if (record.kind === "left") open.add(record.finding);
+    else if (record.kind === "settled") open.delete(record.finding);
+  }
+  return [...open];
 }
 function reviewsIn(stateFile, planDigest) {
   return recordsIn(stateFile, planDigest).filter((record) => record.kind === "review");
@@ -3520,8 +3563,7 @@ function reviewStandingOf(cwd, stateFile, planDigest) {
   const blocked = reviews.filter(({ debt }) => debt === "blocked").length;
   const rounds = roundsOf(reviews);
   const last = rounds.at(-1);
-  const sinceLast = last === void 0 ? records : records.slice(records.lastIndexOf(last) + 1);
-  const left = [...new Set(sinceLast.flatMap((record) => record.kind === "left" ? [record.finding] : []))];
+  const left = findingsLeftIn(records);
   if (last === void 0) return { state: "not-recorded", blocked, left };
   const now = workingTreeOf(cwd);
   return {
@@ -4120,6 +4162,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> ready
        oso-state --session <id> review record
        oso-state --session <id> review left <finding and why it stays open>
+       oso-state --session <id> review settled <the same text>
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
        oso-state --session <id> --repo <path> <any verb above>
@@ -4143,8 +4186,9 @@ needs that receipt; a plan with no such line closes on verify_green.
 review record stores the final reviewer's report, read whole from stdin, with
 the files it reviewed; a report without its Debt Sweep and Conformance verdicts
 is refused by name, a blocked one is stored and never counted as a round. review
-left notes one finding that stays open after the newest review, and why. Both
-need an approved plan, and neither ever blocks a commit or a close.
+left notes one finding that stays open, and why; it is shown until review settled
+names it with the same text. All need an approved plan, and none ever blocks a
+commit or a close.
 
 check-plan reads a plan document before the operator approves it and writes
 nothing: it refuses what publishing would refuse, and prints how many decided
@@ -4596,14 +4640,15 @@ function runReport(remaining) {
 function runReview(sessionId, remaining) {
   const [subject, finding, ...rest] = remaining;
   const recording = subject === "record" && finding === void 0;
-  const leaving = subject === "left" && finding !== void 0 && finding.trim() !== "" && rest.length === 0;
-  if (!recording && !leaving) throw new UsageError();
+  const recordFinding = subject === "left" ? recordLeft : subject === "settled" ? recordSettled : void 0;
+  const text = rest.length > 0 ? "" : (finding ?? "").trim().replace(/\s+/gu, " ");
+  if (!recording && (recordFinding === void 0 || text === "")) throw new UsageError();
   const planDigest = approvedPlanDigestOf(process.cwd());
   if (planDigest === void 0) throw new RefusedError("review", "no approved plan is held here, so there is nothing to store the review against");
   const place = { cwd: process.cwd(), stateFile: stateFileFor(process.cwd()), session: sessionId, planDigest };
-  if (leaving) {
-    const refusal = recordLeft(place, finding.trim().replace(/\s+/gu, " "));
-    if (refusal !== void 0) throw new RefusedError("review left", refusal);
+  if (recordFinding !== void 0) {
+    const refusal = recordFinding(place, text);
+    if (refusal !== void 0) throw new RefusedError(`review ${subject}`, refusal);
     return 0;
   }
   const recorded = recordReview(place, readStdin());

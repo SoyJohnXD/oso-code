@@ -22,8 +22,8 @@ PLAN §8 runs the debt-sweep judge, fixes what it raised, and runs it again only
 
 - **Another round opens only on something important.** An important finding is always confirmed by the judge after its fix, whatever round that costs: never re-rank one, leave it out or skip its review to end sooner.
 - **Minor findings are always fixed too**, at every site, in the same batch as the important ones or alone. They open no round, so their fix changes no behavior; one that must is important.
-- **A batch is everything the round raised.** Fix it all, pass `_shared/rubric.md`'s check before handing over, and run the tests of what it touched. The full bar does not run between rounds, and the fixes stay uncommitted until the end.
+- **A batch is everything the round raised.** Fix it all, pass `_shared/rubric.md`'s check before handing over, and run the tests of what it touched. The full bar does not run between rounds, and nothing is committed inside the loop: every fix waits for the end.
 - **Before the third review, look for the root cause.** Say what the important findings of the first two have in common and fix that, not one more symptom.
-- **A hard cap of three reviews.** With something important still open after the third, touch no more code: the operator picks another round, its own slice in §7, or accepting it. Without an operator, `_shared/unattended.md` decides. A `blocked` report is no review.
+- **A hard cap of three reviews.** With something important still open after the third, touch no more code: the operator picks another round, its own slice, or accepting it. A slice starts in §7 only after the fixes already made have passed the full bar and gone in their one commit. Without an operator, `_shared/unattended.md` decides. A `blocked` report is no review.
 - **The exit bar**: the last review raised nothing important, and every finding is fixed or in the operator's hands.
 - **The full bar closes it**, once, on the final files; when nothing changed since it last passed, it is not repeated. A red there is an important finding: its fix goes back to the judge, inside the same cap. Then the fixes go in one commit.

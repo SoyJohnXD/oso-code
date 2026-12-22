@@ -1,12 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { PLAN_ALWAYS_READS } from "./plan-always-reads.mjs";
 
 const AREAS = ["core/src", "core/test", "core/test/fixtures", "plugin", "opencode", "bootstrap", "docs", "tools"];
-const SHARED = "plugin/skills/_shared";
-const PLAN_ALWAYS_READS = {
-  "Claude Code": ["plugin/skills/plan/SKILL.md", "plugin/skills/plan/references/claude.md", `${SHARED}/references/claude.md`, `${SHARED}/reporting.md`, `${SHARED}/rubric.md`],
-  OpenCode: ["opencode/skills/oso-plan/SKILL.md", "opencode/skills/oso-plan/references/opencode.md", `${SHARED}/references/opencode.md`, `${SHARED}/reporting.md`, `${SHARED}/rubric.md`],
-};
 const BINARY_SNIFF_BYTES = 8192;
 const NEWLINE = 0x0a;
 

@@ -91,6 +91,14 @@ describe("the final reviewer's report is stored and shown at the end", () => {
     });
   });
 
+  test("a changed file whose name starts with a space keeps its name", () => {
+    reviewed((project) => {
+      record(project, CLEAN);
+      writeFiles(project.repository, { " spaced.txt": "late\n" });
+      assert.deepEqual(reviewOf(project).changed_since, [" spaced.txt"]);
+    });
+  });
+
   test("a count that contradicts the verdicts is not shown as one", () => {
     reviewed((project) => {
       record(project, CLEAN.replace("Debt Sweep: clean", "Debt Sweep: findings"));
@@ -118,19 +126,25 @@ describe("a finding that stays open is shown first and blocks nothing", () => {
     });
   });
 
-  test("a newer review replaces what was left open before it", () => {
+  test("a clean later review never hides it; only settling it by its text does", () => {
     reviewed((project) => {
+      const { oso, repository } = project;
       record(project, FINDINGS);
-      project.oso("--session", SESSION, "review", "left", "two writers");
-      writeFiles(project.repository, { "counter.txt": "1\n" });
+      oso("--session", SESSION, "review", "left", "two writers");
+      writeFiles(repository, { "counter.txt": "1\n" });
       record(project, CLEAN);
+      assert.deepEqual(reviewOf(project).left, ["two writers"]);
+      const unknown = oso("--session", SESSION, "review", "settled", "two readers");
+      assert.equal(unknown.exit, 1);
+      assert.match(unknown.stderr, /review settled refused: no finding is left open with that text; open: two writers/u);
+      assert.equal(oso("--session", SESSION, "review", "settled", "two  writers").exit, 0);
       assert.deepEqual(reviewOf(project).left, []);
     });
   });
 
   test("a finding with no text and an unknown review verb get the usage", () => {
     reviewed(({ oso }) => {
-      for (const argv of [["left"], ["left", " "], ["left", "a", "b"], ["record", "file"], []]) {
+      for (const argv of [["left"], ["left", " "], ["left", "a", "b"], ["settled"], ["record", "file"], []]) {
         const run = oso("--session", SESSION, "review", ...argv);
         assert.equal(run.exit, 1);
         assert.match(run.stderr, /^usage:/u);

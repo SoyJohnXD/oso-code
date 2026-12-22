@@ -63,6 +63,7 @@ const MARK_LINE =
   "       oso-state --session <id> ready\n" +
   "       oso-state --session <id> review record\n" +
   "       oso-state --session <id> review left <finding and why it stays open>\n" +
+  "       oso-state --session <id> review settled <the same text>\n" +
   "       oso-state --session <id> env-report [--park] <text>\n" +
   "       oso-state --session <id> strong-launch <model> <reason>\n" +
   "       oso-state --session <id> --repo <path> <any verb above>\n";
@@ -94,8 +95,9 @@ const ENV_REPORT_PARAGRAPH =
   "review record stores the final reviewer's report, read whole from stdin, with\n" +
   "the files it reviewed; a report without its Debt Sweep and Conformance verdicts\n" +
   "is refused by name, a blocked one is stored and never counted as a round. review\n" +
-  "left notes one finding that stays open after the newest review, and why. Both\n" +
-  "need an approved plan, and neither ever blocks a commit or a close.\n" +
+  "left notes one finding that stays open, and why; it is shown until review settled\n" +
+  "names it with the same text. All need an approved plan, and none ever blocks a\n" +
+  "commit or a close.\n" +
   "\ncheck-plan reads a plan document before the operator approves it and writes\n" +
   "nothing: it refuses what publishing would refuse, and prints how many decided\n" +
   "rows (the table headed | Id | Decided | Destination |) go to each destination.\n" +

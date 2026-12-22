@@ -34,7 +34,7 @@ import { appendMarker, newlyArmedSliceOf, switchedSliceOf, readVerdicts, SLICE_M
 import { readUsage, usageFileFor } from "../verdict/usage.ts";
 import { recordStrongLaunchReason, strongClassOfReason, strongLaunchesFileFor } from "../verdict/strong-launch.ts";
 import { renderReportTable, verdictMetrics } from "../verdict/report.ts";
-import { recordLeft, recordReview, renderReviewReports, renderReviewStanding, reviewStandingOf } from "../verdict/review.ts";
+import { recordLeft, recordReview, recordSettled, renderReviewReports, renderReviewStanding, reviewStandingOf } from "../verdict/review.ts";
 import * as knownKeys from "./known-keys.ts";
 import * as plan from "./plan.ts";
 import { checkPlanReport, planDeltaReport, runCancelDelta } from "./plan-delta.ts";
@@ -72,6 +72,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> ready
        oso-state --session <id> review record
        oso-state --session <id> review left <finding and why it stays open>
+       oso-state --session <id> review settled <the same text>
        oso-state --session <id> env-report [--park] <text>
        oso-state --session <id> strong-launch <model> <reason>
        oso-state --session <id> --repo <path> <any verb above>
@@ -95,8 +96,9 @@ needs that receipt; a plan with no such line closes on verify_green.
 review record stores the final reviewer's report, read whole from stdin, with
 the files it reviewed; a report without its Debt Sweep and Conformance verdicts
 is refused by name, a blocked one is stored and never counted as a round. review
-left notes one finding that stays open after the newest review, and why. Both
-need an approved plan, and neither ever blocks a commit or a close.
+left notes one finding that stays open, and why; it is shown until review settled
+names it with the same text. All need an approved plan, and none ever blocks a
+commit or a close.
 
 check-plan reads a plan document before the operator approves it and writes
 nothing: it refuses what publishing would refuse, and prints how many decided
@@ -562,14 +564,15 @@ function runReport(remaining: readonly string[]): number {
 function runReview(sessionId: string, remaining: readonly string[]): number {
   const [subject, finding, ...rest] = remaining;
   const recording = subject === "record" && finding === undefined;
-  const leaving = subject === "left" && finding !== undefined && finding.trim() !== "" && rest.length === 0;
-  if (!recording && !leaving) throw new UsageError();
+  const recordFinding = subject === "left" ? recordLeft : subject === "settled" ? recordSettled : undefined;
+  const text = rest.length > 0 ? "" : (finding ?? "").trim().replace(/\s+/gu, " ");
+  if (!recording && (recordFinding === undefined || text === "")) throw new UsageError();
   const planDigest = approvedPlanDigestOf(process.cwd());
   if (planDigest === undefined) throw new RefusedError("review", "no approved plan is held here, so there is nothing to store the review against");
   const place = { cwd: process.cwd(), stateFile: store.stateFileFor(process.cwd()), session: sessionId, planDigest };
-  if (leaving) {
-    const refusal = recordLeft(place, finding.trim().replace(/\s+/gu, " "));
-    if (refusal !== undefined) throw new RefusedError("review left", refusal);
+  if (recordFinding !== undefined) {
+    const refusal = recordFinding(place, text);
+    if (refusal !== undefined) throw new RefusedError(`review ${subject}`, refusal);
     return 0;
   }
   const recorded = recordReview(place, readStdin());

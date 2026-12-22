@@ -499,6 +499,7 @@ describe("files outside the approved plan are warned and recorded at commit, nev
   });
 });
 
+const DECIDED_ROW = "| Id | Decided | Destination |\n|---|---|---|\n| R1 | the counter holds 1 | S1 |\n";
 const CLOSING_BAR = "Full bar: `grep -q 1 counter.txt`; `test -f counter.txt`";
 
 function planWithBar(bar: string): string {
@@ -532,7 +533,7 @@ describe("the closing commit rests on the plan's full bar, run on the files it r
       const stale = hook();
       assert.equal(stale.exit, 1);
       assert.match(stale.stderr, /files changed after the close's green receipt; run oso-state verify again/u);
-      assert.deepEqual(closingEvidence(project).full_bar, { state: "stale" });
+      assert.deepEqual(closingEvidence(project).full_bar, { state: "stale", reason: "files changed after it passed" });
     });
   });
 
@@ -546,6 +547,28 @@ describe("the closing commit rests on the plan's full bar, run on the files it r
       git(repository, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fix: review");
       assert.equal(oso("--session", SESSION, "close").exit, 0);
       assert.match(oso("report").stdout, /^full bar {2}passed on the current files$/mu);
+    });
+  });
+
+  test("a line wrapped in the plan runs whole", () => {
+    withThinSlice(planWithBar("Full bar: `test -f counter.txt`;\n  `false`"), (project) => {
+      armClose(project);
+      assert.match(project.verify().stdout, /verify close: false exited 1$/mu);
+      assert.equal(project.commit(), "deny");
+    });
+  });
+
+  test("a bar passed before the plan was amended is refused by the commit and never shown as passed", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      const { repository, sandbox, verify, commit, oso } = project;
+      writeFiles(repository, { "counter.txt": "1\n" });
+      armClose(project);
+      assert.equal(verify().exit, 0);
+      const amended = sandbox.run(OSO_STATE, ["--session", SESSION, "amend-plan", "R1"], { cwd: repository, stdin: DECIDED_ROW });
+      assert.equal(amended.exit, 0, amended.stderr);
+      armClose(project);
+      assert.equal(commit(), "deny");
+      assert.match(oso("report").stdout, /^full bar {2}no longer valid: it was recorded under an earlier version of the plan/mu);
     });
   });
 
@@ -600,7 +623,7 @@ describe("check-plan reads the Full bar line before the operator approves", () =
     });
 
   test("a readable line passes in silence, with a closing period and in bold too", () => {
-    for (const bar of [CLOSING_BAR, `${CLOSING_BAR}.`, "- **Full bar:** `npm test`"]) {
+    for (const bar of [CLOSING_BAR, `${CLOSING_BAR}.`, "- **Full bar:** `npm test`", "Full bar: `npm run lint`;\n  `npm test`", "Full bar: `npm test`\n\n```text\nnotes\n```", `- ${CLOSING_BAR}\n- **Base:** \`b566b68d\`.`]) {
       const run = checked(bar);
       assert.deepEqual([run.exit, run.stderr], [0, ""], bar);
     }
@@ -614,6 +637,13 @@ describe("check-plan reads the Full bar line before the operator approves", () =
       ["Full bar: run `npm test`", /text outside backticks \(run\)/u],
       [`${CLOSING_BAR}\nFull bar (./): \`true\``, /more than one Full bar line for/u],
       ["Full bar (../elsewhere): `npm test`", /names no repository/u],
+      ["> Full bar: `npm run lint`;\n> `npm test`", /goes on in another block/u],
+      ["> Full bar: `npm run lint`\n> `npm test`", /goes on in another block/u],
+      ["- Full bar: `npm run lint`;\n  - `npm test`", /goes on in another block/u],
+      ["Full bar: `npm run lint`\n- `npm test`", /goes on in another block/u],
+      ["Full bar: `npm run lint`\n- `npm test` for the core", /goes on in another block.*or, if that block is not part of it, start it with a word/u],
+      ["Full bar: `npm run lint`\n\n`npm test`", /goes on in another block/u],
+      ["Full bar: `npm run lint`;\n\nThe rest runs in CI.", /goes on in another block/u],
     ];
     for (const [bar, reason] of refused) {
       const run = checked(bar);

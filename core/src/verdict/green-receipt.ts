@@ -175,12 +175,16 @@ export function committedTreeOf(cwd: string): string | undefined {
 }
 
 export function filesBetween(cwd: string, before: string, after: string): readonly string[] | undefined {
-  return gitOutput(cwd, ["diff-tree", "-r", "--name-only", "-z", before, after])?.split("\0").filter((entry) => entry !== "");
+  return rawGitOutput(cwd, ["diff-tree", "-r", "--name-only", "-z", before, after])?.split("\0").filter((entry) => entry !== "");
 }
 
 function gitOutput(cwd: string, argv: readonly string[], env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return rawGitOutput(cwd, argv, env)?.trim();
+}
+
+function rawGitOutput(cwd: string, argv: readonly string[], env: NodeJS.ProcessEnv = process.env): string | undefined {
   const run = spawnSync("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
-  return run.status === 0 ? run.stdout.trim() : undefined;
+  return run.status === 0 ? run.stdout : undefined;
 }
 
 function exitOf(command: string, cwd: string): number {
@@ -232,14 +236,14 @@ export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): 
 
 type NewestReceipt = Readonly<{ kind: "none" }> | Readonly<{ kind: "unreadable" }> | Readonly<{ kind: "found"; receipt: GreenReceiptRecord }>;
 
-function newestReceiptOf(stateFile: string, sessions: readonly string[], slice: string): NewestReceipt {
+function newestReceiptOf(stateFile: string, slice: string, writtenHere: (session: string) => boolean): NewestReceipt {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   let newest: NewestReceipt = { kind: "none" };
   for (const line of content.split("\n")) {
     if (line.trim() === "") continue;
     const receipt = parsedReceipt(line);
     if (receipt === undefined) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
-    else if (sessions.includes(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
+    else if (writtenHere(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
   }
   return newest;
 }
@@ -295,6 +299,19 @@ function receiptMismatch(receipt: GreenReceiptRecord, approved: ApprovedSlice): 
   return undefined;
 }
 
+type JudgedReceipt = Exclude<NewestReceipt, { kind: "found" }> | Readonly<{ kind: "valid"; tree: string }> | Readonly<{ kind: "invalid"; receipt: GreenReceiptRecord; reason: string }>;
+
+function judgedReceiptOf(cwd: string, slice: string, newest: NewestReceipt): JudgedReceipt {
+  if (newest.kind !== "found") return newest;
+  const { receipt } = newest;
+  const reason = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
+  return reason === undefined ? { kind: "valid", tree: receipt.tree } : { kind: "invalid", receipt: withReadableCommands(receipt), reason };
+}
+
+export function closingReceiptOf(cwd: string, stateFile: string): JudgedReceipt {
+  return judgedReceiptOf(cwd, CLOSING_SLICE, newestReceiptOf(stateFile, CLOSING_SLICE, () => true));
+}
+
 export type ThinCommitPlace = Readonly<{ stateFile: string; session: string; slice: string | undefined; tree: string | undefined }>;
 
 export function thinCommitRefusal(cwd: string, { stateFile, session, slice, tree }: ThinCommitPlace): string | undefined {
@@ -302,13 +319,12 @@ export function thinCommitRefusal(cwd: string, { stateFile, session, slice, tree
   const step = slice === CLOSING_SLICE ? "the close" : `slice ${slice}`;
   const held = resumeHoldRefusal(stateFile);
   if (held !== undefined) return held;
-  const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
+  const sessions = [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")];
+  const newest = judgedReceiptOf(cwd, slice, newestReceiptOf(stateFile, slice, (writer) => sessions.includes(writer)));
   if (newest.kind === "none") return `${step} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after ${step}'s newest one is unreadable; run oso-state verify`;
-  const { receipt } = newest;
-  const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
-  if (mismatch !== undefined) return `${step}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
+  if (newest.kind === "invalid") return `${step}'s green receipt is not valid: ${newest.reason}; run oso-state verify`;
   if (tree === undefined) return "git could not read the files this commit would record";
-  if (tree !== receipt.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
+  if (tree !== newest.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
   return undefined;
 }

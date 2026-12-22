@@ -523,25 +523,39 @@ function closingFenceOf(lines, openingAt) {
 // core/src/state/full-bar.ts
 var FULL_BAR_LINE = /^[\s>*_-]*Full bar(?:\s*\(([^)]*)\))?\s*[*_]*\s*:[*_]*\s*(.*)$/u;
 var CLOSING_PERIOD = /\.\s*$/u;
+var BLOCK_START = /^\s*(?:$|#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||```|~~~)/u;
+var BLOCK_MARKERS = /^(?:\s|>|[-*+]\s|\d+[.)]\s)*/u;
+var OPENS_WITH_A_COMMAND = /^`(?!``)/u;
+var TRAILING_SEPARATOR = /[;,]\s*$/u;
 var PLANNING_REPOSITORY = ".";
 function readFullBars(sections) {
   const bars = /* @__PURE__ */ new Map();
   const refusals = [];
   for (const section of sections) {
     const named = /* @__PURE__ */ new Set();
-    for (const line of section.split("\n")) {
+    const lines = section.split("\n");
+    for (const [index, line] of lines.entries()) {
       const match = FULL_BAR_LINE.exec(line);
       if (match === null) continue;
       const repository = (match[1] ?? "").replaceAll("`", "").trim() || PLANNING_REPOSITORY;
       const place = repository === PLANNING_REPOSITORY ? "the planning repository" : repository;
       if (named.has(repository)) refusals.push(`the plan has more than one Full bar line for ${place}`);
       named.add(repository);
-      const read = backtickedCommandsOf((match[2] ?? "").replace(CLOSING_PERIOD, ""), "Full bar");
-      if (read.kind === "missing") refusals.push(`the plan cannot close ${place}: ${read.reason}`);
+      const { text, next } = entryAt(match[2] ?? "", lines.slice(index + 1));
+      const read = backtickedCommandsOf(text.replace(CLOSING_PERIOD, ""), "Full bar");
+      if (TRAILING_SEPARATOR.test(text) || OPENS_WITH_A_COMMAND.test(next)) {
+        refusals.push(`the plan cannot close ${place}: its Full bar line goes on in another block; write every command in the same line, or, if that block is not part of it, start it with a word`);
+      } else if (read.kind === "missing") refusals.push(`the plan cannot close ${place}: ${read.reason}`);
       else bars.set(repository, { repository, commands: read.commands });
     }
   }
   return { bars: [...bars.values()], refusals };
+}
+function entryAt(first, following) {
+  const end = following.findIndex((line) => BLOCK_START.test(line) || FULL_BAR_LINE.test(line));
+  const wrapped = end === -1 ? following : following.slice(0, end);
+  const next = following.slice(wrapped.length).map((line) => line.replace(BLOCK_MARKERS, "")).find((line) => line !== "") ?? "";
+  return { text: [first, ...wrapped.map((line) => line.trim())].join(" "), next };
 }
 
 // core/src/state/slice-ledger.ts
@@ -833,17 +847,20 @@ function stagedTreeOf(cwd) {
   return gitOutput(cwd, ["write-tree"]);
 }
 function gitOutput(cwd, argv, env = process.env) {
-  const run2 = spawnSync("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
-  return run2.status === 0 ? run2.stdout.trim() : void 0;
+  return rawGitOutput(cwd, argv, env)?.trim();
 }
-function newestReceiptOf(stateFile, sessions, slice) {
+function rawGitOutput(cwd, argv, env = process.env) {
+  const run2 = spawnSync("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
+  return run2.status === 0 ? run2.stdout : void 0;
+}
+function newestReceiptOf(stateFile, slice, writtenHere) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
   let newest = { kind: "none" };
   for (const line of content.split("\n")) {
     if (line.trim() === "") continue;
     const receipt = parsedReceipt(line);
     if (receipt === void 0) newest = newest.kind === "none" ? newest : { kind: "unreadable" };
-    else if (sessions.includes(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
+    else if (writtenHere(receipt.session) && receipt.slice === slice) newest = { kind: "found", receipt };
   }
   return newest;
 }
@@ -855,6 +872,9 @@ function parsedReceipt(line) {
   } catch {
     return void 0;
   }
+}
+function withReadableCommands(receipt) {
+  return { ...receipt, commands: Array.isArray(receipt.commands) ? receipt.commands.filter(isCommandRun) : [] };
 }
 function isCommandRun(value) {
   if (typeof value !== "object" || value === null) return false;
@@ -877,19 +897,24 @@ function receiptMismatch(receipt, approved) {
   if ((verify.kind === "exception" ? verify.reason : null) !== receipt.exception) return "its Verify-exception differs from the approved one";
   return void 0;
 }
+function judgedReceiptOf(cwd, slice, newest) {
+  if (newest.kind !== "found") return newest;
+  const { receipt } = newest;
+  const reason = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
+  return reason === void 0 ? { kind: "valid", tree: receipt.tree } : { kind: "invalid", receipt: withReadableCommands(receipt), reason };
+}
 function thinCommitRefusal(cwd, { stateFile, session, slice, tree }) {
   if (slice === void 0) return "no slice is armed; arm the slice and run oso-state verify before committing";
   const step = slice === CLOSING_SLICE ? "the close" : `slice ${slice}`;
   const held = resumeHoldRefusal(stateFile);
   if (held !== void 0) return held;
-  const newest = newestReceiptOf(stateFile, [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")], slice);
+  const sessions = [session, ...adoptedFromOf(readFileIfPresent(stateFile, "skip") ?? "")];
+  const newest = judgedReceiptOf(cwd, slice, newestReceiptOf(stateFile, slice, (writer) => sessions.includes(writer)));
   if (newest.kind === "none") return `${step} has no green receipt; run oso-state verify`;
   if (newest.kind === "unreadable") return `a receipt record after ${step}'s newest one is unreadable; run oso-state verify`;
-  const { receipt } = newest;
-  const mismatch = receiptMismatch(receipt, approvedSliceOf(cwd, slice));
-  if (mismatch !== void 0) return `${step}'s green receipt is not valid: ${mismatch}; run oso-state verify`;
+  if (newest.kind === "invalid") return `${step}'s green receipt is not valid: ${newest.reason}; run oso-state verify`;
   if (tree === void 0) return "git could not read the files this commit would record";
-  if (tree !== receipt.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
+  if (tree !== newest.tree) return `files changed after ${step}'s green receipt; run oso-state verify again on the final files`;
   return void 0;
 }
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { PLAN_ALWAYS_READS } from "../../scripts/plan-always-reads.mjs";
 import { SKILLS_DIRECTORY, hostFileOf, markedAlwaysIn, namedPaths, wrapperOf } from "../support/flow-reads.ts";
 import { provedSomething } from "../support/proved.ts";
 import { readTrackedText } from "../support/tracked-files.ts";
@@ -10,12 +11,7 @@ type ReadFile = (file: string) => string;
 const WRAPPER = wrapperOf("plan");
 const HOST_FILE = hostFileOf("plan");
 const SHARED_HOST_FILE = `${SKILLS_DIRECTORY}/_shared/references/claude.md`;
-const REQUIRED_READS = [
-  HOST_FILE,
-  SHARED_HOST_FILE,
-  `${SKILLS_DIRECTORY}/_shared/reporting.md`,
-  `${SKILLS_DIRECTORY}/_shared/rubric.md`,
-];
+const REQUIRED_READS = PLAN_ALWAYS_READS["Claude Code"].filter((file) => file !== WRAPPER);
 
 const ALWAYS_MARKER = /read ALWAYS by this flow|` — ALWAYS\b|` beside this file — ALWAYS\b/;
 
@@ -42,6 +38,10 @@ provedSomething(
 );
 
 describe("the plan flow names every file it always reads directly from its SKILL.md, one level deep", () => {
+  test("every file marked ALWAYS is in the list the size report counts", () => {
+    assert.deepEqual(alwaysReadFiles(readFromTree), [...REQUIRED_READS].sort());
+  });
+
   test("no always-read file is reached only through another reference", () => {
     assert.deepEqual(filesTheWrapperNeverNames(readFromTree), []);
   });

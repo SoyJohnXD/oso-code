@@ -251,8 +251,10 @@ export const ROWS: readonly Row[] = [
           "never re-rank one, leave it out or skip its review to end sooner",
           "**Minor findings are always fixed too**, at every site",
           "They open no round, so their fix changes no behavior",
-          "touch no more code: the operator picks another round, its own slice in §7, or accepting it",
+          "touch no more code: the operator picks another round, its own slice, or accepting it",
           "a conformance gap is always important",
+          "nothing is committed inside the loop: every fix waits for the end",
+          "A slice starts in §7 only after the fixes already made have passed the full bar and gone in their one commit",
         ],
       },
       { files: [UNATTENDED], tokens: ["An open important finding, a conformance gap among them, is never the policy's to accept"] },
@@ -289,7 +291,7 @@ export const ROWS: readonly Row[] = [
   {
     contract: "every review is stored as it arrives and the final report is built from what was stored",
     targets: [
-      { files: PLAN_FLOWS, tokens: ["`oso-state review record`", "`oso-state review left", "The final report then follows `SHARED/reporting.md`'s closing summary"] },
+      { files: PLAN_FLOWS, tokens: ["`oso-state review record`", "`oso-state review left", "`oso-state review settled", "is built as one more fix of the round, with its own failing check first", "The final report then follows `SHARED/reporting.md`'s closing summary"] },
       { files: [REPORTING], tokens: ["never from memory: run `oso-state report` after the close", "Say what was left open first", "never as clean", "`oso-state report --reviews`"] },
     ],
   },

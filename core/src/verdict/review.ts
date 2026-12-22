@@ -13,7 +13,7 @@ type Stamp = Readonly<{ session: string; plan_digest: string; tree: string; time
 
 type ReviewRecord = Stamp & Verdicts & Readonly<{ kind: "review"; counts: FindingCounts | null; report: string }>;
 
-type LeftRecord = Stamp & Readonly<{ kind: "left"; finding: string }>;
+type OpenFindingRecord = Stamp & Readonly<{ kind: "left" | "settled"; finding: string }>;
 
 export type ReviewRound = Verdicts & Readonly<{ counts: FindingCounts | null; time: string }>;
 
@@ -78,20 +78,39 @@ export function recordReview(place: RecordPlace, report: string): Readonly<{ rou
 }
 
 export function recordLeft(place: RecordPlace, finding: string): string | undefined {
+  return recordOpenFinding(place, "left", finding);
+}
+
+export function recordSettled(place: RecordPlace, finding: string): string | undefined {
+  const open = findingsLeftIn(recordsIn(place.stateFile, place.planDigest));
+  if (!open.includes(finding)) return `no finding is left open with that text; open: ${open.join(" | ") || "none"}`;
+  return recordOpenFinding(place, "settled", finding);
+}
+
+function recordOpenFinding(place: RecordPlace, kind: OpenFindingRecord["kind"], finding: string): string | undefined {
   const stamp = stampAt(place);
   if (stamp === undefined) return "git could not read the working files";
-  const record: LeftRecord = { kind: "left", ...stamp, finding };
+  const record: OpenFindingRecord = { kind, ...stamp, finding };
   return appendJsonLine(reviewsFileFor(place.stateFile), place.session, () => record) ? undefined : "the finding could not be written";
 }
 
-function recordsIn(stateFile: string, planDigest: string): readonly (ReviewRecord | LeftRecord)[] {
+function recordsIn(stateFile: string, planDigest: string): readonly (ReviewRecord | OpenFindingRecord)[] {
   const lines = (readFileIfPresent(reviewsFileFor(stateFile), "skip") ?? "").split("\n");
-  return lines.flatMap<ReviewRecord | LeftRecord>((line) => {
+  return lines.flatMap<ReviewRecord | OpenFindingRecord>((line) => {
     const record = jsonObjectOf(line);
     if (record === undefined || record["plan_digest"] !== planDigest) return [];
-    if (record["kind"] === "left" && typeof record["finding"] === "string") return [record as LeftRecord];
+    if ((record["kind"] === "left" || record["kind"] === "settled") && typeof record["finding"] === "string") return [record as OpenFindingRecord];
     return record["kind"] === "review" && typeof record["report"] === "string" ? [record as ReviewRecord] : [];
   });
+}
+
+function findingsLeftIn(records: readonly (ReviewRecord | OpenFindingRecord)[]): readonly string[] {
+  const open = new Set<string>();
+  for (const record of records) {
+    if (record.kind === "left") open.add(record.finding);
+    else if (record.kind === "settled") open.delete(record.finding);
+  }
+  return [...open];
 }
 
 function reviewsIn(stateFile: string, planDigest: string): readonly ReviewRecord[] {
@@ -114,8 +133,7 @@ export function reviewStandingOf(cwd: string, stateFile: string, planDigest: str
   const blocked = reviews.filter(({ debt }) => debt === "blocked").length;
   const rounds = roundsOf(reviews);
   const last = rounds.at(-1);
-  const sinceLast = last === undefined ? records : records.slice(records.lastIndexOf(last) + 1);
-  const left = [...new Set(sinceLast.flatMap((record) => (record.kind === "left" ? [record.finding] : [])))];
+  const left = findingsLeftIn(records);
   if (last === undefined) return { state: "not-recorded", blocked, left };
   const now = workingTreeOf(cwd);
   return {
