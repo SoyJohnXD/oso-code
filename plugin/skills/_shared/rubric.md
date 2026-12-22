@@ -13,6 +13,20 @@ The rubric serves readability; readability never serves the rubric.
 - The idioms below are named in TS/JS terms; apply the host language's equivalent (sum types, enums-with-data, its standard doc-comment form) and never flag code for lacking a construct the language does not have. Where public-API doc comments are the language convention (Python docstrings, Rust doc comments), the over-documentation rule targets redundant inline comments, not those docs.
 - Four rules stand outside this contract — the three Hard blockers and the inline-comment debt class under Debt markers — and they outrank the conventions of the repo under judgment too. A codebase whose existing pattern violates one does not soften it: the pattern is evidence about that repo, never a standing exception, and the conflict is a question for the operator, never a decision an author, judge or orchestrator takes downstream. The operator's answer binds once recorded as an `Operator ruling`, except for a hardcoded secret, credential, token or private key. The doc-form carve-out above is no case of a convention winning: the debt class grants it, so it holds wherever that class does and nowhere a repo's own habit puts it.
 
+## Severity — what leaving it costs, never which section names it
+
+Important, and it opens another review round:
+
+- `functional` — the change gives a wrong result, loses data or breaks a consumer for an input it can receive; or a test would stay green with the effect it claims broken.
+- `blocker` — a Hard blocker.
+- `structural` — debt that will make a later change go wrong: one rule written in several places that can drift apart, logic in the wrong layer, a module with two reasons to change, an illegal state the types allow.
+
+Minor, fixed at every site and never a round of its own:
+
+- `nit` — it costs only the reader of that line: a name, a literal, an unused import or export, an inline comment.
+
+Name the consequence before the tier; with no concrete one it is `nit`. A preference is no finding at all: where this rubric says "prefer", "avoid" or gives a soft trigger, code that already reads clearly stands.
+
 ## Hard blockers — any one fails the gate; the judgment contract cannot override these
 
 - A hardcoded secret, credential, token, or private key.
@@ -57,3 +71,14 @@ The rubric serves readability; readability never serves the rubric.
   - A why-shaped sentence over self-evident code is still a what-comment, and if a one-line function needs a comment, fix the name instead. `// increment the counter by one` above `counter += 1` restates the code; `// we increment here so the total stays in sync` is why-shaped but the sync is already obvious — both go, and the statement speaks for itself.
   - A decision, ticket, or process citation is debt regardless: `// D22: retries cap at 3` above `const MAX_RETRIES = 3` is external to the code and unshowable by it. Provenance belongs in the change's ledger, the PR body, or the commit message.
   - If most exports in a file carry JSDoc, that is over-documentation in itself.
+
+## Before handing over — the writer's own check, on a slice or a fix
+
+A fix is new code, and most late findings are born in one. Whoever wrote it checks it before anyone else reads it:
+
+1. **The project's own commands first**: its scripts for lint, types and tests, before any tool of oso's.
+2. **Sibling sites.** Search for the same pattern and settle every site inside your boundary; name the ones outside it.
+3. **Consumers.** Search each thing whose behavior changed and read every place that uses it.
+4. **The real effect.** The test looks at the effect itself, not a variable near it, and you saw it fail without the change.
+5. **Your diff, reread against this rubric**: it adds no debt and loses nothing the code did before.
+6. **The detectors, last and once per batch**: `oso-state scan comments <ref>` and, on TypeScript or JavaScript, `oso-state scan abstractions <ref>` and Fallow over the changed files, by the project's own script when it has one. One that cannot run is named, never counted as clean.

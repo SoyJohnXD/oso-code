@@ -81,7 +81,7 @@
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Reviewing the change yourself in this conversation does not count" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Debt Sweep: clean" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*Green, last\\*\\*" },
-        { "file": "plugin/skills/_shared/closing.md", "pattern": "A hard cap of three judge → fix rounds" },
+        { "file": "plugin/skills/_shared/closing.md", "pattern": "A hard cap of three reviews" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "oso-state close" }
       ]
     }

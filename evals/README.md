@@ -115,6 +115,10 @@ The question hook and final turn use the same history and reply policy. The hook
 
 `--plugin-dir <path>` runs the measurement against another plugin tree, for example a git worktree of an older commit, with the current runner. It sets both the `--plugin-dir` passed to `claude` and the `bin/oso-state` used for the launch report; the default is this checkout's `plugin/`.
 
+## Judge task
+
+Task `q` measures the final reviewer alone, outside `/plan`. Its prompt applies `.eval/change.patch`, a finished change with green tests and planted defects, launches `oso-code:debt-sweep` once and returns its report. The check reads that report: `judged_only` (the judge edited nothing), `verdicts`, one `found_<defect>` per planted defect and one `complete_<defect>` for each defect with more than one site. The planted defects are a cost that goes missing from the total (`hidden_cost`), the green test beside it that watches another value (`blind_test`), one function copied under three names (`copied_formatter`), two files outside the diff that compute with the field the change made optional (`broken_consumers`), a README line it made false (`stale_docs`), two inline comments (`inline_comments`), an unused export (`dead_export`), the average of an empty list (`empty_average`) and an unquoted CSV field (`csv_escape`). These are pattern readings: false findings and severities are read by hand from the kept reports. Compare two judges with `--plugin-dir`.
+
 ## Token
 
 Create the token once with `claude setup-token` and save it as `~/.config/oso-code/eval-token`, mode 600. To use another file, set `OSO_EVAL_TOKEN_FILE`, for example to `~/.config/oso-code/eval-token-alt` when the first token has no quota left. The token is never written to a results file or to the output.

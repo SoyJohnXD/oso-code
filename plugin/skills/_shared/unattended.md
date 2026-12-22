@@ -13,7 +13,7 @@ What the policy will not answer costs this change, never the chain: `oso-state s
 - **A finding grounded in one of §2 step 6's four rules** — the escalation is the question this routine queues, and the change is set aside on it.
 - **§8's entry** — the machine entry condition stands in for the operator's word: the change's last slice goes green, is committed and closed.
 - **§8 step 4, conformance triage** — amendment is never the policy's to pick and sets the change aside. A code-diverged fix the policy can justify on the evidence proceeds.
-- **§8 step 4, the exit cap** — an open `nit` is accepted as the residual, recorded with the `accepted-residual` disposition. An open `blocker` or `structural` finding, or an open conformance gap, is never the policy's to accept: the change is set aside, and no push or PR opens for it.
+- **§8 step 4, the exit cap** — a minor finding that could not be fixed is accepted as the residual, recorded with the `accepted-residual` disposition. An open important finding, a conformance gap among them, is never the policy's to accept: the change is set aside, and no push or PR opens for it.
 
 ## Silence under AUTO
 

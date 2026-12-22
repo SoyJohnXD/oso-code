@@ -5,9 +5,9 @@ import { skillSources, textOf } from "../support/skill-sources.ts";
 const CLOSING = "plugin/skills/_shared/closing.md";
 const PLAN = "plugin/skills/plan/SKILL.md";
 
-const CLOSING_CLAUSES = ["hard cap of three", "offer and recommend", "Re-run the security-pass judge", "Never treat the missing review as clean"];
+const CLOSING_CLAUSES = ["hard cap of three reviews", "Another round opens only on something important", "look for the root cause", "offer and recommend", "Re-run the security-pass judge", "Never treat the missing review as clean"];
 
-describe("the security offer and the debt-sweep cap live in one shared file that plan points to", () => {
+describe("the security offer and the review loop live in one shared file that plan points to", () => {
   test("every closing clause is stated in _shared/closing.md and in no other skill source", () => {
     const misplaced = CLOSING_CLAUSES.flatMap((clause) =>
       skillSources()
@@ -35,7 +35,7 @@ describe("the closing file is loaded where its flow needs it", () => {
   });
 
   test("plan keeps its own parameters of the contract", () => {
-    assert.match(textOf(PLAN), /The loop's exit bar and its cap are `SHARED\/closing\.md`'s debt-sweep cap/);
+    assert.match(textOf(PLAN), /When the judge runs again, when the loop ends and its cap are `SHARED\/closing\.md`'s review loop/);
     assert.match(textOf(PLAN), /`Conformance: skipped — no ledger provided` — the last never a pass/);
   });
 });

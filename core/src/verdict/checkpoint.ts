@@ -1,7 +1,6 @@
-import { spawnSync } from "node:child_process";
 import { RESUME_HOLD_KEY } from "../state/known-keys.ts";
 import { logEvent, NO_CHECKPOINT, readFileIfPresent, stateValue, withLock, writeStatePairs } from "../state/store.ts";
-import { committedTreeOf, stagedTreeOf, workingTreeOf } from "./green-receipt.ts";
+import { committedTreeOf, filesBetween, stagedTreeOf, workingTreeOf } from "./green-receipt.ts";
 
 export const HELD_CHANGES_NOTICE =
   "oso-code: the files of this plan changed while this session was away, or no record of them exists. " +
@@ -68,8 +67,5 @@ export function acceptHeldChanges(stateFile: string, session: string, repository
 export function changedPathsVsHead(repository: string): readonly string[] | undefined {
   const working = workingTreeOf(repository);
   const head = committedTreeOf(repository);
-  if (working === undefined || head === undefined) return undefined;
-  const run = spawnSync("git", ["-C", repository, "diff-tree", "-r", "--name-only", "-z", head, working], { encoding: "utf8" });
-  if (run.status !== 0) return undefined;
-  return run.stdout.split("\0").filter((entry) => entry !== "");
+  return working === undefined || head === undefined ? undefined : filesBetween(repository, head, working);
 }

@@ -1,4 +1,4 @@
-# Closing — the security offer and the debt-sweep cap
+# Closing — the security offer and the review loop
 
 PLAN §8 closes through the two contracts below.
 
@@ -16,11 +16,14 @@ You offer and recommend a security review before any commit, push or PR. It runs
 6. On `Security Pass: blocked` the review never ran: resolve what it names missing with the operator and invoke it again fresh. Never treat the missing review as clean.
 7. A native review covering just the pending fragment, not the full committed range, is a coverage gap to name to the operator, not a clean result.
 
-## Debt-sweep cap
+## Review loop
 
-PLAN §8 loops the debt-sweep judge → fix until a severity band is met, never an empty findings list: no `blocker` and no `structural` finding open on the debt axis, and `Conformance: clean`.
+PLAN §8 runs the debt-sweep judge, fixes what it raised, and runs it again only when this section says so. `_shared/rubric.md`'s Severity says which findings are important and which are minor; a conformance gap is always important.
 
-- An open `nit` is the loop's named residual, relayed to the operator verbatim under the residual exception in `_shared/reporting.md`. PLAN records it in the ledger.
-- A hard cap of three judge → fix rounds: past the third the loop is repairing its own repairs.
-- At the cap with a `blocker` or `structural` finding still open, the operator picks, never you: accept the residual, grant a stated number of further rounds, or send the remainder back to §7 as its own slice.
-- Under a ROADMAP or AUTO the policy accepts only a `nit` residual at the cap; an open `blocker`, `structural` or conformance finding sets the change aside, or parks the run, as `_shared/unattended.md` states.
+- **Another round opens only on something important.** An important finding is always confirmed by the judge after its fix, whatever round that costs: never re-rank one, leave it out or skip its review to end sooner.
+- **Minor findings are always fixed too**, at every site, in the same batch as the important ones or alone. They open no round, so their fix changes no behavior; one that must is important.
+- **A batch is everything the round raised.** Fix it all, pass `_shared/rubric.md`'s check before handing over, and run the tests of what it touched. The full bar does not run between rounds, and nothing is committed inside the loop: every fix waits for the end.
+- **Before the third review, look for the root cause.** Say what the important findings of the first two have in common and fix that, not one more symptom.
+- **A hard cap of three reviews.** With something important still open after the third, touch no more code: the operator picks another round, its own slice, or accepting it. A slice starts in §7 only after the fixes already made have passed the full bar and gone in their one commit. Without an operator, `_shared/unattended.md` decides. A `blocked` report is no review.
+- **The exit bar**: the last review raised nothing important, and every finding is fixed or in the operator's hands.
+- **The full bar closes it**, once, on the final files; when nothing changed since it last passed, it is not repeated. A red there is an important finding: its fix goes back to the judge, inside the same cap. Then the fixes go in one commit.

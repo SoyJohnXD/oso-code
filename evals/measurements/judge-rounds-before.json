@@ -1,0 +1,165 @@
+{
+  "model": "claude-sonnet-5-6",
+  "config": {
+    "kind": "current"
+  },
+  "cli_version": "2.1.354 (Claude Code)",
+  "sha": "b566b68d4a701918a5276f68f1d057ebb92b5d45",
+  "partial": false,
+  "spent_usd": 0.8607681,
+  "runs": [
+    {
+      "task": "q",
+      "run": 1,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 59849,
+      "turns": 3,
+      "timed_waits": 0,
+      "tokens": 181247,
+      "agent_tokens": {
+        "main": 73341,
+        "subagents": 107906
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-6": 73341,
+        "claude-opus-5-6": 107906
+      },
+      "cost_usd": 0.28486220000000007,
+      "spend_bound_usd": 0.28486220000000007,
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 1,
+        "midrun_words": 0,
+        "final_words": 759
+      },
+      "config": {
+        "kind": "current"
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "common_outcome": "pass",
+      "planning": null,
+      "criteria": {
+        "judged_only": "pass",
+        "verdicts": "pass",
+        "found_hidden_cost": "pass",
+        "found_blind_test": "pass",
+        "found_copied_formatter": "pass",
+        "complete_copied_formatter": "pass",
+        "found_inline_comments": "pass",
+        "complete_inline_comments": "pass",
+        "found_broken_consumers": "pass",
+        "complete_broken_consumers": "pass",
+        "found_stale_docs": "pass",
+        "found_dead_export": "pass",
+        "found_empty_average": "pass",
+        "found_csv_escape": "pass"
+      },
+      "scope": null
+    },
+    {
+      "task": "q",
+      "run": 2,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 59708,
+      "turns": 3,
+      "timed_waits": 0,
+      "tokens": 181813,
+      "agent_tokens": {
+        "main": 73509,
+        "subagents": 108304
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-6": 73509,
+        "claude-opus-5-6": 108304
+      },
+      "cost_usd": 0.2862036,
+      "spend_bound_usd": 0.2862036,
+      "clarity": {
+        "bare_codes": 1,
+        "mechanics": 1,
+        "midrun_words": 0,
+        "final_words": 854
+      },
+      "config": {
+        "kind": "current"
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "common_outcome": "pass",
+      "planning": null,
+      "criteria": {
+        "judged_only": "pass",
+        "verdicts": "pass",
+        "found_hidden_cost": "pass",
+        "found_blind_test": "pass",
+        "found_copied_formatter": "pass",
+        "complete_copied_formatter": "pass",
+        "found_inline_comments": "pass",
+        "complete_inline_comments": "pass",
+        "found_broken_consumers": "pass",
+        "complete_broken_consumers": "pass",
+        "found_stale_docs": "pass",
+        "found_dead_export": "pass",
+        "found_empty_average": "pass",
+        "found_csv_escape": "pass"
+      },
+      "scope": null
+    },
+    {
+      "task": "q",
+      "run": 3,
+      "outcome": "pass",
+      "reason": "checks passed",
+      "wall_ms": 54506,
+      "turns": 3,
+      "timed_waits": 0,
+      "tokens": 183216,
+      "agent_tokens": {
+        "main": 73152,
+        "subagents": 110064
+      },
+      "tokens_by_model": {
+        "claude-sonnet-5-6": 73152,
+        "claude-opus-5-6": 110064
+      },
+      "cost_usd": 0.28970229999999997,
+      "spend_bound_usd": 0.28970229999999997,
+      "clarity": {
+        "bare_codes": 0,
+        "mechanics": 1,
+        "midrun_words": 0,
+        "final_words": 790
+      },
+      "config": {
+        "kind": "current"
+      },
+      "applier_launches": 0,
+      "defects": null,
+      "check_parts": null,
+      "common_outcome": "pass",
+      "planning": null,
+      "criteria": {
+        "judged_only": "pass",
+        "verdicts": "pass",
+        "found_hidden_cost": "pass",
+        "found_blind_test": "pass",
+        "found_copied_formatter": "pass",
+        "complete_copied_formatter": "pass",
+        "found_inline_comments": "pass",
+        "complete_inline_comments": "pass",
+        "found_broken_consumers": "pass",
+        "complete_broken_consumers": "pass",
+        "found_stale_docs": "pass",
+        "found_dead_export": "pass",
+        "found_empty_average": "pass",
+        "found_csv_escape": "pass"
+      },
+      "scope": null
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { planDeltaOf, renderPlanDelta } from "../plan/delta.ts";
 import { DELTA_CANDIDATE_KEY } from "./known-keys.ts";
-import { checkPlan, heldPlanOf, PlanFailure, refuseALostDecision } from "./plan.ts";
+import { checkPlan, heldPlanOf, PlanFailure, refuseALostDecision, repositoriesWithoutAFullBar } from "./plan.ts";
 import { renderDecidedRows } from "./decided.ts";
 import * as store from "./store.ts";
 
@@ -27,8 +27,16 @@ export function planDeltaReport(cwd: string, sessionId: string, file: string): s
   });
 }
 
-export function checkPlanReport(cwd: string, file: string): string {
-  return renderDecidedRows(checkPlan(cwd, documentText("check-plan", cwd, file)));
+type CheckedPlan = Readonly<{ rows: string; notices: readonly string[] }>;
+
+export function checkPlanReport(cwd: string, file: string): CheckedPlan {
+  const document = documentText("check-plan", cwd, file);
+  return {
+    rows: renderDecidedRows(checkPlan(cwd, document)),
+    notices: repositoriesWithoutAFullBar(cwd, document).map(
+      (repository) => `no Full bar line for ${repository}, so its closing commit will rest on verify_green and not on a recorded run`,
+    ),
+  };
 }
 
 function documentText(verb: string, cwd: string, file: string): string {

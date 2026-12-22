@@ -24,6 +24,7 @@ export const APPLIER_BODY = "core/src/prose/agents/oso-applier/body.md";
 export const ROADMAP_SKILL = "plugin/skills/roadmap/SKILL.md";
 const DECIDED_INPUT = "plugin/skills/_shared/decided-input.md";
 const UNATTENDED = "plugin/skills/_shared/unattended.md";
+const CLOSING = "plugin/skills/_shared/closing.md";
 const DEBT_SWEEP = "plugin/skills/debt-sweep/SKILL.md";
 
 function contractFiles(roleId: string): string[] {
@@ -198,6 +199,103 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "the final reviewer judges the whole change on its own, finds everything in the first round, and confirms the fixes before anything else",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: [
+          "Coverage comes first; sort by severity only once the list is complete",
+          "list all of its sites in that one finding",
+          "**Consumers.**",
+          "**States and boundary cases.**",
+          "name the effect it claims and check that it looks at that effect",
+          "Confirm each finding against the code before it enters the report",
+          "Walk every changed file whole",
+          "1. **The fixes first.**",
+          "2. **Then the rest of the change**, for important omissions only",
+          "You JUDGE ONLY",
+        ],
+      },
+      { files: PLAN_FLOWS, tokens: ["invoke the debt-sweep judge in its own fresh context"] },
+    ],
+  },
+  {
+    contract: "the final reviewer reads the recorded result of the full checks, and runs them only in a first round that has none",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: ["the `full bar` line of `oso-state report`", "when there is no plan or the line says anything else", "In a confirming round never run them whole"],
+      },
+    ],
+  },
+  {
+    contract: "a functional bug counts in the verdict, severity follows the consequence, and an inline comment stays debt as a minor finding",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: ["no debt and no functional bug", "`Counts: functional <n>, blocker <n>, structural <n>, nit <n>, conformance <n>`"],
+      },
+      {
+        files: [RUBRIC],
+        tokens: ["Important, and it opens another review round", "Minor, fixed at every site and never a round of its own", "an unused import or export, an inline comment", "A preference is no finding at all", "The inline comment is a debt class, and the judgment contract cannot override it", "any one fails the gate; the judgment contract cannot override these"],
+      },
+    ],
+  },
+  {
+    contract: "only something important opens another review round, it is always confirmed, and three reviews are the cap",
+    targets: [
+      {
+        files: [CLOSING],
+        tokens: [
+          "An important finding is always confirmed by the judge after its fix, whatever round that costs",
+          "never re-rank one, leave it out or skip its review to end sooner",
+          "**Minor findings are always fixed too**, at every site",
+          "They open no round, so their fix changes no behavior",
+          "touch no more code: the operator picks another round, its own slice, or accepting it",
+          "a conformance gap is always important",
+          "nothing is committed inside the loop: every fix waits for the end",
+          "A slice starts in §7 only after the fixes already made have passed the full bar and gone in their one commit",
+        ],
+      },
+      { files: [UNATTENDED], tokens: ["An open important finding, a conformance gap among them, is never the policy's to accept"] },
+    ],
+  },
+  {
+    contract: "the full checks run on the final files and are never repeated on the same ones; each slice tests what it touches",
+    targets: [
+      { files: [CLOSING], tokens: ["The full bar does not run between rounds", "when nothing changed since it last passed, it is not repeated", "A red there is an important finding"] },
+      {
+        files: PLAN_FLOWS,
+        tokens: [
+          "carries the tests of what the slice touches, types and lint",
+          "A high-risk slice, or one that changes what many places use, runs more",
+          "``Full bar: `npm run lint`; `npm test` ``",
+          "unless `oso-state report` says the full bar passed on the current files",
+          "Never repeat a red check on unchanged code hoping it passes",
+          "Heavy commands run one after another",
+        ],
+      },
+    ],
+  },
+  {
+    contract: "whoever writes or fixes checks their own work before handing it over, starting with the project's own commands",
+    targets: [
+      {
+        files: [RUBRIC],
+        tokens: ["**The project's own commands first**", "**Sibling sites.**", "**Consumers.**", "you saw it fail without the change", "it adds no debt and loses nothing the code did before", "Fallow over the changed files"],
+      },
+      { files: contractFiles("oso-applier"), tokens: ["Go through the rubric's **Before handing over**, on a slice and on every fix"] },
+      { files: [CLOSING], tokens: ["pass `_shared/rubric.md`'s check before handing over"] },
+    ],
+  },
+  {
+    contract: "every review is stored as it arrives and the final report is built from what was stored",
+    targets: [
+      { files: PLAN_FLOWS, tokens: ["`oso-state review record`", "`oso-state review left", "`oso-state review settled", "is built as one more fix of the round, with its own failing check first", "The final report then follows `SHARED/reporting.md`'s closing summary"] },
+      { files: [REPORTING], tokens: ["never from memory: run `oso-state report` after the close", "Say what was left open first", "never as clean", "`oso-state report --reviews`"] },
+    ],
+  },
+  {
     contract: "what the operator arrived with decided is listed at the start, shown with destinations at approval, and leaves only by their answer",
     targets: [
       {
@@ -227,7 +325,7 @@ export const ROWS: readonly Row[] = [
   {
     contract: "an unattended close parks on a severe finding left open in any repository and pushes nothing",
     targets: [
-      { files: PLAN_FLOWS, tokens: ["Under AUTO, an open `blocker` or `structural` finding, or an open conformance gap, parks the run as `SHARED/unattended.md` states and no PR opens"] },
+      { files: PLAN_FLOWS, tokens: ["Under AUTO, an open important finding, a conformance gap among them, parks the run as `SHARED/unattended.md` states and no PR opens"] },
       { files: [UNATTENDED], tokens: ["a severe finding left open in any of them parks the whole run and nothing is pushed"] },
     ],
   },

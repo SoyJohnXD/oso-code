@@ -529,3 +529,46 @@ describe("the production boundary follows a live run into its own repository", (
     });
   });
 });
+
+describe("each repository closes on its own Full bar line", () => {
+  const ONE_SLICE = counterPlan("`true`; failing-check: x.");
+  const plan = (...bars: string[]) =>
+    [ONE_SLICE, ONE_SLICE.replace("S1", "S2").replace("  Goal:", "  Repo: ../back\n  Goal:"), ...bars].join("\n");
+  const published = (sandbox: StateSandbox, front: string, back: string, document: string) => {
+    for (const cwd of [front, back]) {
+      git(cwd, "config", "core.hooksPath", OSO_GIT_HOOKS);
+      runCapturePlan(cwd, SESSION, sha256Hex(document), document, front);
+      runApprovePlan(cwd, SESSION, sha256Hex(document));
+      const armed = sandbox.run(OSO_STATE, ["--session", SESSION, "set", "mode=plan", "active_slice=close", "verify_green=false", "execution=thin"], { cwd });
+      assert.equal(armed.exit, 0, armed.stderr);
+    }
+  };
+
+  test("the line named for the other repository runs there and not here", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      published(sandbox, front, back, plan("Full bar: `echo front`", "Full bar (../back): `echo back`"));
+      const verify = (cwd: string) => sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd });
+      assert.match(verify(front).stdout, /^oso-state: verify close: echo front exited 0\noso-state: verify close: green/u);
+      assert.match(verify(back).stdout, /^oso-state: verify close: echo back exited 0\noso-state: verify close: green/u);
+    });
+  });
+
+  test("check-plan notices the one repository without a line", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      writeFiles(front, { "plan.md": plan("Full bar: `echo front`") });
+      const notice = sandbox.run(OSO_STATE, ["--session", SESSION, "check-plan", "plan.md"], { cwd: front });
+      assert.equal(notice.exit, 0, notice.stderr);
+      assert.deepEqual(notice.stderr.match(/no Full bar line for \S+/gu), [`no Full bar line for ${realpathSync.native(back)},`]);
+    });
+  });
+
+  test("an amendment replaces the line, and one that cannot be read is refused", () => {
+    withTwoRepositories((sandbox, front) => {
+      armThinSlice(sandbox, front, `${ONE_SLICE}\nFull bar: \`echo first\`\n`);
+      runAmendPlan(front, SESSION, "close", "Full bar: `echo amended`");
+      assert.throws(() => runAmendPlan(front, SESSION, "close", "Full bar: echo"), /text outside backticks \(echo\)/u);
+      assert.equal(sandbox.run(OSO_STATE, ["--session", SESSION, "set", "active_slice=close"], { cwd: front }).exit, 0);
+      assert.match(sandbox.run(OSO_STATE, ["--session", SESSION, "verify"], { cwd: front }).stdout, /^oso-state: verify close: echo amended exited 0\noso-state: verify close: green/u);
+    });
+  });
+});

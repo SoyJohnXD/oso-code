@@ -30,7 +30,9 @@ Generated files are committed. Edit their source under `core/src/`, run `npm run
 
 ## How the repository grows
 
-- **Size is reported, never capped.** `npm run size` prints lines and bytes for each area and never fails. There is no line ceiling.
+- **Size is reported, never capped.** `npm run size` prints lines and bytes for each area, and the words `/plan` always reads on each host. It never fails. There is no ceiling on lines or words, so a rule never leaves to make room for another.
+- **A rule enters a skill with its account.** A commit that changes what an agent reads (skills, shared prose, agent bodies) says in its message which rule enters and the real problem that asks for it, which rule it replaces or joins, or why none, and which guarantee could be lost, with the test that protects it. When the prose grows, the message gives the words before and after from `npm run size`.
+- **A rule has one home.** One file states it whole and the others name that file. Two copies drift apart, and an agent then obeys whichever it read last.
 - **Time is budgeted.** `npm test` has a wall-time budget per operating system, set as `OSO_TEST_BUDGET_SECONDS` in `.github/workflows/pr.yml` and read by `core/scripts/check-test-discovery.mjs`. *Enforced.* Raising a budget needs its reason in the commit message.
 - **Always-loaded context is budgeted.** Global guidance, the output style and the skill and agent descriptions each have a token budget, measured as bytes divided by 4. *Enforced:* `core/test/structure/always-loaded-budget.test.ts`. Raising one needs its reason in the commit message.
 - **Dead code is removed.** `npm run fallow` runs the pinned fallow and fails on unused files, exports and dependencies. A new ignore entry in `.fallowrc.json` names the exact symbol or file and why fallow cannot see its consumer.

@@ -43,7 +43,7 @@ const SCAN_LINES =
 const APPLIER_LAUNCH_LINE =
   "       oso-state [--session <id>] applier-launch <slice> <model> <effort> <risk> [inline|fresh|continued] [child]\n" +
   "       oso-state [--session <id>] applier-done <slice> <child> <done|blocked|empty>\n";
-const REPORT_LINE = "       oso-state report [--json]\n";
+const REPORT_LINE = "       oso-state report [--json|--reviews]\n";
 const APPLIER_PARAGRAPH =
   "\napplier-launch records one applier launch of a slice with its model, its effort\n" +
   "(low, medium, high, xhigh, max or default) and its risk (low, high or none). Its\n" +
@@ -61,6 +61,9 @@ const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result>\n" +
   "       oso-state --session <id> verify\n" +
   "       oso-state --session <id> ready\n" +
+  "       oso-state --session <id> review record\n" +
+  "       oso-state --session <id> review left <finding and why it stays open>\n" +
+  "       oso-state --session <id> review settled <the same text>\n" +
   "       oso-state --session <id> env-report [--park] <text>\n" +
   "       oso-state --session <id> strong-launch <model> <reason>\n" +
   "       oso-state --session <id> --repo <path> <any verb above>\n";
@@ -70,7 +73,12 @@ const REPORT_PARAGRAPH =
   "inline-written share and the launches since the armed slice's arming that no\n" +
   "applier-done answers; --json prints the same fields as one JSON object. A plan\n" +
   "with decided rows adds each row, its destination and whether every slice it goes\n" +
-  "to is closed, read in that slice's own repository.\n";
+  "to is closed, read in that slice's own repository. An approved plan adds whether\n" +
+  "its full bar passed on the current files, and each command that failed and then\n" +
+  "passed on the same files; then the final review: what was left open, each round\n" +
+  "with its verdicts and its important and minor findings, and the files changed\n" +
+  "after the last one, or not recorded when nobody stored a report. --reviews\n" +
+  "prints the stored reports whole.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed.\n";
@@ -80,12 +88,23 @@ const ENV_REPORT_PARAGRAPH =
   "(mode=plan execution=thin), each with its own exit status, and records a green\n" +
   "receipt bound to the plan digest and the exact files; any later change makes\n" +
   "the commit refuse until verify runs again. A Verify-exception slice is\n" +
-  "receipted without commands and stays visible.\n" +
+  "receipted without commands and stays visible. With active_slice=close it runs\n" +
+  "the plan's \"Full bar:\" line for this repository instead, and the closing commit\n" +
+  "needs that receipt; a plan with no such line closes on verify_green.\n" +
+  "\n" +
+  "review record stores the final reviewer's report, read whole from stdin, with\n" +
+  "the files it reviewed; a report without its Debt Sweep and Conformance verdicts\n" +
+  "is refused by name, a blocked one is stored and never counted as a round. review\n" +
+  "left notes one finding that stays open, and why; it is shown until review settled\n" +
+  "names it with the same text. All need an approved plan, and none ever blocks a\n" +
+  "commit or a close.\n" +
   "\ncheck-plan reads a plan document before the operator approves it and writes\n" +
   "nothing: it refuses what publishing would refuse, and prints how many decided\n" +
   "rows (the table headed | Id | Decided | Destination |) go to each destination.\n" +
   "A row without a destination, sent to a slice the plan lacks, repeated, skipped\n" +
   "in the numbering or dropped since the plan held here is refused by name.\n" +
+  "So is a \"Full bar:\" line that is empty, repeated for a repository or not all\n" +
+  "backticked commands; a repository the plan changes without one gets a notice.\n" +
   "\n--repo runs the verb in the git repository <path> names, as if started there.\n" +
   "A folder that is no git repository is never armed: there, set of mode,\n" +
   "active_slice, verify_green, execution or auto, capture-plan, approve-plan,\n" +

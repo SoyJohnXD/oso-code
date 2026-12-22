@@ -2,110 +2,21 @@ import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
-import { runGate } from "../../src/gates/dispatch.ts";
-import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
-import { runApprovePlan, runCapturePlan } from "../../src/state/plan.ts";
-import { repositoryIdentityFor, sha256Hex } from "../../src/state/store.ts";
+import { sha256Hex } from "../../src/state/store.ts";
 import { approvedSliceText } from "../../src/state/plan.ts";
 import { approvedVerifyOf, committedTreeOf, workingTreeOf } from "../../src/verdict/green-receipt.ts";
 import { plannedFilesOf } from "../../src/verdict/scope.ts";
-import { withHookEnvironment } from "../support/gate-fixture.ts";
 import { skipUnlessChmodChangesFileMode, skipUnlessKillReachesTheParentProcess } from "../support/win32-skip-guards.ts";
-import {
-  repositoryRoot,
-  STATE_ROOT_THESE_TESTS_SPELL,
-  type StateSandbox,
-  type StateSubject,
-  withStateSandbox,
-} from "../support/state-sandbox.ts";
+import { repositoryRoot } from "../support/state-sandbox.ts";
 import { git, writeFiles } from "../support/repository-files.ts";
+import { COUNTER_HOLDS_ONE, OSO_GIT_HOOKS, OSO_STATE, planWithVerify, type Project, SESSION, withThinSlice } from "../support/thin-slice.ts";
 
-const SESSION = "receipt-session";
-const OSO_GIT_HOOKS = path.join(repositoryRoot, "plugin", "git-hooks");
 const OTHER_SESSION = "other-session";
-
-const OSO_STATE: StateSubject = {
-  name: "core/src/bin/oso-state.ts",
-  command: [process.execPath, "--experimental-strip-types", path.join(repositoryRoot, "core", "src", "bin", "oso-state.ts")],
-};
-
-const PRE_COMMIT_HOOK: StateSubject = {
-  name: "node core/src/bin/precommit.ts",
-  command: [process.execPath, "--experimental-strip-types", path.join(repositoryRoot, "core", "src", "bin", "precommit.ts")],
-};
 
 const EVERY_SLICE_NAMES_ITS_CHECK = readFileSync(
   path.join(repositoryRoot, "core", "test", "fixtures", "plan-documents", "every-slice-names-its-check.md"),
   "utf8",
 );
-
-const COUNTER_HOLDS_ONE = "`grep -q 1 counter.txt`; failing-check: the counter holds 1.";
-
-function planWithVerify(verify: string, files = "`counter.txt`"): string {
-  return [
-    "# Repaso de cambios",
-    "",
-    "## Slices",
-    "",
-    "- **S1 — the counter.**",
-    "  Goal: the counter counts.",
-    `  Files: ${files}.`,
-    `  Verify: ${verify}`,
-    "  Depends-on: nothing.",
-    "",
-  ].join("\n");
-}
-
-type Project = Readonly<{
-  repository: string;
-  sandbox: StateSandbox;
-  verify: (options?: { session?: string; cwd?: string }) => Readonly<{ exit: number; stdout: string; stderr: string }>;
-  commit: (commandLine?: string) => string;
-  hook: () => Readonly<{ exit: number; stderr: string }>;
-  oso: (...argv: string[]) => Readonly<{ exit: number; stdout: string; stderr: string }>;
-  runsFile: (name: string) => string;
-  snapshotFile: () => string;
-}>;
-
-function withThinSlice<T>(plan: string, use: (project: Project) => T): T {
-  return withStateSandbox("workspace", (sandbox) =>
-    withHookEnvironment({ HOME: sandbox.home }, () => {
-      const repository = sandbox.seedGitRepository("project", { "counter.txt": "0\n" });
-      git(repository, "config", "core.hooksPath", OSO_GIT_HOOKS);
-      const digest = sha256Hex(plan);
-      runCapturePlan(repository, SESSION, digest, plan);
-      runApprovePlan(repository, SESSION, digest);
-      const key = sha256Hex(repositoryIdentityFor(repository));
-      const stateFile = `${STATE_ROOT_THESE_TESTS_SPELL}/${key}.state`;
-      const held = sandbox.read(stateFile);
-      const content = held.kind === "file" ? held.content : "";
-      const kept = content.replace(/^(mode|active_slice|verify_green|session)=.*\n/gmu, "");
-      sandbox.seed({ [stateFile]: `${kept}mode=plan\nactive_slice=S1\nverify_green=false\nexecution=thin\nsession=${SESSION}\n` });
-      const oso = (...argv: string[]) => sandbox.run(OSO_STATE, argv, { cwd: repository });
-      return use({
-        repository,
-        sandbox,
-        oso,
-        verify: ({ session = SESSION, cwd = repository } = {}) => sandbox.run(OSO_STATE, ["--session", session, "verify"], { cwd }),
-        commit: (commandLine = "git add -A && git commit -m unit") => commitVerdict(repository, commandLine),
-        hook: () => sandbox.run(PRE_COMMIT_HOOK, [], { env: { CLAUDE_CODE_SESSION_ID: SESSION }, cwd: repository }),
-        runsFile: (name) => path.join(sandbox.home, STATE_ROOT_THESE_TESTS_SPELL, "runs", key, name),
-        snapshotFile: () => path.join(sandbox.home, STATE_ROOT_THESE_TESTS_SPELL, "plans", key, `approved-${digest}.md`),
-      });
-    }),
-  );
-}
-
-function commitVerdict(repository: string, commandLine: string): string {
-  const payload = JSON.stringify({
-    session_id: SESSION,
-    cwd: repository,
-    hook_event_name: "PreToolUse",
-    tool_name: "Bash",
-    tool_input: { command: commandLine },
-  });
-  return runGate(["pretooluse"], spawnedEnvelope(payload, process.env)).verdict.kind;
-}
 
 describe("the approved Verify line names the commands a green receipt runs", () => {
   test("the backticked commands before failing-check: are the slice's commands, in order, wrapped lines joined", () => {
@@ -585,5 +496,165 @@ describe("files outside the approved plan are warned and recorded at commit, nev
       assert.deepEqual(report.thin.verify_exceptions, [{ slice: "S1", reason: "a counter needs no test." }]);
       assert.match(oso("report").stdout, /verify exception {4}S1: a counter needs no test\./u);
     });
+  });
+});
+
+const DECIDED_ROW = "| Id | Decided | Destination |\n|---|---|---|\n| R1 | the counter holds 1 | S1 |\n";
+const CLOSING_BAR = "Full bar: `grep -q 1 counter.txt`; `test -f counter.txt`";
+
+function planWithBar(bar: string): string {
+  return `${planWithVerify(COUNTER_HOLDS_ONE)}\n## Verification bar\n\n${bar}\n`;
+}
+
+function armClose({ oso }: Project): void {
+  assert.equal(oso("--session", SESSION, "set", "active_slice=close", "verify_green=true").exit, 0);
+}
+
+function closingEvidence({ oso }: Project): { full_bar: Record<string, unknown>; unstable: string[] } {
+  return JSON.parse(oso("report", "--json").stdout).closing;
+}
+
+describe("the closing commit rests on the plan's full bar, run on the files it records", () => {
+  test("verify_green alone never commits the close; the bar's receipt does, until a file changes", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      const { repository, verify, commit, hook } = project;
+      armClose(project);
+      writeFiles(repository, { "counter.txt": "1\n" });
+      assert.equal(commit(), "deny");
+      assert.deepEqual(closingEvidence(project).full_bar, { state: "not-run" });
+      const run = verify();
+      assert.equal(run.exit, 0, run.stderr);
+      assert.match(run.stdout, /verify close: grep -q 1 counter\.txt exited 0\n.*verify close: test -f counter\.txt exited 0/u);
+      assert.equal(commit(), "allow");
+      assert.deepEqual(closingEvidence(project).full_bar, { state: "passed" });
+      writeFiles(repository, { "counter.txt": "1\nreviewed\n" });
+      assert.equal(commit(), "deny");
+      git(repository, "add", "-A");
+      const stale = hook();
+      assert.equal(stale.exit, 1);
+      assert.match(stale.stderr, /files changed after the close's green receipt; run oso-state verify again/u);
+      assert.deepEqual(closingEvidence(project).full_bar, { state: "stale", reason: "files changed after it passed" });
+    });
+  });
+
+  test("the receipt still counts once the files are committed, and after the state is closed", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      const { repository, verify, oso } = project;
+      armClose(project);
+      writeFiles(repository, { "counter.txt": "1\n" });
+      assert.equal(verify().exit, 0);
+      git(repository, "add", "-A");
+      git(repository, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fix: review");
+      assert.equal(oso("--session", SESSION, "close").exit, 0);
+      assert.match(oso("report").stdout, /^full bar {2}passed on the current files$/mu);
+    });
+  });
+
+  test("a line wrapped in the plan runs whole", () => {
+    withThinSlice(planWithBar("Full bar: `test -f counter.txt`;\n  `false`"), (project) => {
+      armClose(project);
+      assert.match(project.verify().stdout, /verify close: false exited 1$/mu);
+      assert.equal(project.commit(), "deny");
+    });
+  });
+
+  test("a bar passed before the plan was amended is refused by the commit and never shown as passed", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      const { repository, sandbox, verify, commit, oso } = project;
+      writeFiles(repository, { "counter.txt": "1\n" });
+      armClose(project);
+      assert.equal(verify().exit, 0);
+      const amended = sandbox.run(OSO_STATE, ["--session", SESSION, "amend-plan", "R1"], { cwd: repository, stdin: DECIDED_ROW });
+      assert.equal(amended.exit, 0, amended.stderr);
+      armClose(project);
+      assert.equal(commit(), "deny");
+      assert.match(oso("report").stdout, /^full bar {2}no longer valid: it was recorded under an earlier version of the plan/mu);
+    });
+  });
+
+  test("a red command is named in the report and refuses the commit", () => {
+    withThinSlice(planWithBar(CLOSING_BAR), (project) => {
+      armClose(project);
+      assert.equal(project.verify().exit, 1);
+      assert.equal(project.commit(), "deny");
+      assert.match(project.oso("report").stdout, /^full bar {2}failed: grep -q 1 counter\.txt exited 1$/mu);
+    });
+  });
+
+  test("a plan with no Full bar line closes on verify_green as before, and the report says nobody checked it", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), (project) => {
+      writeFiles(project.repository, { "counter.txt": "1\n" });
+      armClose(project);
+      assert.equal(project.commit(), "allow");
+      assert.match(project.verify().stderr, /the plan has no Full bar line for this repository.*close on verify_green/u);
+      assert.match(project.oso("report").stdout, /^full bar {2}not checked by oso: the plan has no Full bar line/mu);
+    });
+  });
+});
+
+describe("a command with two outcomes on the same files is reported as unstable", () => {
+  const FLAG = "`test -f .git/flag`; failing-check: the flag.";
+
+  test("it failed and then passed with no change in the code", () => {
+    withThinSlice(planWithVerify(FLAG), (project) => {
+      assert.equal(project.verify().exit, 1);
+      writeFileSync(path.join(project.repository, ".git", "flag"), "");
+      assert.equal(project.verify().exit, 0);
+      assert.deepEqual(closingEvidence(project).unstable, ["test -f .git/flag"]);
+      assert.match(project.oso("report").stdout, /^unstable {2}test -f \.git\/flag failed and then passed on the same files$/mu);
+    });
+  });
+
+  test("a failure answered by a change in the code is not", () => {
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), (project) => {
+      assert.equal(project.verify().exit, 1);
+      writeFiles(project.repository, { "counter.txt": "1\n" });
+      assert.equal(project.verify().exit, 0);
+      assert.deepEqual(closingEvidence(project).unstable, []);
+    });
+  });
+});
+
+describe("check-plan reads the Full bar line before the operator approves", () => {
+  const checked = (bar: string) =>
+    withThinSlice(planWithVerify(COUNTER_HOLDS_ONE), ({ repository, oso }) => {
+      writeFiles(repository, { "plan.md": planWithBar(bar) });
+      return oso("--session", SESSION, "check-plan", "plan.md");
+    });
+
+  test("a readable line passes in silence, with a closing period and in bold too", () => {
+    for (const bar of [CLOSING_BAR, `${CLOSING_BAR}.`, "- **Full bar:** `npm test`", "Full bar: `npm run lint`;\n  `npm test`", "Full bar: `npm test`\n\n```text\nnotes\n```", `- ${CLOSING_BAR}\n- **Base:** \`b566b68d\`.`]) {
+      const run = checked(bar);
+      assert.deepEqual([run.exit, run.stderr], [0, ""], bar);
+    }
+  });
+
+  test("an empty, repeated, unclosed or prose line is refused with its reason", () => {
+    const refused: readonly (readonly [string, RegExp])[] = [
+      ["Full bar:", /names no command in backticks/u],
+      [`${CLOSING_BAR}\n${CLOSING_BAR}`, /more than one Full bar line for the planning repository/u],
+      ["Full bar: `npm test", /leaves a backtick unclosed/u],
+      ["Full bar: run `npm test`", /text outside backticks \(run\)/u],
+      [`${CLOSING_BAR}\nFull bar (./): \`true\``, /more than one Full bar line for/u],
+      ["Full bar (../elsewhere): `npm test`", /names no repository/u],
+      ["> Full bar: `npm run lint`;\n> `npm test`", /goes on in another block/u],
+      ["> Full bar: `npm run lint`\n> `npm test`", /goes on in another block/u],
+      ["- Full bar: `npm run lint`;\n  - `npm test`", /goes on in another block/u],
+      ["Full bar: `npm run lint`\n- `npm test`", /goes on in another block/u],
+      ["Full bar: `npm run lint`\n- `npm test` for the core", /goes on in another block.*or, if that block is not part of it, start it with a word/u],
+      ["Full bar: `npm run lint`\n\n`npm test`", /goes on in another block/u],
+      ["Full bar: `npm run lint`;\n\nThe rest runs in CI.", /goes on in another block/u],
+    ];
+    for (const [bar, reason] of refused) {
+      const run = checked(bar);
+      assert.equal(run.exit, 1, bar);
+      assert.match(run.stderr, reason);
+    }
+  });
+
+  test("a plan without the line is accepted with a notice", () => {
+    const run = checked("");
+    assert.equal(run.exit, 0);
+    assert.match(run.stderr, /no Full bar line for .*project, so its closing commit will rest on verify_green/u);
   });
 });
