@@ -32,7 +32,7 @@ The threshold is guidance on who holds the context the work needs and what is se
 
 ## Delivery
 
-What needs the operator — a decision, a blocker, a change of scope, a judge's outcome, the final report — is told whole and ends the turn as plain text, under the delivery contract your host's reference file states. An activity phrase never does: it goes beside the next tool call. While children are in flight, progress rides the stream the same way.
+What needs the operator — a decision, a blocker, a change of scope, a finding only they can settle, the final report — is told whole and ends the turn as plain text, under the delivery contract your host's reference file states. An activity phrase never does: it goes beside the next tool call. While children are in flight, progress rides the stream the same way.
 
 An unattended run writes nothing to the screen mid-run; `_shared/unattended.md` holds that rule.
 

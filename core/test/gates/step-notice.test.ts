@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { runGate, type GateRun } from "../../src/gates/dispatch.ts";
 import { spawnedEnvelope } from "../../src/hosts/spawned.ts";
-import { runApprovePlan, runCapturePlan } from "../../src/state/plan.ts";
+import { runApprovePlan, runCapturePlan, runPresentPlan, runSupersedePlan } from "../../src/state/plan.ts";
 import { readValue, sha256Hex, stateFileFor, writeStateValues } from "../../src/state/store.ts";
 import { KEYS_CLOSE_REMOVES, setPairRejection } from "../../src/state/known-keys.ts";
 import { withHookEnvironment } from "../support/gate-fixture.ts";
@@ -186,6 +186,25 @@ describe("the operator is told once that a step began", () => {
       assert.equal(notice(), undefined);
       begin(2, 1);
       assert.equal(notice(), "Paso 1 listo. Paso 2 de 4: parte 2 del carrito");
+    });
+  });
+
+  test("a plan that replaces the approved one with no step begun announces its first step, and one with a step begun repeats nothing", () => {
+    withApprovedPlan(planOf(2), ({ begin, notice, repository }) => {
+      const supersede = (document: string): void => {
+        writeStateValues(repository, SESSION, ["active_slice=none"]);
+        runPresentPlan(repository, SESSION, sha256Hex(document), document, "turn-1");
+        runSupersedePlan(repository, SESSION, sha256Hex(document));
+      };
+      begin(1, 0);
+      assert.equal(notice(), "Paso 1 de 2: parte 1 del carrito");
+      supersede(planOf(3));
+      begin(1, 0);
+      assert.equal(notice(), undefined);
+      writeStateValues(repository, SESSION, ["started_slices="]);
+      supersede(planOf(4));
+      begin(1, 0);
+      assert.equal(notice(), "Paso 1 de 4: parte 1 del carrito");
     });
   });
 

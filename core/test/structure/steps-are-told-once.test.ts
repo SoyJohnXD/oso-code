@@ -27,7 +27,7 @@ describe("with the operator present, oso names the step and the agent only its a
   });
 
   test("what needs the operator is still told whole", () => {
-    assert.match(sectionOf(textOf(REPORTING), "Delivery"), /What needs the operator — a decision, a blocker, a change of scope, a judge's outcome, the final report — is told whole/);
+    assert.match(sectionOf(textOf(REPORTING), "Delivery"), /What needs the operator — a decision, a blocker, a change of scope, a finding only they can settle, the final report — is told whole/);
   });
 
   test("an unattended run still journals every milestone", () => {

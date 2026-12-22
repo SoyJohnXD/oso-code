@@ -1509,7 +1509,7 @@ function runSupersedePlan(cwd, sessionId, digest) {
         `plan_current_digest=${sha256Hex(document)}`
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest"]
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...sliceLedgerHoldsAnySlice(stateFile) ? [] : FIRST_PLAN_KEYS_TO_DROP]
     );
     logEvent({ event: "plan-superseded", session: sessionId, command: digest });
     return 0;

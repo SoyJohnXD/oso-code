@@ -252,7 +252,7 @@ export function runSupersedePlan(cwd: string, sessionId: string, digest: string)
         `plan_current_digest=${store.sha256Hex(document)}`,
       ],
       sessionId,
-      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest"],
+      [...PRESENTED_PLAN_KEYS, DELTA_CANDIDATE_KEY, "plan_child_digest", ...(sliceLedgerHoldsAnySlice(stateFile) ? [] : FIRST_PLAN_KEYS_TO_DROP)],
     );
     store.logEvent({ event: "plan-superseded", session: sessionId, command: digest });
     return 0;
