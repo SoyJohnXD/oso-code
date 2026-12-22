@@ -59,7 +59,7 @@ describe("the slice form /plan prescribes is the form execution parses", () => {
     const document = `# Repaso de cambios\n\n## Slices\n\n${example}`;
     const slice = approvedSliceText(document, "S1");
     assert.ok(slice !== undefined, "the example's header names no slice S1");
-    assert.deepEqual(approvedVerifyOf(slice), { kind: "commands", commands: ["npm test", "npm run typecheck"] });
+    assert.deepEqual(approvedVerifyOf(slice), { kind: "commands", commands: ["npm test -- rates/client", "npm run typecheck"] });
     assert.deepEqual(plannedFilesOf(document), ["src/rates/client.ts", "src/rates/"]);
   });
 
@@ -503,7 +503,7 @@ const DECIDED_ROW = "| Id | Decided | Destination |\n|---|---|---|\n| R1 | the c
 const CLOSING_BAR = "Full bar: `grep -q 1 counter.txt`; `test -f counter.txt`";
 
 function planWithBar(bar: string): string {
-  return `${planWithVerify(COUNTER_HOLDS_ONE)}\n## Verification bar\n\n${bar}\n`;
+  return `${planWithVerify(COUNTER_HOLDS_ONE)}\n## Verification bar\n\nClose-only: none — one counter.\n\n${bar}\n`;
 }
 
 function armClose({ oso }: Project): void {

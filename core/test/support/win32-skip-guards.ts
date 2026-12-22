@@ -12,6 +12,10 @@ export function skipUnlessKillReachesTheParentProcess(): false | string {
   return skipOnWin32("win32 has no POSIX signals, so kill -9 $PPID from Git Bash never reports the verifying process as killed by SIGKILL");
 }
 
+export function skipUnlessPsTellsStartTimes(): false | string {
+  return skipOnWin32("win32 has no ps that prints lstart; there the start time comes from Get-Process");
+}
+
 export function skipUnlessSymlinksNeedNoPrivilege(): false | string {
   return skipOnWin32("win32 refuses to create a symlink without developer mode or an elevated token, so a test that plants one cannot run here");
 }

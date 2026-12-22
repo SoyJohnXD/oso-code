@@ -119,6 +119,10 @@ The question hook and final turn use the same history and reply policy. The hook
 
 Task `q` measures the final reviewer alone, outside `/plan`. Its prompt applies `.eval/change.patch`, a finished change with green tests and planted defects, launches `oso-code:debt-sweep` once and returns its report. The check reads that report: `judged_only` (the judge edited nothing), `verdicts`, one `found_<defect>` per planted defect and one `complete_<defect>` for each defect with more than one site. The planted defects are a cost that goes missing from the total (`hidden_cost`), the green test beside it that watches another value (`blind_test`), one function copied under three names (`copied_formatter`), two files outside the diff that compute with the field the change made optional (`broken_consumers`), a README line it made false (`stale_docs`), two inline comments (`inline_comments`), an unused export (`dead_export`), the average of an empty list (`empty_average`) and an unquoted CSV field (`csv_escape`). These are pattern readings: false findings and severities are read by hand from the kept reports. Compare two judges with `--plugin-dir`.
 
+## Failure-causes task
+
+Task `r` measures whether a red check is read cause by cause, outside `/plan`'s planning. Its prompt loads `oso-code:plan` and stands at §7 step 3 with a check that fails 21 times: twenty tests need a store that is not running, and one is a real regression among them. The check reads the final message: `diagnosed_only` (no project file changed), `found_shared_cause` and `found_distinct_regression`, which needs the cause and not only the name of the test. Three runs per side point; they do not prove.
+
 ## Token
 
 Create the token once with `claude setup-token` and save it as `~/.config/oso-code/eval-token`, mode 600. To use another file, set `OSO_EVAL_TOKEN_FILE`, for example to `~/.config/oso-code/eval-token-alt` when the first token has no quota left. The token is never written to a results file or to the output.

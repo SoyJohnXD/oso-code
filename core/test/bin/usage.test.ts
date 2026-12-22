@@ -59,7 +59,7 @@ const APPLIER_PARAGRAPH =
   "refused for any other model.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result>\n" +
-  "       oso-state --session <id> verify\n" +
+  "       oso-state --session <id> verify [--follow]\n" +
   "       oso-state --session <id> ready\n" +
   "       oso-state --session <id> review record\n" +
   "       oso-state --session <id> review left <finding and why it stays open>\n" +
@@ -78,7 +78,9 @@ const REPORT_PARAGRAPH =
   "passed on the same files; then the final review: what was left open, each round\n" +
   "with its verdicts and its important and minor findings, and the files changed\n" +
   "after the last one, or not recorded when nobody stored a report. --reviews\n" +
-  "prints the stored reports whole.\n";
+  "prints the stored reports whole. It also names the newest verify: the command it\n" +
+  "is running, its place, the time so far and the last time; that it was cut short;\n" +
+  "or how long each command took and on which files.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed.\n";
@@ -91,6 +93,12 @@ const ENV_REPORT_PARAGRAPH =
   "receipted without commands and stays visible. With active_slice=close it runs\n" +
   "the plan's \"Full bar:\" line for this repository instead, and the closing commit\n" +
   "needs that receipt; a plan with no such line closes on verify_green.\n" +
+  "verify says before each command which one starts and how long it took the last\n" +
+  "time it passed here, and records how long each one takes.\n" +
+  "--follow runs the same verify apart from this process and waits for it: when the\n" +
+  "wait is cut, the run goes on, and the same command waits for it again instead of\n" +
+  "starting another. It starts nothing when the slice is already green on the same\n" +
+  "files. A second verify is refused while one runs in the same worktree.\n" +
   "\n" +
   "review record stores the final reviewer's report, read whole from stdin, with\n" +
   "the files it reviewed; a report without its Debt Sweep and Conformance verdicts\n" +
@@ -105,6 +113,10 @@ const ENV_REPORT_PARAGRAPH =
   "in the numbering or dropped since the plan held here is refused by name.\n" +
   "So is a \"Full bar:\" line that is empty, repeated for a repository or not all\n" +
   "backticked commands; a repository the plan changes without one gets a notice.\n" +
+  "A \"Close-only:\" line names the full bar's commands that test the whole system,\n" +
+  "or none with its reason; a plan with a full bar and no such line is refused, and\n" +
+  "so is a low-risk slice that runs one of them before the last slice of its\n" +
+  "repository. A plan approved without the line is still amended without it.\n" +
   "\n--repo runs the verb in the git repository <path> names, as if started there.\n" +
   "A folder that is no git repository is never armed: there, set of mode,\n" +
   "active_slice, verify_green, execution or auto, capture-plan, approve-plan,\n" +

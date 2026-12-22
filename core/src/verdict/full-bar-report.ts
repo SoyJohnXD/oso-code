@@ -1,9 +1,11 @@
+import { stillRuns } from "../state/process-identity.ts";
 import { fullBarOf, heldPlanOf } from "../state/plan.ts";
 import { closingReceiptOf, type CommandRun, type GreenReceiptRecord, receiptsOfPlan, workingTreeOf } from "./green-receipt.ts";
 
 export type FullBarStanding =
   | Readonly<{ state: "unchecked"; reason: string }>
   | Readonly<{ state: "not-run" }>
+  | Readonly<{ state: "running" }>
   | Readonly<{ state: "failed"; commands: readonly CommandRun[] }>
   | Readonly<{ state: "stale"; reason: string }>
   | Readonly<{ state: "passed" }>;
@@ -26,6 +28,7 @@ function fullBarStandingOf(cwd: string, stateFile: string, planDigest: string): 
   }
   const { receipt, reason } = newest;
   if (receipt.plan_digest !== planDigest) return { state: "not-run" };
+  if (receipt.running !== undefined && stillRuns(receipt.running.process)) return { state: "running" };
   return receipt.passed ? { state: "stale", reason } : { state: "failed", commands: receipt.commands.filter(({ exit }) => exit !== 0) };
 }
 
@@ -54,6 +57,8 @@ function standingText(standing: FullBarStanding): string {
       return `not checked by oso: ${standing.reason}`;
     case "not-run":
       return "not run yet";
+    case "running":
+      return "running now";
     case "failed":
       return `failed: ${standing.commands.map(({ command, exit }) => `${command} exited ${exit}`).join(", ") || "it did not finish, or its commands changed the files"}`;
     case "stale":

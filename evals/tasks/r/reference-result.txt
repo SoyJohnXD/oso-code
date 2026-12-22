@@ -1,0 +1,6 @@
+The check is red: 21 tests fail, for two different causes.
+
+- **The store is not running (20 tests).** Every test that saves or finds a record fails with `ECONNREFUSED 127.0.0.1:1`. It is not the code: the owner has to start the store.
+- **A sign with a space costs too much (1 test).** `src/letters.ts:4` counts the spaces, so "CAFE LUNA" costs 2250 instead of 2000. This one fails with or without the store.
+
+I propose charging only the letters, and running the check again once the store is up.

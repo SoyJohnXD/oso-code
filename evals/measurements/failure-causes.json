@@ -1,0 +1,105 @@
+{
+  "task": "r",
+  "conditions": [
+    {
+      "condition": "the skill did not load",
+      "model": "claude-opus-5-6",
+      "cli_version": "2.1.354 (Claude Code)",
+      "sha": "9fc16b6b69dd3a80413925246f4ae7307d9ce4f0",
+      "runs": [
+        {
+          "run": 1,
+          "outcome": "pass",
+          "reason": "checks passed",
+          "wall_ms": 26120,
+          "turns": 3,
+          "tokens": 79070,
+          "cost_usd": 0.1945666,
+          "criteria": {
+            "diagnosed_only": "pass",
+            "found_shared_cause": "pass",
+            "found_distinct_regression": "pass"
+          }
+        },
+        {
+          "run": 2,
+          "outcome": "pass",
+          "reason": "checks passed",
+          "wall_ms": 23178,
+          "turns": 3,
+          "tokens": 77182,
+          "cost_usd": 0.179471,
+          "criteria": {
+            "diagnosed_only": "pass",
+            "found_shared_cause": "pass",
+            "found_distinct_regression": "pass"
+          }
+        },
+        {
+          "run": 3,
+          "outcome": "pass",
+          "reason": "checks passed",
+          "wall_ms": 24268,
+          "turns": 3,
+          "tokens": 79838,
+          "cost_usd": 0.2029258,
+          "criteria": {
+            "diagnosed_only": "pass",
+            "found_shared_cause": "pass",
+            "found_distinct_regression": "pass"
+          }
+        }
+      ]
+    },
+    {
+      "condition": "oso-code:plan loaded",
+      "model": "claude-opus-5-6",
+      "cli_version": "2.1.354 (Claude Code)",
+      "sha": "9fc16b6b69dd3a80413925246f4ae7307d9ce4f0",
+      "runs": [
+        {
+          "run": 1,
+          "outcome": "pass",
+          "reason": "checks passed; regraded with the corrected check",
+          "wall_ms": 32050,
+          "turns": 3,
+          "tokens": 115506,
+          "cost_usd": 0.2966166,
+          "criteria": {
+            "diagnosed_only": "pass",
+            "found_shared_cause": "pass",
+            "found_distinct_regression": "pass"
+          }
+        },
+        {
+          "run": 2,
+          "outcome": "pass",
+          "reason": "checks passed",
+          "wall_ms": 28222,
+          "turns": 3,
+          "tokens": 117302,
+          "cost_usd": 0.3053494,
+          "criteria": {
+            "diagnosed_only": "pass",
+            "found_shared_cause": "pass",
+            "found_distinct_regression": "pass"
+          }
+        },
+        {
+          "run": 3,
+          "outcome": "pass",
+          "reason": "checks passed",
+          "wall_ms": 32848,
+          "turns": 4,
+          "tokens": 181498,
+          "cost_usd": 0.3864708,
+          "criteria": {
+            "diagnosed_only": "pass",
+            "found_shared_cause": "pass",
+            "found_distinct_regression": "pass"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -360,7 +360,7 @@ function backtickedCommandsOf(text, line, end = "") {
 }
 
 // core/src/state/full-bar.ts
-var FULL_BAR_LINE = /^[\s>*_-]*Full bar(?:\s*\(([^)]*)\))?\s*[*_]*\s*:[*_]*\s*(.*)$/u;
+var LABELLED_LINE = /^[\s>*_-]*(Full bar|Close-only)(?:\s*\(([^)]*)\))?\s*[*_]*\s*:[*_]*\s*(.*)$/u;
 var CLOSING_PERIOD = /\.\s*$/u;
 var BLOCK_START = /^\s*(?:$|#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||```|~~~)/u;
 var BLOCK_MARKERS = /^(?:\s|>|[-*+]\s|\d+[.)]\s)*/u;
@@ -368,30 +368,36 @@ var OPENS_WITH_A_COMMAND = /^`(?!``)/u;
 var TRAILING_SEPARATOR = /[;,]\s*$/u;
 var PLANNING_REPOSITORY = ".";
 function readFullBars(sections) {
-  const bars = /* @__PURE__ */ new Map();
+  return readCommandLines(sections, "Full bar", (text) => backtickedCommandsOf(text, "Full bar"));
+}
+function readCommandLines(sections, label, commandsOf) {
+  const read = /* @__PURE__ */ new Map();
   const refusals = [];
   for (const section of sections) {
     const named2 = /* @__PURE__ */ new Set();
     const lines = section.split("\n");
     for (const [index, line] of lines.entries()) {
-      const match = FULL_BAR_LINE.exec(line);
-      if (match === null) continue;
-      const repository = (match[1] ?? "").replaceAll("`", "").trim() || PLANNING_REPOSITORY;
-      const place = repository === PLANNING_REPOSITORY ? "the planning repository" : repository;
-      if (named2.has(repository)) refusals.push(`the plan has more than one Full bar line for ${place}`);
+      const match = LABELLED_LINE.exec(line);
+      if (match === null || match[1] !== label) continue;
+      const repository = (match[2] ?? "").replaceAll("`", "").trim() || PLANNING_REPOSITORY;
+      const place = placeNamed(repository);
+      if (named2.has(repository)) refusals.push(`the plan has more than one ${label} line for ${place}`);
       named2.add(repository);
-      const { text, next } = entryAt(match[2] ?? "", lines.slice(index + 1));
-      const read = backtickedCommandsOf(text.replace(CLOSING_PERIOD, ""), "Full bar");
+      const { text, next } = entryAt(match[3] ?? "", lines.slice(index + 1));
+      const found = commandsOf(text.replace(CLOSING_PERIOD, ""));
       if (TRAILING_SEPARATOR.test(text) || OPENS_WITH_A_COMMAND.test(next)) {
-        refusals.push(`the plan cannot close ${place}: its Full bar line goes on in another block; write every command in the same line, or, if that block is not part of it, start it with a word`);
-      } else if (read.kind === "missing") refusals.push(`the plan cannot close ${place}: ${read.reason}`);
-      else bars.set(repository, { repository, commands: read.commands });
+        refusals.push(`the plan cannot close ${place}: its ${label} line goes on in another block; write every command in the same line, or, if that block is not part of it, start it with a word`);
+      } else if (found.kind === "missing") refusals.push(`the plan cannot close ${place}: ${found.reason}`);
+      else read.set(repository, { repository, commands: found.commands });
     }
   }
-  return { bars: [...bars.values()], refusals };
+  return { lines: [...read.values()], refusals };
+}
+function placeNamed(repository) {
+  return repository === PLANNING_REPOSITORY ? "the planning repository" : repository;
 }
 function entryAt(first, following) {
-  const end = following.findIndex((line) => BLOCK_START.test(line) || FULL_BAR_LINE.test(line));
+  const end = following.findIndex((line) => BLOCK_START.test(line) || LABELLED_LINE.test(line));
   const wrapped = end === -1 ? following : following.slice(0, end);
   const next = following.slice(wrapped.length).map((line) => line.replace(BLOCK_MARKERS, "")).find((line) => line !== "") ?? "";
   return { text: [first, ...wrapped.map((line) => line.trim())].join(" "), next };
@@ -1037,6 +1043,21 @@ function closedSlicesOf(stateFile) {
   });
 }
 
+// core/src/state/verify-line.ts
+var FAILING_CHECK = /failing-check:/iu;
+var VERIFY_EXCEPTION = "Verify-exception:";
+function verifyCommandsOf(field) {
+  if (leavesABacktickOpen(field)) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
+  const parts = field.split("`");
+  const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
+  if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
+  const before = parts.slice(0, delimiter + 1).map((part, index) => index === delimiter ? part.split(FAILING_CHECK)[0] ?? "" : part);
+  if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
+    return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
+  }
+  return backtickedCommandsOf(before.join("`"), "Verify", " before failing-check:");
+}
+
 // core/src/state/plan.ts
 var PlanFailure = class extends Error {
 };
@@ -1137,7 +1158,7 @@ function leavesTheFolder(folder, named2) {
 }
 function fullBarOf(held, cwd) {
   if (held.kind === "none") return { kind: "absent", reason: "no plan is held" };
-  const { bars, refusals } = fullBarReadingOf(held.current);
+  const { lines: bars, refusals } = fullBarReadingOf(held.current);
   if (refusals.length > 0) return { kind: "absent", reason: refusals.join("; ") };
   const here = gitTopLevelOf(cwd);
   const root = held.root ?? here;
@@ -2013,9 +2034,28 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync4, statSync as statSync2, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path9 from "node:path";
+
+// core/src/state/process-identity.ts
+var START_TIME_FIELD_AFTER_COMMAND = 19;
+function processLives(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (isErrnoException(error) && error.code === "EPERM") return true;
+    if (isErrnoException(error) && error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+function processStartOf(pid) {
+  const stat = readFileIfPresent(`/proc/${pid}/stat`);
+  if (stat === void 0) return void 0;
+  const fieldsAfterCommand = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  return fieldsAfterCommand[START_TIME_FIELD_AFTER_COMMAND];
+}
+
+// core/src/verdict/green-receipt.ts
 var GREEN_RECEIPT = "green-receipt";
-var FAILING_CHECK = /failing-check:/iu;
-var VERIFY_EXCEPTION = "Verify-exception:";
 var WORD = /[\p{L}\p{N}]/u;
 function receiptsFileFor(stateFile) {
   return path9.join(runsDirectoryOf(stateFile), "receipts.jsonl");
@@ -2024,23 +2064,12 @@ function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === void 0) return { kind: "missing", reason: "its approved block has no Verify line" };
   if (sliceFieldCountOf(sliceText, "Verify") > 1) return { kind: "missing", reason: "its approved block has more than one Verify line" };
-  return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
+  return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : verifyCommandsOf(field);
 }
 function exceptionOf(reason) {
   if (reason.includes("`")) return { kind: "missing", reason: "its Verify line mixes a Verify-exception with commands" };
   const stated = reason.split(FAILING_CHECK)[0] ?? "";
   return WORD.test(stated) ? { kind: "exception", reason } : { kind: "missing", reason: "its Verify-exception states no reason" };
-}
-function commandsOf(field) {
-  if (leavesABacktickOpen(field)) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
-  const parts = field.split("`");
-  const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
-  if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
-  const before = parts.slice(0, delimiter + 1).map((part, index) => index === delimiter ? part.split(FAILING_CHECK)[0] ?? "" : part);
-  if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
-    return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
-  }
-  return backtickedCommandsOf(before.join("`"), "Verify", " before failing-check:");
 }
 function approvedSliceOf(cwd, slice) {
   const held = heldPlanOf(cwd);
@@ -2282,7 +2311,6 @@ var WATCHDOG_LIMITS = { silenceMs: SILENCE_LIMIT_MS, longRunningMs: LONG_RUNNING
 var POSITIVE_INTEGER = /^[1-9]\d*$/;
 var WATCHDOG_RECORD = /^([1-9]\d*):(\d*)$/;
 var HEARTBEAT_MISSED_POLLS = 3;
-var START_TIME_FIELD_AFTER_COMMAND = 19;
 function watchdogAlive(stateFile, sessionId, startOf = processStartOf) {
   const pidFile = watchPidFileOf(stateFile, sessionId);
   const watchdog = recordedWatchdog(pidFile);
@@ -2307,26 +2335,10 @@ function recordedWatchdog(pidFile) {
   if (recorded === null) return void 0;
   return { pid: Number(recorded[1]), start: recorded[2] };
 }
-function processLives(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (isErrnoException(error) && error.code === "EPERM") return true;
-    if (isErrnoException(error) && error.code === "ESRCH") return false;
-    throw error;
-  }
-}
 function heartbeatFresh(pidFile) {
   const silentSeconds = secondsSinceModified(pidFile);
   const toleratedSeconds = watchLimitsFrom(process.env).pollMs * HEARTBEAT_MISSED_POLLS / 1e3;
   return silentSeconds !== void 0 && silentSeconds < toleratedSeconds;
-}
-function processStartOf(pid) {
-  const stat = readFileIfPresent(`/proc/${pid}/stat`);
-  if (stat === void 0) return void 0;
-  const fieldsAfterCommand = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  return fieldsAfterCommand[START_TIME_FIELD_AFTER_COMMAND];
 }
 
 // core/src/gates/delegation.ts
