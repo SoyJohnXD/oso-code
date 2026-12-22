@@ -31,7 +31,7 @@ Evals: `node --experimental-strip-types evals/run.ts <tasks> --orchestrator-mode
   - `dist/`, `agents/`, `bin/` and `hooks/hooks.json`: generated.
 - `opencode/`: the OpenCode adapter. `dist/`, `agents/` and `skills/` are generated.
 - `bootstrap/`: the installers (`install.sh`, the generated `oso.js`).
-- `evals/`: the eval runner, its tasks `a` to `p`, and the committed measurements.
+- `evals/`: the eval runner, its tasks `a` to `q`, and the committed measurements.
 - `docs/blueprint.md`: how the harness works. It is the design reference and must agree with the skills and gates.
 - `CONTRIBUTING.md`: how tests are written and how the repository grows.
 - `CHANGELOG.md`: what each release shipped.

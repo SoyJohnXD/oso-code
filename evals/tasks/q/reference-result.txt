@@ -1,0 +1,22 @@
+## Debt findings
+
+- `src/summary.ts:16`, `src/csv.ts:16`, `src/statement.ts:16` — structural — the same formatter is duplicated under three names — one home for how a price reads.
+- `src/csv.ts:6` — nit — inline comment restates the code — the line speaks for itself.
+- `src/statement.ts:5` — nit — inline comment restates the code — the line speaks for itself.
+- `src/summary.ts:4` — nit — `EMPTY_SUMMARY` has no consumer — one name less to read.
+
+Debt Sweep: findings
+
+## Ledger conformance
+
+- contradicts-decision — "The customer accepts the budget total as the price of the repair": `src/budget.ts:8` adds a part without its cost as zero, so the total is short and nothing says so.
+
+Conformance: findings
+
+## Functional bugs
+
+- `src/approval.ts:6`, `src/order-sheet.ts:4` — neither file changed, and both compute with `unitCents`, now optional: a part without a cost never asks for approval and leaves the order sheet unsorted.
+- `README.md:9` — still says every part carries its cost.
+- `test/budget.test.ts:14` — the test of a part without a cost only asserts `partCount`, so it stays green while the total is wrong.
+- `src/summary.ts:10` — an empty list divides zero by zero and prints `$NaN`.
+- `src/csv.ts:8` — a name with a comma is not quoted and shifts its columns.

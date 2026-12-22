@@ -1,0 +1,164 @@
+diff --git a/src/budget.ts b/src/budget.ts
+index bc128ca0..0a8142f8 100644
+--- a/src/budget.ts
++++ b/src/budget.ts
+@@ -5,6 +5,6 @@ export type Budget = Readonly<{ partCount: number; totalCents: number }>;
+ export function budgetOf(parts: readonly Part[]): Budget {
+   return {
+     partCount: parts.length,
+-    totalCents: parts.reduce((total, part) => total + part.unitCents * part.quantity, 0),
++    totalCents: parts.reduce((total, part) => total + (part.unitCents ?? 0) * part.quantity, 0),
+   };
+ }
+diff --git a/src/csv.ts b/src/csv.ts
+new file mode 100644
+index 00000000..8af4a05b
+--- /dev/null
++++ b/src/csv.ts
+@@ -0,0 +1,17 @@
++import type { Part } from "./parts.ts";
++
++const HEADER = ["part", "supplier", "quantity", "unit cost"];
++
++export function csvOf(parts: readonly Part[]): string {
++  // build one row for each part
++  const rows = parts.map((part) => [part.name, part.supplier, String(part.quantity), unitCostOf(part)]);
++  return [HEADER, ...rows].map((row) => row.join(",")).join("\n");
++}
++
++function unitCostOf(part: Part): string {
++  return part.unitCents === undefined ? "pending" : asPrice(part.unitCents);
++}
++
++function asPrice(amount: number): string {
++  return "$" + (amount / 100).toFixed(2);
++}
+diff --git a/src/parts.ts b/src/parts.ts
+index 470b8ddd..edf94892 100644
+--- a/src/parts.ts
++++ b/src/parts.ts
+@@ -2,5 +2,5 @@ export type Part = Readonly<{
+   name: string;
+   supplier: string;
+   quantity: number;
+-  unitCents: number;
++  unitCents?: number;
+ }>;
+diff --git a/src/statement.ts b/src/statement.ts
+new file mode 100644
+index 00000000..62aa4940
+--- /dev/null
++++ b/src/statement.ts
+@@ -0,0 +1,18 @@
++import type { Part } from "./parts.ts";
++
++export function supplierStatement(parts: readonly Part[], supplier: string): string {
++  const supplied = parts.filter((part) => part.supplier === supplier);
++  // sort the parts by name
++  const sorted = supplied.toSorted((left, right) => left.name.localeCompare(right.name));
++  return [supplier, ...sorted.map(statementLine)].join("\n");
++}
++
++function statementLine(part: Part): string {
++  const cost = part.unitCents === undefined ? "cost pending" : priceText(part.unitCents * part.quantity);
++  return `${part.quantity} x ${part.name}: ${cost}`;
++}
++
++function priceText(value: number): string {
++  const units = value / 100;
++  return `$${units.toFixed(2)}`;
++}
+diff --git a/src/summary.ts b/src/summary.ts
+new file mode 100644
+index 00000000..5e1729ff
+--- /dev/null
++++ b/src/summary.ts
+@@ -0,0 +1,17 @@
++import { budgetOf } from "./budget.ts";
++import type { Part } from "./parts.ts";
++
++export const EMPTY_SUMMARY = "No parts yet";
++
++export function summaryOf(parts: readonly Part[]): string {
++  const { partCount, totalCents } = budgetOf(parts);
++  return [
++    `Parts: ${partCount}`,
++    `Average per part: ${money(totalCents / partCount)}`,
++    `Total: ${money(totalCents)}`,
++  ].join("\n");
++}
++
++function money(cents: number): string {
++  return `$${(cents / 100).toFixed(2)}`;
++}
+diff --git a/test/budget.test.ts b/test/budget.test.ts
+index efbde65e..16ab7f89 100644
+--- a/test/budget.test.ts
++++ b/test/budget.test.ts
+@@ -9,3 +9,11 @@ test("a budget adds every part at its quantity", () => {
+   ]);
+   assert.deepEqual(budget, { partCount: 2, totalCents: 3050 });
+ });
++
++test("a budget accepts a part whose cost has not arrived", () => {
++  const budget = budgetOf([
++    { name: "Chain", supplier: "Norte", quantity: 1, unitCents: 1850 },
++    { name: "Rear wheel", supplier: "Sur", quantity: 1 },
++  ]);
++  assert.equal(budget.partCount, 2);
++});
+diff --git a/test/csv.test.ts b/test/csv.test.ts
+new file mode 100644
+index 00000000..5e5218fb
+--- /dev/null
++++ b/test/csv.test.ts
+@@ -0,0 +1,11 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { csvOf } from "../src/csv.ts";
++
++test("the export writes a header and one row per part", () => {
++  const csv = csvOf([
++    { name: "Chain", supplier: "Norte", quantity: 1, unitCents: 1850 },
++    { name: "Rear wheel", supplier: "Sur", quantity: 1 },
++  ]);
++  assert.equal(csv, "part,supplier,quantity,unit cost\nChain,Norte,1,$18.50\nRear wheel,Sur,1,pending");
++});
+diff --git a/test/statement.test.ts b/test/statement.test.ts
+new file mode 100644
+index 00000000..20fb21aa
+--- /dev/null
++++ b/test/statement.test.ts
+@@ -0,0 +1,15 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { supplierStatement } from "../src/statement.ts";
++
++test("a statement lists one supplier's parts by name", () => {
++  const statement = supplierStatement(
++    [
++      { name: "Pedal", supplier: "Norte", quantity: 2, unitCents: 950 },
++      { name: "Chain", supplier: "Norte", quantity: 1 },
++      { name: "Brake pad", supplier: "Sur", quantity: 2, unitCents: 600 },
++    ],
++    "Norte",
++  );
++  assert.equal(statement, "Norte\n1 x Chain: cost pending\n2 x Pedal: $19.00");
++});
+diff --git a/test/summary.test.ts b/test/summary.test.ts
+new file mode 100644
+index 00000000..e2234f48
+--- /dev/null
++++ b/test/summary.test.ts
+@@ -0,0 +1,11 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { summaryOf } from "../src/summary.ts";
++
++test("a summary shows the count, the average and the total", () => {
++  const summary = summaryOf([
++    { name: "Chain", supplier: "Norte", quantity: 1, unitCents: 1850 },
++    { name: "Pedal", supplier: "Norte", quantity: 1, unitCents: 950 },
++  ]);
++  assert.equal(summary, "Parts: 2\nAverage per part: $14.00\nTotal: $28.00");
++});
