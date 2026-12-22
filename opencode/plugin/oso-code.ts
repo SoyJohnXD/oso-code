@@ -282,10 +282,10 @@ async function lastReplyOf(ctx: Plugin.Context, sessionID: HostSessionID): Promi
 /** Shown inside the turn in flight: any other delivery opens a model turn of its own per notice. */
 async function announceStep(ctx: Plugin.Context, { directory, primary }: KnownSession, sessionID: HostSessionID): Promise<void> {
   try {
-    if (!primary || isForeignToPlan(sessionID, directory)) {
+    if (!primary) {
       return;
     }
-    const notice = takeStepNotice(publishIdentity(directory).OSO_AGENT);
+    const notice = takeStepNotice(publishIdentity(directory).OSO_AGENT, sessionID);
     if (notice !== undefined) {
       await ctx.session.synthetic({ sessionID, text: notice, description: notice, resume: false, delivery: "steer" });
     }

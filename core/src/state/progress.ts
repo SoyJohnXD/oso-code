@@ -1,69 +1,74 @@
 import path from "node:path";
-import { ANNOUNCED_STEP_KEY } from "./known-keys.ts";
+import { ANNOUNCED_STEP_KEY, CLOSING_SLICE } from "./known-keys.ts";
 import { heldPlanIn, namesTheSameSlice, plannedStepsIn, repositoriesOfPlan, type PlannedStep } from "./plan.ts";
 import { closedSlicesOf } from "./slice-ledger.ts";
 import { readStateFile, readValue, stateFileFor, stateFilesOfSession, stateSays, stateValue, withLock, writeStatePairs } from "./store.ts";
 
-const FINAL_REVIEW = "close";
-
-type Run = Readonly<{ slice: string; announced: string }>;
+type Announcement = Readonly<{ slice: string; at: number }>;
 
 /**
  * The line that tells the operator a step began, once per step, in whichever repository the session
  * holds a plan: asking again for the same step answers nothing, in this session or in one that
- * resumes it. A session with an unattended run in any repository gets no line.
+ * resumes it. A session with an unattended run in any repository gets no line, and neither does a
+ * `hostSession` other than the one a host whose sessions share an identity recorded for the plan.
  */
-export function takeStepNotice(sessionId: string): string | undefined {
+export function takeStepNotice(sessionId: string, hostSession = ""): string | undefined {
   const stateFiles = stateFilesOfSession(sessionId);
   if (stateFiles.some((stateFile) => readValue(stateFile, "auto") === "running")) return undefined;
   for (const stateFile of stateFiles) {
-    if (unannouncedRunIn(stateFile, sessionId) === undefined) continue;
+    if (isHeldByAnother(stateFile, hostSession) || unannouncedStepIn(stateFile, sessionId) === undefined) continue;
     const notice = withLock(stateFile, sessionId, () => announce(stateFile, sessionId));
     if (notice !== undefined) return notice;
   }
   return undefined;
 }
 
+function isHeldByAnother(stateFile: string, hostSession: string): boolean {
+  const holder = readValue(stateFile, "host_session") ?? "";
+  return holder !== "" && hostSession !== "" && holder !== hostSession;
+}
+
 function announce(stateFile: string, sessionId: string): string | undefined {
-  const run = unannouncedRunIn(stateFile, sessionId);
-  if (run === undefined) return undefined;
-  const notice = noticeOf(run, stateFile);
-  if (notice !== undefined) writeStatePairs(stateFile, [`${ANNOUNCED_STEP_KEY}=${run.slice}`], sessionId);
+  const slice = unannouncedStepIn(stateFile, sessionId);
+  if (slice === undefined) return undefined;
+  const notice = noticeOf(slice, stateFile);
+  if (notice !== undefined) writeStatePairs(stateFile, [`${ANNOUNCED_STEP_KEY}=${slice}@${Date.now()}`], sessionId);
   return notice;
 }
 
-function unannouncedRunIn(stateFile: string, sessionId: string): Run | undefined {
+function unannouncedStepIn(stateFile: string, sessionId: string): string | undefined {
   const read = readStateFile(stateFile);
   if (read.kind !== "ok" || !ownsAPlan(read.content, sessionId)) return undefined;
   const slice = stateValue(read.content, "active_slice");
-  const announced = stateValue(read.content, ANNOUNCED_STEP_KEY);
-  if (slice === "" || slice === "none" || slice === announced) return undefined;
-  return { slice, announced };
+  return slice === "" || slice === "none" || slice === announcementIn(stateFile).slice ? undefined : slice;
+}
+
+function announcementIn(stateFile: string): Announcement {
+  const [slice = "", at = "0"] = (readValue(stateFile, ANNOUNCED_STEP_KEY) ?? "").split("@");
+  return { slice, at: Number(at) };
 }
 
 function ownsAPlan(content: string, sessionId: string): boolean {
   return stateSays(content, "mode", "plan") && stateValue(content, "session") === sessionId;
 }
 
-function noticeOf({ slice, announced }: Run, stateFile: string): string | undefined {
+function noticeOf(slice: string, stateFile: string): string | undefined {
   const held = heldPlanIn(stateFile);
   if (held.kind === "none" || held.approval !== "approved") return undefined;
   const steps = plannedStepsIn(held.current);
-  const closed = closedSlicesOf(stateFile).map((entry) => entry.slice);
-  if (slice === FINAL_REVIEW) {
-    const reviewed = held.root === undefined ? undefined : oneOfSeveralRepositories(held.current, held.root, stateFile);
+  const repositories = held.root === undefined ? [] : [held.root, ...repositoriesOfPlan(held.current, held.root)];
+  const stateFiles = repositories.length > 1 ? repositories.map((repository) => stateFileFor(repository)) : [stateFile];
+  const closed = stateFiles.flatMap((file) => closedSlicesOf(file).map((entry) => entry.slice));
+  if (slice === CLOSING_SLICE) {
+    const reviewed = repositories.length > 1 ? repositories[stateFiles.indexOf(stateFile)] : undefined;
     return reviewed === undefined ? finalReviewNotice(steps, closed) : `Empieza la revisión final de ${path.basename(reviewed)}.`;
   }
   const position = positionOf(steps, slice);
   const step = steps[position - 1];
   if (step === undefined) return undefined;
+  const announced = stateFiles.map(announcementIn).reduce((latest, one) => (one.at > latest.at ? one : latest)).slice;
   const finished = closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${positionOf(steps, announced)} listo. ` : "";
   return `${finished}Paso ${position} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
-}
-
-function oneOfSeveralRepositories(document: string, root: string, stateFile: string): string | undefined {
-  const others = repositoriesOfPlan(document, root);
-  return others.length === 0 ? undefined : [root, ...others].find((repository) => stateFileFor(repository) === stateFile);
 }
 
 function finalReviewNotice(steps: readonly PlannedStep[], closed: readonly string[]): string {

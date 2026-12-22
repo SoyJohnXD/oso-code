@@ -12,7 +12,7 @@ import { repositoryRoot, withStateSandbox, type StateSandbox } from "../support/
 const SESSION = "notice-session";
 const GATE_ENTRY = path.join(repositoryRoot, "core", "src", "bin", "gate.ts");
 
-function planOf(steps: number, repo?: string): string {
+function planOf(steps: number, repos: readonly string[] = []): string {
   const blocks = Array.from({ length: steps }, (_, index) =>
     [
       `- **S${index + 1} — parte ${index + 1} del \`carrito\`.**`,
@@ -20,7 +20,7 @@ function planOf(steps: number, repo?: string): string {
       "  Files: `a.txt`.",
       "  Verify: `true`; failing-check: the part works.",
       "  Depends-on: nothing.",
-      ...(repo === undefined ? [] : [`  Repo: ${index === 0 ? "." : repo}`]),
+      ...(repos[index] === undefined ? [] : [`  Repo: ${repos[index]}`]),
       "",
     ].join("\n"),
   );
@@ -112,17 +112,40 @@ describe("the operator is told once that a step began", () => {
     });
   });
 
-  test("a plan across repositories names the one whose final review begins", () => {
+  test("a plan across repositories tells the close of a step that ran in another one, and names the one under final review", () => {
     withStateSandbox("workspace", (sandbox) =>
       withHookEnvironment({ HOME: sandbox.home }, () => {
-        const planning = sandbox.seedGitRepository("work/tienda", { "a.txt": "0\n" });
-        sandbox.seedGitRepository("work/pagos", { "a.txt": "0\n" });
-        const document = planOf(2, "../pagos");
-        runCapturePlan(planning, SESSION, sha256Hex(document), document);
-        runApprovePlan(planning, SESSION, sha256Hex(document));
-        writeStateValues(planning, SESSION, ["execution=thin", "active_slice=close", "closed_slices=S1@abc"]);
-        const run = runGate(["pretooluse"], spawnedEnvelope(payloadOf(planning), process.env));
-        assert.equal(saidBy(run), "Empieza la revisión final de tienda.");
+        const tienda = sandbox.seedGitRepository("work/tienda", { "a.txt": "0\n" });
+        const pagos = sandbox.seedGitRepository("work/pagos", { "a.txt": "0\n" });
+        const document = planOf(3, [".", "../pagos", "."]);
+        for (const repository of [tienda, pagos]) {
+          runCapturePlan(repository, SESSION, sha256Hex(document), document, tienda);
+          runApprovePlan(repository, SESSION, sha256Hex(document));
+        }
+        const said = (repository: string, ...pairs: string[]): string | undefined => {
+          writeStateValues(repository, SESSION, ["execution=thin", ...pairs]);
+          return saidBy(runGate(["pretooluse"], spawnedEnvelope(payloadOf(tienda), process.env)));
+        };
+        assert.deepEqual(
+          [
+            said(tienda, "active_slice=S1"),
+            said(tienda, "active_slice=none", "closed_slices=S1@abc"),
+            said(pagos, "active_slice=S2"),
+            said(pagos, "active_slice=none", "closed_slices=S2@def"),
+            said(tienda, "active_slice=S3"),
+            said(tienda, "active_slice=close", "closed_slices=S1@abc,S3@fed"),
+            said(pagos, "active_slice=close"),
+          ],
+          [
+            "Paso 1 de 3: parte 1 del carrito",
+            undefined,
+            "Paso 1 listo. Paso 2 de 3: parte 2 del carrito",
+            undefined,
+            "Paso 2 listo. Paso 3 de 3: parte 3 del carrito",
+            "Empieza la revisión final de tienda.",
+            "Empieza la revisión final de pagos.",
+          ],
+        );
       }),
     );
   });

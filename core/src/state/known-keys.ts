@@ -4,6 +4,7 @@ export const RESUME_HOLD_KEY = "resume_hold";
 export const STARTED_SLICES_KEY = "started_slices";
 export const CLOSED_SLICES_KEY = "closed_slices";
 export const ANNOUNCED_STEP_KEY = "announced_step";
+export const CLOSING_SLICE = "close";
 export const DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 
 export const SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"] as const;

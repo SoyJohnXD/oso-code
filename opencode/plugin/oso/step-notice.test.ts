@@ -6,6 +6,7 @@ import entry from "../oso-code.ts";
 import { fakeHostContext, type FakeHostContext, type FakeHostOptions } from "../../test-support/host-context.ts";
 import { seedRailFixture, underRailFixtureHome } from "../../test-support/rail-fixture.ts";
 import { armStateUnder } from "../../test-support/state-fixture.ts";
+import { deriveRootId } from "./identity.ts";
 
 const MAIN = "ses-main";
 const CHILD = "ses-child";
@@ -24,20 +25,22 @@ function sent(text: string): unknown {
   return { sessionID: MAIN, text, description: text, resume: false, delivery: "steer" };
 }
 
-async function withApprovedPlan(use: (flow: Flow) => Promise<void>, options: Partial<FakeHostOptions> = {}): Promise<void> {
+async function withApprovedPlan(use: (flow: Flow) => Promise<void>, { parentFolder = false, ...options }: Partial<FakeHostOptions> & { parentFolder?: boolean } = {}): Promise<void> {
   const fixture = seedRailFixture("oso-step-notice");
   try {
     await underRailFixtureHome(fixture, async () => {
-      runCapturePlan(fixture.repo, fixture.owner, sha256Hex(PLAN), PLAN);
-      runApprovePlan(fixture.repo, fixture.owner, sha256Hex(PLAN));
+      const opened = parentFolder ? fixture.base : fixture.repo;
+      const owner = deriveRootId(opened);
+      runCapturePlan(fixture.repo, owner, sha256Hex(PLAN), PLAN);
+      runApprovePlan(fixture.repo, owner, sha256Hex(PLAN));
       const host = fakeHostContext({
-        directory: fixture.repo,
-        defaultSessionDirectory: fixture.repo,
+        directory: opened,
+        defaultSessionDirectory: opened,
         parentSessions: { [CHILD]: MAIN },
         ...options,
       });
       await entry.setup(host.context);
-      const arm = (...pairs: string[]): void => armStateUnder(fixture.home, fixture.repo, fixture.owner, pairs);
+      const arm = (...pairs: string[]): void => armStateUnder(fixture.home, fixture.repo, owner, pairs);
       arm("mode=plan", "active_slice=S1", "verify_green=false", "started_slices=S1", `host_session=${MAIN}`);
       await use({
         host,
@@ -107,4 +110,13 @@ test("a notice the host refuses is traced and the tool runs anyway", async () =>
       traced.mock.restore();
     }
   }, { refuseNotices: new Error("the host is gone") });
+});
+
+test("two sessions opened in the plan's parent folder share an identity, and only the one that holds the plan is told", async () => {
+  await withApprovedPlan(async ({ host, call }) => {
+    await call(OTHER);
+    assert.deepEqual(host.notices(), []);
+    await call();
+    assert.deepEqual(host.notices(), [sent("Paso 1 de 2: el carrito")]);
+  }, { parentFolder: true });
 });

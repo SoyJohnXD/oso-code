@@ -355,6 +355,7 @@ var RESUME_HOLD_KEY = "resume_hold";
 var STARTED_SLICES_KEY = "started_slices";
 var CLOSED_SLICES_KEY = "closed_slices";
 var ANNOUNCED_STEP_KEY = "announced_step";
+var CLOSING_SLICE = "close";
 var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
@@ -3057,53 +3058,57 @@ function endedEnvelope(reason) {
 
 // core/src/state/progress.ts
 import path11 from "node:path";
-var FINAL_REVIEW = "close";
-function takeStepNotice(sessionId) {
+function takeStepNotice(sessionId, hostSession = "") {
   const stateFiles = stateFilesOfSession(sessionId);
   if (stateFiles.some((stateFile) => readValue(stateFile, "auto") === "running")) return void 0;
   for (const stateFile of stateFiles) {
-    if (unannouncedRunIn(stateFile, sessionId) === void 0) continue;
+    if (isHeldByAnother(stateFile, hostSession) || unannouncedStepIn(stateFile, sessionId) === void 0) continue;
     const notice = withLock(stateFile, sessionId, () => announce(stateFile, sessionId));
     if (notice !== void 0) return notice;
   }
   return void 0;
 }
+function isHeldByAnother(stateFile, hostSession) {
+  const holder = readValue(stateFile, "host_session") ?? "";
+  return holder !== "" && hostSession !== "" && holder !== hostSession;
+}
 function announce(stateFile, sessionId) {
-  const run = unannouncedRunIn(stateFile, sessionId);
-  if (run === void 0) return void 0;
-  const notice = noticeOf(run, stateFile);
-  if (notice !== void 0) writeStatePairs(stateFile, [`${ANNOUNCED_STEP_KEY}=${run.slice}`], sessionId);
+  const slice = unannouncedStepIn(stateFile, sessionId);
+  if (slice === void 0) return void 0;
+  const notice = noticeOf(slice, stateFile);
+  if (notice !== void 0) writeStatePairs(stateFile, [`${ANNOUNCED_STEP_KEY}=${slice}@${Date.now()}`], sessionId);
   return notice;
 }
-function unannouncedRunIn(stateFile, sessionId) {
+function unannouncedStepIn(stateFile, sessionId) {
   const read = readStateFile(stateFile);
   if (read.kind !== "ok" || !ownsAPlan(read.content, sessionId)) return void 0;
   const slice = stateValue(read.content, "active_slice");
-  const announced = stateValue(read.content, ANNOUNCED_STEP_KEY);
-  if (slice === "" || slice === "none" || slice === announced) return void 0;
-  return { slice, announced };
+  return slice === "" || slice === "none" || slice === announcementIn(stateFile).slice ? void 0 : slice;
+}
+function announcementIn(stateFile) {
+  const [slice = "", at = "0"] = (readValue(stateFile, ANNOUNCED_STEP_KEY) ?? "").split("@");
+  return { slice, at: Number(at) };
 }
 function ownsAPlan(content, sessionId) {
   return stateSays(content, "mode", "plan") && stateValue(content, "session") === sessionId;
 }
-function noticeOf({ slice, announced }, stateFile) {
+function noticeOf(slice, stateFile) {
   const held = heldPlanIn(stateFile);
   if (held.kind === "none" || held.approval !== "approved") return void 0;
   const steps = plannedStepsIn(held.current);
-  const closed = closedSlicesOf(stateFile).map((entry) => entry.slice);
-  if (slice === FINAL_REVIEW) {
-    const reviewed = held.root === void 0 ? void 0 : oneOfSeveralRepositories(held.current, held.root, stateFile);
+  const repositories = held.root === void 0 ? [] : [held.root, ...repositoriesOfPlan(held.current, held.root)];
+  const stateFiles = repositories.length > 1 ? repositories.map((repository) => stateFileFor(repository)) : [stateFile];
+  const closed = stateFiles.flatMap((file) => closedSlicesOf(file).map((entry) => entry.slice));
+  if (slice === CLOSING_SLICE) {
+    const reviewed = repositories.length > 1 ? repositories[stateFiles.indexOf(stateFile)] : void 0;
     return reviewed === void 0 ? finalReviewNotice(steps, closed) : `Empieza la revisi\xF3n final de ${path11.basename(reviewed)}.`;
   }
   const position = positionOf2(steps, slice);
   const step = steps[position - 1];
   if (step === void 0) return void 0;
+  const announced = stateFiles.map(announcementIn).reduce((latest, one) => one.at > latest.at ? one : latest).slice;
   const finished = closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${positionOf2(steps, announced)} listo. ` : "";
   return `${finished}Paso ${position} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
-}
-function oneOfSeveralRepositories(document, root, stateFile) {
-  const others = repositoriesOfPlan(document, root);
-  return others.length === 0 ? void 0 : [root, ...others].find((repository) => stateFileFor(repository) === stateFile);
 }
 function finalReviewNotice(steps, closed) {
   const everyStepClosed = steps.length > 0 && steps.every((step) => closed.some((entry) => namesTheSameSlice(step.slice, entry)));
@@ -8126,10 +8131,10 @@ async function lastReplyOf(ctx, sessionID) {
 }
 async function announceStep(ctx, { directory, primary }, sessionID) {
   try {
-    if (!primary || isForeignToPlan(sessionID, directory)) {
+    if (!primary) {
       return;
     }
-    const notice = takeStepNotice(publishIdentity(directory).OSO_AGENT);
+    const notice = takeStepNotice(publishIdentity(directory).OSO_AGENT, sessionID);
     if (notice !== void 0) {
       await ctx.session.synthetic({ sessionID, text: notice, description: notice, resume: false, delivery: "steer" });
     }

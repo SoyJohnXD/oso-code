@@ -83,8 +83,8 @@ Propose the **size** from the request and a first look at the repository, with t
 
 | Size | When | Phases that run |
 |---|---|---|
-| small | one module, no contract or data change, diff describable in a sentence | offer the fix skill; if the operator keeps planning: §2, §3, §5, §6 |
-| normal | several files in one project, at most one contract | §2, §3, §4 for the flows that change, §5, §6 |
+| small | one module, no contract or data change, diff describable in a sentence | offer the fix skill; if the operator keeps planning: §2 to §6 |
+| normal | several files in one project, at most one contract | §2 to §6 |
 | complex | contracts, data, security, payments, migrations or a front surface | everything |
 | multi-project | the change crosses repositories or deployables | everything, with §2 step 4 |
 
