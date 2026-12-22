@@ -198,6 +198,49 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
+    contract: "the final reviewer judges the whole change on its own, finds everything in the first round, and confirms the fixes before anything else",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: [
+          "Coverage comes first; sort by severity only once the list is complete",
+          "list all of its sites in that one finding",
+          "**Consumers.**",
+          "**States and boundary cases.**",
+          "name the effect it claims and check that it looks at that effect",
+          "Confirm each finding against the code before it enters the report",
+          "Walk every changed file whole",
+          "1. **The fixes first.**",
+          "2. **Then the rest of the change**, for important omissions only",
+          "You JUDGE ONLY",
+        ],
+      },
+      { files: PLAN_FLOWS, tokens: ["invoke the debt-sweep judge in its own fresh context"] },
+    ],
+  },
+  {
+    contract: "the final reviewer reads the recorded result of the full checks, and runs them only in a first round that has none",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: ["the `full bar` line of `oso-state report`", "when there is no plan or the line says anything else", "In a confirming round never run them whole"],
+      },
+    ],
+  },
+  {
+    contract: "a functional bug counts in the verdict, severity follows the consequence, and an inline comment stays debt as a minor finding",
+    targets: [
+      {
+        files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
+        tokens: ["no debt and no functional bug", "`Counts: functional <n>, blocker <n>, structural <n>, nit <n>, conformance <n>`"],
+      },
+      {
+        files: [RUBRIC],
+        tokens: ["Important, and it opens another review round", "Minor, fixed at every site and never a round of its own", "an unused import or export, an inline comment", "A preference is no finding at all", "The inline comment is a debt class, and the judgment contract cannot override it", "any one fails the gate; the judgment contract cannot override these"],
+      },
+    ],
+  },
+  {
     contract: "what the operator arrived with decided is listed at the start, shown with destinations at approval, and leaves only by their answer",
     targets: [
       {

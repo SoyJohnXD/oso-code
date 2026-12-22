@@ -13,6 +13,20 @@ The rubric serves readability; readability never serves the rubric.
 - The idioms below are named in TS/JS terms; apply the host language's equivalent (sum types, enums-with-data, its standard doc-comment form) and never flag code for lacking a construct the language does not have. Where public-API doc comments are the language convention (Python docstrings, Rust doc comments), the over-documentation rule targets redundant inline comments, not those docs.
 - Four rules stand outside this contract — the three Hard blockers and the inline-comment debt class under Debt markers — and they outrank the conventions of the repo under judgment too. A codebase whose existing pattern violates one does not soften it: the pattern is evidence about that repo, never a standing exception, and the conflict is a question for the operator, never a decision an author, judge or orchestrator takes downstream. The operator's answer binds once recorded as an `Operator ruling`, except for a hardcoded secret, credential, token or private key. The doc-form carve-out above is no case of a convention winning: the debt class grants it, so it holds wherever that class does and nowhere a repo's own habit puts it.
 
+## Severity — what leaving it costs, never which section names it
+
+Important, and it opens another review round:
+
+- `functional` — the change gives a wrong result, loses data or breaks a consumer for an input it can receive; or a test would stay green with the effect it claims broken.
+- `blocker` — a Hard blocker.
+- `structural` — debt that will make a later change go wrong: one rule written in several places that can drift apart, logic in the wrong layer, a module with two reasons to change, an illegal state the types allow.
+
+Minor, fixed at every site and never a round of its own:
+
+- `nit` — it costs only the reader of that line: a name, a literal, an unused import or export, an inline comment.
+
+Name the consequence before the tier; with no concrete one it is `nit`. A preference is no finding at all: where this rubric says "prefer", "avoid" or gives a soft trigger, code that already reads clearly stands.
+
 ## Hard blockers — any one fails the gate; the judgment contract cannot override these
 
 - A hardcoded secret, credential, token, or private key.
