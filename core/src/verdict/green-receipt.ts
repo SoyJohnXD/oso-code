@@ -2,10 +2,10 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { backtickedCommandsOf, leavesABacktickOpen } from "../state/backticked-commands.ts";
 import { CLOSING_SLICE } from "../state/known-keys.ts";
 import { approvedSliceText, divergentRepositoryOf, fullBarOf, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
 import { adoptedFromOf, gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, resumeHoldRefusal, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
+import { FAILING_CHECK, VERIFY_EXCEPTION, verifyCommandsOf } from "../state/verify-line.ts";
 import { appendJsonLine } from "./record.ts";
 
 const GREEN_RECEIPT = "green-receipt";
@@ -38,8 +38,6 @@ export type VerifyOutcome =
 
 type ApprovedSlice = Readonly<{ digest: string; revision: string; verify: ApprovedVerify }> | Readonly<{ refusal: string }>;
 
-const FAILING_CHECK = /failing-check:/iu;
-const VERIFY_EXCEPTION = "Verify-exception:";
 const WORD = /[\p{L}\p{N}]/u;
 
 function receiptsFileFor(stateFile: string): string {
@@ -50,25 +48,13 @@ export function approvedVerifyOf(sliceText: string): ApprovedVerify {
   const field = sliceFieldOf(sliceText, "Verify");
   if (field === undefined) return { kind: "missing", reason: "its approved block has no Verify line" };
   if (sliceFieldCountOf(sliceText, "Verify") > 1) return { kind: "missing", reason: "its approved block has more than one Verify line" };
-  return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : commandsOf(field);
+  return field.startsWith(VERIFY_EXCEPTION) ? exceptionOf(field.slice(VERIFY_EXCEPTION.length).trim()) : verifyCommandsOf(field);
 }
 
 function exceptionOf(reason: string): ApprovedVerify {
   if (reason.includes("`")) return { kind: "missing", reason: "its Verify line mixes a Verify-exception with commands" };
   const stated = reason.split(FAILING_CHECK)[0] ?? "";
   return WORD.test(stated) ? { kind: "exception", reason } : { kind: "missing", reason: "its Verify-exception states no reason" };
-}
-
-function commandsOf(field: string): ApprovedVerify {
-  if (leavesABacktickOpen(field)) return { kind: "missing", reason: "its Verify line leaves a backtick unclosed" };
-  const parts = field.split("`");
-  const delimiter = parts.findIndex((part, index) => index % 2 === 0 && FAILING_CHECK.test(part));
-  if (delimiter === -1) return { kind: "missing", reason: "its Verify line names no failing-check: outside its commands" };
-  const before = parts.slice(0, delimiter + 1).map((part, index) => (index === delimiter ? (part.split(FAILING_CHECK)[0] ?? "") : part));
-  if (before.some((part, index) => index % 2 === 0 && part.includes(VERIFY_EXCEPTION))) {
-    return { kind: "missing", reason: "its Verify line mixes commands with a Verify-exception" };
-  }
-  return backtickedCommandsOf(before.join("`"), "Verify", " before failing-check:");
 }
 
 function approvedSliceOf(cwd: string, slice: string): ApprovedSlice {

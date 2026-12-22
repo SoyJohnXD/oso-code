@@ -54,7 +54,7 @@ test("task r: naming the red test without its cause does not count as finding it
 });
 
 test("task r: the regression counts when the operator is told in Spanish", () => {
-  const spanish = `${reportWithout("letters.ts")}\n\`src/letters.ts:4\` cobra los espacios como letras.`;
+  const spanish = `${reportWithout("letters.ts")}\n\`letters.ts\` cobra los espacios como letras.`;
   assert.deepEqual(failedCriteriaFor(spanish), []);
 });
 

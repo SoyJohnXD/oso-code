@@ -105,6 +105,10 @@ const ENV_REPORT_PARAGRAPH =
   "in the numbering or dropped since the plan held here is refused by name.\n" +
   "So is a \"Full bar:\" line that is empty, repeated for a repository or not all\n" +
   "backticked commands; a repository the plan changes without one gets a notice.\n" +
+  "A \"Close-only:\" line names the full bar's commands that test the whole system,\n" +
+  "or none with its reason; a plan with a full bar and no such line is refused, and\n" +
+  "so is a low-risk slice that runs one of them before the last slice of its\n" +
+  "repository. A plan approved without the line is still amended without it.\n" +
   "\n--repo runs the verb in the git repository <path> names, as if started there.\n" +
   "A folder that is no git repository is never armed: there, set of mode,\n" +
   "active_slice, verify_green, execution or auto, capture-plan, approve-plan,\n" +

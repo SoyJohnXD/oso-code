@@ -268,7 +268,10 @@ export const ROWS: readonly Row[] = [
         files: PLAN_FLOWS,
         tokens: [
           "carries the tests of what the slice touches, types and lint",
-          "A high-risk slice, or one that changes what many places use, runs more",
+          "The whole suite runs only in a high-risk slice, in the last slice and at the close",
+          "the last one carries the quick whole-suite commands",
+          "``Close-only: `npm test` ``",
+          "what many places use, like a global style",
           "``Full bar: `npm run lint`; `npm test` ``",
           "unless `oso-state report` says the full bar passed on the current files",
           "Never repeat a red check on unchanged code hoping it passes",

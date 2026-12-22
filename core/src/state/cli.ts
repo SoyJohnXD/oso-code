@@ -107,6 +107,10 @@ A row without a destination, sent to a slice the plan lacks, repeated, skipped
 in the numbering or dropped since the plan held here is refused by name.
 So is a "Full bar:" line that is empty, repeated for a repository or not all
 backticked commands; a repository the plan changes without one gets a notice.
+A "Close-only:" line names the full bar's commands that test the whole system,
+or none with its reason; a plan with a full bar and no such line is refused, and
+so is a low-risk slice that runs one of them before the last slice of its
+repository. A plan approved without the line is still amended without it.
 
 --repo runs the verb in the git repository <path> names, as if started there.
 A folder that is no git repository is never armed: there, set of mode,

@@ -503,7 +503,7 @@ const DECIDED_ROW = "| Id | Decided | Destination |\n|---|---|---|\n| R1 | the c
 const CLOSING_BAR = "Full bar: `grep -q 1 counter.txt`; `test -f counter.txt`";
 
 function planWithBar(bar: string): string {
-  return `${planWithVerify(COUNTER_HOLDS_ONE)}\n## Verification bar\n\n${bar}\n`;
+  return `${planWithVerify(COUNTER_HOLDS_ONE)}\n## Verification bar\n\nClose-only: none — one counter.\n\n${bar}\n`;
 }
 
 function armClose({ oso }: Project): void {

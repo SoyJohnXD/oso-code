@@ -533,7 +533,7 @@ describe("the production boundary follows a live run into its own repository", (
 describe("each repository closes on its own Full bar line", () => {
   const ONE_SLICE = counterPlan("`true`; failing-check: x.");
   const plan = (...bars: string[]) =>
-    [ONE_SLICE, ONE_SLICE.replace("S1", "S2").replace("  Goal:", "  Repo: ../back\n  Goal:"), ...bars].join("\n");
+    [ONE_SLICE, ONE_SLICE.replace("S1", "S2").replace("  Goal:", "  Repo: ../back\n  Goal:"), "Close-only: none — one echo.\n\nClose-only (../back): none — one echo.\n", ...bars].join("\n");
   const published = (sandbox: StateSandbox, front: string, back: string, document: string) => {
     for (const cwd of [front, back]) {
       git(cwd, "config", "core.hooksPath", OSO_GIT_HOOKS);
@@ -564,7 +564,7 @@ describe("each repository closes on its own Full bar line", () => {
 
   test("an amendment replaces the line, and one that cannot be read is refused", () => {
     withTwoRepositories((sandbox, front) => {
-      armThinSlice(sandbox, front, `${ONE_SLICE}\nFull bar: \`echo first\`\n`);
+      armThinSlice(sandbox, front, `${ONE_SLICE}\nClose-only: none — one echo.\n\nFull bar: \`echo first\`\n`);
       runAmendPlan(front, SESSION, "close", "Full bar: `echo amended`");
       assert.throws(() => runAmendPlan(front, SESSION, "close", "Full bar: echo"), /text outside backticks \(echo\)/u);
       assert.equal(sandbox.run(OSO_STATE, ["--session", SESSION, "set", "active_slice=close"], { cwd: front }).exit, 0);
