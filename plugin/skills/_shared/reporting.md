@@ -23,8 +23,12 @@ An unattended run journals each of these as it happens; **On screen** says what 
 
 A milestone is short plain text with no header of its own, never a restatement of the tool call behind it or a paraphrase of a judge's full report. Only two reports are exempt:
 
-- **The named residual.** A judge's loop may end with its lowest tier of findings open: the debt sweep's `nit` residual (`plan/SKILL.md` §8) or the design audit's P2/P3 residual (`_shared/front-surface.md`), each in the ledger. At the close it reaches the operator whole — every finding kept, none merged, each in plain words with its file. While the loop runs, its rounds are reported as counts.
+- **The named residual.** A judge's loop may end with its lowest tier of findings open: the debt sweep's minor findings nobody could fix (`plan/SKILL.md` §8) or the design audit's P2/P3 residual (`_shared/front-surface.md`), each in the ledger. At the close it reaches the operator whole — every finding kept, none merged, each in plain words with its file. While the loop runs, its rounds are reported as counts.
 - **An absent-operator run's final report** — one report over everything the operator missed, in three parts: what got done; what was decided for them, and why; what needs their hand — deferred questions, pendings, escalated slices, named residuals. Two runs produce one: ROADMAP's §5 over its whole queue, and a plan run under its own AUTO disposition (`plan/SKILL.md` §8), at whichever end it reached — the close or the park.
+
+## The closing summary
+
+The final report of a plan is short and comes from what oso stored, never from memory: run `oso-state report` after the close, in each repository. Say what was left open first; then how many reviews ran, what they found by weight, which files changed after the last one and why, and whether the full checks passed on the delivered files, with any that failed and then passed on the same code. What it prints as not recorded or not checked is said so, never as clean. The full findings are shown when the operator asks: `oso-state report --reviews`.
 
 ## Who writes the work
 

@@ -71,3 +71,14 @@ Name the consequence before the tier; with no concrete one it is `nit`. A prefer
   - A why-shaped sentence over self-evident code is still a what-comment, and if a one-line function needs a comment, fix the name instead. `// increment the counter by one` above `counter += 1` restates the code; `// we increment here so the total stays in sync` is why-shaped but the sync is already obvious — both go, and the statement speaks for itself.
   - A decision, ticket, or process citation is debt regardless: `// D22: retries cap at 3` above `const MAX_RETRIES = 3` is external to the code and unshowable by it. Provenance belongs in the change's ledger, the PR body, or the commit message.
   - If most exports in a file carry JSDoc, that is over-documentation in itself.
+
+## Before handing over — the writer's own check, on a slice or a fix
+
+A fix is new code, and most late findings are born in one. Whoever wrote it checks it before anyone else reads it:
+
+1. **The project's own commands first**: its scripts for lint, types and tests, before any tool of oso's.
+2. **Sibling sites.** Search for the same pattern and settle every site inside your boundary; name the ones outside it.
+3. **Consumers.** Search each thing whose behavior changed and read every place that uses it.
+4. **The real effect.** The test looks at the effect itself, not a variable near it, and you saw it fail without the change.
+5. **Your diff, reread against this rubric**: it adds no debt and loses nothing the code did before.
+6. **The detectors, last and once per batch**: `oso-state scan comments <ref>` and, on TypeScript or JavaScript, `oso-state scan abstractions <ref>` and Fallow over the changed files, by the project's own script when it has one. One that cannot run is named, never counted as clean.
