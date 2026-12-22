@@ -158,10 +158,11 @@ var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
 var RESUME_HOLD_KEY = "resume_hold";
 var STARTED_SLICES_KEY = "started_slices";
 var CLOSED_SLICES_KEY = "closed_slices";
+var ANNOUNCED_STEP_KEY = "announced_step";
 var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
 var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
 var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, ANNOUNCED_STEP_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
 var settableKeys = new Set(SETTABLE_STATE_KEYS);
 var gateKeys = new Set(GATE_STATE_KEYS);
 
@@ -480,6 +481,9 @@ function isDecidedRowId(value) {
   return ROW_ID.test(value);
 }
 
+// core/src/state/slice-ledger.ts
+var SLICE_LEDGER_KEYS = [STARTED_SLICES_KEY, CLOSED_SLICES_KEY];
+
 // core/src/state/plan.ts
 var PlanFailure = class extends Error {
 };
@@ -501,7 +505,9 @@ function planPaths(stateFile, digest) {
   };
 }
 function heldPlanOf(cwd) {
-  const stateFile = stateFileFor(cwd);
+  return heldPlanIn(stateFileFor(cwd));
+}
+function heldPlanIn(stateFile) {
   const approval = readValue(stateFile, "plan_approval");
   if (approval === void 0 || approval === "cancelled") return { kind: "none" };
   if (approval !== "pending" && approval !== "approved") {
@@ -583,6 +589,7 @@ var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:
 var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
 var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
 var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
+var FIRST_PLAN_KEYS_TO_DROP = [...SLICE_LEDGER_KEYS, ANNOUNCED_STEP_KEY];
 function sliceBlocksIn(document) {
   const opened = [];
   let current;
@@ -612,8 +619,10 @@ function headingLevelOf(line) {
   return heading === null ? void 0 : heading[1]?.length;
 }
 function sliceLabelOpening(line) {
-  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated)?.[1];
+  return SLICE_LABEL.exec(undecorated(line))?.[1];
+}
+function undecorated(line) {
+  return line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
 }
 function approvedSliceText(document, slice) {
   return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;

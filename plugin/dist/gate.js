@@ -26,6 +26,9 @@ function preToolUseRun(verdict) {
       return { exit: GATE_ERROR_EXIT, stdout: "", stderr: gateErrorText(verdict.subject) };
   }
 }
+function noticeRun(notice) {
+  return spoken(JSON.stringify({ systemMessage: notice }));
+}
 function denyEnvelope(reason) {
   return JSON.stringify({
     hookSpecificOutput: {
@@ -289,205 +292,34 @@ function toolNamesFor(host, gate) {
   return named2;
 }
 
-// core/src/hosts/background-tasks.ts
-var NO_BACKGROUND_TASKS = { kind: "absent" };
-var UNRECOGNIZED = { kind: "unrecognized" };
-function backgroundTasksIn(document) {
-  if (!isRecord(document) || !("background_tasks" in document)) return NO_BACKGROUND_TASKS;
-  const named2 = document["background_tasks"];
-  if (Array.isArray(named2)) return taskArray(named2);
-  if (isRecord(named2)) return activeAndCompleted(named2);
-  return UNRECOGNIZED;
-}
-function taskArray(entries) {
-  const tasks = entries.flatMap((entry) => backgroundTask(entry) ?? []);
-  if (tasks.length !== entries.length) return UNRECOGNIZED;
-  return { kind: "array", tasks };
-}
-function backgroundTask(entry) {
-  if (!isRecord(entry) || typeof entry["id"] !== "string") return void 0;
-  return {
-    id: entry["id"],
-    type: textOf(entry["type"]),
-    agentType: textOf(entry["agent_type"])
-  };
-}
-function activeAndCompleted(named2) {
-  const active = named2["active"];
-  const completed = named2["completed"] ?? [];
-  if (!isIdList(active) || !isIdList(completed)) return UNRECOGNIZED;
-  return { kind: "object", active, completed };
-}
-function isIdList(value) {
-  return Array.isArray(value) && value.every((id) => typeof id === "string");
-}
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function textOf(value) {
-  return typeof value === "string" ? value : "";
-}
-
-// core/src/hosts/envelope.ts
-var ALLOWED = {
-  verdict: { kind: "allow" },
-  events: []
-};
-var NO_VERDICT = {
-  verdict: { kind: "noVerdict" },
-  events: []
-};
-var JSON_SPACE = "[\\t\\n\\v\\f\\r ]";
-var STOP_HOOK_ACTIVE = new RegExp(`"stop_hook_active"${JSON_SPACE}*:${JSON_SPACE}*true`);
-function readEnvelope(hookText, caller) {
-  const payload = asCommandSubstitutionCaptures(hookText);
-  const parsed = parsedPayload(payload);
-  return {
-    caller,
-    payloadRead: parsed.kind,
-    sessionId: jsonField(payload, "session_id"),
-    hookEventName: jsonField(payload, "hook_event_name"),
-    cwd: jsonField(payload, "cwd"),
-    toolName: jsonField(payload, "tool_name"),
-    filePath: jsonField(payload, "file_path"),
-    patchText: jsonField(payload, "patchText"),
-    commandLine: jsonField(payload, "command"),
-    source: jsonField(payload, "source"),
-    agentId: jsonField(payload, "agent_id"),
-    agentType: jsonField(payload, "agent_type"),
-    subagentType: toolInputField(parsed, "subagent_type"),
-    subagentModel: toolInputField(parsed, "model"),
-    permissionMode: jsonField(payload, "permission_mode"),
-    transcriptPath: jsonField(payload, "transcript_path"),
-    turnId: jsonField(payload, "turn_id"),
-    lastAssistantMessage: jsonField(payload, "last_assistant_message"),
-    escapedLastAssistantMessage: escapedField(payload, "last_assistant_message"),
-    prompt: jsonField(payload, "prompt"),
-    escapedPrompt: escapedField(payload, "prompt"),
-    stopHookActive: STOP_HOOK_ACTIVE.test(payload),
-    backgroundTasks: parsed.kind === "json" ? backgroundTasksIn(parsed.document) : NO_BACKGROUND_TASKS
-  };
-}
-function jsonField(hookText, field) {
-  const payload = asCommandSubstitutionCaptures(hookText);
-  return asHookFieldValue(theFirstStringNamed(payload, field));
-}
-function theFirstStringNamed(payload, field) {
-  const payloadRead = parsedPayload(payload);
-  if (payloadRead.kind === "unparseable") return unescapedJson(escapedField(payload, field));
-  return firstStringNamedWithin(payloadRead.document, field) ?? "";
-}
-function toolInputField(payloadRead, field) {
-  if (payloadRead.kind === "unparseable") return "";
-  const named2 = ownFieldOf(ownFieldOf(payloadRead.document, "tool_input"), field);
-  return typeof named2 === "string" ? asHookFieldValue(named2) : "";
-}
-function ownFieldOf(node, field) {
-  if (node === null || typeof node !== "object" || Array.isArray(node)) return void 0;
-  return Object.hasOwn(node, field) ? node[field] : void 0;
-}
-function parsedPayload(payload) {
-  try {
-    return { kind: "json", document: JSON.parse(payload) };
-  } catch {
-    return { kind: "unparseable" };
-  }
-}
-function firstStringNamedWithin(document, field) {
-  const unvisited = [document];
-  while (unvisited.length > 0) {
-    const node = unvisited.pop();
-    if (node === null || typeof node !== "object") continue;
-    const named2 = Array.isArray(node) ? void 0 : node[field];
-    if (typeof named2 === "string") return named2;
-    for (const child of Object.values(node).reverse()) unvisited.push(child);
-  }
-  return void 0;
-}
-function asHookFieldValue(value) {
-  return asCommandSubstitutionCaptures(withoutCarriageReturns(asCommandSubstitutionCaptures(value)));
-}
-function asCommandSubstitutionCaptures(text) {
-  return text.replaceAll("\0", "").replace(/\n+$/, "");
-}
-function escapedField(hookText, field) {
-  const pattern = new RegExp(`"${field}"${JSON_SPACE}*:${JSON_SPACE}*"((?:[^"\\\\]|\\\\[\\s\\S])*)"`);
-  return pattern.exec(asCommandSubstitutionCaptures(hookText))?.[1] ?? "";
-}
-var NAMED_ESCAPES = {
-  n: "\n",
-  t: "	",
-  r: "\r",
-  b: "\b",
-  f: "\f"
-};
-function unescapedJson(escaped) {
-  let decoded = "";
-  let rest = escaped;
-  while (rest !== "") {
-    const backslash = rest.indexOf("\\");
-    if (backslash === -1) return decoded + rest;
-    decoded += rest.slice(0, backslash);
-    const escape = rest.slice(backslash + 1, backslash + 2);
-    decoded += NAMED_ESCAPES[escape] ?? escape;
-    rest = rest.slice(backslash + 2);
-  }
-  return decoded;
-}
-function withoutCarriageReturns(value) {
-  let settled = value;
-  for (; ; ) {
-    const collapsed = settled.replaceAll("\r\n", "\n");
-    if (collapsed === settled) return settled.replace(/\r$/, "");
-    settled = collapsed;
-  }
-}
-
-// core/src/prose/routes.ts
-var EXPLORER_AGENT = "oso-explorer";
-var APPLIER_AGENT_BY_TIER = {
-  light: "oso-applier-light",
-  default: "oso-applier",
-  strong: "oso-applier-strong"
-};
-var APPLIER_ROLE = {
-  id: APPLIER_AGENT_BY_TIER.default,
-  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, or judge findings. Launched by the /plan and /roadmap orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
-  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, or accepted judge findings. Launched by the plan and roadmap orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
-};
-var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
-  id: APPLIER_AGENT_BY_TIER[tier],
-  sharesBodyOf: APPLIER_ROLE.id,
-  claude: null,
-  opencode: { ...APPLIER_ROLE.opencode, description: `The ${APPLIER_ROLE.id} on the ${tier} tier's model; not for direct use.` }
-}));
-var AGENT_ROLES = [
-  APPLIER_ROLE,
-  ...APPLIER_TIER_VARIANTS,
-  {
-    id: EXPLORER_AGENT,
-    claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
-    opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  },
-  {
-    id: "oso-debt-sweep",
-    claude: null,
-    opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
-  },
-  {
-    id: "oso-doubt-pass",
-    claude: null,
-    opencode: { description: "Fresh-context judge for the doubt-pass skill: attacks a candidate ledger using only intent, surface map, and bare decisions, and never edits.", denies: ["glob", "grep", "edit", "shell", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  },
-  {
-    id: "oso-security-reviewer",
-    claude: null,
-    opencode: { description: "Fresh-context judge for the security-pass skill: reviews the supplied change surface as a judge and never edits, commits, or asks back.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
-  }
-];
-
-// core/src/verdict/launch.ts
+// core/src/state/progress.ts
 import path3 from "node:path";
+
+// core/src/state/known-keys.ts
+var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
+var RESUME_HOLD_KEY = "resume_hold";
+var STARTED_SLICES_KEY = "started_slices";
+var CLOSED_SLICES_KEY = "closed_slices";
+var ANNOUNCED_STEP_KEY = "announced_step";
+var CLOSING_SLICE = "close";
+var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
+var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
+var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
+var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, ANNOUNCED_STEP_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
+var settableKeys = new Set(SETTABLE_STATE_KEYS);
+var gateKeys = new Set(GATE_STATE_KEYS);
+
+// core/src/state/plan.ts
+import { chmodSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import path2 from "node:path";
+
+// core/src/state/decided.ts
+var HEADER_CELLS = ["Id", "Decided", "Destination"];
+var DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
+var ROW_ID = /^R[1-9]\d*$/u;
+function isDecidedRowId(value) {
+  return ROW_ID.test(value);
+}
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -509,20 +341,6 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-
-// core/src/state/known-keys.ts
-var GATE_STATE_KEYS = ["mode", "active_slice", "verify_green", "execution"];
-var RESUME_HOLD_KEY = "resume_hold";
-var STARTED_SLICES_KEY = "started_slices";
-var CLOSED_SLICES_KEY = "closed_slices";
-var DELTA_CANDIDATE_KEY = "plan_delta_candidate";
-var SETTABLE_STATE_KEYS = [...GATE_STATE_KEYS, "repo_path", "auto", "auto_change", "auto_wait", "roadmap"];
-var RETIRED_MODES = /* @__PURE__ */ new Set(["quick", "debug"]);
-var KEYS_CLOSE_REMOVES = [...GATE_STATE_KEYS, "auto_wait", "worktree", "settings_id", CLOSED_SLICES_KEY, STARTED_SLICES_KEY, RESUME_HOLD_KEY, "checkpoint_tree", "checkpoint_index", "host_session", "adopted_from", "owner_ended", DELTA_CANDIDATE_KEY];
-var settableKeys = new Set(SETTABLE_STATE_KEYS);
-var gateKeys = new Set(GATE_STATE_KEYS);
-
-// core/src/state/store.ts
 var LockTimeoutError = class extends Error {
   sessionId;
   constructor(sessionId) {
@@ -1129,15 +947,492 @@ function isErrnoException(error) {
   return error instanceof Error && "code" in error;
 }
 
+// core/src/state/slice-ledger.ts
+var LIST_SEPARATOR = ",";
+var SHA_SEPARATOR = "@";
+var SLICE_LEDGER_KEYS = [STARTED_SLICES_KEY, CLOSED_SLICES_KEY];
+function listOf(stateFile, key) {
+  return (readValue(stateFile, key) ?? "").split(LIST_SEPARATOR).filter((entry) => entry !== "");
+}
+function closedSlicesOf(stateFile) {
+  return listOf(stateFile, CLOSED_SLICES_KEY).map((entry) => {
+    const at = entry.indexOf(SHA_SEPARATOR);
+    return at === -1 ? { slice: entry, sha: "" } : { slice: entry.slice(0, at), sha: entry.slice(at + 1) };
+  });
+}
+
+// core/src/state/plan.ts
+var PlanFailure = class extends Error {
+};
+var PLAN_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+function isValidPlanDigest(value) {
+  return PLAN_DIGEST_PATTERN.test(value);
+}
+function planPaths(stateFile, digest) {
+  const root = path2.join(stateRootDirectory(), "plans");
+  const dir = path2.join(root, repositoryIdFor(stateFile));
+  return {
+    root,
+    dir,
+    presentedFile: path2.join(dir, `presented-${digest}.md`),
+    approvedFile: path2.join(dir, `approved-${digest}.md`),
+    currentFile: path2.join(dir, "current.md"),
+    currentDigestFile: path2.join(dir, "current.sha256"),
+    cancelledFile: path2.join(dir, `cancelled-${digest}`)
+  };
+}
+function heldPlanOf(cwd) {
+  return heldPlanIn(stateFileFor(cwd));
+}
+function heldPlanIn(stateFile) {
+  const approval = readValue(stateFile, "plan_approval");
+  if (approval === void 0 || approval === "cancelled") return { kind: "none" };
+  if (approval !== "pending" && approval !== "approved") {
+    throw new PlanFailure(`the held plan has an unknown approval state: ${approval}`);
+  }
+  const digest = readValue(stateFile, "plan_approval_digest") ?? "";
+  if (!isValidPlanDigest(digest)) throw new PlanFailure("the plan has no valid digest");
+  const paths = planPaths(stateFile, digest);
+  const snapshotFile = approval === "approved" ? paths.approvedFile : paths.presentedFile;
+  if (readValue(stateFile, "plan_snapshot_file") !== snapshotFile) {
+    throw new PlanFailure("plan state does not name its expected immutable snapshot");
+  }
+  if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
+    throw new PlanFailure("plan state does not name its operational plan");
+  }
+  return {
+    kind: "held",
+    approval,
+    digest,
+    document: privatePlanText(snapshotFile, "the immutable snapshot"),
+    current: privatePlanText(paths.currentFile, "current plan"),
+    currentDigest: readValue(stateFile, "plan_current_digest"),
+    identity: readValue(stateFile, "plan_child_digest") ?? digest,
+    root: readValue(stateFile, "plan_root")
+  };
+}
+function sliceRepositoryOf(root, sliceText, here) {
+  if (root === void 0) {
+    const named3 = repoFieldOf(sliceText) || ".";
+    return named3 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named3}, but the plan records no planning root; publish it again` };
+  }
+  const named2 = namedRepositoryOf(root, sliceText);
+  if (named2.kind === "unresolved") return named2;
+  return named2.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named2.repository };
+}
+function namedRepositoryOf(root, sliceText) {
+  return repositoryNamedBy(root, repoFieldOf(sliceText));
+}
+function repositoryNamedBy(root, field) {
+  const planning = gitTopLevelOf(root);
+  if (planning === void 0) {
+    if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
+    if (leavesTheFolder(root, field)) return { kind: "unresolved", reason: `its Repo ${field} leaves the planning folder ${root}` };
+  }
+  const base = planning ?? root;
+  const named2 = field || ".";
+  const repository = gitTopLevelOf(path2.resolve(base, named2));
+  if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named2} is no git repository under ${base}` };
+  return { kind: "resolved", repository };
+}
+function divergentRepositoryOf(held, here) {
+  if (held.root === void 0) return void 0;
+  const mine = readValue(stateFileFor(here), "plan_current_digest");
+  for (const { text } of sliceBlocksIn(held.current)) {
+    const named2 = namedRepositoryOf(held.root, text);
+    if (named2.kind !== "resolved" || named2.repository === here) continue;
+    const theirs = readValue(stateFileFor(named2.repository), "plan_current_digest");
+    if (theirs !== void 0 && theirs !== mine) return named2.repository;
+  }
+  return void 0;
+}
+function repoFieldOf(sliceText) {
+  return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
+}
+function childRepoFieldsIn(document) {
+  return [...document.matchAll(CHILD_REPO_LINE)].flatMap(
+    ([, value]) => (value ?? "").replace(/`/gu, "").split(",").map((name) => name.trim()).filter((name) => name !== "")
+  );
+}
+function leavesTheFolder(folder, named2) {
+  if (path2.isAbsolute(named2)) return true;
+  const relative = path2.relative(folder, path2.resolve(folder, named2));
+  return relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
+}
+function workedRepositoriesOf(document, root) {
+  const repositories = /* @__PURE__ */ new Set();
+  const slices = sliceBlocksIn(document);
+  for (const { label, text } of slices) {
+    const named2 = namedRepositoryOf(root, text);
+    if (named2.kind === "unresolved") throw new PlanFailure(`slice ${label}: ${named2.reason}`);
+    repositories.add(named2.repository);
+  }
+  if (slices.length === 0) {
+    for (const field of childRepoFieldsIn(document)) {
+      const named2 = repositoryNamedBy(root, field);
+      if (named2.kind === "unresolved") throw new PlanFailure(`a child's ${named2.reason.replace(/^its /u, "")}`);
+      repositories.add(named2.repository);
+    }
+  }
+  return [...repositories];
+}
+function privatePlanText(file, label) {
+  if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);
+  return readFileSync2(file, "utf8");
+}
+var EXECUTION_AMENDMENT_HEADING = "Execution amendment";
+var PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
+var AMENDMENT_SECTION_START = new RegExp(`^(?=## (?:${EXECUTION_AMENDMENT_HEADING}|${PLAN_MODE_FEEDBACK_HEADING}) \u2014 \\S+$)`, "mu");
+var THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES = "Depends-on";
+var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
+var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
+var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
+var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
+var FIRST_PLAN_KEYS_TO_DROP = [...SLICE_LEDGER_KEYS, ANNOUNCED_STEP_KEY];
+function plannedStepsIn(document) {
+  const titles = /* @__PURE__ */ new Map();
+  for (const { label, text } of sliceBlocksIn(document)) {
+    const slice = label.replace(/^\D+/u, "S");
+    titles.set(slice, sliceTitleIn(text) || (titles.get(slice) ?? ""));
+  }
+  return [...titles].map(([slice, title]) => ({ slice, title }));
+}
+function sliceTitleIn(sliceText) {
+  const [header = ""] = sliceText.split("\n");
+  return undecorated(header).replace(SLICE_LABEL, "").replaceAll("`", "").replace(/[*_.\s]+$/u, "").trim();
+}
+function sliceBlocksIn(document) {
+  const opened = [];
+  let current;
+  let currentHeadingLevel;
+  for (const line of document.split("\n")) {
+    const label = sliceLabelOpening(line);
+    if (label !== void 0) {
+      const headingLevel2 = headingLevelOf(line);
+      current = {
+        label,
+        boundaryLevel: headingLevel2 ?? currentHeadingLevel ?? 6,
+        lines: [line]
+      };
+      opened.push(current);
+      if (headingLevel2 !== void 0) currentHeadingLevel = headingLevel2;
+      continue;
+    }
+    const headingLevel = headingLevelOf(line);
+    if (current !== void 0 && headingLevel !== void 0 && headingLevel <= current.boundaryLevel) current = void 0;
+    current?.lines.push(line);
+    if (headingLevel !== void 0) currentHeadingLevel = headingLevel;
+  }
+  return opened.map(({ label, lines }) => ({ label, text: lines.join("\n") })).filter(({ text }) => text.includes(THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES));
+}
+function headingLevelOf(line) {
+  const heading = MARKDOWN_HEADING.exec(line);
+  return heading === null ? void 0 : heading[1]?.length;
+}
+function sliceLabelOpening(line) {
+  return SLICE_LABEL.exec(undecorated(line))?.[1];
+}
+function undecorated(line) {
+  return line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
+}
+function approvedSliceText(document, slice) {
+  return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
+}
+var CHILD_REPO_LINE = /^[\s>*_-]*Repo\**\s*:\**\s*(.+)$/gmu;
+var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
+function sliceFieldCountOf(sliceText, name) {
+  return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
+}
+function sliceFieldOf(sliceText, name) {
+  const lines = [];
+  let inside = false;
+  for (const line of sliceText.split("\n")) {
+    const field = SLICE_FIELD.exec(line)?.[1];
+    if (field !== void 0) inside = field === name;
+    if (inside) lines.push(line.trim());
+  }
+  if (lines.length === 0) return void 0;
+  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
+}
+function namesTheSameSlice(label, slice) {
+  if (label === slice) return true;
+  if (isDecidedRowId(label)) return false;
+  const number = /\d+$/.exec(label)?.[0];
+  return number !== void 0 && (slice === number || slice === `S${number}`);
+}
+
+// core/src/state/progress.ts
+function takeStepNotice(sessionId, hostSession = "") {
+  const stateFiles = stateFilesOfSession(sessionId);
+  if (stateFiles.some((stateFile) => readValue(stateFile, "auto") === "running")) return void 0;
+  for (const stateFile of stateFiles) {
+    if (isHeldByAnother(stateFile, hostSession) || unannouncedStepIn(stateFile, sessionId) === void 0) continue;
+    const notice = withLock(stateFile, sessionId, () => announce(stateFile, sessionId));
+    if (notice !== void 0) return notice;
+  }
+  return void 0;
+}
+function isHeldByAnother(stateFile, hostSession) {
+  const holder = readValue(stateFile, "host_session") ?? "";
+  return holder !== "" && hostSession !== "" && holder !== hostSession;
+}
+function announce(stateFile, sessionId) {
+  const slice = unannouncedStepIn(stateFile, sessionId);
+  if (slice === void 0) return void 0;
+  const notice = noticeOf(slice, stateFile);
+  if (notice !== void 0) writeStatePairs(stateFile, [`${ANNOUNCED_STEP_KEY}=${slice}@${Date.now()}`], sessionId);
+  return notice;
+}
+function unannouncedStepIn(stateFile, sessionId) {
+  const read = readStateFile(stateFile);
+  if (read.kind !== "ok" || !ownsAPlan(read.content, sessionId)) return void 0;
+  const slice = stateValue(read.content, "active_slice");
+  return slice === "" || slice === "none" || slice === announcementIn(stateFile).slice ? void 0 : slice;
+}
+function announcementIn(stateFile) {
+  const [slice = "", at = "0"] = (readValue(stateFile, ANNOUNCED_STEP_KEY) ?? "").split("@");
+  return { slice, at: Number(at) };
+}
+function ownsAPlan(content, sessionId) {
+  return stateSays(content, "mode", "plan") && stateValue(content, "session") === sessionId;
+}
+function noticeOf(slice, stateFile) {
+  const held = heldPlanIn(stateFile);
+  if (held.kind === "none" || held.approval !== "approved") return void 0;
+  const steps = plannedStepsIn(held.current);
+  const repositories = held.root === void 0 ? [] : workedRepositoriesOf(held.current, held.root);
+  const stateFiles = repositories.length > 1 ? repositories.map((repository) => stateFileFor(repository)) : [stateFile];
+  const closed = stateFiles.flatMap((file) => closedSlicesOf(file).map((entry) => entry.slice));
+  if (slice === CLOSING_SLICE) {
+    const reviewed = repositories.length > 1 ? repositories[stateFiles.indexOf(stateFile)] : void 0;
+    return reviewed === void 0 ? finalReviewNotice(steps, closed) : `Empieza la revisi\xF3n final de ${path3.basename(reviewed)}.`;
+  }
+  const position = positionOf(steps, slice);
+  const step = steps[position];
+  if (step === void 0) return void 0;
+  const announced = stateFiles.map(announcementIn).reduce((latest, one) => one.at > latest.at ? one : latest).slice;
+  const before = positionOf(steps, announced);
+  const finished = before !== -1 && closed.some((entry) => namesTheSameSlice(entry, announced)) ? `Paso ${before + 1} listo. ` : "";
+  return `${finished}Paso ${position + 1} de ${steps.length}${step.title === "" ? "" : `: ${step.title}`}`;
+}
+function finalReviewNotice(steps, closed) {
+  const everyStepClosed = steps.length > 0 && steps.every((step) => closed.some((entry) => namesTheSameSlice(step.slice, entry)));
+  if (!everyStepClosed) return "Empieza la revisi\xF3n final.";
+  return `${steps.length === 1 ? "El \xFAnico paso est\xE1 listo" : `Los ${steps.length} pasos est\xE1n listos`}. Empieza la revisi\xF3n final.`;
+}
+function positionOf(steps, slice) {
+  return steps.findIndex((step) => namesTheSameSlice(step.slice, slice));
+}
+
+// core/src/hosts/background-tasks.ts
+var NO_BACKGROUND_TASKS = { kind: "absent" };
+var UNRECOGNIZED = { kind: "unrecognized" };
+function backgroundTasksIn(document) {
+  if (!isRecord(document) || !("background_tasks" in document)) return NO_BACKGROUND_TASKS;
+  const named2 = document["background_tasks"];
+  if (Array.isArray(named2)) return taskArray(named2);
+  if (isRecord(named2)) return activeAndCompleted(named2);
+  return UNRECOGNIZED;
+}
+function taskArray(entries) {
+  const tasks = entries.flatMap((entry) => backgroundTask(entry) ?? []);
+  if (tasks.length !== entries.length) return UNRECOGNIZED;
+  return { kind: "array", tasks };
+}
+function backgroundTask(entry) {
+  if (!isRecord(entry) || typeof entry["id"] !== "string") return void 0;
+  return {
+    id: entry["id"],
+    type: textOf(entry["type"]),
+    agentType: textOf(entry["agent_type"])
+  };
+}
+function activeAndCompleted(named2) {
+  const active = named2["active"];
+  const completed = named2["completed"] ?? [];
+  if (!isIdList(active) || !isIdList(completed)) return UNRECOGNIZED;
+  return { kind: "object", active, completed };
+}
+function isIdList(value) {
+  return Array.isArray(value) && value.every((id) => typeof id === "string");
+}
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function textOf(value) {
+  return typeof value === "string" ? value : "";
+}
+
+// core/src/hosts/envelope.ts
+var ALLOWED = {
+  verdict: { kind: "allow" },
+  events: []
+};
+var NO_VERDICT = {
+  verdict: { kind: "noVerdict" },
+  events: []
+};
+var JSON_SPACE = "[\\t\\n\\v\\f\\r ]";
+var STOP_HOOK_ACTIVE = new RegExp(`"stop_hook_active"${JSON_SPACE}*:${JSON_SPACE}*true`);
+function readEnvelope(hookText, caller) {
+  const payload = asCommandSubstitutionCaptures(hookText);
+  const parsed = parsedPayload(payload);
+  return {
+    caller,
+    payloadRead: parsed.kind,
+    sessionId: jsonField(payload, "session_id"),
+    hookEventName: jsonField(payload, "hook_event_name"),
+    cwd: jsonField(payload, "cwd"),
+    toolName: jsonField(payload, "tool_name"),
+    filePath: jsonField(payload, "file_path"),
+    patchText: jsonField(payload, "patchText"),
+    commandLine: jsonField(payload, "command"),
+    source: jsonField(payload, "source"),
+    agentId: jsonField(payload, "agent_id"),
+    agentType: jsonField(payload, "agent_type"),
+    subagentType: toolInputField(parsed, "subagent_type"),
+    subagentModel: toolInputField(parsed, "model"),
+    permissionMode: jsonField(payload, "permission_mode"),
+    transcriptPath: jsonField(payload, "transcript_path"),
+    turnId: jsonField(payload, "turn_id"),
+    lastAssistantMessage: jsonField(payload, "last_assistant_message"),
+    escapedLastAssistantMessage: escapedField(payload, "last_assistant_message"),
+    prompt: jsonField(payload, "prompt"),
+    escapedPrompt: escapedField(payload, "prompt"),
+    stopHookActive: STOP_HOOK_ACTIVE.test(payload),
+    backgroundTasks: parsed.kind === "json" ? backgroundTasksIn(parsed.document) : NO_BACKGROUND_TASKS
+  };
+}
+function jsonField(hookText, field) {
+  const payload = asCommandSubstitutionCaptures(hookText);
+  return asHookFieldValue(theFirstStringNamed(payload, field));
+}
+function theFirstStringNamed(payload, field) {
+  const payloadRead = parsedPayload(payload);
+  if (payloadRead.kind === "unparseable") return unescapedJson(escapedField(payload, field));
+  return firstStringNamedWithin(payloadRead.document, field) ?? "";
+}
+function toolInputField(payloadRead, field) {
+  if (payloadRead.kind === "unparseable") return "";
+  const named2 = ownFieldOf(ownFieldOf(payloadRead.document, "tool_input"), field);
+  return typeof named2 === "string" ? asHookFieldValue(named2) : "";
+}
+function ownFieldOf(node, field) {
+  if (node === null || typeof node !== "object" || Array.isArray(node)) return void 0;
+  return Object.hasOwn(node, field) ? node[field] : void 0;
+}
+function parsedPayload(payload) {
+  try {
+    return { kind: "json", document: JSON.parse(payload) };
+  } catch {
+    return { kind: "unparseable" };
+  }
+}
+function firstStringNamedWithin(document, field) {
+  const unvisited = [document];
+  while (unvisited.length > 0) {
+    const node = unvisited.pop();
+    if (node === null || typeof node !== "object") continue;
+    const named2 = Array.isArray(node) ? void 0 : node[field];
+    if (typeof named2 === "string") return named2;
+    for (const child of Object.values(node).reverse()) unvisited.push(child);
+  }
+  return void 0;
+}
+function asHookFieldValue(value) {
+  return asCommandSubstitutionCaptures(withoutCarriageReturns(asCommandSubstitutionCaptures(value)));
+}
+function asCommandSubstitutionCaptures(text) {
+  return text.replaceAll("\0", "").replace(/\n+$/, "");
+}
+function escapedField(hookText, field) {
+  const pattern = new RegExp(`"${field}"${JSON_SPACE}*:${JSON_SPACE}*"((?:[^"\\\\]|\\\\[\\s\\S])*)"`);
+  return pattern.exec(asCommandSubstitutionCaptures(hookText))?.[1] ?? "";
+}
+var NAMED_ESCAPES = {
+  n: "\n",
+  t: "	",
+  r: "\r",
+  b: "\b",
+  f: "\f"
+};
+function unescapedJson(escaped) {
+  let decoded = "";
+  let rest = escaped;
+  while (rest !== "") {
+    const backslash = rest.indexOf("\\");
+    if (backslash === -1) return decoded + rest;
+    decoded += rest.slice(0, backslash);
+    const escape = rest.slice(backslash + 1, backslash + 2);
+    decoded += NAMED_ESCAPES[escape] ?? escape;
+    rest = rest.slice(backslash + 2);
+  }
+  return decoded;
+}
+function withoutCarriageReturns(value) {
+  let settled = value;
+  for (; ; ) {
+    const collapsed = settled.replaceAll("\r\n", "\n");
+    if (collapsed === settled) return settled.replace(/\r$/, "");
+    settled = collapsed;
+  }
+}
+
+// core/src/prose/routes.ts
+var EXPLORER_AGENT = "oso-explorer";
+var APPLIER_AGENT_BY_TIER = {
+  light: "oso-applier-light",
+  default: "oso-applier",
+  strong: "oso-applier-strong"
+};
+var APPLIER_ROLE = {
+  id: APPLIER_AGENT_BY_TIER.default,
+  claude: { description: "Implements exactly one oso-code assignment \u2014 a plan slice, a debt cleanup, or judge findings. Launched by the /plan and /roadmap orchestrators \u2014 not for direct use.", model: "sonnet", tools: ["Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "Bash", "mcp__plugin_oso-code_context7__resolve-library-id", "mcp__plugin_oso-code_context7__query-docs"] },
+  opencode: { description: "Implements exactly one oso-code assignment: a plan slice, debt cleanup, or accepted judge findings. Launched by the plan and roadmap orchestrators; not for direct use.", denies: ["subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["context7"] }
+};
+var APPLIER_TIER_VARIANTS = ["light", "strong"].map((tier) => ({
+  id: APPLIER_AGENT_BY_TIER[tier],
+  sharesBodyOf: APPLIER_ROLE.id,
+  claude: null,
+  opencode: { ...APPLIER_ROLE.opencode, description: `The ${APPLIER_ROLE.id} on the ${tier} tier's model; not for direct use.` }
+}));
+var AGENT_ROLES = [
+  APPLIER_ROLE,
+  ...APPLIER_TIER_VARIANTS,
+  {
+    id: EXPLORER_AGENT,
+    claude: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer. Launched by the oso-code orchestrators; never edits.", model: "sonnet", tools: ["Read", "Glob", "Grep", "Bash"] },
+    opencode: { description: "Read-only explorer for oso-code: maps the code a question names and returns a compact, cited answer; never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-debt-sweep",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the debt-sweep skill: judges code debt and frozen-ledger conformance separately and never edits.", denies: ["edit", "fallow_fix_apply", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: ["fallow"] }
+  },
+  {
+    id: "oso-doubt-pass",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the doubt-pass skill: attacks a candidate ledger using only intent, surface map, and bare decisions, and never edits.", denies: ["glob", "grep", "edit", "shell", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  },
+  {
+    id: "oso-security-reviewer",
+    claude: null,
+    opencode: { description: "Fresh-context judge for the security-pass skill: reviews the supplied change surface as a judge and never edits, commits, or asks back.", denies: ["edit", "subagent", "question", "todowrite", "webfetch", "websearch", "oso_plan_approve", "oso_plan_cancel"], mcpServersTheClaudeTwinLists: [] }
+  }
+];
+
+// core/src/verdict/launch.ts
+import path5 from "node:path";
+
 // core/src/verdict/record.ts
-import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync2 } from "node:fs";
-import path2 from "node:path";
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync3 } from "node:fs";
+import path4 from "node:path";
 var TELEMETRY_WRITE_FAILED = "telemetry-write-failed";
 var SLICE_MARKS = ["diagnosed", "escalated", "empty-result"];
 var MARKER_KINDS = ["arm", ...SLICE_MARKS];
 var RETIRED_ENTRY_KINDS = ["risk-high", "batch-blocked", "verify-recheck-pass", "recheck-pass"];
 function verdictsFileFor(stateFile) {
-  return path2.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
+  return path4.join(runsDirectoryOf(stateFile), "verdicts.jsonl");
 }
 function readVerdicts(verdictsFile) {
   const readings = (readFileIfPresent(verdictsFile) ?? "").split("\n").filter((line) => line !== "").map(logEntryOf);
@@ -1168,7 +1463,7 @@ function appendJsonLine(jsonlFile, session, lineOf) {
     const line = `${JSON.stringify(lineOf())}
 `;
     withOwnerOnlyUmask(() => {
-      mkdirSync2(path2.dirname(jsonlFile), { recursive: true });
+      mkdirSync3(path4.dirname(jsonlFile), { recursive: true });
       appendFileSync2(jsonlFile, line);
     });
     return true;
@@ -1204,7 +1499,7 @@ var LAUNCH_ROUTES = ["inline", "fresh", "continued"];
 var DEFAULT_LAUNCH_ROUTE = "fresh";
 var APPLIER_OUTCOMES = ["done", "blocked", "empty"];
 function launchesFileFor(stateFile) {
-  return path3.join(runsDirectoryOf(stateFile), "launches.jsonl");
+  return path5.join(runsDirectoryOf(stateFile), "launches.jsonl");
 }
 var ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 function isSliceId(value) {
@@ -1272,7 +1567,7 @@ function launchClosedBy(open, read) {
 }
 
 // core/src/verdict/strong-launch.ts
-import path4 from "node:path";
+import path6 from "node:path";
 var STRONG_MODEL_TOKEN = /(?:^|[^a-z])(opus|fable)(?:[^a-z]|$)/i;
 var FORK_AGENT = "fork";
 function strongModelClassOf(model) {
@@ -1283,7 +1578,7 @@ function strongClassOfReason(model) {
   return model === FORK_AGENT ? FORK_AGENT : strongModelClassOf(model);
 }
 function strongLaunchesFileFor(stateFile) {
-  return path4.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
+  return path6.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
 }
 function consumeStrongLaunchReason(file, session, strongClass) {
   const unused = unusedReasonsIn(readJsonLines(file).flatMap((fields) => strongLaunchRecordOf(fields) ?? []));
@@ -1317,8 +1612,8 @@ function strongLaunchRecordOf(fields) {
 }
 
 // core/src/gates/preflight.ts
-import { existsSync as existsSync2 } from "node:fs";
-import path5 from "node:path";
+import { existsSync as existsSync3 } from "node:fs";
+import path7 from "node:path";
 import { fileURLToPath } from "node:url";
 var RUN_ARMED = "running";
 function sanitizeSession(raw) {
@@ -1426,7 +1721,7 @@ function allowedWithResidueCounted(session, command) {
 function pluginRootDirectory() {
   const configured = process.env["CLAUDE_PLUGIN_ROOT"];
   if (configured !== void 0 && configured !== "") return configured;
-  return pluginRootAbove(path5.dirname(fileURLToPath(import.meta.url)));
+  return pluginRootAbove(path7.dirname(fileURLToPath(import.meta.url)));
 }
 var PLUGIN_ROOT_WRAPPERS = [[], ["plugin"]];
 var HOOKS_MANIFEST_LOCATIONS = [["hooks.json"], ["hooks", "hooks.json"]];
@@ -1435,10 +1730,10 @@ function pluginRootAbove(moduleDirectory) {
   let candidate = moduleDirectory;
   while (true) {
     for (const wrapper of PLUGIN_ROOT_WRAPPERS) {
-      const root = path5.join(candidate, ...wrapper);
-      if (existsSync2(path5.join(root, "bin", "oso-state")) && isVerifiedOsoCodeRoot(root)) return root;
+      const root = path7.join(candidate, ...wrapper);
+      if (existsSync3(path7.join(root, "bin", "oso-state")) && isVerifiedOsoCodeRoot(root)) return root;
     }
-    const parent = path5.dirname(candidate);
+    const parent = path7.dirname(candidate);
     if (parent === candidate) {
       throw new Error(
         `no ancestor of ${moduleDirectory} carries a verified oso-code bin/oso-state, directly or one level under plugin/, to anchor the plugin root on`
@@ -1448,7 +1743,7 @@ function pluginRootAbove(moduleDirectory) {
   }
 }
 function isVerifiedOsoCodeRoot(root) {
-  return HOOKS_MANIFEST_LOCATIONS.some((segments) => hooksManifestFingerprinted(path5.join(root, ...segments)));
+  return HOOKS_MANIFEST_LOCATIONS.some((segments) => hooksManifestFingerprinted(path7.join(root, ...segments)));
 }
 function hooksManifestFingerprinted(manifestFile) {
   return readFileIfPresent(manifestFile, "skip")?.includes(HOOKS_MANIFEST_FINGERPRINT) ?? false;
@@ -1461,9 +1756,9 @@ function writeTargetsOf({ toolName, filePath, patchText }) {
 }
 function repositoryDirectoryOfFile(cwd, file) {
   if (file === "") return cwd;
-  let directory = path5.dirname(path5.resolve(cwd, file));
-  while (!existsSync2(directory)) {
-    const parent = path5.dirname(directory);
+  let directory = path7.dirname(path7.resolve(cwd, file));
+  while (!existsSync3(directory)) {
+    const parent = path7.dirname(directory);
     if (parent === directory) return cwd;
     directory = parent;
   }
@@ -1534,7 +1829,7 @@ function theStrongLaunchIsUnjustified(envelope, session, strongClass) {
 // core/src/gates/autocontinue.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { closeSync as closeSync2, existsSync as existsSync5, fstatSync, mkdirSync as mkdirSync5, openSync as openSync2, readSync, writeFileSync as writeFileSync2 } from "node:fs";
-import path12 from "node:path";
+import path13 from "node:path";
 
 // core/src/install/report.ts
 function messageOf(error) {
@@ -1542,8 +1837,8 @@ function messageOf(error) {
 }
 
 // core/src/state/in-flight-registry.ts
-import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync3, openSync, rmSync as rmSync2, writeSync } from "node:fs";
-import path6 from "node:path";
+import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync4, openSync, rmSync as rmSync3, writeSync } from "node:fs";
+import path8 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -1554,7 +1849,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path6.join(registry, agentId);
+  const entryFile = path8.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -1581,7 +1876,7 @@ agent_type=${oneLine(agent.agentType)}
 transcript=${oneLine(agent.transcriptPath)}
 started_at=${agent.startedAt}
 `;
-  withOwnerOnlyUmask(() => writeFileAtomically(registry, path6.join(registry, agent.agentId), record, ".registering-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(registry, path8.join(registry, agent.agentId), record, ".registering-"));
 }
 function markEndedWithoutNotice(registry, agentId) {
   appendMark(registry, agentId, "ended_without_notice");
@@ -1589,7 +1884,7 @@ function markEndedWithoutNotice(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path6.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync(path8.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
@@ -1602,11 +1897,11 @@ function appendMark(registry, agentId, mark) {
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync2(path6.join(registry, agentId), { recursive: true, force: true });
+  rmSync3(path8.join(registry, agentId), { recursive: true, force: true });
 }
 function recordCompletion(completedAgentsLog, agentId) {
   withOwnerOnlyUmask(() => {
-    mkdirSync3(path6.dirname(completedAgentsLog), { recursive: true });
+    mkdirSync4(path8.dirname(completedAgentsLog), { recursive: true });
     appendFileSync3(completedAgentsLog, `${isoTimestamp()} ${agentId}
 `);
   });
@@ -1623,188 +1918,14 @@ function oneLine(value) {
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync4, statSync as statSync2, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
-import path8 from "node:path";
-
-// core/src/state/plan.ts
-import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync4, readFileSync as readFileSync2, realpathSync as realpathSync2, renameSync as renameSync2, rmSync as rmSync3 } from "node:fs";
-import path7 from "node:path";
-
-// core/src/state/decided.ts
-var HEADER_CELLS = ["Id", "Decided", "Destination"];
-var DECIDED_HEADER = `| ${HEADER_CELLS.join(" | ")} |`;
-var ROW_ID = /^R[1-9]\d*$/u;
-function isDecidedRowId(value) {
-  return ROW_ID.test(value);
-}
-
-// core/src/state/plan.ts
-var PlanFailure = class extends Error {
-};
-var PLAN_DIGEST_PATTERN = /^[0-9a-f]{64}$/;
-function isValidPlanDigest(value) {
-  return PLAN_DIGEST_PATTERN.test(value);
-}
-function planPaths(stateFile, digest) {
-  const root = path7.join(stateRootDirectory(), "plans");
-  const dir = path7.join(root, repositoryIdFor(stateFile));
-  return {
-    root,
-    dir,
-    presentedFile: path7.join(dir, `presented-${digest}.md`),
-    approvedFile: path7.join(dir, `approved-${digest}.md`),
-    currentFile: path7.join(dir, "current.md"),
-    currentDigestFile: path7.join(dir, "current.sha256"),
-    cancelledFile: path7.join(dir, `cancelled-${digest}`)
-  };
-}
-function heldPlanOf(cwd) {
-  const stateFile = stateFileFor(cwd);
-  const approval = readValue(stateFile, "plan_approval");
-  if (approval === void 0 || approval === "cancelled") return { kind: "none" };
-  if (approval !== "pending" && approval !== "approved") {
-    throw new PlanFailure(`the held plan has an unknown approval state: ${approval}`);
-  }
-  const digest = readValue(stateFile, "plan_approval_digest") ?? "";
-  if (!isValidPlanDigest(digest)) throw new PlanFailure("the plan has no valid digest");
-  const paths = planPaths(stateFile, digest);
-  const snapshotFile = approval === "approved" ? paths.approvedFile : paths.presentedFile;
-  if (readValue(stateFile, "plan_snapshot_file") !== snapshotFile) {
-    throw new PlanFailure("plan state does not name its expected immutable snapshot");
-  }
-  if (readValue(stateFile, "plan_current_file") !== paths.currentFile) {
-    throw new PlanFailure("plan state does not name its operational plan");
-  }
-  return {
-    kind: "held",
-    approval,
-    digest,
-    document: privatePlanText(snapshotFile, "the immutable snapshot"),
-    current: privatePlanText(paths.currentFile, "current plan"),
-    currentDigest: readValue(stateFile, "plan_current_digest"),
-    identity: readValue(stateFile, "plan_child_digest") ?? digest,
-    root: readValue(stateFile, "plan_root")
-  };
-}
-function sliceRepositoryOf(root, sliceText, here) {
-  if (root === void 0) {
-    const named3 = repoFieldOf(sliceText) || ".";
-    return named3 === "." ? { kind: "here" } : { kind: "unresolved", reason: `it names Repo ${named3}, but the plan records no planning root; publish it again` };
-  }
-  const named2 = namedRepositoryOf(root, sliceText);
-  if (named2.kind === "unresolved") return named2;
-  return named2.repository === here ? { kind: "here" } : { kind: "elsewhere", repository: named2.repository };
-}
-function namedRepositoryOf(root, sliceText) {
-  return repositoryNamedBy(root, repoFieldOf(sliceText));
-}
-function repositoryNamedBy(root, field) {
-  const planning = gitTopLevelOf(root);
-  if (planning === void 0) {
-    if (field === "") return { kind: "unresolved", reason: `it names no Repo, which every slice planned in ${root} must name, since that folder is no git repository` };
-    if (leavesTheFolder(root, field)) return { kind: "unresolved", reason: `its Repo ${field} leaves the planning folder ${root}` };
-  }
-  const base = planning ?? root;
-  const named2 = field || ".";
-  const repository = gitTopLevelOf(path7.resolve(base, named2));
-  if (repository === void 0) return { kind: "unresolved", reason: `its Repo ${named2} is no git repository under ${base}` };
-  return { kind: "resolved", repository };
-}
-function divergentRepositoryOf(held, here) {
-  if (held.root === void 0) return void 0;
-  const mine = readValue(stateFileFor(here), "plan_current_digest");
-  for (const { text } of sliceBlocksIn(held.current)) {
-    const named2 = namedRepositoryOf(held.root, text);
-    if (named2.kind !== "resolved" || named2.repository === here) continue;
-    const theirs = readValue(stateFileFor(named2.repository), "plan_current_digest");
-    if (theirs !== void 0 && theirs !== mine) return named2.repository;
-  }
-  return void 0;
-}
-function repoFieldOf(sliceText) {
-  return sliceFieldOf(sliceText, "Repo")?.replace(/`/gu, "").trim() ?? "";
-}
-function leavesTheFolder(folder, named2) {
-  if (path7.isAbsolute(named2)) return true;
-  const relative = path7.relative(folder, path7.resolve(folder, named2));
-  return relative === ".." || relative.startsWith(`..${path7.sep}`) || path7.isAbsolute(relative);
-}
-function privatePlanText(file, label) {
-  if (!isPrivateRegularFile(file)) throw new PlanFailure(`${label} is missing or unsafe: ${file}`);
-  return readFileSync2(file, "utf8");
-}
-var EXECUTION_AMENDMENT_HEADING = "Execution amendment";
-var PLAN_MODE_FEEDBACK_HEADING = "Plan Mode feedback";
-var AMENDMENT_SECTION_START = new RegExp(`^(?=## (?:${EXECUTION_AMENDMENT_HEADING}|${PLAN_MODE_FEEDBACK_HEADING}) \u2014 \\S+$)`, "mu");
-var THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES = "Depends-on";
-var MARKDOWN_LIST_OR_HEADING = /^[\s>]*(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
-var MARKDOWN_EMPHASIS = /^[*_]{1,3}/;
-var SLICE_LABEL = /^(S\d+|Slice\s+\d+)(?:\s+[A-Z]{2,})*(?:\s*\([^)]*\))?\s*[—–:-]/;
-var MARKDOWN_HEADING = /^[\s>]*(#{1,6})\s+/;
-function sliceBlocksIn(document) {
-  const opened = [];
-  let current;
-  let currentHeadingLevel;
-  for (const line of document.split("\n")) {
-    const label = sliceLabelOpening(line);
-    if (label !== void 0) {
-      const headingLevel2 = headingLevelOf(line);
-      current = {
-        label,
-        boundaryLevel: headingLevel2 ?? currentHeadingLevel ?? 6,
-        lines: [line]
-      };
-      opened.push(current);
-      if (headingLevel2 !== void 0) currentHeadingLevel = headingLevel2;
-      continue;
-    }
-    const headingLevel = headingLevelOf(line);
-    if (current !== void 0 && headingLevel !== void 0 && headingLevel <= current.boundaryLevel) current = void 0;
-    current?.lines.push(line);
-    if (headingLevel !== void 0) currentHeadingLevel = headingLevel;
-  }
-  return opened.map(({ label, lines }) => ({ label, text: lines.join("\n") })).filter(({ text }) => text.includes(THE_FIELD_ONLY_A_SLICE_BLOCK_CARRIES));
-}
-function headingLevelOf(line) {
-  const heading = MARKDOWN_HEADING.exec(line);
-  return heading === null ? void 0 : heading[1]?.length;
-}
-function sliceLabelOpening(line) {
-  const undecorated = line.replace(MARKDOWN_LIST_OR_HEADING, "").replace(MARKDOWN_EMPHASIS, "");
-  return SLICE_LABEL.exec(undecorated)?.[1];
-}
-function approvedSliceText(document, slice) {
-  return sliceBlocksIn(document).filter(({ label }) => namesTheSameSlice(label, slice)).at(-1)?.text;
-}
-var SLICE_FIELD = /^[\s>*_-]*(Goal|Files|Verify|Depends-on|Risk|Repo)\s*:/u;
-function sliceFieldCountOf(sliceText, name) {
-  return sliceText.split("\n").filter((line) => SLICE_FIELD.exec(line)?.[1] === name).length;
-}
-function sliceFieldOf(sliceText, name) {
-  const lines = [];
-  let inside = false;
-  for (const line of sliceText.split("\n")) {
-    const field = SLICE_FIELD.exec(line)?.[1];
-    if (field !== void 0) inside = field === name;
-    if (inside) lines.push(line.trim());
-  }
-  if (lines.length === 0) return void 0;
-  return lines.join(" ").replace(/^[^:]*:/u, "").trim();
-}
-function namesTheSameSlice(label, slice) {
-  if (label === slice) return true;
-  if (isDecidedRowId(label)) return false;
-  const number = /\d+$/.exec(label)?.[0];
-  return number !== void 0 && (slice === number || slice === `S${number}`);
-}
-
-// core/src/verdict/green-receipt.ts
+import path9 from "node:path";
 var GREEN_RECEIPT = "green-receipt";
 var FAILING_CHECK = /failing-check:/iu;
 var VERIFY_EXCEPTION = "Verify-exception:";
 var WORD = /[\p{L}\p{N}]/u;
 var COMMAND_SEPARATORS = /^[\s;,]*$/u;
 function receiptsFileFor(stateFile) {
-  return path8.join(runsDirectoryOf(stateFile), "receipts.jsonl");
+  return path9.join(runsDirectoryOf(stateFile), "receipts.jsonl");
 }
 function approvedVerifyOf(sliceText) {
   const field = sliceFieldOf(sliceText, "Verify");
@@ -1866,9 +1987,9 @@ function receiptGovernsSlice(cwd, slice) {
 function workingTreeOf(cwd) {
   const indexPath = gitOutput(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
   if (indexPath === void 0) return void 0;
-  const scratch = mkdtempSync(path8.join(tmpdir(), "oso-receipt-"));
+  const scratch = mkdtempSync(path9.join(tmpdir(), "oso-receipt-"));
   try {
-    const scratchIndex = path8.join(scratch, "index");
+    const scratchIndex = path9.join(scratch, "index");
     if (existsSync4(indexPath)) copyIndexKeepingItsTime(indexPath, scratchIndex);
     const env = { ...process.env, GIT_INDEX_FILE: scratchIndex };
     if (gitOutput(cwd, ["add", "-A"], env) === void 0) return void 0;
@@ -1996,11 +2117,11 @@ function holdIfChangedSinceCheckpoint(stateFile, session, repository) {
 }
 
 // core/src/verdict/usage.ts
-import path9 from "node:path";
+import path10 from "node:path";
 var NO_TOKENS = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 var TOKEN_FIELDS = Object.keys(NO_TOKENS);
 function usageFileFor(stateFile) {
-  return path9.join(runsDirectoryOf(stateFile), "usage.jsonl");
+  return path10.join(runsDirectoryOf(stateFile), "usage.jsonl");
 }
 function roleOfAgent(agentType) {
   if (agentType.includes("oso-applier")) return "applier";
@@ -2095,7 +2216,7 @@ function processStartOf(pid) {
 
 // core/src/gates/delegation.ts
 import { rmSync as rmSync5 } from "node:fs";
-import path10 from "node:path";
+import path11 from "node:path";
 var COUNT_PATTERN = /^[0-9]+$/;
 var MARK_SUFFIX = ".waiting";
 function isCount(value) {
@@ -2104,13 +2225,13 @@ function isCount(value) {
 function removeLegacyWaitMarks(stateFile) {
   const runs = runsDirectoryOf(stateFile);
   for (const mark of entriesOfDirectory(runs).filter((name) => name.endsWith(MARK_SUFFIX))) {
-    const markFile = path10.join(runs, mark);
+    const markFile = path11.join(runs, mark);
     if (isRegularNonSymlinkFile(markFile)) rmSync5(markFile, { force: true });
   }
 }
 
 // core/src/gates/in-flight.ts
-import path11 from "node:path";
+import path12 from "node:path";
 var SUBAGENT_TASK = "subagent";
 var SUBAGENT_STOP_EVENT = "SubagentStop";
 var NOTHING_REGISTERED = { agents: [], unreadable: [] };
@@ -2248,7 +2369,7 @@ function sessionRunsOf(envelope) {
 function derivedTranscriptPath(envelope, agentId) {
   const sessionId = sanitizeSession(envelope.sessionId);
   if (envelope.transcriptPath === "" || sessionId === "") return "";
-  return path11.join(path11.dirname(envelope.transcriptPath), sessionId, "subagents", `agent-${agentId}.jsonl`);
+  return path12.join(path12.dirname(envelope.transcriptPath), sessionId, "subagents", `agent-${agentId}.jsonl`);
 }
 function unregistered(envelope, gate) {
   const route = gateRow(gate);
@@ -2439,7 +2560,7 @@ function pushedWithRunProgress(stop, push) {
 function pushedOrDegraded(stop, heads, push) {
   try {
     return pushUnlessCapped({
-      position: positionOf(stop),
+      position: positionOf2(stop),
       progress: runProgress(snapshotOf(stop, heads)),
       turnAlreadyContinued: stop.envelope.stopHookActive,
       ...push
@@ -2573,7 +2694,7 @@ function announceCap(position) {
 }
 function rememberTally(position, pushes, progress) {
   try {
-    mkdirSync5(path12.dirname(position.tallyFile), { recursive: true, mode: OWNER_ONLY_DIRECTORY });
+    mkdirSync5(path13.dirname(position.tallyFile), { recursive: true, mode: OWNER_ONLY_DIRECTORY });
     writeFileSync2(position.tallyFile, `pushes=${pushes}
 ${progress.recorded()}`, { mode: OWNER_ONLY_FILE });
     return void 0;
@@ -2581,7 +2702,7 @@ ${progress.recorded()}`, { mode: OWNER_ONLY_FILE });
     return causeOf(cause);
   }
 }
-function positionOf(stop) {
+function positionOf2(stop) {
   const journalFile = journalFileFor(stop.projectDir);
   return {
     projectDir: stop.projectDir,
@@ -2604,7 +2725,7 @@ function gateEvent(event, session, detail) {
   return { event, session, command: detail, gate: route.script, hookEvent: route.event };
 }
 function tallyFileFor(journalFile) {
-  return path12.join(path12.dirname(journalFile), `${path12.basename(journalFile, ".log")}.pushes`);
+  return path13.join(path13.dirname(journalFile), `${path13.basename(journalFile, ".log")}.pushes`);
 }
 
 // core/src/gates/commit.ts
@@ -2612,7 +2733,7 @@ import { existsSync as existsSync6 } from "node:fs";
 
 // core/src/gates/thin-commit-line.ts
 import { realpathSync as realpathSync3 } from "node:fs";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // core/src/shell/lexed-word.ts
 var UNREAD_PAYLOAD_MARKER = "!unread-payload";
@@ -2818,7 +2939,7 @@ function commitDirectoriesOf(command, cwd, assignments = []) {
   for (let position = 0; position < options.length; position += 1) {
     const token = options[position];
     if (token === "-C") {
-      directory = physicalPathOf(path13.resolve(directory, options[position + 1] ?? ""));
+      directory = physicalPathOf(path14.resolve(directory, options[position + 1] ?? ""));
       position += 1;
       continue;
     }
@@ -2827,7 +2948,7 @@ function commitDirectoriesOf(command, cwd, assignments = []) {
     named2.push(token === option ? options[position += 1] ?? "" : token.slice(option.length + 1));
   }
   named2.push(...assignments.filter((assignment) => ASSIGNED_REPOSITORY_VARIABLE.test(assignment)).map((assignment) => assignment.slice(assignment.indexOf("=") + 1)));
-  return [directory, ...named2.map((value) => SPELLED_THROUGH_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path13.resolve(directory, value)))];
+  return [directory, ...named2.map((value) => SPELLED_THROUGH_AN_EXPANSION.test(value) ? void 0 : physicalPathOf(path14.resolve(directory, value)))];
 }
 function physicalPathOf(target) {
   try {
@@ -4058,7 +4179,7 @@ function lineVerdict(commandLine, judge) {
 
 // core/src/shell/working-directory.ts
 import { realpathSync as realpathSync4, statSync as statSync3 } from "node:fs";
-import path14 from "node:path";
+import path15 from "node:path";
 var DIRECTORY_CHANGING_WORDS = /* @__PURE__ */ new Set(["cd", "pushd"]);
 var DIRECTORY_STACK_WORDS = /* @__PURE__ */ new Set(["popd"]);
 var EXPORTING_WORDS = /* @__PURE__ */ new Set(["export", "declare", "typeset", "local", "readonly"]);
@@ -4255,18 +4376,18 @@ function cdChangeOf(words) {
 }
 function resolvedTarget(from, target, { physical, cdPath }) {
   if (target === "" || target.startsWith("~") || SPELLED_BY_AN_EXPANSION.test(target)) return void 0;
-  if (path14.isAbsolute(target)) return physical ? realPathOf(target) : existingDirectory(path14.resolve(target));
+  if (path15.isAbsolute(target)) return physical ? realPathOf(target) : existingDirectory(path15.resolve(target));
   if (from === void 0) return void 0;
   if (cdPath === void 0 || RELATIVE_TO_HERE.test(target)) return landing(from, target, physical);
   if (SPELLED_BY_AN_EXPANSION.test(cdPath)) return void 0;
   for (const entry of cdPath.split(":")) {
-    const found = landing(entry === "" ? from : path14.resolve(from, entry), target, physical);
+    const found = landing(entry === "" ? from : path15.resolve(from, entry), target, physical);
     if (found !== void 0) return found;
   }
   return landing(from, target, physical);
 }
 function landing(base, target, physical) {
-  return physical ? realPathOf(`${base}${path14.sep}${target}`) : existingDirectory(path14.resolve(base, target));
+  return physical ? realPathOf(`${base}${path15.sep}${target}`) : existingDirectory(path15.resolve(base, target));
 }
 function existingDirectory(target) {
   return isDirectory2(target) ? target : void 0;
@@ -5079,7 +5200,7 @@ function closingLines(unattendedRun) {
 }
 
 // core/src/gates/stale.ts
-import path15 from "node:path";
+import path16 from "node:path";
 var ROADMAP_DISARMED_SENTINEL = "none";
 var ROADMAP_PLACEHOLDER = "{roadmap}";
 var STALE_GATE = {
@@ -5112,7 +5233,7 @@ function staleStateContext(caller, stateFile, content, sessionId) {
   const stateBin = quoted(stateBinPath(caller));
   const clearCommand = `${stateBin} --session ${quoted(sessionId)} clear --force`;
   const adoptCommand = `${stateBin} --session ${quoted(sessionId)} adopt`;
-  const leftByAnother = `oso-code: this repository's own runtime state (${path15.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
+  const leftByAnother = `oso-code: this repository's own runtime state (${path16.basename(stateFile)}) was left by another session, and its flags arm this session's gates too`;
   const mode = stateValue(content, "mode");
   if (RETIRED_MODES.has(mode)) {
     return `${leftByAnother} \u2014 it was armed by the retired ${mode} mode, which nothing resumes any more, so ${clearCommand} drops it.`;
@@ -5132,7 +5253,7 @@ function skillPrefixFor(host) {
 }
 function stateBinPath(caller) {
   if (caller.stateBin !== "") return caller.stateBin;
-  return path15.join(pluginRootDirectory(), "bin", "oso-state");
+  return path16.join(pluginRootDirectory(), "bin", "oso-state");
 }
 function quoted(value) {
   return `"${value}"`;
@@ -5140,7 +5261,7 @@ function quoted(value) {
 
 // core/src/gates/statebin.ts
 import { appendFileSync as appendFileSync4 } from "node:fs";
-import path16 from "node:path";
+import path17 from "node:path";
 var STATEBIN_GATE = {
   gate: "statebin",
   errorSubject: "the state-bin gate",
@@ -5149,7 +5270,7 @@ var STATEBIN_GATE = {
 function judgeStatebin(_request) {
   const envFile = process.env["CLAUDE_ENV_FILE"];
   if (envFile === void 0 || envFile === "") return NO_VERDICT;
-  const stateBin = path16.join(pluginRootDirectory(), "bin", "oso-state");
+  const stateBin = path17.join(pluginRootDirectory(), "bin", "oso-state");
   appendFileSync4(envFile, `export OSO_STATE_BIN=${stateBin}
 `);
   return NO_VERDICT;
@@ -5157,7 +5278,7 @@ function judgeStatebin(_request) {
 
 // core/src/gates/teardown.ts
 import { existsSync as existsSync7, readdirSync as readdirSync2, renameSync as renameSync3, rmSync as rmSync6, statSync as statSync4 } from "node:fs";
-import path17 from "node:path";
+import path18 from "node:path";
 var ABANDONED_STATE_DAYS = 7;
 var EVENTS_LOG_RETENTION_DAYS = 30;
 var SECONDS_PER_DAY = 86400;
@@ -5238,7 +5359,7 @@ function clearRoadmapInFlightOf(sessionId, retained) {
   }
 }
 function rotateAgedEventsLog() {
-  const eventsLog = path17.join(stateRootDirectory(), "events.jsonl");
+  const eventsLog = path18.join(stateRootDirectory(), "events.jsonl");
   if (!olderThanDays(eventsLog, EVENTS_LOG_RETENTION_DAYS)) return;
   renameSync3(eventsLog, `${eventsLog}.1`);
 }
@@ -5246,10 +5367,10 @@ function pruneAbandonedState(sessionId, ownStates) {
   if (sessionId === "") return;
   const parkedRoot = parkedRootDirectory();
   for (const session of entriesOfDirectory(parkedRoot)) {
-    const parked = path17.join(parkedRoot, session);
+    const parked = path18.join(parkedRoot, session);
     if (!olderThanDays(parked, ABANDONED_STATE_DAYS)) continue;
     for (const name of entriesOfDirectory(parked)) {
-      if (!holdsApprovedPlan(path17.join(parked, name))) rmSync6(path17.join(parked, name), { force: true });
+      if (!holdsApprovedPlan(path18.join(parked, name))) rmSync6(path18.join(parked, name), { force: true });
     }
     if (entriesOfDirectory(parked).length === 0) rmSync6(parked, { recursive: true, force: true });
   }
@@ -5274,7 +5395,7 @@ function stateValueOf(stateFile, key) {
   return read.kind === "ok" ? stateValue(read.content, key) : "";
 }
 function stateFilesSorted() {
-  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path17.join(stateRootDirectory(), name)).filter((target) => isFile(target));
+  return directoryEntries(stateRootDirectory()).filter((name) => name.endsWith(".state")).sort().map((name) => path18.join(stateRootDirectory(), name)).filter((target) => isFile(target));
 }
 function directoryEntries(directory) {
   try {
@@ -5289,10 +5410,10 @@ function isFile(target) {
 }
 
 // core/src/gates/unknown.ts
-import path20 from "node:path";
+import path21 from "node:path";
 
 // core/src/install/opencode.ts
-import path18 from "node:path";
+import path19 from "node:path";
 
 // core/src/install/backup.ts
 var DISK_BLOCK_SIZE_BYTES = 512;
@@ -5360,37 +5481,37 @@ function literalHeadOf(pattern) {
 
 // core/src/install/opencode.ts
 function opencodePathsFor(homeDirectory2, environment) {
-  const configHome = path18.join(environment["XDG_CONFIG_HOME"] ?? path18.join(homeDirectory2, ".config"), "opencode");
-  const stateRoot = path18.join(homeDirectory2, ".local", "state", "oso-code");
+  const configHome = path19.join(environment["XDG_CONFIG_HOME"] ?? path19.join(homeDirectory2, ".config"), "opencode");
+  const stateRoot = path19.join(homeDirectory2, ".local", "state", "oso-code");
   return {
     homeDirectory: homeDirectory2,
     configHome,
-    configFile: path18.join(configHome, "opencode.json"),
-    globalFile: path18.join(configHome, "AGENTS.md"),
+    configFile: path19.join(configHome, "opencode.json"),
+    globalFile: path19.join(configHome, "AGENTS.md"),
     stateRoot,
     backupsRoot: stateRoot
   };
 }
 
 // core/src/install/opencode-install-layout.ts
-import path19 from "node:path";
+import path20 from "node:path";
 function openCodeInstallTargets(paths) {
   return {
-    skills: path19.join(paths.configHome, "skill"),
-    agents: path19.join(paths.configHome, "agent"),
-    commands: path19.join(paths.configHome, "command"),
-    plugin: path19.join(paths.configHome, "plugin"),
-    hooks: path19.join(paths.configHome, "hooks"),
-    gitHooks: path19.join(paths.configHome, "git-hooks"),
-    stateBin: path19.join(paths.configHome, "bin"),
-    dist: path19.join(paths.configHome, "dist"),
-    engramPlugin: path19.join(paths.configHome, "plugins", "engram.ts"),
-    impeccableMount: path19.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
-    impeccableOptOut: path19.join(paths.stateRoot, "impeccable-opt-out"),
-    ownerRegistry: path19.join(paths.stateRoot, "opencode-install-registry"),
-    restoreExercisedMarker: path19.join(paths.stateRoot, ".install-restore-verified-opencode"),
-    planArtifactRoot: path19.join(paths.stateRoot, "plans"),
-    installRecord: path19.join(paths.configHome, "oso-code-install.json")
+    skills: path20.join(paths.configHome, "skill"),
+    agents: path20.join(paths.configHome, "agent"),
+    commands: path20.join(paths.configHome, "command"),
+    plugin: path20.join(paths.configHome, "plugin"),
+    hooks: path20.join(paths.configHome, "hooks"),
+    gitHooks: path20.join(paths.configHome, "git-hooks"),
+    stateBin: path20.join(paths.configHome, "bin"),
+    dist: path20.join(paths.configHome, "dist"),
+    engramPlugin: path20.join(paths.configHome, "plugins", "engram.ts"),
+    impeccableMount: path20.join(paths.homeDirectory, ".agents", "skills", "impeccable"),
+    impeccableOptOut: path20.join(paths.stateRoot, "impeccable-opt-out"),
+    ownerRegistry: path20.join(paths.stateRoot, "opencode-install-registry"),
+    restoreExercisedMarker: path20.join(paths.stateRoot, ".install-restore-verified-opencode"),
+    planArtifactRoot: path20.join(paths.stateRoot, "plans"),
+    installRecord: path20.join(paths.configHome, "oso-code-install.json")
   };
 }
 function isOpenCodeInstallRecord(parsed) {
@@ -5451,7 +5572,7 @@ function deniedUntilASliceIsArmed(toolName, session) {
   });
 }
 function harnessTreeTargetOf(envelope) {
-  const targets = writeTargetsOf(envelope).map((target) => path20.resolve(envelope.cwd, target));
+  const targets = writeTargetsOf(envelope).map((target) => path21.resolve(envelope.cwd, target));
   if (targets.length === 0) return void 0;
   const harnessTree = installedHarnessTree();
   return targets.find((target) => harnessTree.some((directory) => liesWithin(directory, target)));
@@ -5462,8 +5583,8 @@ function installedHarnessTree() {
   return [targets.skills, targets.agents, targets.commands, targets.plugin, targets.hooks, paths.stateRoot];
 }
 function liesWithin(directory, target) {
-  const relative = path20.relative(directory, target);
-  const escapes = relative === ".." || relative.startsWith(`..${path20.sep}`) || path20.isAbsolute(relative);
+  const relative = path21.relative(directory, target);
+  const escapes = relative === ".." || relative.startsWith(`..${path21.sep}`) || path21.isAbsolute(relative);
   return !escapes;
 }
 function readAllowlist(argv) {
@@ -5489,16 +5610,16 @@ function allowlistCarries(allowlist, toolName) {
 
 // core/src/gates/version.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import path24 from "node:path";
+import path25 from "node:path";
 
 // core/src/install/opencode-host.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { mkdtempSync as mkdtempSync2, rmSync as rmSync7 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import path22 from "node:path";
+import path23 from "node:path";
 
 // core/src/install/verify-claude.ts
-import path21 from "node:path";
+import path22 from "node:path";
 function compareVersionsAscending(a, b) {
   const segmentsOf = (value) => value.split(/(\d+)/).filter((segment) => segment !== "");
   const left = segmentsOf(a);
@@ -5517,9 +5638,9 @@ function collapsedNewlines(text) {
   return text.replace(/\n+$/, "").replace(/\n/g, " ");
 }
 function firstExecutableOnPath(environment, binaryName) {
-  const entries = (environment["PATH"] ?? "").split(path21.delimiter).filter((entry) => entry !== "");
+  const entries = (environment["PATH"] ?? "").split(path22.delimiter).filter((entry) => entry !== "");
   for (const entry of entries) {
-    const candidate = path21.join(entry, binaryName);
+    const candidate = path22.join(entry, binaryName);
     if (isExecutableRegularFile(candidate)) return candidate;
   }
   return void 0;
@@ -5578,7 +5699,7 @@ function versionFieldOf(probeOutput) {
   return versionLineReadingOf(strippedPerLine, OPENCODE_VERSION_LINE);
 }
 function probedVersion(environment, binaryPath) {
-  const probeHome = mkdtempSync2(path22.join(environment["TMPDIR"] ?? tmpdir2(), PROBE_HOME_PREFIX));
+  const probeHome = mkdtempSync2(path23.join(environment["TMPDIR"] ?? tmpdir2(), PROBE_HOME_PREFIX));
   try {
     const run2 = spawnSync3(binaryPath, ["--version"], {
       env: probeEnvironment(environment, probeHome),
@@ -5596,15 +5717,15 @@ function probeEnvironment(environment, probeHome) {
     HOME: probeHome,
     USERPROFILE: probeHome,
     TMPDIR: probeHome,
-    XDG_CONFIG_HOME: path22.join(probeHome, ".config"),
-    XDG_STATE_HOME: path22.join(probeHome, ".local", "state"),
-    XDG_CACHE_HOME: path22.join(probeHome, ".cache"),
-    XDG_DATA_HOME: path22.join(probeHome, ".local", "share")
+    XDG_CONFIG_HOME: path23.join(probeHome, ".config"),
+    XDG_STATE_HOME: path23.join(probeHome, ".local", "state"),
+    XDG_CACHE_HOME: path23.join(probeHome, ".cache"),
+    XDG_DATA_HOME: path23.join(probeHome, ".local", "share")
   };
 }
 
 // core/src/install/opencode-trust.ts
-import path23 from "node:path";
+import path24 from "node:path";
 
 // core/src/install/trust.ts
 import { readFileSync as readFileSync4 } from "node:fs";
@@ -5630,11 +5751,11 @@ var INSTALLED_TREE_MAP = [
   { published: "plugin/bin/", installed: "bin/" }
 ];
 function openCodeTrustTargetUnder(rootKind, root, published) {
-  if (rootKind === "source") return path23.join(root, ...published.split("/"));
+  if (rootKind === "source") return path24.join(root, ...published.split("/"));
   const mapped = INSTALLED_TREE_MAP.find((row) => row.published === published || row.published.endsWith("/") && published.startsWith(row.published));
   if (mapped === void 0) return void 0;
   const relative = mapped.published.endsWith("/") ? `${mapped.installed}${published.slice(mapped.published.length)}` : mapped.installed;
-  return path23.join(root, ...relative.split("/"));
+  return path24.join(root, ...relative.split("/"));
 }
 
 // core/src/install/pins.ts
@@ -5730,10 +5851,10 @@ function judgeVersion({ envelope }) {
   return { verdict: { kind: "context", additionalContext: context }, events: [] };
 }
 function pluginManifestFile() {
-  return path24.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
+  return path25.join(pluginRootDirectory(), ".claude-plugin", "plugin.json");
 }
 function publishedReleaseCacheFile() {
-  return path24.join(stateRootDirectory(), "published-release");
+  return path25.join(stateRootDirectory(), "published-release");
 }
 function repositorySlugOf(repositoryUrl) {
   if (!repositoryUrl.startsWith(GITHUB_URL_PREFIX) || repositoryUrl.length === GITHUB_URL_PREFIX.length) {
@@ -5744,7 +5865,7 @@ function repositorySlugOf(repositoryUrl) {
 }
 function marketplaceServesRepository(repositorySlug) {
   const claudeDir = claudeConfigDirFrom(homeDirectoryFrom(process.platform, process.env), process.env);
-  const marketplacesFile = path24.join(claudeDir, "plugins", "known_marketplaces.json");
+  const marketplacesFile = path25.join(claudeDir, "plugins", "known_marketplaces.json");
   const registrations = readFileOrEmpty(marketplacesFile).replace(/\s/g, "");
   return registrations.includes(`"repo":"${repositorySlug}"`);
 }
@@ -5763,7 +5884,7 @@ function cachedPublishedRelease(cacheFile) {
 function refreshPublishedReleaseCache(cacheFile, repositorySlug) {
   try {
     writeFileAtomically(
-      path24.dirname(cacheFile),
+      path25.dirname(cacheFile),
       cacheFile,
       fetchedHighestReleaseVersion(repositorySlug),
       ".published-release."
@@ -5862,7 +5983,7 @@ function runGate(argv, envelope) {
   const [name, ...gateArguments] = argv;
   const request = { envelope, argv: gateArguments };
   const escalated = envelope.stopHookActive;
-  if (name === PRE_TOOL_USE_ROUTE) return runPreToolUseGates(claudeGatesMatching(envelope.toolName), request);
+  if (name === PRE_TOOL_USE_ROUTE) return withStepNotice(runPreToolUseGates(claudeGatesMatching(envelope.toolName), request), envelope);
   const run2 = routed(PRE_TOOL_USE_GATES, name, request, preToolUseRun, gateErrorRun) ?? routed(SESSION_START_GATES, name, request, sessionStartRun, loudRun) ?? routed(NO_VERDICT_GATES, name, request, sessionEndRun, loudRun) ?? routed(STOP_GATES, name, request, (verdict) => stopRun(verdict, escalated), loudRun);
   return run2 ?? gateErrorRun(`${THE_GATE_ENTRY_POINT} (unknown gate '${name ?? ""}')`);
 }
@@ -5874,6 +5995,15 @@ function runPreToolUseGates(gates, request) {
     stderr: runs.map((run2) => run2.stderr).join(""),
     events: runs.flatMap((run2) => run2.events)
   };
+}
+function withStepNotice(run2, envelope) {
+  if (run2.verdict.kind !== "allow" || envelope.agentId !== "") return run2;
+  try {
+    const notice = takeStepNotice(hookSessionId(envelope));
+    return notice === void 0 ? run2 : { ...run2, stdout: noticeRun(notice).stdout };
+  } catch (cause) {
+    return { ...run2, stderr: run2.stderr + explainedCause(cause) };
+  }
 }
 var NOTHING_DENIED = { ...UNSPOKEN, verdict: { kind: "allow" }, events: [] };
 function claudeGatesMatching(toolName) {

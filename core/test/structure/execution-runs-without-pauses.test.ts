@@ -8,8 +8,8 @@ const UNATTENDED = "plugin/skills/_shared/unattended.md";
 
 describe("an approved plan executes without pauses and stops only for what is the operator's", () => {
   test("a closed slice in an execution run never ends the turn", () => {
-    assert.match(textOf(REPORTING), /except a closed slice in execution: one line beside the next tool call, never a turn end/);
-    assert.match(textOf(PLAN), /`oso-state close-slice S<n>`, one line\. Local state carries progress; no `mem_update` per slice/);
+    assert.match(textOf(REPORTING), /An activity phrase never does: it goes beside the next tool call/);
+    assert.match(textOf(PLAN), /`oso-state close-slice S<n>`\. Local state carries progress; no `mem_update` per slice/);
   });
 
   test("the last slice runs straight into the close with no go", () => {

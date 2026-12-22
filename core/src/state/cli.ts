@@ -354,14 +354,12 @@ function runSet(sessionId: string, pairs: readonly string[]): number {
   });
 }
 
-const CLOSING_SLICE = "close";
-
 function thinExecutionOf(stateFile: string, written: ReadonlyMap<string, string>): boolean {
   return (written.get("execution") ?? store.readValue(stateFile, "execution")) === "thin";
 }
 
 function trackedArmingOf(stateFile: string, written: ReadonlyMap<string, string>, slice: string): readonly string[] {
-  if (slice === CLOSING_SLICE || !thinExecutionOf(stateFile, written)) return [];
+  if (slice === knownKeys.CLOSING_SLICE || !thinExecutionOf(stateFile, written)) return [];
   const closed = closedSlicesOf(stateFile);
   if (closed.some((entry) => plan.namesTheSameSlice(entry.slice, slice))) {
     throw new RefusedError("set", `slice ${slice} is closed; a closed slice is never armed again`);

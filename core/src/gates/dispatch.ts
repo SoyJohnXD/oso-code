@@ -1,17 +1,18 @@
 import type { GateVerdict, HookEnvelope } from "../hosts/envelope.ts";
 import { UNSPOKEN, type HookRun } from "../hosts/hook-run.ts";
-import { preToolUseRun } from "../hosts/pretooluse.ts";
+import { noticeRun, preToolUseRun } from "../hosts/pretooluse.ts";
 import { sessionEndRun } from "../hosts/sessionend.ts";
 import { sessionStartRun } from "../hosts/sessionstart.ts";
 import { stopRun } from "../hosts/stop.ts";
 import { claudePreToolUseGatesFor, PRE_TOOL_USE_ROUTE } from "../routes/routes.ts";
+import { takeStepNotice } from "../state/progress.ts";
 import type { LoggedEvent } from "../state/store.ts";
 import { AGENT_MODEL_GATE } from "./agent-model.ts";
 import { AUTOCONTINUE_GATE } from "./autocontinue.ts";
 import { COMMIT_GATE } from "./commit.ts";
 import { EDITS_GATE } from "./edits.ts";
 import { SUBAGENT_START_GATE, SUBAGENT_STOP_GATE } from "./in-flight.ts";
-import type { GateDefinition, GateRequest } from "./preflight.ts";
+import { hookSessionId, type GateDefinition, type GateRequest } from "./preflight.ts";
 import { PROD_DEPLOY_GATE } from "./proddeploy.ts";
 import { REANCHOR_GATE } from "./reanchor.ts";
 import { STALE_GATE } from "./stale.ts";
@@ -52,7 +53,7 @@ export function runGate(argv: readonly string[], envelope: HookEnvelope): GateRu
   const [name, ...gateArguments] = argv;
   const request: GateRequest = { envelope, argv: gateArguments };
   const escalated = envelope.stopHookActive;
-  if (name === PRE_TOOL_USE_ROUTE) return runPreToolUseGates(claudeGatesMatching(envelope.toolName), request);
+  if (name === PRE_TOOL_USE_ROUTE) return withStepNotice(runPreToolUseGates(claudeGatesMatching(envelope.toolName), request), envelope);
 
   const run =
     routed(PRE_TOOL_USE_GATES, name, request, preToolUseRun, gateErrorRun) ??
@@ -74,6 +75,16 @@ export function runPreToolUseGates(gates: readonly GateDefinition[], request: Ga
     stderr: runs.map((run) => run.stderr).join(""),
     events: runs.flatMap((run) => run.events),
   };
+}
+
+function withStepNotice(run: GateRun, envelope: HookEnvelope): GateRun {
+  if (run.verdict.kind !== "allow" || envelope.agentId !== "") return run;
+  try {
+    const notice = takeStepNotice(hookSessionId(envelope));
+    return notice === undefined ? run : { ...run, stdout: noticeRun(notice).stdout };
+  } catch (cause) {
+    return { ...run, stderr: run.stderr + explainedCause(cause) };
+  }
 }
 
 const NOTHING_DENIED: GateRun = { ...UNSPOKEN, verdict: { kind: "allow" }, events: [] };

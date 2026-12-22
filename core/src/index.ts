@@ -29,6 +29,7 @@ export {
   runSupersedePlan,
   type HeldPlan,
 } from "./state/plan.ts";
+export { takeStepNotice } from "./state/progress.ts";
 export {
   appendJournal,
   GatesOwnedElsewhereError,

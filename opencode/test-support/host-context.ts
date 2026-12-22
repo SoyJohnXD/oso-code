@@ -10,6 +10,7 @@ export interface FakeHostContext {
   hook: (surface: "tool" | "shell" | "session", name: string) => (payload: unknown) => Promise<void>;
   sessionLookups: () => readonly string[];
   prompts: () => readonly { sessionID: string; text: string }[];
+  notices: () => readonly unknown[];
   emit: (event: unknown) => void;
   failEvents: (error: Error) => void;
   eventSubscription: () => AbortSignal | undefined;
@@ -24,6 +25,7 @@ export interface FakeHostOptions {
   parentSessions?: Readonly<Record<string, string>>;
   defaultSessionDirectory?: string;
   refuseAssertions?: Error;
+  refuseNotices?: Error;
   operatorTurns?: Readonly<Record<string, string>>;
 }
 
@@ -40,11 +42,13 @@ export function fakeHostContext({
   parentSessions = {},
   defaultSessionDirectory,
   refuseAssertions,
+  refuseNotices,
   operatorTurns = {},
 }: FakeHostOptions): FakeHostContext {
   const hooks = new Map<string, Callback>();
   const lookups: string[] = [];
   const prompted: { sessionID: string; text: string }[] = [];
+  const noticed: unknown[] = [];
   const steps: EventStep[] = [];
   const tools = new Map<string, OsoTool>();
   const asserted: unknown[] = [];
@@ -103,6 +107,12 @@ export function fakeHostContext({
       prompt: async (input: { sessionID: string; text: string }) => {
         prompted.push(input);
       },
+      synthetic: async (input: unknown) => {
+        noticed.push(input);
+        if (refuseNotices !== undefined) {
+          throw refuseNotices;
+        }
+      },
       get: async ({ sessionID }: { sessionID: string }) => {
         lookups.push(sessionID);
         const known = sessionDirectories[sessionID] ?? defaultSessionDirectory;
@@ -136,6 +146,7 @@ export function fakeHostContext({
     },
     sessionLookups: () => lookups,
     prompts: () => prompted,
+    notices: () => noticed,
     emit: (event) => push({ event }),
     failEvents: (error) => push({ error }),
     eventSubscription: () => subscription,

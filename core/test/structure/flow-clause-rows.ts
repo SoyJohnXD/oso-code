@@ -58,10 +58,9 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "every launch carries the model the profile names and the milestone names it",
+    contract: "every launch carries the model the profile names, and the journal and the report name it",
     targets: [
-      { files: [REPORTING], tokens: ["and the model it runs on", "Its effort only when the model profile pins one"] },
-      { files: [SHARED_CLAUDE_BINDING], tokens: ["The Launching milestone that `../reporting.md` requires names that model"] },
+      { files: [REPORTING], tokens: ["and the model it runs on", "Its effort only when the model profile pins one", "never who writes or on which model: `oso-state report` answers that"] },
       { files: CLAUDE_BINDINGS, tokens: ["`model` parameter"] },
     ],
   },
@@ -270,6 +269,7 @@ export const ROWS: readonly Row[] = [
           "Verify: Verify-exception:",
           "**Challenge the request.**",
           "a sequence diagram per flow",
+          "The table of the behavior rules is always there",
           "**Across projects**",
           "before the first launch of any agent",
           "Only a ROADMAP child lets its policy answer planning questions",

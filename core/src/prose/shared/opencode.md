@@ -15,9 +15,9 @@ Host binding for the shared concerns that bind no single wrapper: `../front-surf
 
 ## Native agent files, no card
 
-Spawning a role runs one of this host's own native agent files — the seven subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the milestone text and the returned message. The contract at `../reporting.md` is therefore this host's whole visibility layer, not a complement to a native affordance, and it is delivered exactly as every other operator-facing content on this host.
+Spawning a role runs one of this host's own native agent files — the seven subagent contracts under `opencode/agents/`, each `mode: subagent` and `hidden: true` — through the `subagent` tool, and the verdict is carried by the returned message. The step notice oso shows and the contract at `../reporting.md` are therefore this host's whole visibility layer, not a complement to a native affordance, and that text is delivered exactly as every other operator-facing content on this host.
 
-The model a launch runs on is written into those same agent files at install: `oso install --host opencode`, run from the same project directory `oso profile set` was run in, renders the profile's tier for each role into the `agent.<role>.model` key the installer owns, so the model clause the neutral body carries is already resolved when a role is spawned, the spawn passes no model of its own, and the Launching milestone names the model that installed key holds.
+The model a launch runs on is written into those same agent files at install: `oso install --host opencode`, run from the same project directory `oso profile set` was run in, renders the profile's tier for each role into the `agent.<role>.model` key the installer owns, so the model clause the neutral body carries is already resolved when a role is spawned, the spawn passes no model of its own, and `oso-state report` shows the model each registered launch ran on.
 
 An applier launch targets the variant agent of its slice's tier: `oso-applier-light`, `oso-applier` or `oso-applier-strong`, each pinned at install to its tier's model, with the effort riding that model's `#variant`. The explorer is `oso-explorer`, on the profile's explorer tier. No gate checks a launch's model on this host. Each applier launch is registered before it runs with `"${OSO_STATE_BIN:-oso-state}" --session "${OSO_AGENT}" applier-launch <slice> <model> <effort> <risk>`.
 
@@ -25,7 +25,7 @@ The `subagent` tool blocks: the child's final message is its result, and its ses
 
 ## Milestones ride the stream, and the record that carries them
 
-On this host a milestone never ends the turn, in any run: in an attended run the text is written and the next tool call follows in the same turn. While children are in flight, each progress milestone is also appended with `oso-state journal`. A Launching milestone that ended the turn would stall the launch behind an operator "go" nobody owes it.
+On this host a milestone never ends the turn, in any run: in an attended run the text is written and the next tool call follows in the same turn. While children are in flight, each progress milestone is also appended with `oso-state journal`. A phrase that ended the turn would stall the work behind an operator "go" nobody owes it.
 
 What still ends the turn, as plain text with no tool call after it: a question or decision for the operator, a blocker that needs them, the plan document before `oso_plan_approve`, the park and the final report. Under the unattended marker below, only the park and the final report do.
 
