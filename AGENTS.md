@@ -33,7 +33,7 @@ Evals: `node --experimental-strip-types evals/run.ts <tasks> --orchestrator-mode
 - `bootstrap/`: the installers (`install.sh`, the generated `oso.js`).
 - `evals/`: the eval runner, its tasks `a` to `q`, and the committed measurements.
 - `docs/blueprint.md`: how the harness works. It is the design reference and must agree with the skills and gates.
-- `CONTRIBUTING.md`: how tests are written and how the repository grows.
+- `CONTRIBUTING.md`: how tests are written, how the repository grows and what a change to a skill must account for.
 - `CHANGELOG.md`: what each release shipped.
 
 Generated files are committed. Edit their source, run `npm run build`, and commit both.
