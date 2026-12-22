@@ -558,7 +558,7 @@ describe("each repository closes on its own Full bar line", () => {
       writeFiles(front, { "plan.md": plan("Full bar: `echo front`") });
       const notice = sandbox.run(OSO_STATE, ["--session", SESSION, "check-plan", "plan.md"], { cwd: front });
       assert.equal(notice.exit, 0, notice.stderr);
-      assert.deepEqual(notice.stderr.match(/no Full bar line for \S+/gu), [`no Full bar line for ${back},`]);
+      assert.deepEqual(notice.stderr.match(/no Full bar line for \S+/gu), [`no Full bar line for ${realpathSync.native(back)},`]);
     });
   });
 
