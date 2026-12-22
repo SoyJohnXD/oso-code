@@ -89,7 +89,7 @@ export function runCapturePlan(cwd: string, sessionId: string, digest: string, d
     const republishing = holdsAPlan(stateFile);
     const earlier = republishing ? versionToKeep(stateFile, paths.currentFile) : undefined;
     refuseALostDecision("capture-plan", document, earlier);
-    refuseARepeatedWholeSuite("capture-plan", document, planRoot, earlierPlanOf(stateFile, earlier));
+    refuseARepeatedWholeSuite("capture-plan", document, planRoot, earlierPlanOf({ stateFile, planRoot, document, held: earlier }));
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
       if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
@@ -208,7 +208,7 @@ export function runPresentPlan(cwd: string, sessionId: string, digest: string, d
     if (held.digest === digest) throw new PlanFailure("the held plan is already this document");
     const earlier = versionToKeep(stateFile, paths.currentFile);
     refuseALostDecision("present-plan", document, earlier);
-    refuseARepeatedWholeSuite("present-plan", document, planRootOf(cwd), earlierPlanOf(stateFile, earlier));
+    refuseARepeatedWholeSuite("present-plan", document, planRootOf(cwd), earlierPlanOf({ stateFile, planRoot: planRootOf(cwd), document, held: earlier }));
     writePresentedSnapshot(paths, document);
     store.writeStatePairs(
       stateFile,
@@ -434,7 +434,9 @@ export function runAmendPlan(cwd: string, sessionId: string, sliceId: string, do
       `${document}\n`;
     refuseALostDecision("amend-plan", amended, held);
     if (namesAFullBar(document)) refuseAnUnreadableFullBar("amend-plan", amended, store.readValue(stateFile, "plan_root"));
-    refuseARepeatedWholeSuite("amend-plan", amended, store.readValue(stateFile, "plan_root"), earlierPlanOf(stateFile, held));
+    const planRoot = store.readValue(stateFile, "plan_root");
+    const child = store.readValue(stateFile, "plan_child_digest");
+    refuseARepeatedWholeSuite("amend-plan", amended, planRoot, earlierPlanOf({ stateFile, planRoot, document: amended, held, child }));
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     store.writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     store.logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -623,10 +625,12 @@ function refuseAnUnreadableFullBar(verb: string, document: string, planRoot: str
   if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
 }
 
-type EarlierPlan = Readonly<{ document: string; settledSlices: readonly string[] }>;
+type EarlierPlan = Readonly<{ marked: boolean; settledSlices: readonly string[] }>;
+
+const NO_EARLIER_PLAN: EarlierPlan = { marked: true, settledSlices: [] };
 
 /** A plan approved before the Close-only line existed keeps being amended without one. */
-function refuseARepeatedWholeSuite(verb: string, document: string, planRoot: string | undefined, earlier?: EarlierPlan): void {
+function refuseARepeatedWholeSuite(verb: string, document: string, planRoot: string | undefined, earlier: EarlierPlan = NO_EARLIER_PLAN): void {
   const byRepository = ({ lines, refusals }: CommandLineReading): CommandLineReading => ({
     lines: lines.map((line) => ({ ...line, repository: repositoryKeyOf(planRoot, line.repository) })),
     refusals,
@@ -634,8 +638,8 @@ function refuseARepeatedWholeSuite(verb: string, document: string, planRoot: str
   const reasons = wholeSuiteRefusals({
     fullBars: byRepository(fullBarReadingOf(document)).lines,
     closeOnly: byRepository(readCloseOnlyLines(sectionsOf(document))),
-    slices: plannedChecksIn(document, planRoot, earlier?.settledSlices ?? []),
-    markRequired: earlier === undefined || !hasAFullBarWithoutCloseOnly(earlier.document),
+    slices: plannedChecksIn(document, planRoot, earlier.settledSlices),
+    markRequired: earlier.marked,
   });
   if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
 }
@@ -661,13 +665,50 @@ function plannedChecksIn(document: string, planRoot: string | undefined, settled
       repository: repositoryKeyOf(planRoot, repoFieldOf(text)),
       highRisk: HIGH_RISK.test(sliceFieldOf(text, "Risk") ?? ""),
       commands: verify.kind === "commands" ? verify.commands : [],
-      settled: settledSlices.includes(label),
+      settled: settledSlices.some((slice) => namesTheSameSlice(label, slice)),
     };
   });
 }
 
-function earlierPlanOf(stateFile: string, document: string | undefined): EarlierPlan | undefined {
-  return document === undefined ? undefined : { document, settledSlices: [...closedSlicesOf(stateFile).map(({ slice }) => slice), ...startedSlicesOf(stateFile)] };
+type Publishing = Readonly<{ stateFile: string; planRoot: string | undefined; document: string; held: string | undefined; child?: string | undefined }>;
+type HeldVersion = Readonly<{ document: string; settledSlices: readonly string[] }>;
+
+/** What the repositories of this plan already hold of it, so each of them gives the same answer about the same document. */
+function earlierPlanOf({ stateFile, planRoot, document, held, child }: Publishing): EarlierPlan {
+  const here: readonly HeldVersion[] = held === undefined ? [] : [{ document: held, settledSlices: ledgerSlicesOf(stateFile) }];
+  const elsewhere = otherStatesOf(stateFile, planRoot, document).flatMap((other) => versionHeldIn(other, planRoot, child, document));
+  const versions = [...here, ...elsewhere];
+  return {
+    marked: !versions.some((version) => hasAFullBarWithoutCloseOnly(version.document)),
+    settledSlices: versions.flatMap(({ settledSlices }) => settledSlices),
+  };
+}
+
+function ledgerSlicesOf(stateFile: string): readonly string[] {
+  return [...closedSlicesOf(stateFile).map(({ slice }) => slice), ...startedSlicesOf(stateFile)];
+}
+
+function otherStatesOf(stateFile: string, planRoot: string | undefined, document: string): readonly string[] {
+  if (planRoot === undefined) return [];
+  const places = [repositoryNamedBy(planRoot, "."), ...sliceBlocksIn(document).map(({ text }) => namedRepositoryOf(planRoot, text))];
+  const repositories = places.flatMap((named) => (named.kind === "resolved" ? [named.repository] : []));
+  return [...new Set(repositories.map((repository) => store.stateFileFor(repository)))].filter((other) => other !== stateFile);
+}
+
+/** The version another repository holds, when it is this plan: same root, same roadmap child, and at least one slice in common. */
+function versionHeldIn(other: string, planRoot: string | undefined, child: string | undefined, document: string): readonly HeldVersion[] {
+  if (!holdsAPlan(other) || store.readValue(other, "plan_root") !== planRoot || store.readValue(other, "plan_child_digest") !== child) return [];
+  const { currentFile } = planPaths(other, store.readValue(other, "plan_approval_digest") ?? "");
+  if (!store.isPrivateRegularFile(currentFile)) return [];
+  const theirs = readFileSync(currentFile, "utf8");
+  const isKept = (slice: string) => definesTheSameSlice(approvedSliceText(theirs, slice), approvedSliceText(document, slice));
+  if (!sliceBlocksIn(theirs).some(({ label }) => isKept(label.replace(/^\D+/u, "S")))) return [];
+  return [{ document: theirs, settledSlices: ledgerSlicesOf(other).filter(isKept) }];
+}
+
+function definesTheSameSlice(theirs: string | undefined, ours: string | undefined): boolean {
+  if (theirs === undefined || ours === undefined) return false;
+  return sliceTitleIn(theirs) === sliceTitleIn(ours) && sliceFieldOf(theirs, "Verify") === sliceFieldOf(ours, "Verify");
 }
 
 export function repositoriesWithoutAFullBar(cwd: string, document: string): readonly string[] {
@@ -869,7 +910,8 @@ export function checkPlan(cwd: string, document: string): readonly DecidedRow[] 
   }
   const { currentFile } = planPaths(stateFile, store.readValue(stateFile, "plan_approval_digest") ?? "");
   const earlier = comparable ? versionToKeep(stateFile, currentFile) : undefined;
-  refuseARepeatedWholeSuite("check-plan", document, planRootOf(cwd), earlierPlanOf(stateFile, earlier));
+  const planRoot = planRootOf(cwd, ".");
+  refuseARepeatedWholeSuite("check-plan", document, planRoot, earlierPlanOf({ stateFile, planRoot, document, held: earlier }));
   return refuseALostDecision("check-plan", document, earlier);
 }
 

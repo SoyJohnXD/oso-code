@@ -180,7 +180,7 @@ Execution reads each slice mechanically, so write it in exactly this form — th
 - **S1 — Quotes retry after a rate limit.**
   Goal: a quote answered with 429 is retried once after its Retry-After.
   Files: `src/rates/client.ts`, `src/rates/`.
-  Verify: `npm test`; `npm run typecheck`; failing-check: a quote with 429 retries after Retry-After.
+  Verify: `npm test -- rates/client`; `npm run typecheck`; failing-check: a quote with 429 retries after Retry-After.
   Depends-on: nothing.
   Risk: low.
 ```

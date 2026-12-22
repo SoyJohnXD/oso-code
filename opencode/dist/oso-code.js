@@ -1467,7 +1467,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
     const republishing = holdsAPlan(stateFile);
     const earlier = republishing ? versionToKeep(stateFile, paths.currentFile) : void 0;
     refuseALostDecision("capture-plan", document, earlier);
-    refuseARepeatedWholeSuite("capture-plan", document, planRoot, earlierPlanOf(stateFile, earlier));
+    refuseARepeatedWholeSuite("capture-plan", document, planRoot, earlierPlanOf({ stateFile, planRoot, document, held: earlier }));
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
       if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
@@ -1565,7 +1565,7 @@ function runPresentPlan(cwd, sessionId, digest, document, turn) {
     if (held.digest === digest) throw new PlanFailure("the held plan is already this document");
     const earlier = versionToKeep(stateFile, paths.currentFile);
     refuseALostDecision("present-plan", document, earlier);
-    refuseARepeatedWholeSuite("present-plan", document, planRootOf(cwd), earlierPlanOf(stateFile, earlier));
+    refuseARepeatedWholeSuite("present-plan", document, planRootOf(cwd), earlierPlanOf({ stateFile, planRoot: planRootOf(cwd), document, held: earlier }));
     writePresentedSnapshot(paths, document);
     writeStatePairs(
       stateFile,
@@ -1830,7 +1830,8 @@ function refuseAnUnreadableFullBar(verb, document, planRoot) {
   const reasons = [...refusals, ...unresolved, ...repeated];
   if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
 }
-function refuseARepeatedWholeSuite(verb, document, planRoot, earlier) {
+var NO_EARLIER_PLAN = { marked: true, settledSlices: [] };
+function refuseARepeatedWholeSuite(verb, document, planRoot, earlier = NO_EARLIER_PLAN) {
   const byRepository = ({ lines, refusals }) => ({
     lines: lines.map((line) => ({ ...line, repository: repositoryKeyOf(planRoot, line.repository) })),
     refusals
@@ -1838,8 +1839,8 @@ function refuseARepeatedWholeSuite(verb, document, planRoot, earlier) {
   const reasons = wholeSuiteRefusals({
     fullBars: byRepository(fullBarReadingOf(document)).lines,
     closeOnly: byRepository(readCloseOnlyLines(sectionsOf(document))),
-    slices: plannedChecksIn(document, planRoot, earlier?.settledSlices ?? []),
-    markRequired: earlier === void 0 || !hasAFullBarWithoutCloseOnly(earlier.document)
+    slices: plannedChecksIn(document, planRoot, earlier.settledSlices),
+    markRequired: earlier.marked
   });
   if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
 }
@@ -1862,12 +1863,40 @@ function plannedChecksIn(document, planRoot, settledSlices) {
       repository: repositoryKeyOf(planRoot, repoFieldOf(text)),
       highRisk: HIGH_RISK.test(sliceFieldOf(text, "Risk") ?? ""),
       commands: verify.kind === "commands" ? verify.commands : [],
-      settled: settledSlices.includes(label)
+      settled: settledSlices.some((slice) => namesTheSameSlice(label, slice))
     };
   });
 }
-function earlierPlanOf(stateFile, document) {
-  return document === void 0 ? void 0 : { document, settledSlices: [...closedSlicesOf(stateFile).map(({ slice }) => slice), ...startedSlicesOf(stateFile)] };
+function earlierPlanOf({ stateFile, planRoot, document, held, child }) {
+  const here = held === void 0 ? [] : [{ document: held, settledSlices: ledgerSlicesOf(stateFile) }];
+  const elsewhere = otherStatesOf(stateFile, planRoot, document).flatMap((other) => versionHeldIn(other, planRoot, child, document));
+  const versions = [...here, ...elsewhere];
+  return {
+    marked: !versions.some((version) => hasAFullBarWithoutCloseOnly(version.document)),
+    settledSlices: versions.flatMap(({ settledSlices }) => settledSlices)
+  };
+}
+function ledgerSlicesOf(stateFile) {
+  return [...closedSlicesOf(stateFile).map(({ slice }) => slice), ...startedSlicesOf(stateFile)];
+}
+function otherStatesOf(stateFile, planRoot, document) {
+  if (planRoot === void 0) return [];
+  const places = [repositoryNamedBy(planRoot, "."), ...sliceBlocksIn(document).map(({ text }) => namedRepositoryOf(planRoot, text))];
+  const repositories = places.flatMap((named) => named.kind === "resolved" ? [named.repository] : []);
+  return [...new Set(repositories.map((repository) => stateFileFor(repository)))].filter((other) => other !== stateFile);
+}
+function versionHeldIn(other, planRoot, child, document) {
+  if (!holdsAPlan(other) || readValue(other, "plan_root") !== planRoot || readValue(other, "plan_child_digest") !== child) return [];
+  const { currentFile } = planPaths(other, readValue(other, "plan_approval_digest") ?? "");
+  if (!isPrivateRegularFile(currentFile)) return [];
+  const theirs = readFileSync2(currentFile, "utf8");
+  const isKept = (slice) => definesTheSameSlice(approvedSliceText(theirs, slice), approvedSliceText(document, slice));
+  if (!sliceBlocksIn(theirs).some(({ label }) => isKept(label.replace(/^\D+/u, "S")))) return [];
+  return [{ document: theirs, settledSlices: ledgerSlicesOf(other).filter(isKept) }];
+}
+function definesTheSameSlice(theirs, ours) {
+  if (theirs === void 0 || ours === void 0) return false;
+  return sliceTitleIn(theirs) === sliceTitleIn(ours) && sliceFieldOf(theirs, "Verify") === sliceFieldOf(ours, "Verify");
 }
 function repositoriesOfPlan(document, root) {
   const planning = gitTopLevelOf(root);

@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readSync, rmSync, writeSync } from "node:fs";
 import path from "node:path";
-import { currentProcess, type ProcessIdentity, stillRuns } from "../state/process-identity.ts";
-import { readFileIfPresent, runsDirectoryOf, sleepSync, withLock, withOwnerOnlyUmask } from "../state/store.ts";
+import { currentProcess, processLives, type ProcessIdentity, stillRuns } from "../state/process-identity.ts";
+import { isErrnoException, readFileIfPresent, runsDirectoryOf, sleepSync, withLock, withOwnerOnlyUmask } from "../state/store.ts";
 import { receiptsIn, thinCommitRefusal, workingTreeOf } from "./green-receipt.ts";
 
 export type FollowPlace = Readonly<{ cwd: string; stateFile: string; session: string; slice: string }>;
@@ -13,11 +13,11 @@ type LiveRun = Readonly<{ slice: string; process: ProcessIdentity }>;
 
 const DETACHED_ENV = "OSO_VERIFY_DETACHED";
 const OPENING = /^oso-state: verify (\S+): runs as (\d+):(\d*)\n/u;
-const ENDING = /(?:^|\n)oso-state: verify ended with (\d+)\n$/u;
 const POLL_MS = 250;
 const LAUNCH_LIMIT_MS = 30_000;
 const READ_BYTES = 64 * 1024;
-const TAIL_LENGTH = 80;
+const LONGEST_ENDING = 80;
+const FULL_PIPE_PAUSE_MS = 10;
 
 const DETACH = `
 const { spawn } = require("node:child_process");
@@ -33,7 +33,7 @@ export function announceIfDetached(slice: string): void {
   delete process.env[DETACHED_ENV];
   const { pid, start } = currentProcess();
   writeSync(1, `oso-state: verify ${slice}: runs as ${pid}:${start}\n`);
-  process.on("exit", (code) => writeSync(1, `\noso-state: verify ended with ${code}\n`));
+  process.on("exit", (code) => writeSync(1, `\n${endingStartOf(pid)}${code}\n`));
 }
 
 export function liveVerifyRefusal(stateFile: string): string | undefined {
@@ -52,7 +52,7 @@ export function followVerify(place: FollowPlace): FollowEnd {
     return launch(place, log);
   });
   if (joined === "passed") {
-    process.stdout.write(`oso-state: verify ${slice}: already green on these files, so nothing ran\n`);
+    writeWhole(`oso-state: verify ${slice}: already green on these files, so nothing ran\n`);
     return { kind: "ended", exit: 0 };
   }
   if (joined === undefined) return { kind: "refused", reason: `the run could not start; see ${log}` };
@@ -60,7 +60,7 @@ export function followVerify(place: FollowPlace): FollowEnd {
   if (openingIn(readFileIfPresent(log) ?? "")?.process.pid !== joined.process.pid) {
     return { kind: "refused", reason: `process ${joined.process.pid} runs this verify and was not started with --follow, so only its own terminal sees its output; oso-state report says where it is` };
   }
-  process.stdout.write(`oso-state: verify ${slice}: following process ${joined.process.pid}, which goes on if this wait ends; its output stays in ${log}\n`);
+  writeWhole(`oso-state: verify ${slice}: following process ${joined.process.pid}, which goes on if this wait ends; its output stays in ${log}\n`);
   return { kind: "ended", exit: copyUntilItEnds(log, joined.process) };
 }
 
@@ -71,7 +71,7 @@ function logFileOf(stateFile: string): string {
 function liveRunOf(stateFile: string): LiveRun | undefined {
   const log = readFileIfPresent(logFileOf(stateFile)) ?? "";
   const opened = openingIn(log);
-  if (opened !== undefined && !ENDING.test(log) && stillRuns(opened.process)) return opened;
+  if (opened !== undefined && exitIn(log, opened.process.pid) === undefined && stillRuns(opened.process)) return opened;
   const newest = receiptsIn(stateFile).at(-1);
   return newest?.running !== undefined && stillRuns(newest.running.process) ? { slice: newest.slice, process: newest.running.process } : undefined;
 }
@@ -104,13 +104,14 @@ function copyUntilItEnds(log: string, runner: ProcessIdentity): number {
   let tail = "";
   try {
     for (;;) {
-      const alive = stillRuns(runner);
+      const alive = processLives(runner.pid);
       for (let read = readSync(file, chunk); read > 0; read = readSync(file, chunk)) {
-        process.stdout.write(Buffer.from(chunk.subarray(0, read)));
-        tail = (tail + chunk.toString("latin1", 0, read)).slice(-TAIL_LENGTH);
+        writeWhole(chunk.subarray(0, read));
+        const seen = tail + chunk.toString("latin1", 0, read);
+        const exit = exitIn(seen, runner.pid);
+        if (exit !== undefined) return exit;
+        tail = seen.slice(-LONGEST_ENDING);
       }
-      const ending = ENDING.exec(tail);
-      if (ending !== null) return Number(ending[1]);
       if (!alive) break;
       sleepSync(POLL_MS);
     }
@@ -119,4 +120,27 @@ function copyUntilItEnds(log: string, runner: ProcessIdentity): number {
   }
   process.stderr.write("oso-state: verify was cut short, so it does not count as passed\n");
   return 1;
+}
+
+function endingStartOf(pid: number): string {
+  return `oso-state: verify of process ${pid} ended with `;
+}
+
+function exitIn(output: string, pid: number): number | undefined {
+  const start = endingStartOf(pid);
+  const ending = output.split("\n").slice(0, -1).find((line) => line.startsWith(start));
+  return ending === undefined ? undefined : Number(ending.slice(start.length));
+}
+
+/** Waits for a slow reader: what process.stdout still queues is lost when the process exits. */
+function writeWhole(output: string | Uint8Array): void {
+  const bytes = Buffer.from(output);
+  for (let written = 0; written < bytes.length; ) {
+    try {
+      written += writeSync(1, bytes, written);
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== "EAGAIN") throw error;
+      sleepSync(FULL_PIPE_PAUSE_MS);
+    }
+  }
 }

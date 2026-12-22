@@ -1965,7 +1965,7 @@ function asJsLiteral(character) {
 }
 
 // core/src/verdict/green-receipt.ts
-import { spawnSync as spawnSync3 } from "node:child_process";
+import { spawnSync as spawnSync4 } from "node:child_process";
 import { copyFileSync, existsSync as existsSync3, mkdtempSync, rmSync as rmSync3, statSync as statSync2, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path7 from "node:path";
@@ -2337,7 +2337,7 @@ function runCapturePlan(cwd, sessionId, digest, document, root) {
     const republishing = holdsAPlan(stateFile);
     const earlier = republishing ? versionToKeep(stateFile, paths.currentFile) : void 0;
     refuseALostDecision("capture-plan", document, earlier);
-    refuseARepeatedWholeSuite("capture-plan", document, planRoot, earlierPlanOf(stateFile, earlier));
+    refuseARepeatedWholeSuite("capture-plan", document, planRoot, earlierPlanOf({ stateFile, planRoot, document, held: earlier }));
     if (republishing && sliceLedgerHoldsAnySlice(stateFile)) {
       const held = heldPlanOf(cwd);
       if (held.kind === "held") refuseRedefiningAStartedOrClosedSlice(stateFile, "capture-plan", document, held.current);
@@ -2541,7 +2541,9 @@ ${document}
 `;
     refuseALostDecision("amend-plan", amended, held);
     if (namesAFullBar(document)) refuseAnUnreadableFullBar("amend-plan", amended, readValue(stateFile, "plan_root"));
-    refuseARepeatedWholeSuite("amend-plan", amended, readValue(stateFile, "plan_root"), earlierPlanOf(stateFile, held));
+    const planRoot = readValue(stateFile, "plan_root");
+    const child = readValue(stateFile, "plan_child_digest");
+    refuseARepeatedWholeSuite("amend-plan", amended, planRoot, earlierPlanOf({ stateFile, planRoot, document: amended, held, child }));
     const amendedDigest = writeOperationalPlan(paths, amended, ".amended.");
     writeStatePairs(stateFile, [`plan_revision=${nextRevision}`, "verify_green=false", `plan_current_digest=${amendedDigest}`], sessionId);
     logEvent({ event: "plan-amended", session: sessionId, command: sliceId });
@@ -2699,7 +2701,8 @@ function refuseAnUnreadableFullBar(verb, document, planRoot) {
   const reasons = [...refusals, ...unresolved, ...repeated];
   if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
 }
-function refuseARepeatedWholeSuite(verb, document, planRoot, earlier) {
+var NO_EARLIER_PLAN = { marked: true, settledSlices: [] };
+function refuseARepeatedWholeSuite(verb, document, planRoot, earlier = NO_EARLIER_PLAN) {
   const byRepository = ({ lines, refusals }) => ({
     lines: lines.map((line) => ({ ...line, repository: repositoryKeyOf(planRoot, line.repository) })),
     refusals
@@ -2707,8 +2710,8 @@ function refuseARepeatedWholeSuite(verb, document, planRoot, earlier) {
   const reasons = wholeSuiteRefusals({
     fullBars: byRepository(fullBarReadingOf(document)).lines,
     closeOnly: byRepository(readCloseOnlyLines(sectionsOf(document))),
-    slices: plannedChecksIn(document, planRoot, earlier?.settledSlices ?? []),
-    markRequired: earlier === void 0 || !hasAFullBarWithoutCloseOnly(earlier.document)
+    slices: plannedChecksIn(document, planRoot, earlier.settledSlices),
+    markRequired: earlier.marked
   });
   if (reasons.length > 0) throw new PlanFailure(`${verb} is refused: ${reasons.join("; ")}`);
 }
@@ -2731,12 +2734,40 @@ function plannedChecksIn(document, planRoot, settledSlices) {
       repository: repositoryKeyOf(planRoot, repoFieldOf(text)),
       highRisk: HIGH_RISK.test(sliceFieldOf(text, "Risk") ?? ""),
       commands: verify.kind === "commands" ? verify.commands : [],
-      settled: settledSlices.includes(label)
+      settled: settledSlices.some((slice) => namesTheSameSlice(label, slice))
     };
   });
 }
-function earlierPlanOf(stateFile, document) {
-  return document === void 0 ? void 0 : { document, settledSlices: [...closedSlicesOf(stateFile).map(({ slice }) => slice), ...startedSlicesOf(stateFile)] };
+function earlierPlanOf({ stateFile, planRoot, document, held, child }) {
+  const here = held === void 0 ? [] : [{ document: held, settledSlices: ledgerSlicesOf(stateFile) }];
+  const elsewhere = otherStatesOf(stateFile, planRoot, document).flatMap((other) => versionHeldIn(other, planRoot, child, document));
+  const versions = [...here, ...elsewhere];
+  return {
+    marked: !versions.some((version) => hasAFullBarWithoutCloseOnly(version.document)),
+    settledSlices: versions.flatMap(({ settledSlices }) => settledSlices)
+  };
+}
+function ledgerSlicesOf(stateFile) {
+  return [...closedSlicesOf(stateFile).map(({ slice }) => slice), ...startedSlicesOf(stateFile)];
+}
+function otherStatesOf(stateFile, planRoot, document) {
+  if (planRoot === void 0) return [];
+  const places = [repositoryNamedBy(planRoot, "."), ...sliceBlocksIn(document).map(({ text }) => namedRepositoryOf(planRoot, text))];
+  const repositories = places.flatMap((named) => named.kind === "resolved" ? [named.repository] : []);
+  return [...new Set(repositories.map((repository) => stateFileFor(repository)))].filter((other) => other !== stateFile);
+}
+function versionHeldIn(other, planRoot, child, document) {
+  if (!holdsAPlan(other) || readValue(other, "plan_root") !== planRoot || readValue(other, "plan_child_digest") !== child) return [];
+  const { currentFile } = planPaths(other, readValue(other, "plan_approval_digest") ?? "");
+  if (!isPrivateRegularFile(currentFile)) return [];
+  const theirs = readFileSync3(currentFile, "utf8");
+  const isKept = (slice) => definesTheSameSlice(approvedSliceText(theirs, slice), approvedSliceText(document, slice));
+  if (!sliceBlocksIn(theirs).some(({ label }) => isKept(label.replace(/^\D+/u, "S")))) return [];
+  return [{ document: theirs, settledSlices: ledgerSlicesOf(other).filter(isKept) }];
+}
+function definesTheSameSlice(theirs, ours) {
+  if (theirs === void 0 || ours === void 0) return false;
+  return sliceTitleIn(theirs) === sliceTitleIn(ours) && sliceFieldOf(theirs, "Verify") === sliceFieldOf(ours, "Verify");
 }
 function repositoriesWithoutAFullBar(cwd, document) {
   const root = planRootOf(cwd);
@@ -2867,7 +2898,8 @@ function checkPlan(cwd, document) {
   }
   const { currentFile } = planPaths(stateFile, readValue(stateFile, "plan_approval_digest") ?? "");
   const earlier = comparable ? versionToKeep(stateFile, currentFile) : void 0;
-  refuseARepeatedWholeSuite("check-plan", document, planRootOf(cwd), earlierPlanOf(stateFile, earlier));
+  const planRoot = planRootOf(cwd, ".");
+  refuseARepeatedWholeSuite("check-plan", document, planRoot, earlierPlanOf({ stateFile, planRoot, document, held: earlier }));
   return refuseALostDecision("check-plan", document, earlier);
 }
 function versionToKeep(stateFile, currentFile) {
@@ -3015,13 +3047,28 @@ function namesAVerifyCheck(blockText) {
 }
 
 // core/src/state/process-identity.ts
+import { spawnSync as spawnSync3 } from "node:child_process";
 var START_TIME_FIELD_AFTER_COMMAND = 19;
 function currentProcess() {
-  return { pid: process.pid, start: processStartOf(process.pid) ?? "" };
+  return { pid: process.pid, start: startOnAnySystem(process.pid) ?? "" };
 }
-function stillRuns({ pid, start }) {
-  const found = processStartOf(pid);
-  return found === void 0 ? processLives(pid) : found === start;
+function stillRuns({ pid, start }, startOf = startOnAnySystem) {
+  if (!processLives(pid)) return false;
+  const found = startOf(pid);
+  return found === void 0 || found === start;
+}
+function startOnAnySystem(pid) {
+  return processStartOf(pid) ?? startToldByPs(pid) ?? startToldByWindows(pid);
+}
+function startToldByPs(pid) {
+  const { stdout } = spawnSync3("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  const started = Date.parse((stdout ?? "").trim());
+  return Number.isNaN(started) ? void 0 : String(started);
+}
+function startToldByWindows(pid) {
+  const query = `(Get-Process -Id ${pid}).StartTime.ToFileTimeUtc()`;
+  const { stdout } = spawnSync3("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", query], { encoding: "utf8", windowsHide: true });
+  return /^\d+$/u.exec((stdout ?? "").trim())?.[0];
 }
 function processLives(pid) {
   try {
@@ -3151,12 +3198,12 @@ function gitOutput2(cwd, argv, env = process.env) {
   return rawGitOutput(cwd, argv, env)?.trim();
 }
 function rawGitOutput(cwd, argv, env = process.env) {
-  const run = spawnSync3("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
+  const run = spawnSync4("git", ["-C", cwd, ...argv], { encoding: "utf8", env });
   return run.status === 0 ? run.stdout : void 0;
 }
 function exitOf(command, cwd) {
   const bash = process.env["CLAUDE_CODE_GIT_BASH_PATH"] || "bash";
-  const run = spawnSync3(bash, ["-o", "pipefail", "-c", command], { cwd, stdio: ["ignore", 2, 2] });
+  const run = spawnSync4(bash, ["-o", "pipefail", "-c", command], { cwd, stdio: ["ignore", 2, 2] });
   if (run.error !== void 0) {
     process.stderr.write(`oso-state: verify could not launch ${bash}: ${run.error.message}
 `);
@@ -3344,16 +3391,16 @@ function changedPathsVsHead(repository) {
 }
 
 // core/src/verdict/followed-verify.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
+import { spawnSync as spawnSync5 } from "node:child_process";
 import { closeSync, mkdirSync as mkdirSync4, openSync, readSync, rmSync as rmSync4, writeSync } from "node:fs";
 import path8 from "node:path";
 var DETACHED_ENV = "OSO_VERIFY_DETACHED";
 var OPENING = /^oso-state: verify (\S+): runs as (\d+):(\d*)\n/u;
-var ENDING = /(?:^|\n)oso-state: verify ended with (\d+)\n$/u;
 var POLL_MS = 250;
 var LAUNCH_LIMIT_MS = 3e4;
 var READ_BYTES = 64 * 1024;
-var TAIL_LENGTH = 80;
+var LONGEST_ENDING = 80;
+var FULL_PIPE_PAUSE_MS = 10;
 var DETACH = `
 const { spawn } = require("node:child_process");
 const { openSync } = require("node:fs");
@@ -3368,7 +3415,7 @@ function announceIfDetached(slice) {
   writeSync(1, `oso-state: verify ${slice}: runs as ${pid}:${start}
 `);
   process.on("exit", (code) => writeSync(1, `
-oso-state: verify ended with ${code}
+${endingStartOf(pid)}${code}
 `));
 }
 function liveVerifyRefusal(stateFile) {
@@ -3385,7 +3432,7 @@ function followVerify(place) {
     return launch(place, log);
   });
   if (joined === "passed") {
-    process.stdout.write(`oso-state: verify ${slice}: already green on these files, so nothing ran
+    writeWhole(`oso-state: verify ${slice}: already green on these files, so nothing ran
 `);
     return { kind: "ended", exit: 0 };
   }
@@ -3394,7 +3441,7 @@ function followVerify(place) {
   if (openingIn(readFileIfPresent(log) ?? "")?.process.pid !== joined.process.pid) {
     return { kind: "refused", reason: `process ${joined.process.pid} runs this verify and was not started with --follow, so only its own terminal sees its output; oso-state report says where it is` };
   }
-  process.stdout.write(`oso-state: verify ${slice}: following process ${joined.process.pid}, which goes on if this wait ends; its output stays in ${log}
+  writeWhole(`oso-state: verify ${slice}: following process ${joined.process.pid}, which goes on if this wait ends; its output stays in ${log}
 `);
   return { kind: "ended", exit: copyUntilItEnds(log, joined.process) };
 }
@@ -3404,7 +3451,7 @@ function logFileOf(stateFile) {
 function liveRunOf(stateFile) {
   const log = readFileIfPresent(logFileOf(stateFile)) ?? "";
   const opened = openingIn(log);
-  if (opened !== void 0 && !ENDING.test(log) && stillRuns(opened.process)) return opened;
+  if (opened !== void 0 && exitIn(log, opened.process.pid) === void 0 && stillRuns(opened.process)) return opened;
   const newest = receiptsIn(stateFile).at(-1);
   return newest?.running !== void 0 && stillRuns(newest.running.process) ? { slice: newest.slice, process: newest.running.process } : void 0;
 }
@@ -3419,7 +3466,7 @@ function launch({ cwd, session }, log) {
     closeSync(openSync(log, "w"));
   });
   const verify = [...process.execArgv, process.argv[1] ?? "", "--session", session, "verify"];
-  const launched = spawnSync4(process.execPath, ["-e", DETACH, "--", log, cwd, ...verify], { env: { ...process.env, [DETACHED_ENV]: "1" }, stdio: "ignore" });
+  const launched = spawnSync5(process.execPath, ["-e", DETACH, "--", log, cwd, ...verify], { env: { ...process.env, [DETACHED_ENV]: "1" }, stdio: "ignore" });
   if (launched.status !== 0) return void 0;
   for (let waited = 0; waited < LAUNCH_LIMIT_MS; waited += POLL_MS) {
     const opened = openingIn(readFileIfPresent(log) ?? "");
@@ -3434,13 +3481,14 @@ function copyUntilItEnds(log, runner) {
   let tail = "";
   try {
     for (; ; ) {
-      const alive = stillRuns(runner);
+      const alive = processLives(runner.pid);
       for (let read = readSync(file, chunk); read > 0; read = readSync(file, chunk)) {
-        process.stdout.write(Buffer.from(chunk.subarray(0, read)));
-        tail = (tail + chunk.toString("latin1", 0, read)).slice(-TAIL_LENGTH);
+        writeWhole(chunk.subarray(0, read));
+        const seen = tail + chunk.toString("latin1", 0, read);
+        const exit = exitIn(seen, runner.pid);
+        if (exit !== void 0) return exit;
+        tail = seen.slice(-LONGEST_ENDING);
       }
-      const ending = ENDING.exec(tail);
-      if (ending !== null) return Number(ending[1]);
       if (!alive) break;
       sleepSync(POLL_MS);
     }
@@ -3449,6 +3497,25 @@ function copyUntilItEnds(log, runner) {
   }
   process.stderr.write("oso-state: verify was cut short, so it does not count as passed\n");
   return 1;
+}
+function endingStartOf(pid) {
+  return `oso-state: verify of process ${pid} ended with `;
+}
+function exitIn(output, pid) {
+  const start = endingStartOf(pid);
+  const ending = output.split("\n").slice(0, -1).find((line) => line.startsWith(start));
+  return ending === void 0 ? void 0 : Number(ending.slice(start.length));
+}
+function writeWhole(output) {
+  const bytes = Buffer.from(output);
+  for (let written = 0; written < bytes.length; ) {
+    try {
+      written += writeSync(1, bytes, written);
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== "EAGAIN") throw error;
+      sleepSync(FULL_PIPE_PAUSE_MS);
+    }
+  }
 }
 
 // core/src/verdict/verify-status.ts
@@ -3557,7 +3624,7 @@ function standingText(standing) {
 }
 
 // core/src/verdict/readiness.ts
-import { spawnSync as spawnSync5 } from "node:child_process";
+import { spawnSync as spawnSync6 } from "node:child_process";
 function readinessOf(cwd) {
   const root = gitOutput3(cwd, ["rev-parse", "--show-toplevel"]);
   if (root === void 0) return { kind: "refused", reasons: ["this directory is not inside a git repository"] };
@@ -3578,7 +3645,7 @@ function changedPathsOf(status) {
   return paths.length > 5 ? `${shown} and ${paths.length - 5} more` : shown;
 }
 function gitOutput3(cwd, argv) {
-  const run = spawnSync5("git", ["-C", cwd, ...argv], { encoding: "utf8" });
+  const run = spawnSync6("git", ["-C", cwd, ...argv], { encoding: "utf8" });
   return run.status === 0 ? run.stdout.replace(/\n$/u, "") : void 0;
 }
 

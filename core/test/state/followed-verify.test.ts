@@ -83,6 +83,26 @@ describe("a followed verify answers as a plain one", () => {
     });
   });
 
+  test("a reader slower than the checks still receives all of their output", () => {
+    withThinSlice(planWithVerify("`head -c 1000000 /dev/zero | tr '\\\\0' x; echo; echo the cause at the end; false`; failing-check: x."), (project) => {
+      const command = `${[...OSO_STATE.command, "--session", SESSION, "verify", "--follow"].map((word) => `'${word.replaceAll("\\", "/")}'`).join(" ")} | (sleep 1; cat) > .git/received.txt`;
+      project.sandbox.run({ name: "a slow reader", command: ["bash", "-c", command] }, [], { cwd: project.repository });
+      const received = readFileSync(inGit(project, "received.txt"), "utf8");
+      assert.ok(received.length > 1_000_000, String(received.length));
+      assert.match(received, /^the cause at the end$/mu);
+      assert.match(received, /exited 1$/mu);
+    });
+  });
+
+  test("a check that leaves a process writing behind it is still green", () => {
+    const writer = "(for i in $(seq 100); do echo still writing; sleep 0.02; done) &";
+    withThinSlice(planWithVerify(`\`${writer} true\`; failing-check: x.`), (project) => {
+      const run = follow(project);
+      assert.equal(run.exit, 0, run.stderr);
+      assert.equal(project.commit(), "allow");
+    });
+  });
+
   test("a red check is red, and following again runs it again", () => {
     withThinSlice(planWithVerify("`test -f .git/fixed`; failing-check: x."), (project) => {
       const red = follow(project);

@@ -562,6 +562,100 @@ describe("each repository closes on its own Full bar line", () => {
     });
   });
 
+  test("a slice started in its own repository is settled for an amendment published from the other", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const lines = ["Close-only: none — one echo.", "Close-only (../back): `echo whole`", "Full bar: `echo front`", "Full bar (../back): `echo whole`"].join("\n\n");
+      const sliceOf = (id: string, repo: string, command: string) => ONE_SLICE.replace("S1", id).replace("`true`", command).replace("  Goal:", `  Repo: ${repo}\n  Goal:`);
+      published(sandbox, front, back, [sliceOf("S1", ".", "`true`"), sliceOf("S2", "../back", "`echo whole`"), lines].join("\n"));
+      assert.equal(sandbox.run(OSO_STATE, ["--session", SESSION, "set", "active_slice=S2", "verify_green=false"], { cwd: back }).exit, 0);
+      const added = sliceOf("S3", "../back", "`true`");
+      for (const cwd of [back, front]) assert.equal(runAmendPlan(cwd, SESSION, "S3", added), 0);
+    });
+  });
+
+  const WHOLE = "echo whole";
+  const sliceIn = (repo: string, id: string, command: string, title = "the counter") =>
+    ONE_SLICE.replace("S1 — the counter", `${id} — ${title}`).replace("`true`", `\`${command}\``).replace("  Goal:", `  Repo: ${repo}\n  Goal:`);
+  const BARS = [`Full bar: \`${WHOLE}\``, `Full bar (../back): \`${WHOLE}\``];
+  const MARKS = [`Close-only: \`${WHOLE}\``, "Close-only (../back): none — one echo."];
+  const documentOf = (slices: readonly string[], ...lines: readonly string[]) => `${slices.join("\n")}\n\n## Verification bar\n\n${lines.join("\n\n")}\n`;
+  const captureIn = (cwd: string, root: string, document: string) => runCapturePlan(cwd, SESSION, sha256Hex(document), document, root);
+  const startIn = (sandbox: StateSandbox, cwd: string, slice: string) =>
+    assert.equal(sandbox.run(OSO_STATE, ["--session", SESSION, "set", "mode=plan", `active_slice=${slice}`, "verify_green=false", "execution=thin"], { cwd }).exit, 0);
+
+  test("a repository that joins a plan in progress does not judge again a slice started in another", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const started = sliceIn(".", "S1", WHOLE);
+      approveIn(front, documentOf([started], BARS[0]!, MARKS[0]!), front);
+      startIn(sandbox, front, "S1");
+      const widened = documentOf([started, sliceIn(".", "S2", "true"), sliceIn("../back", "S3", "true")], ...BARS, ...MARKS);
+      for (const cwd of [front, back]) assert.equal(captureIn(cwd, front, widened), 0);
+      const redefined = widened.replace("S1 — the counter", "S1 — another part");
+      assert.throws(() => captureIn(back, front, redefined), /slice S1 runs echo whole, which tests the whole system/u);
+    });
+  });
+
+  test("a repository that joins a plan approved before the mark existed is not asked for it", () => {
+    withTwoRepositories((sandbox, front, back) => {
+      const first = sliceIn(".", "S1", "true");
+      const marked = documentOf([first], BARS[0]!, "Close-only: none — replaced below.");
+      approveIn(front, marked, front);
+      const unmarked = documentOf([first], BARS[0]!);
+      const heldFile = `${STATE_ROOT_THESE_TESTS_SPELL}/plans/${sha256Hex(repositoryIdentityFor(front))}/current.md`;
+      writeFileSync(path.join(sandbox.home, heldFile), unmarked);
+      const unrelated = documentOf([sliceIn("../back", "S7", "true", "another change")], ...BARS);
+      assert.throws(() => captureIn(back, front, unrelated), /no Close-only line/u);
+      const joining = documentOf([first, sliceIn("../back", "S2", "true")], ...BARS);
+      assert.equal(captureIn(back, front, joining), 0);
+    });
+  });
+
+  test("a slice another plan started in the same repositories settles nothing, whether that plan was cancelled or is still held", () => {
+    for (const cancelled of [true, false]) {
+      withTwoRepositories((sandbox, front, back) => {
+        const old = documentOf([sliceIn("../back", "S1", "true", "the old plan")], ...BARS, ...MARKS);
+        approveIn(back, old, front);
+        startIn(sandbox, back, "S1");
+        if (cancelled) assert.equal(runCancelApprovedPlan(back, SESSION, sha256Hex(old)), 0);
+        const tail = [sliceIn(".", "S2", "true"), sliceIn("../back", "S3", "true")];
+        const lines = [...BARS, ...MARKS];
+        assert.equal(captureIn(front, front, documentOf([sliceIn(".", "S1", "true"), ...tail], ...lines)), 0);
+        const repeating = documentOf([sliceIn(".", "S1", WHOLE), ...tail], ...lines);
+        assert.throws(() => captureIn(front, front, repeating), /slice S1 runs echo whole, which tests the whole system/u);
+      });
+    }
+  });
+
+  test("a slice whose repository does not exist yet stops neither publishing nor an amendment", () => {
+    withTwoRepositories((_sandbox, front) => {
+      const plan = documentOf([sliceIn(".", "S1", "true"), sliceIn("../later", "S2", "true")], BARS[0]!, MARKS[0]!);
+      approveIn(front, plan, front);
+      assert.equal(runAmendPlan(front, SESSION, "S3", sliceIn(".", "S3", "true")), 0);
+    });
+  });
+
+  test("check-plan from the folder that holds the repositories answers as publishing does", () => {
+    withTwoRepositories((sandbox, _front, back) => {
+      const folder = path.dirname(back);
+      const bar = `Full bar (back): \`${WHOLE}\``;
+      const started = sliceIn("back", "S1", WHOLE);
+      const agree = (document: string) => {
+        writeFiles(folder, { "plan.md": document });
+        const checked = sandbox.run(OSO_STATE, ["--session", SESSION, "check-plan", "plan.md"], { cwd: folder });
+        assert.equal(checked.exit, 0, checked.stderr);
+        assert.equal(captureIn(back, folder, document), 0);
+      };
+      const mark = `Close-only (back): \`${WHOLE}\``;
+      approveIn(back, documentOf([started], bar, mark), folder);
+      startIn(sandbox, back, "S1");
+      const added = [started, sliceIn("back", "S2", "true")];
+      agree(documentOf(added, bar, mark));
+      const heldFile = `${STATE_ROOT_THESE_TESTS_SPELL}/plans/${sha256Hex(repositoryIdentityFor(back))}/current.md`;
+      writeFileSync(path.join(sandbox.home, heldFile), documentOf(added, bar));
+      agree(documentOf([...added, sliceIn("back", "S3", "true")], bar));
+    });
+  });
+
   test("an amendment replaces the line, and one that cannot be read is refused", () => {
     withTwoRepositories((sandbox, front) => {
       armThinSlice(sandbox, front, `${ONE_SLICE}\nClose-only: none — one echo.\n\nFull bar: \`echo first\`\n`);

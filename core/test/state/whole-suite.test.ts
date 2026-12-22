@@ -104,6 +104,15 @@ describe("a plan never repeats the whole suite in a low-risk slice before the la
 });
 
 describe("an amendment is held to the same rule", () => {
+  test("a slice armed by its number alone counts as started", () => {
+    withProject((harness) => {
+      approve(harness, planOf([slice("S1", "npm test", "low.")], BAR, MARK));
+      assert.equal(harness.oso(["set", "mode=plan", "active_slice=1", "verify_green=false", "execution=thin"]).exit, 0);
+      const amended = harness.oso(["amend-plan", "S2"], FOCUSED_LAST);
+      assert.equal(amended.exit, 0, amended.stderr);
+    });
+  });
+
   const amendWith = (harness: Harness, document: string) => harness.oso(["amend-plan", "S3"], document);
 
   test("a slice added after the last one leaves the earlier one focused, unless it already started", () => {
