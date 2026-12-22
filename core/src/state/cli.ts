@@ -26,6 +26,7 @@ import {
   readLaunchLog,
 } from "../verdict/launch.ts";
 import { acceptHeldChanges, changedPathsVsHead, holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
+import { announceIfDetached, followVerify, liveVerifyRefusal } from "../verdict/followed-verify.ts";
 import { renderVerifyStatus, startNoticeOf, verifyStatusOf } from "../verdict/verify-status.ts";
 import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, stagedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { closingEvidenceOf, renderClosingEvidence } from "../verdict/full-bar-report.ts";
@@ -69,7 +70,7 @@ const USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
-       oso-state --session <id> verify
+       oso-state --session <id> verify [--follow]
        oso-state --session <id> ready
        oso-state --session <id> review record
        oso-state --session <id> review left <finding and why it stays open>
@@ -95,6 +96,10 @@ the plan's "Full bar:" line for this repository instead, and the closing commit
 needs that receipt; a plan with no such line closes on verify_green.
 verify says before each command which one starts and how long it took the last
 time it passed here, and records how long each one takes.
+--follow runs the same verify apart from this process and waits for it: when the
+wait is cut, the run goes on, and the same command waits for it again instead of
+starting another. It starts nothing when the slice is already green on the same
+files. A second verify is refused while one runs in the same worktree.
 
 review record stores the final reviewer's report, read whole from stdin, with
 the files it reviewed; a report without its Debt Sweep and Conformance verdicts
@@ -437,7 +442,8 @@ function runMark(sessionId: string, remaining: readonly string[]): number {
 }
 
 function runVerify(sessionId: string, remaining: readonly string[]): number {
-  if (remaining.length > 0) throw new UsageError();
+  const [flag, ...rest] = remaining;
+  if (rest.length > 0 || (flag !== undefined && flag !== "--follow")) throw new UsageError();
   const stateFile = store.armableStateFileFor(process.cwd());
   if (store.readValue(stateFile, "mode") !== "plan" || store.readValue(stateFile, "execution") !== "thin") {
     throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
@@ -453,6 +459,14 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   }
   const unhooked = preCommitHookRefusal(process.cwd());
   if (unhooked !== undefined) throw new RefusedError("verify", unhooked);
+  if (flag === "--follow") {
+    const end = followVerify({ cwd: process.cwd(), stateFile, session: sessionId, slice });
+    if (end.kind === "refused") throw new RefusedError("verify", end.reason);
+    return end.exit;
+  }
+  const live = liveVerifyRefusal(stateFile);
+  if (live !== undefined) throw new RefusedError("verify", live);
+  announceIfDetached(slice);
   const outcome = verifySlice({
     cwd: process.cwd(),
     stateFile,

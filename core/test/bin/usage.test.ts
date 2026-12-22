@@ -59,7 +59,7 @@ const APPLIER_PARAGRAPH =
   "refused for any other model.\n";
 const MARK_LINE =
   "       oso-state --session <id> mark <diagnosed|escalated|empty-result>\n" +
-  "       oso-state --session <id> verify\n" +
+  "       oso-state --session <id> verify [--follow]\n" +
   "       oso-state --session <id> ready\n" +
   "       oso-state --session <id> review record\n" +
   "       oso-state --session <id> review left <finding and why it stays open>\n" +
@@ -95,6 +95,10 @@ const ENV_REPORT_PARAGRAPH =
   "needs that receipt; a plan with no such line closes on verify_green.\n" +
   "verify says before each command which one starts and how long it took the last\n" +
   "time it passed here, and records how long each one takes.\n" +
+  "--follow runs the same verify apart from this process and waits for it: when the\n" +
+  "wait is cut, the run goes on, and the same command waits for it again instead of\n" +
+  "starting another. It starts nothing when the slice is already green on the same\n" +
+  "files. A second verify is refused while one runs in the same worktree.\n" +
   "\n" +
   "review record stores the final reviewer's report, read whole from stdin, with\n" +
   "the files it reviewed; a report without its Debt Sweep and Conformance verdicts\n" +

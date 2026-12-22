@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // core/src/state/cli.ts
-import { mkdirSync as mkdirSync7, readFileSync as readFileSync5 } from "node:fs";
-import path16 from "node:path";
+import { mkdirSync as mkdirSync8, readFileSync as readFileSync5 } from "node:fs";
+import path17 from "node:path";
 
 // core/src/state/store.ts
 import { execFileSync } from "node:child_process";
@@ -825,18 +825,18 @@ function launchPathOf(route, child) {
   if (knownRoute === "continued") return child === void 0 ? void 0 : { route: knownRoute, child };
   return { route: knownRoute, child: child ?? null };
 }
-function launchKnobRefusal(launch, knobs) {
-  if (launch.route === "inline" && launch.risk === "high" && knobs.inline_high === "off") {
-    return `${knobRecord("inline_high")}=off in the model profile sends every high-risk slice to an applier \u2014 launch ${launch.slice} fresh`;
+function launchKnobRefusal(launch2, knobs) {
+  if (launch2.route === "inline" && launch2.risk === "high" && knobs.inline_high === "off") {
+    return `${knobRecord("inline_high")}=off in the model profile sends every high-risk slice to an applier \u2014 launch ${launch2.slice} fresh`;
   }
-  if (launch.route === "continued" && knobs.continue_fixes === "off") {
-    const fresh = `launch ${launch.slice} fresh rather than continuing ${launch.child}`;
+  if (launch2.route === "continued" && knobs.continue_fixes === "off") {
+    const fresh = `launch ${launch2.slice} fresh rather than continuing ${launch2.child}`;
     return `${knobRecord("continue_fixes")}=off in the model profile makes every fix round a fresh launch \u2014 ${fresh}`;
   }
   return void 0;
 }
-function appendLaunch(launchesFile, launch) {
-  return appendJsonLine(launchesFile, launch.session ?? "", () => ({ kind: "launch", ...launch, time: isoTimestamp() }));
+function appendLaunch(launchesFile, launch2) {
+  return appendJsonLine(launchesFile, launch2.session ?? "", () => ({ kind: "launch", ...launch2, time: isoTimestamp() }));
 }
 function appendApplierDone(launchesFile, done) {
   return appendJsonLine(launchesFile, done.session ?? "", () => ({
@@ -917,10 +917,10 @@ function openLaunches(log, sinceTime) {
 }
 function launchClosedBy(open, read) {
   const readable = open.filter(
-    (launch) => launch.slice === read.slice && (launch.change === null || read.change === null || launch.change === read.change)
+    (launch2) => launch2.slice === read.slice && (launch2.change === null || read.change === null || launch2.change === read.change)
   );
-  const ownChild = readable.filter((launch) => launch.child === read.child).at(-1);
-  return ownChild ?? readable.filter((launch) => launch.child === null).at(-1);
+  const ownChild = readable.filter((launch2) => launch2.child === read.child).at(-1);
+  return ownChild ?? readable.filter((launch2) => launch2.child === null).at(-1);
 }
 
 // core/src/prose/routes.ts
@@ -3344,6 +3344,114 @@ function changedPathsVsHead(repository) {
   return working === void 0 || head === void 0 ? void 0 : filesBetween(repository, head, working);
 }
 
+// core/src/verdict/followed-verify.ts
+import { spawnSync as spawnSync4 } from "node:child_process";
+import { closeSync, mkdirSync as mkdirSync4, openSync, readSync, rmSync as rmSync4, writeSync } from "node:fs";
+import path8 from "node:path";
+var DETACHED_ENV = "OSO_VERIFY_DETACHED";
+var OPENING = /^oso-state: verify (\S+): runs as (\d+):(\d*)\n/u;
+var ENDING = /(?:^|\n)oso-state: verify ended with (\d+)\n$/u;
+var POLL_MS = 250;
+var LAUNCH_LIMIT_MS = 3e4;
+var READ_BYTES = 64 * 1024;
+var TAIL_LENGTH = 80;
+var DETACH = `
+const { spawn } = require("node:child_process");
+const { openSync } = require("node:fs");
+const [log, cwd, ...argv] = process.argv.slice(1);
+const out = openSync(log, "a");
+spawn(process.execPath, argv, { cwd, detached: true, windowsHide: true, stdio: ["ignore", out, out] }).unref();
+`;
+function announceIfDetached(slice) {
+  if (process.env[DETACHED_ENV] === void 0) return;
+  delete process.env[DETACHED_ENV];
+  const { pid, start } = currentProcess();
+  writeSync(1, `oso-state: verify ${slice}: runs as ${pid}:${start}
+`);
+  process.on("exit", (code) => writeSync(1, `
+oso-state: verify ended with ${code}
+`));
+}
+function liveVerifyRefusal(stateFile) {
+  const live = liveRunOf(stateFile);
+  return live && `a verify of ${live.slice} is already running here as process ${live.process.pid}; wait for it with oso-state verify --follow, or stop that process`;
+}
+function followVerify(place) {
+  const { cwd, stateFile, session, slice } = place;
+  const log = logFileOf(stateFile);
+  const joined = withLock(stateFile, session, () => {
+    const live = liveRunOf(stateFile);
+    if (live !== void 0) return live;
+    if (thinCommitRefusal(cwd, { stateFile, session, slice, tree: workingTreeOf(cwd) }) === void 0) return "passed";
+    return launch(place, log);
+  });
+  if (joined === "passed") {
+    process.stdout.write(`oso-state: verify ${slice}: already green on these files, so nothing ran
+`);
+    return { kind: "ended", exit: 0 };
+  }
+  if (joined === void 0) return { kind: "refused", reason: `the run could not start; see ${log}` };
+  if (joined.slice !== slice) return { kind: "refused", reason: `a verify of ${joined.slice} is still running here as process ${joined.process.pid}; wait for it before verifying ${slice}` };
+  if (openingIn(readFileIfPresent(log) ?? "")?.process.pid !== joined.process.pid) {
+    return { kind: "refused", reason: `process ${joined.process.pid} runs this verify and was not started with --follow, so only its own terminal sees its output; oso-state report says where it is` };
+  }
+  process.stdout.write(`oso-state: verify ${slice}: following process ${joined.process.pid}, which goes on if this wait ends; its output stays in ${log}
+`);
+  return { kind: "ended", exit: copyUntilItEnds(log, joined.process) };
+}
+function logFileOf(stateFile) {
+  return path8.join(runsDirectoryOf(stateFile), "verify.log");
+}
+function liveRunOf(stateFile) {
+  const log = readFileIfPresent(logFileOf(stateFile)) ?? "";
+  const opened = openingIn(log);
+  if (opened !== void 0 && !ENDING.test(log) && stillRuns(opened.process)) return opened;
+  const newest = receiptsIn(stateFile).at(-1);
+  return newest?.running !== void 0 && stillRuns(newest.running.process) ? { slice: newest.slice, process: newest.running.process } : void 0;
+}
+function openingIn(log) {
+  const opening = OPENING.exec(log);
+  return opening === null ? void 0 : { slice: opening[1] ?? "", process: { pid: Number(opening[2]), start: opening[3] ?? "" } };
+}
+function launch({ cwd, session }, log) {
+  withOwnerOnlyUmask(() => {
+    mkdirSync4(path8.dirname(log), { recursive: true });
+    rmSync4(log, { force: true });
+    closeSync(openSync(log, "w"));
+  });
+  const verify = [...process.execArgv, process.argv[1] ?? "", "--session", session, "verify"];
+  const launched = spawnSync4(process.execPath, ["-e", DETACH, "--", log, cwd, ...verify], { env: { ...process.env, [DETACHED_ENV]: "1" }, stdio: "ignore" });
+  if (launched.status !== 0) return void 0;
+  for (let waited = 0; waited < LAUNCH_LIMIT_MS; waited += POLL_MS) {
+    const opened = openingIn(readFileIfPresent(log) ?? "");
+    if (opened !== void 0) return opened;
+    sleepSync(POLL_MS);
+  }
+  return void 0;
+}
+function copyUntilItEnds(log, runner) {
+  const file = openSync(log, "r");
+  const chunk = Buffer.alloc(READ_BYTES);
+  let tail = "";
+  try {
+    for (; ; ) {
+      const alive = stillRuns(runner);
+      for (let read = readSync(file, chunk); read > 0; read = readSync(file, chunk)) {
+        process.stdout.write(Buffer.from(chunk.subarray(0, read)));
+        tail = (tail + chunk.toString("latin1", 0, read)).slice(-TAIL_LENGTH);
+      }
+      const ending = ENDING.exec(tail);
+      if (ending !== null) return Number(ending[1]);
+      if (!alive) break;
+      sleepSync(POLL_MS);
+    }
+  } finally {
+    closeSync(file);
+  }
+  process.stderr.write("oso-state: verify was cut short, so it does not count as passed\n");
+  return 1;
+}
+
 // core/src/verdict/verify-status.ts
 function verifyStatusOf(stateFile, planDigest) {
   const newest = planDigest === void 0 ? void 0 : receiptsOfPlan(stateFile, planDigest).at(-1);
@@ -3450,7 +3558,7 @@ function standingText(standing) {
 }
 
 // core/src/verdict/readiness.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
+import { spawnSync as spawnSync5 } from "node:child_process";
 function readinessOf(cwd) {
   const root = gitOutput3(cwd, ["rev-parse", "--show-toplevel"]);
   if (root === void 0) return { kind: "refused", reasons: ["this directory is not inside a git repository"] };
@@ -3471,15 +3579,15 @@ function changedPathsOf(status) {
   return paths.length > 5 ? `${shown} and ${paths.length - 5} more` : shown;
 }
 function gitOutput3(cwd, argv) {
-  const run = spawnSync4("git", ["-C", cwd, ...argv], { encoding: "utf8" });
+  const run = spawnSync5("git", ["-C", cwd, ...argv], { encoding: "utf8" });
   return run.status === 0 ? run.stdout.replace(/\n$/u, "") : void 0;
 }
 
 // core/src/verdict/scope.ts
-import path8 from "node:path";
+import path9 from "node:path";
 var OUT_OF_PLAN = "out-of-plan";
 function scopeFileFor(stateFile) {
-  return path8.join(runsDirectoryOf(stateFile), "scope.jsonl");
+  return path9.join(runsDirectoryOf(stateFile), "scope.jsonl");
 }
 function thinFindingsOf(stateFile, planDigest) {
   if (planDigest === void 0) return { verify_exceptions: [], out_of_plan: [] };
@@ -3518,13 +3626,13 @@ ${rows.map((row) => `  ${row}`).join("\n")}
 }
 
 // core/src/verdict/usage.ts
-import path9 from "node:path";
+import path10 from "node:path";
 var USAGE_ROLES = ["orchestrator", "applier", "explorer", "other"];
 var RETIRED_USAGE_ROLES = ["verifier"];
 var NO_TOKENS = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 var TOKEN_FIELDS = Object.keys(NO_TOKENS);
 function usageFileFor(stateFile) {
-  return path9.join(runsDirectoryOf(stateFile), "usage.jsonl");
+  return path10.join(runsDirectoryOf(stateFile), "usage.jsonl");
 }
 function sumOf(left, right) {
   return Object.fromEntries(TOKEN_FIELDS.map((field) => [field, left[field] + right[field]]));
@@ -3562,7 +3670,7 @@ function usageTotalsOf(records) {
 }
 
 // core/src/verdict/strong-launch.ts
-import path10 from "node:path";
+import path11 from "node:path";
 var STRONG_MODEL_TOKEN = /(?:^|[^a-z])(opus|fable)(?:[^a-z]|$)/i;
 var FORK_AGENT = "fork";
 function strongModelClassOf(model) {
@@ -3573,7 +3681,7 @@ function strongClassOfReason(model) {
   return model === FORK_AGENT ? FORK_AGENT : strongModelClassOf(model);
 }
 function strongLaunchesFileFor(stateFile) {
-  return path10.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
+  return path11.join(runsDirectoryOf(stateFile), "strong-launches.jsonl");
 }
 function recordStrongLaunchReason(file, reason) {
   return appendJsonLine(file, reason.session, () => ({ kind: "reason", ...reason, time: isoTimestamp() }));
@@ -3611,10 +3719,10 @@ function oneDecimal(value) {
   return Math.round(value * 10) / 10;
 }
 function routeRowsOf(launches) {
-  return LAUNCH_ROUTES.map((route) => ({ route, launches: launches.filter((launch) => launch.route === route).length }));
+  return LAUNCH_ROUTES.map((route) => ({ route, launches: launches.filter((launch2) => launch2.route === route).length }));
 }
 function inlineShareOf(launches) {
-  const inline = launches.filter((launch) => launch.route === "inline").length;
+  const inline = launches.filter((launch2) => launch2.route === "inline").length;
   const delegated = launches.length - inline;
   return {
     inline_launches: inline,
@@ -3647,13 +3755,13 @@ function pendingLaunchesText(pending) {
 }
 
 // core/src/verdict/review.ts
-import path11 from "node:path";
+import path12 from "node:path";
 var COUNTED = ["functional", "blocker", "structural", "nit", "conformance"];
 var DEBT_VERDICT = /^[^\p{L}\n]*Debt Sweep:[*` ]*(clean|findings|blocked)\b/gmu;
 var CONFORMANCE_VERDICT = /^[^\p{L}\n]*Conformance:[*` ]*(clean|findings|skipped)\b/gmu;
 var COUNTS_LINE = /^[^\p{L}\n]*Counts:[*` ]*functional (\d+), blocker (\d+), structural (\d+), nit (\d+), conformance (\d+)/gmu;
 function reviewsFileFor(stateFile) {
-  return path11.join(runsDirectoryOf(stateFile), "reviews.jsonl");
+  return path12.join(runsDirectoryOf(stateFile), "reviews.jsonl");
 }
 function lastMatchOf(pattern, text) {
   return [...text.matchAll(pattern)].at(-1);
@@ -3793,8 +3901,8 @@ function changedText(files) {
 }
 
 // core/src/state/plan-delta.ts
-import { mkdirSync as mkdirSync4, readFileSync as readFileSync4 } from "node:fs";
-import path12 from "node:path";
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync4 } from "node:fs";
+import path13 from "node:path";
 
 // core/src/plan/delta.ts
 var PlanDeltaError = class extends Error {
@@ -3993,7 +4101,7 @@ function planDeltaReport(cwd, sessionId, file) {
   const stateFile = armableStateFileFor(cwd);
   const candidate = documentText("plan-delta", cwd, file);
   if (candidate.length === 0) throw new PlanFailure("plan-delta requires a non-empty candidate document");
-  mkdirSync4(stateRootDirectory(), { recursive: true });
+  mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     const held = heldPlanOf(cwd);
@@ -4020,14 +4128,14 @@ function checkPlanReport(cwd, file) {
 }
 function documentText(verb, cwd, file) {
   try {
-    return readFileSync4(path12.resolve(cwd, file), "utf8");
+    return readFileSync4(path13.resolve(cwd, file), "utf8");
   } catch (cause) {
     throw new PlanFailure(`${verb} cannot read ${file}: ${cause instanceof Error ? cause.message : String(cause)}`);
   }
 }
 function runCancelDelta(cwd, sessionId) {
   const stateFile = armableStateFileFor(cwd);
-  mkdirSync4(stateRootDirectory(), { recursive: true });
+  mkdirSync5(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     if ((readValue(stateFile, DELTA_CANDIDATE_KEY) ?? "") === "") throw new PlanFailure("cancel-delta found no pending delta candidate");
@@ -4089,12 +4197,12 @@ function standingOf(row) {
 }
 
 // core/src/state/adopt.ts
-import { mkdirSync as mkdirSync5, renameSync as renameSync3, rmSync as rmSync4 } from "node:fs";
-import path13 from "node:path";
+import { mkdirSync as mkdirSync6, renameSync as renameSync3, rmSync as rmSync5 } from "node:fs";
+import path14 from "node:path";
 function adoptState(request) {
   const { cwd, session } = request;
   const stateFile = armableStateFileFor(cwd);
-  mkdirSync5(stateRootDirectory(), { recursive: true });
+  mkdirSync6(stateRootDirectory(), { recursive: true });
   const taken = withLock(stateFile, session, () => takeOver(stateFile, request));
   if (taken.kind === "refused") return taken;
   const repository = readValue(stateFile, "repo_path") || cwd;
@@ -4132,8 +4240,8 @@ function takeOverParked(stateFile, { session, from, hostSession }) {
     return { kind: "refused", reason: `several sessions left a plan parked here (${chosen.map((entry) => entry.session).join(", ")}); name one with --from` };
   }
   renameSync3(first.file, stateFile);
-  const parkedDirectory = path13.dirname(first.file);
-  if (entriesOfDirectory(parkedDirectory).length === 0) rmSync4(parkedDirectory, { recursive: true, force: true });
+  const parkedDirectory = path14.dirname(first.file);
+  if (entriesOfDirectory(parkedDirectory).length === 0) rmSync5(parkedDirectory, { recursive: true, force: true });
   recordTakeover(stateFile, readFileIfPresent(stateFile) ?? "", session, first.session, hostSession);
   logEvent({ event: "adopt", session, command: first.session });
   return { kind: "taken", from: first.session };
@@ -4161,12 +4269,12 @@ function recordTakeover(stateFile, content, session, previous, hostSession) {
 }
 
 // core/src/state/watch.ts
-import { rmSync as rmSync6, statSync as statSync3 } from "node:fs";
-import path15 from "node:path";
+import { rmSync as rmSync7, statSync as statSync3 } from "node:fs";
+import path16 from "node:path";
 
 // core/src/state/in-flight-registry.ts
-import { appendFileSync as appendFileSync3, closeSync, constants as constants2, mkdirSync as mkdirSync6, openSync, rmSync as rmSync5, writeSync } from "node:fs";
-import path14 from "node:path";
+import { appendFileSync as appendFileSync3, closeSync as closeSync2, constants as constants2, mkdirSync as mkdirSync7, openSync as openSync2, rmSync as rmSync6, writeSync as writeSync2 } from "node:fs";
+import path15 from "node:path";
 var MARK_SET = "true";
 var APPEND_WITHOUT_CREATING = constants2.O_WRONLY | constants2.O_APPEND;
 function readRegistry(registry) {
@@ -4177,7 +4285,7 @@ function readRegistry(registry) {
   };
 }
 function entryReading(registry, agentId) {
-  const entryFile = path14.join(registry, agentId);
+  const entryFile = path15.join(registry, agentId);
   const read = readStateFile(entryFile);
   if (read.kind === "absent") return { kind: "gone" };
   if (read.kind === "unreadable") return { kind: "unreadable", entry: { agentId, cause: read.cause } };
@@ -4201,20 +4309,20 @@ function markReported(registry, agentId) {
 function appendMark(registry, agentId, mark) {
   let entry;
   try {
-    entry = openSync(path14.join(registry, agentId), APPEND_WITHOUT_CREATING);
+    entry = openSync2(path15.join(registry, agentId), APPEND_WITHOUT_CREATING);
   } catch (error) {
     if (isErrnoException(error) && error.code === "ENOENT") return;
     throw error;
   }
   try {
-    writeSync(entry, `${mark}=${MARK_SET}
+    writeSync2(entry, `${mark}=${MARK_SET}
 `);
   } finally {
-    closeSync(entry);
+    closeSync2(entry);
   }
 }
 function forgetAgent(registry, agentId) {
-  rmSync5(path14.join(registry, agentId), { recursive: true, force: true });
+  rmSync6(path15.join(registry, agentId), { recursive: true, force: true });
 }
 
 // core/src/state/watch.ts
@@ -4238,7 +4346,7 @@ function watchInFlight(stateFile, sessionId) {
       sleepSync(limits.pollMs);
     }
   } finally {
-    rmSync6(pidFile, { force: true });
+    rmSync7(pidFile, { force: true });
   }
 }
 function watchdogRecordOf(pid) {
@@ -4247,7 +4355,7 @@ function watchdogRecordOf(pid) {
 }
 function heartbeat(pidFile) {
   const record = watchdogRecordOf(process.pid);
-  withOwnerOnlyUmask(() => writeFileAtomically(path15.dirname(pidFile), pidFile, record, ".watch-"));
+  withOwnerOnlyUmask(() => writeFileAtomically(path16.dirname(pidFile), pidFile, record, ".watch-"));
 }
 function pollOnce(registry, limits) {
   const { agents, unreadable } = readRegistry(registry);
@@ -4329,7 +4437,7 @@ var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
        oso-state --session <id> deny-pattern add <pattern>
        oso-state --session <id> watch
        oso-state --session <id> mark <diagnosed|escalated|empty-result>
-       oso-state --session <id> verify
+       oso-state --session <id> verify [--follow]
        oso-state --session <id> ready
        oso-state --session <id> review record
        oso-state --session <id> review left <finding and why it stays open>
@@ -4355,6 +4463,10 @@ the plan's "Full bar:" line for this repository instead, and the closing commit
 needs that receipt; a plan with no such line closes on verify_green.
 verify says before each command which one starts and how long it took the last
 time it passed here, and records how long each one takes.
+--follow runs the same verify apart from this process and waits for it: when the
+wait is cut, the run goes on, and the same command waits for it again instead of
+starting another. It starts nothing when the slice is already green on the same
+files. A second verify is refused while one runs in the same worktree.
 
 review record stores the final reviewer's report, read whole from stdin, with
 the files it reviewed; a report without its Debt Sweep and Conformance verdicts
@@ -4591,7 +4703,7 @@ function verbIndexOf(argv) {
 }
 function enterRepository(named, verb) {
   if (named === void 0 || named === "") throw new UsageError();
-  const repository = path16.resolve(named);
+  const repository = path17.resolve(named);
   if (!isInsideGitRepository(repository)) throw new RefusedError(verb ?? REPO_FLAG, `${REPO_FLAG} ${named} is no git repository`);
   process.chdir(repository);
 }
@@ -4616,7 +4728,7 @@ function runSet(sessionId, pairs) {
     refuseAStateClaimedByAnotherWorktree(stateFile, process.cwd());
     refuseAParkedPlanOfAnotherSession(stateFile, sessionId);
   }
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const owner = foreignGateOwner(stateFile, sessionId);
     if (owner !== void 0 && pairsTouchAGateKey(pairs)) throw new GatesOwnedElsewhereError(owner);
@@ -4680,7 +4792,8 @@ function runMark(sessionId, remaining) {
   return 0;
 }
 function runVerify(sessionId, remaining) {
-  if (remaining.length > 0) throw new UsageError();
+  const [flag, ...rest] = remaining;
+  if (rest.length > 0 || flag !== void 0 && flag !== "--follow") throw new UsageError();
   const stateFile = armableStateFileFor(process.cwd());
   if (readValue(stateFile, "mode") !== "plan" || readValue(stateFile, "execution") !== "thin") {
     throw new RefusedError("verify", "verify receipts a slice of plan mode's thin execution; set mode=plan execution=thin first");
@@ -4696,6 +4809,14 @@ function runVerify(sessionId, remaining) {
   }
   const unhooked = preCommitHookRefusal(process.cwd());
   if (unhooked !== void 0) throw new RefusedError("verify", unhooked);
+  if (flag === "--follow") {
+    const end = followVerify({ cwd: process.cwd(), stateFile, session: sessionId, slice });
+    if (end.kind === "refused") throw new RefusedError("verify", end.reason);
+    return end.exit;
+  }
+  const live = liveVerifyRefusal(stateFile);
+  if (live !== void 0) throw new RefusedError("verify", live);
+  announceIfDetached(slice);
   const outcome = verifySlice({
     cwd: process.cwd(),
     stateFile,
@@ -4750,8 +4871,8 @@ function runApplierLaunch(session, remaining) {
   const capRefusal = fixLaunchRefusal(log, readVerdicts(verdictsFileFor(stateFile)).entries, slice);
   if (capRefusal !== void 0) throw new RefusedError("applier-launch", capRefusal);
   const change = recordedStateValue(readFileIfPresent(stateFile, "skip") ?? "", "auto_change");
-  const launch = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
-  if (!appendLaunch(launchesFileFor(stateFile), launch)) {
+  const launch2 = { slice, model, effort: knownEffort, risk: knownRisk, change, session, ...launchPath };
+  if (!appendLaunch(launchesFileFor(stateFile), launch2)) {
     throw new RefusedError("applier-launch", "the launch could not be written");
   }
   return 0;
@@ -4904,7 +5025,7 @@ function runShow() {
 function runClear(sessionId, remaining) {
   if (remaining.length > 1 || remaining[0] !== void 0 && remaining[0] !== "--force") throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const owner = foreignGateOwner(stateFile, sessionId);
     if (owner !== void 0 && remaining[0] !== "--force") {
@@ -4923,7 +5044,7 @@ function runResume(sessionId, remaining) {
   if (remaining.length > 1 || remaining[0] !== void 0 && remaining[0] !== "--owner-gone") throw new UsageError();
   const ownerGone = remaining[0] === "--owner-gone";
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   const taken = [];
   withLock(stateFile, sessionId, () => {
     const content = liveRunContent(stateFile, "resume", "take over");
@@ -4970,7 +5091,7 @@ function liveRunContent(stateFile, verb, purpose) {
 }
 function runClose(sessionId) {
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const read = readStateFile(stateFile);
     if (read.kind === "absent") return 0;
@@ -4986,7 +5107,7 @@ function runCloseSlice(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0];
   const stateFile = armableStateFileFor(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const activeSlice = readValue(stateFile, "active_slice") ?? "none";
     if (activeSlice !== sliceId) {
@@ -5014,7 +5135,7 @@ function runReopenSlice(sessionId, remaining) {
   if (remaining.length !== 1) throw new UsageError();
   const sliceId = remaining[0];
   const stateFile = armableStateFileFor(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     if (closedSlicesOf(stateFile).some((entry) => namesTheSameSlice(entry.slice, sliceId))) {
@@ -5033,7 +5154,7 @@ function runReopenSlice(sessionId, remaining) {
 function runAcceptChanges(sessionId, remaining) {
   if (remaining.length > 0) throw new UsageError();
   const stateFile = armableStateFileFor(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     refuseGateWritesByAForeignSession(stateFile, sessionId);
     if (acceptHeldChanges(stateFile, sessionId, process.cwd()) === "nothing-held") {
@@ -5092,7 +5213,7 @@ function runDenyPattern(sessionId, remaining) {
   }
   const stateFile = stateFileFor(process.cwd());
   const patternsFile = denyPatternsFileIn(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     const read = readStateFile(patternsFile);
     if (read.kind === "unreadable") throw new StateFileUnreadableError(patternsFile, read.cause);
@@ -5104,7 +5225,7 @@ function runDenyPattern(sessionId, remaining) {
     }
     const content = [...existing, pattern].map((line) => `${line}
 `).join("");
-    writeFileAtomically(path16.dirname(patternsFile), patternsFile, content, ".patterns.");
+    writeFileAtomically(path17.dirname(patternsFile), patternsFile, content, ".patterns.");
     logEvent({ event: "deny-pattern-add", session: sessionId, command: pattern });
     process.stdout.write(`oso-state: wrote ${patternsFile}
 `);
@@ -5140,7 +5261,7 @@ function runEnvReport(sessionId, remaining) {
   const [text, ...extra] = texts;
   if (text === void 0 || text === "" || extra.length > 0 || remaining.length - texts.length > 1) throw new UsageError();
   const stateFile = stateFileFor(process.cwd());
-  mkdirSync7(stateRootDirectory(), { recursive: true });
+  mkdirSync8(stateRootDirectory(), { recursive: true });
   return withLock(stateFile, sessionId, () => {
     if (park) parkLiveRun(stateFile, sessionId);
     appendJournal(journalFileFor(process.cwd()), `env-report: ${text}`);

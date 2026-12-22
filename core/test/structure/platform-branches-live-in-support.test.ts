@@ -18,6 +18,11 @@ const BRANCHED_BESIDE_THE_GUARD_MODULE = [
     justification:
       "the expected message a gate emits for a missing home directory, which names USERPROFILE on win32 and HOME elsewhere — an oracle the port must match on both legs, never a case skipped on one",
   },
+  {
+    file: "core/test/support/waiter-driver.ts",
+    justification:
+      "the driver that kills a waiting process with all its descendants, which taskkill does on win32 and a walk over ps elsewhere — the same case runs on both legs, never skipped on one",
+  },
 ] as const;
 
 const EXEMPT_FILES = [GUARD_MODULE, ...BRANCHED_BESIDE_THE_GUARD_MODULE.map((entry) => entry.file)];
