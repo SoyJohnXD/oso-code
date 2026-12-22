@@ -26,6 +26,7 @@ import {
   readLaunchLog,
 } from "../verdict/launch.ts";
 import { acceptHeldChanges, changedPathsVsHead, holdIfChangedSinceCheckpoint } from "../verdict/checkpoint.ts";
+import { renderVerifyStatus, startNoticeOf, verifyStatusOf } from "../verdict/verify-status.ts";
 import { committedTreeOf, preCommitHookRefusal, receiptGovernsSlice, stagedTreeOf, thinCommitRefusal, verifySlice } from "../verdict/green-receipt.ts";
 import { closingEvidenceOf, renderClosingEvidence } from "../verdict/full-bar-report.ts";
 import { readinessOf } from "../verdict/readiness.ts";
@@ -92,6 +93,8 @@ the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible. With active_slice=close it runs
 the plan's "Full bar:" line for this repository instead, and the closing commit
 needs that receipt; a plan with no such line closes on verify_green.
+verify says before each command which one starts and how long it took the last
+time it passed here, and records how long each one takes.
 
 review record stores the final reviewer's report, read whole from stdin, with
 the files it reviewed; a report without its Debt Sweep and Conformance verdicts
@@ -153,7 +156,9 @@ its full bar passed on the current files, and each command that failed and then
 passed on the same files; then the final review: what was left open, each round
 with its verdicts and its important and minor findings, and the files changed
 after the last one, or not recorded when nobody stored a report. --reviews
-prints the stored reports whole.
+prints the stored reports whole. It also names the newest verify: the command it
+is running, its place, the time so far and the last time; that it was cut short;
+or how long each command took and on which files.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -448,7 +453,13 @@ function runVerify(sessionId: string, remaining: readonly string[]): number {
   }
   const unhooked = preCommitHookRefusal(process.cwd());
   if (unhooked !== undefined) throw new RefusedError("verify", unhooked);
-  const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
+  const outcome = verifySlice({
+    cwd: process.cwd(),
+    stateFile,
+    session: sessionId,
+    slice,
+    announce: (running) => process.stderr.write(startNoticeOf(stateFile, slice, running)),
+  });
   if (outcome.kind === "refused") throw new RefusedError("verify", outcome.reason);
   const report = outcome.kind === "failed" ? outcome.runs : outcome.receipt.commands;
   process.stdout.write(report.map(({ command, exit }) => `oso-state: verify ${slice}: ${command} exited ${exit}\n`).join(""));
@@ -559,9 +570,10 @@ function runReport(remaining: readonly string[]): number {
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === undefined ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
   const decided = decidedReportOf(process.cwd());
-  const fields = { ...withProgress, ...(anyThin && { thin }), ...(closing !== undefined && { closing }), ...(review !== undefined && { review }), ...(decided.kind !== "none" && { decided }) };
+  const verify = verifyStatusOf(stateFile, planDigest);
+  const fields = { ...withProgress, ...(verify !== undefined && { verify }), ...(anyThin && { thin }), ...(closing !== undefined && { closing }), ...(review !== undefined && { review }), ...(decided.kind !== "none" && { decided }) };
   if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}\n`);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderReviewStanding(review) + renderDecidedReport(decided));
+  else process.stdout.write(renderSliceProgress(progress) + renderVerifyStatus(verify) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderReviewStanding(review) + renderDecidedReport(decided));
   return 0;
 }
 

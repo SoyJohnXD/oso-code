@@ -3015,6 +3015,32 @@ function namesAVerifyCheck(blockText) {
   return VERIFY_CHECK_TOKENS.some((token) => lowered.includes(token.toLowerCase()));
 }
 
+// core/src/state/process-identity.ts
+var START_TIME_FIELD_AFTER_COMMAND = 19;
+function currentProcess() {
+  return { pid: process.pid, start: processStartOf(process.pid) ?? "" };
+}
+function stillRuns({ pid, start }) {
+  const found = processStartOf(pid);
+  return found === void 0 ? processLives(pid) : found === start;
+}
+function processLives(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (isErrnoException(error) && error.code === "EPERM") return true;
+    if (isErrnoException(error) && error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+function processStartOf(pid) {
+  const stat = readFileIfPresent(`/proc/${pid}/stat`);
+  if (stat === void 0) return void 0;
+  const fieldsAfterCommand = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  return fieldsAfterCommand[START_TIME_FIELD_AFTER_COMMAND];
+}
+
 // core/src/verdict/green-receipt.ts
 var GREEN_RECEIPT = "green-receipt";
 var LAUNCH_FAILED_EXIT = 127;
@@ -3139,19 +3165,36 @@ function exitOf(command, cwd) {
   }
   return run.status ?? LAUNCH_FAILED_EXIT;
 }
-function verifySlice({ cwd, stateFile, session, slice }) {
+function verifySlice({ cwd, stateFile, session, slice, announce }) {
   const approved = approvedSliceOf(cwd, slice);
   if ("refusal" in approved) return { kind: "refused", reason: approved.refusal };
   const { digest, revision, verify } = approved;
   if (verify.kind === "missing") return { kind: "refused", reason: `slice ${slice} cannot be receipted: ${verify.reason}` };
-  const pending = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, plan_revision: revision, commands: [], exception: null, tree: "", passed: false, time: isoTimestamp() };
-  if (!appendJsonLine(receiptsFileFor(stateFile), session, () => pending)) {
+  const commands = verify.kind === "commands" ? verify.commands : [];
+  const runner = currentProcess();
+  const runningAt = (index) => {
+    const command = commands[index];
+    return command === void 0 ? void 0 : { command, position: index + 1, total: commands.length, started: isoTimestamp(), process: runner };
+  };
+  const recordAttempt = (runs2, tree, running) => {
+    const attempt = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, plan_revision: revision, commands: runs2, exception: null, tree, passed: false, time: isoTimestamp(), ...running !== void 0 && { running } };
+    return appendJsonLine(receiptsFileFor(stateFile), session, () => attempt);
+  };
+  if (!recordAttempt([], "", runningAt(0))) {
     return { kind: "refused", reason: "the attempt could not be recorded, so nothing ran and no receipt changed" };
   }
   const top = checkoutRootOf(cwd);
   const before = top === void 0 ? void 0 : workingTreeOf(top);
   if (top === void 0 || before === void 0) return { kind: "refused", reason: "git could not read the working tree" };
-  const runs = verify.kind === "commands" ? verify.commands.map((command) => ({ command, exit: exitOf(command, top) })) : [];
+  const runs = [];
+  for (const [index, command] of commands.entries()) {
+    const running = runningAt(index);
+    if (running !== void 0) announce(running);
+    if (index > 0 && !recordAttempt(runs, before, running)) return { kind: "refused", reason: `${command} could not be recorded, so it did not run` };
+    const startedAt = performance.now();
+    const exit = exitOf(command, top);
+    runs.push({ command, exit, seconds: Math.round((performance.now() - startedAt) / 1e3) });
+  }
   const after = workingTreeOf(top);
   const passed = runs.every(({ exit }) => exit === 0) && after === before;
   const receipt = {
@@ -3194,8 +3237,11 @@ function parsedReceipt(line) {
   }
 }
 function receiptsOfPlan(stateFile, planDigest) {
+  return receiptsIn(stateFile).filter((receipt) => receipt.plan_digest === planDigest);
+}
+function receiptsIn(stateFile) {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
-  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.plan_digest === planDigest).map(withReadableCommands);
+  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).map(withReadableCommands);
 }
 function withReadableCommands(receipt) {
   return { ...receipt, commands: Array.isArray(receipt.commands) ? receipt.commands.filter(isCommandRun) : [] };
@@ -3298,6 +3344,55 @@ function changedPathsVsHead(repository) {
   return working === void 0 || head === void 0 ? void 0 : filesBetween(repository, head, working);
 }
 
+// core/src/verdict/verify-status.ts
+function verifyStatusOf(stateFile, planDigest) {
+  const newest = planDigest === void 0 ? void 0 : receiptsOfPlan(stateFile, planDigest).at(-1);
+  if (newest === void 0) return void 0;
+  const { slice, commands: done, running: at, tree, passed } = newest;
+  if (at === void 0) return { state: passed ? "passed" : "failed", slice, tree, done };
+  if (!stillRuns(at.process)) return { state: "cut-short", slice, done, at };
+  const elapsed = Math.max(0, Math.round((Date.now() - Date.parse(at.started)) / 1e3));
+  return { state: "running", slice, done, at, elapsed_seconds: elapsed, last_seconds: lastPassingSecondsOf(receiptsIn(stateFile), at.command) ?? null };
+}
+function startNoticeOf(stateFile, slice, { command, position, total }) {
+  const last = lastPassingSecondsOf(receiptsIn(stateFile), command);
+  return `oso-state: verify ${slice}: ${position} of ${total}, ${command}${last === void 0 ? "" : `, ${durationText(last)} last time`}
+`;
+}
+function lastPassingSecondsOf(receipts, command) {
+  return receipts.flatMap(({ commands }) => commands).filter((run) => run.command === command && run.exit === 0 && run.seconds !== void 0).at(-1)?.seconds;
+}
+function renderVerifyStatus(status) {
+  if (status === void 0) return "";
+  return `verify  ${status.slice} ${headlineOf2(status)}
+${status.done.map((run) => `  ${runText(run)}
+`).join("")}`;
+}
+function headlineOf2(status) {
+  switch (status.state) {
+    case "running": {
+      const last = status.last_seconds === null ? "" : `, ${durationText(status.last_seconds)} last time`;
+      return `is running ${placeOf(status.at)}: ${durationText(status.elapsed_seconds)} so far${last}`;
+    }
+    case "cut-short":
+      return `was cut short at ${placeOf(status.at)}; it does not count as passed`;
+    case "passed":
+    case "failed":
+      return `${status.state}${status.tree === "" ? "" : ` on tree ${status.tree}`}`;
+  }
+}
+function placeOf({ command, position, total }) {
+  return `${position} of ${total}, ${command}`;
+}
+function runText({ command, exit, seconds }) {
+  return `${command} exited ${exit}${seconds === void 0 ? "" : ` in ${durationText(seconds)}`}`;
+}
+function durationText(seconds) {
+  if (seconds < 60) return `${seconds} s`;
+  const minutes2 = Math.floor(seconds / 60);
+  return minutes2 < 60 ? `${minutes2} min ${seconds % 60} s` : `${Math.floor(minutes2 / 60)} h ${minutes2 % 60} min`;
+}
+
 // core/src/verdict/full-bar-report.ts
 function closingEvidenceOf(cwd, stateFile, planDigest) {
   if (planDigest === void 0) return void 0;
@@ -3314,6 +3409,7 @@ function fullBarStandingOf(cwd, stateFile, planDigest) {
   }
   const { receipt, reason } = newest;
   if (receipt.plan_digest !== planDigest) return { state: "not-run" };
+  if (receipt.running !== void 0 && stillRuns(receipt.running.process)) return { state: "running" };
   return receipt.passed ? { state: "stale", reason } : { state: "failed", commands: receipt.commands.filter(({ exit }) => exit !== 0) };
 }
 function unstableCommandsOf(receipts) {
@@ -3342,6 +3438,8 @@ function standingText(standing) {
       return `not checked by oso: ${standing.reason}`;
     case "not-run":
       return "not run yet";
+    case "running":
+      return "running now";
     case "failed":
       return `failed: ${standing.commands.map(({ command, exit }) => `${command} exited ${exit}`).join(", ") || "it did not finish, or its commands changed the files"}`;
     case "stale":
@@ -4127,7 +4225,6 @@ var LONG_RUNNING_LIMIT_MS = 180 * MINUTE_MS;
 var WATCHDOG_LIMITS = { silenceMs: SILENCE_LIMIT_MS, longRunningMs: LONG_RUNNING_LIMIT_MS };
 var DELEGATION_NEEDS_ATTENTION_EXIT = 3;
 var POSITIVE_INTEGER = /^[1-9]\d*$/;
-var START_TIME_FIELD_AFTER_COMMAND = 19;
 var ALL_ENDED = { exitCode: 0, lines: ["all delegations ended"] };
 function watchInFlight(stateFile, sessionId) {
   const registry = inFlightRegistryOf(stateFile, sessionId);
@@ -4207,12 +4304,6 @@ function testOverride(value) {
   if (value === void 0 || !POSITIVE_INTEGER.test(value)) return void 0;
   return Number(value);
 }
-function processStartOf(pid) {
-  const stat = readFileIfPresent(`/proc/${pid}/stat`);
-  if (stat === void 0) return void 0;
-  const fieldsAfterCommand = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  return fieldsAfterCommand[START_TIME_FIELD_AFTER_COMMAND];
-}
 
 // core/src/state/cli.ts
 var USAGE = `usage: oso-state --session <id> set key=value [key=value ...]
@@ -4262,6 +4353,8 @@ the commit refuse until verify runs again. A Verify-exception slice is
 receipted without commands and stays visible. With active_slice=close it runs
 the plan's "Full bar:" line for this repository instead, and the closing commit
 needs that receipt; a plan with no such line closes on verify_green.
+verify says before each command which one starts and how long it took the last
+time it passed here, and records how long each one takes.
 
 review record stores the final reviewer's report, read whole from stdin, with
 the files it reviewed; a report without its Debt Sweep and Conformance verdicts
@@ -4323,7 +4416,9 @@ its full bar passed on the current files, and each command that failed and then
 passed on the same files; then the final review: what was left open, each round
 with its verdicts and its important and minor findings, and the files changed
 after the last one, or not recorded when nobody stored a report. --reviews
-prints the stored reports whole.
+prints the stored reports whole. It also names the newest verify: the command it
+is running, its place, the time so far and the last time; that it was cut short;
+or how long each command took and on which files.
 
 mark records a diagnosis, an escalation or an empty applier result against the
 armed slice, and is refused when no slice is armed.
@@ -4601,7 +4696,13 @@ function runVerify(sessionId, remaining) {
   }
   const unhooked = preCommitHookRefusal(process.cwd());
   if (unhooked !== void 0) throw new RefusedError("verify", unhooked);
-  const outcome = verifySlice({ cwd: process.cwd(), stateFile, session: sessionId, slice });
+  const outcome = verifySlice({
+    cwd: process.cwd(),
+    stateFile,
+    session: sessionId,
+    slice,
+    announce: (running) => process.stderr.write(startNoticeOf(stateFile, slice, running))
+  });
   if (outcome.kind === "refused") throw new RefusedError("verify", outcome.reason);
   const report2 = outcome.kind === "failed" ? outcome.runs : outcome.receipt.commands;
   process.stdout.write(report2.map(({ command, exit }) => `oso-state: verify ${slice}: ${command} exited ${exit}
@@ -4715,10 +4816,11 @@ function runReport(remaining) {
   const progress = sliceProgressOf(stateFile);
   const withProgress = progress === void 0 ? metrics : { ...metrics, closed_slices: progress.closed, planned_slices: progress.planned };
   const decided = decidedReportOf(process.cwd());
-  const fields = { ...withProgress, ...anyThin && { thin }, ...closing !== void 0 && { closing }, ...review !== void 0 && { review }, ...decided.kind !== "none" && { decided } };
+  const verify = verifyStatusOf(stateFile, planDigest);
+  const fields = { ...withProgress, ...verify !== void 0 && { verify }, ...anyThin && { thin }, ...closing !== void 0 && { closing }, ...review !== void 0 && { review }, ...decided.kind !== "none" && { decided } };
   if (flag === "--json") process.stdout.write(`${JSON.stringify(fields)}
 `);
-  else process.stdout.write(renderSliceProgress(progress) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderReviewStanding(review) + renderDecidedReport(decided));
+  else process.stdout.write(renderSliceProgress(progress) + renderVerifyStatus(verify) + renderReportTable(metrics) + renderThinFindings(thin) + renderClosingEvidence(closing) + renderReviewStanding(review) + renderDecidedReport(decided));
   return 0;
 }
 function runReview(sessionId, remaining) {

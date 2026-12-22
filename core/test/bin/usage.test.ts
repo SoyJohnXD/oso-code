@@ -78,7 +78,9 @@ const REPORT_PARAGRAPH =
   "passed on the same files; then the final review: what was left open, each round\n" +
   "with its verdicts and its important and minor findings, and the files changed\n" +
   "after the last one, or not recorded when nobody stored a report. --reviews\n" +
-  "prints the stored reports whole.\n";
+  "prints the stored reports whole. It also names the newest verify: the command it\n" +
+  "is running, its place, the time so far and the last time; that it was cut short;\n" +
+  "or how long each command took and on which files.\n";
 const MARK_PARAGRAPH =
   "\nmark records a diagnosis, an escalation or an empty applier result against the\n" +
   "armed slice, and is refused when no slice is armed.\n";
@@ -91,6 +93,8 @@ const ENV_REPORT_PARAGRAPH =
   "receipted without commands and stays visible. With active_slice=close it runs\n" +
   "the plan's \"Full bar:\" line for this repository instead, and the closing commit\n" +
   "needs that receipt; a plan with no such line closes on verify_green.\n" +
+  "verify says before each command which one starts and how long it took the last\n" +
+  "time it passed here, and records how long each one takes.\n" +
   "\n" +
   "review record stores the final reviewer's report, read whole from stdin, with\n" +
   "the files it reviewed; a report without its Debt Sweep and Conformance verdicts\n" +

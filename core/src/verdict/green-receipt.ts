@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { CLOSING_SLICE } from "../state/known-keys.ts";
 import { approvedSliceText, divergentRepositoryOf, fullBarOf, type HeldPlan, heldPlanOf, sliceFieldCountOf, sliceFieldOf, sliceRepositoryOf } from "../state/plan.ts";
+import { currentProcess, type ProcessIdentity } from "../state/process-identity.ts";
 import { adoptedFromOf, gitTopLevelOf, isoTimestamp, readFileIfPresent, readValue, resumeHoldRefusal, runsDirectoryOf, sha256Hex, stateFileFor } from "../state/store.ts";
 import { FAILING_CHECK, VERIFY_EXCEPTION, verifyCommandsOf } from "../state/verify-line.ts";
 import { appendJsonLine } from "./record.ts";
@@ -11,7 +12,9 @@ import { appendJsonLine } from "./record.ts";
 const GREEN_RECEIPT = "green-receipt";
 const LAUNCH_FAILED_EXIT = 127;
 
-export type CommandRun = Readonly<{ command: string; exit: number }>;
+export type CommandRun = Readonly<{ command: string; exit: number; seconds?: number }>;
+
+export type RunningCommand = Readonly<{ command: string; position: number; total: number; started: string; process: ProcessIdentity }>;
 
 export type GreenReceiptRecord = Readonly<{
   kind: typeof GREEN_RECEIPT;
@@ -24,6 +27,7 @@ export type GreenReceiptRecord = Readonly<{
   tree: string;
   passed: boolean;
   time: string;
+  running?: RunningCommand;
 }>;
 
 export type ApprovedVerify =
@@ -183,21 +187,38 @@ function exitOf(command: string, cwd: string): number {
   return run.status ?? LAUNCH_FAILED_EXIT;
 }
 
-export type VerifyRequest = Readonly<{ cwd: string; stateFile: string; session: string; slice: string }>;
+export type VerifyRequest = Readonly<{ cwd: string; stateFile: string; session: string; slice: string; announce: (running: RunningCommand) => void }>;
 
-export function verifySlice({ cwd, stateFile, session, slice }: VerifyRequest): VerifyOutcome {
+export function verifySlice({ cwd, stateFile, session, slice, announce }: VerifyRequest): VerifyOutcome {
   const approved = approvedSliceOf(cwd, slice);
   if ("refusal" in approved) return { kind: "refused", reason: approved.refusal };
   const { digest, revision, verify } = approved;
   if (verify.kind === "missing") return { kind: "refused", reason: `slice ${slice} cannot be receipted: ${verify.reason}` };
-  const pending: GreenReceiptRecord = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, plan_revision: revision, commands: [], exception: null, tree: "", passed: false, time: isoTimestamp() };
-  if (!appendJsonLine(receiptsFileFor(stateFile), session, () => pending)) {
+  const commands = verify.kind === "commands" ? verify.commands : [];
+  const runner = currentProcess();
+  const runningAt = (index: number): RunningCommand | undefined => {
+    const command = commands[index];
+    return command === undefined ? undefined : { command, position: index + 1, total: commands.length, started: isoTimestamp(), process: runner };
+  };
+  const recordAttempt = (runs: readonly CommandRun[], tree: string, running: RunningCommand | undefined): boolean => {
+    const attempt: GreenReceiptRecord = { kind: GREEN_RECEIPT, slice, session, plan_digest: digest, plan_revision: revision, commands: runs, exception: null, tree, passed: false, time: isoTimestamp(), ...(running !== undefined && { running }) };
+    return appendJsonLine(receiptsFileFor(stateFile), session, () => attempt);
+  };
+  if (!recordAttempt([], "", runningAt(0))) {
     return { kind: "refused", reason: "the attempt could not be recorded, so nothing ran and no receipt changed" };
   }
   const top = checkoutRootOf(cwd);
   const before = top === undefined ? undefined : workingTreeOf(top);
   if (top === undefined || before === undefined) return { kind: "refused", reason: "git could not read the working tree" };
-  const runs = verify.kind === "commands" ? verify.commands.map((command) => ({ command, exit: exitOf(command, top) })) : [];
+  const runs: CommandRun[] = [];
+  for (const [index, command] of commands.entries()) {
+    const running = runningAt(index);
+    if (running !== undefined) announce(running);
+    if (index > 0 && !recordAttempt(runs, before, running)) return { kind: "refused", reason: `${command} could not be recorded, so it did not run` };
+    const startedAt = performance.now();
+    const exit = exitOf(command, top);
+    runs.push({ command, exit, seconds: Math.round((performance.now() - startedAt) / 1000) });
+  }
   const after = workingTreeOf(top);
   const passed = runs.every(({ exit }) => exit === 0) && after === before;
   const receipt: GreenReceiptRecord = {
@@ -245,8 +266,12 @@ function parsedReceipt(line: string): GreenReceiptRecord | undefined {
 }
 
 export function receiptsOfPlan(stateFile: string, planDigest: string): readonly GreenReceiptRecord[] {
+  return receiptsIn(stateFile).filter((receipt) => receipt.plan_digest === planDigest);
+}
+
+export function receiptsIn(stateFile: string): readonly GreenReceiptRecord[] {
   const content = readFileIfPresent(receiptsFileFor(stateFile), "skip") ?? "";
-  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).filter((receipt) => receipt.plan_digest === planDigest).map(withReadableCommands);
+  return content.split("\n").flatMap((line) => parsedReceipt(line) ?? []).map(withReadableCommands);
 }
 
 function withReadableCommands(receipt: GreenReceiptRecord): GreenReceiptRecord {

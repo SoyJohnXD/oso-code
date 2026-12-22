@@ -7,9 +7,9 @@ import {
   type RegisteredAgent,
   type UnreadableEntry,
 } from "./in-flight-registry.ts";
+import { processLives, processStartOf } from "./process-identity.ts";
 import {
   inFlightRegistryOf,
-  isErrnoException,
   readFileIfPresent,
   secondsSinceModified,
   sleepSync,
@@ -46,7 +46,6 @@ const DELEGATION_NEEDS_ATTENTION_EXIT = 3;
 const POSITIVE_INTEGER = /^[1-9]\d*$/;
 const WATCHDOG_RECORD = /^([1-9]\d*):(\d*)$/;
 const HEARTBEAT_MISSED_POLLS = 3;
-const START_TIME_FIELD_AFTER_COMMAND = 19;
 const ALL_ENDED: WatchEnd = { exitCode: 0, lines: ["all delegations ended"] };
 
 export function watchInFlight(stateFile: string, sessionId: string): WatchEnd {
@@ -166,26 +165,8 @@ function recordedWatchdog(pidFile: string): WatchdogRecord | undefined {
   return { pid: Number(recorded[1]), start: recorded[2] as string };
 }
 
-function processLives(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (isErrnoException(error) && error.code === "EPERM") return true;
-    if (isErrnoException(error) && error.code === "ESRCH") return false;
-    throw error;
-  }
-}
-
 function heartbeatFresh(pidFile: string): boolean {
   const silentSeconds = secondsSinceModified(pidFile);
   const toleratedSeconds = (watchLimitsFrom(process.env).pollMs * HEARTBEAT_MISSED_POLLS) / 1000;
   return silentSeconds !== undefined && silentSeconds < toleratedSeconds;
-}
-
-function processStartOf(pid: number): string | undefined {
-  const stat = readFileIfPresent(`/proc/${pid}/stat`);
-  if (stat === undefined) return undefined;
-  const fieldsAfterCommand = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  return fieldsAfterCommand[START_TIME_FIELD_AFTER_COMMAND];
 }

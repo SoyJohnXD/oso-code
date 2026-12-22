@@ -2099,6 +2099,25 @@ function namesAVerifyCheck(blockText) {
   return VERIFY_CHECK_TOKENS.some((token) => lowered.includes(token.toLowerCase()));
 }
 
+// core/src/state/process-identity.ts
+var START_TIME_FIELD_AFTER_COMMAND = 19;
+function processLives(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (isErrnoException(error) && error.code === "EPERM") return true;
+    if (isErrnoException(error) && error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+function processStartOf(pid) {
+  const stat = readFileIfPresent(`/proc/${pid}/stat`);
+  if (stat === void 0) return void 0;
+  const fieldsAfterCommand = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  return fieldsAfterCommand[START_TIME_FIELD_AFTER_COMMAND];
+}
+
 // core/src/verdict/record.ts
 import { appendFileSync as appendFileSync3, mkdirSync as mkdirSync4 } from "node:fs";
 import path4 from "node:path";
@@ -2424,7 +2443,6 @@ var WATCHDOG_LIMITS = { silenceMs: SILENCE_LIMIT_MS, longRunningMs: LONG_RUNNING
 var POSITIVE_INTEGER = /^[1-9]\d*$/;
 var WATCHDOG_RECORD = /^([1-9]\d*):(\d*)$/;
 var HEARTBEAT_MISSED_POLLS = 3;
-var START_TIME_FIELD_AFTER_COMMAND = 19;
 function watchdogAlive(stateFile, sessionId, startOf = processStartOf) {
   const pidFile = watchPidFileOf(stateFile, sessionId);
   const watchdog = recordedWatchdog(pidFile);
@@ -2462,26 +2480,10 @@ function recordedWatchdog(pidFile) {
   if (recorded === null) return void 0;
   return { pid: Number(recorded[1]), start: recorded[2] };
 }
-function processLives(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (isErrnoException(error) && error.code === "EPERM") return true;
-    if (isErrnoException(error) && error.code === "ESRCH") return false;
-    throw error;
-  }
-}
 function heartbeatFresh(pidFile) {
   const silentSeconds = secondsSinceModified(pidFile);
   const toleratedSeconds = watchLimitsFrom(process.env).pollMs * HEARTBEAT_MISSED_POLLS / 1e3;
   return silentSeconds !== void 0 && silentSeconds < toleratedSeconds;
-}
-function processStartOf(pid) {
-  const stat = readFileIfPresent(`/proc/${pid}/stat`);
-  if (stat === void 0) return void 0;
-  const fieldsAfterCommand = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  return fieldsAfterCommand[START_TIME_FIELD_AFTER_COMMAND];
 }
 
 // core/src/gates/delegation.ts
