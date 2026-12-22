@@ -220,11 +220,11 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "the final reviewer reads the recorded result of the full checks, and runs them only in a first round that has none",
+    contract: "the final reviewer reads the recorded result of the full checks, and runs them only without a plan",
     targets: [
       {
         files: [DEBT_SWEEP, "opencode/skills/oso-debt-sweep/SKILL.md"],
-        tokens: ["the `full bar` line of `oso-state report`", "when there is no plan or the line says anything else", "In a confirming round never run them whole"],
+        tokens: ["the `full bar` line of `oso-state report`", "With a plan, never run them whole: the caller does, once, on the final files", "With no plan, run them yourself in a first round only"],
       },
     ],
   },
@@ -273,11 +273,20 @@ export const ROWS: readonly Row[] = [
           "``Close-only: `npm test` ``",
           "what many places use, like a global style",
           "``Full bar: `npm run lint`; `npm test` ``",
-          "unless `oso-state report` says the full bar passed on the current files",
+          "not at all when `oso-state report` says the full bar passed on the current files",
+          "run alone the test that failed, not its whole suite",
           "Never repeat a red check on unchanged code hoping it passes",
           "Heavy commands run one after another",
         ],
       },
+    ],
+  },
+  {
+    contract: "a long check is announced at its start, its status comes from the report, a red one is told by cause, and only the orchestrator runs the whole suite",
+    targets: [
+      { files: [REPORTING], tokens: ["A long check names what runs and how long it took last time", "answer from `oso-state report`, never from memory", "when it ends red, say each distinct cause"] },
+      { files: contractFiles("oso-applier"), tokens: ["except a command that tests the whole system, which only the orchestrator runs"] },
+      { files: PLAN_FLOWS, tokens: ["when the host cuts the wait, read `oso-state report` and, while it runs, follow again"] },
     ],
   },
   {
@@ -409,12 +418,15 @@ export const ROWS: readonly Row[] = [
     ],
   },
   {
-    contract: "plan closes with the full bar once, a final review it never runs itself, every finding fixed or pending-operator, green last and oso-state close",
+    contract: "plan closes with a final review it never runs itself, every finding fixed or pending-operator, then the full bar once on the final files, and oso-state close",
     targets: [
       {
         files: PLAN_FLOWS,
         tokens: [
           "`oso-state set mode=plan active_slice=close verify_green=false`",
+          "The full bar waits for step 7, since any fix voids it",
+          "the one full run. `oso-state verify --follow` runs the plan's `Full bar:` line on the final files",
+          "you run it, never the judge or the applier",
           "Reviewing the change yourself in this conversation does not count.",
           "`oso-state close` does not run until that judge has returned its two verdicts",
           "You never dismiss a finding",

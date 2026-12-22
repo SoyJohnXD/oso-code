@@ -16,7 +16,7 @@ An unattended run journals each of these as it happens; **On screen** says what 
 ## On screen
 
 - oso itself tells the operator each step's title, its close and the start of the final review, once. Never announce or repeat them.
-- Inside a step, write one short natural phrase when the activity changes — writing, running checks, fixing, reviewing — and nothing more until it changes again. A long check names what runs. «Corriendo las pruebas del pago» sets the tone, never the words.
+- Inside a step, write one short natural phrase when the activity changes — writing, running checks, fixing, reviewing — and nothing more until it changes again. A long check names what runs and how long it took last time; asked how it goes, answer from `oso-state report`, never from memory; when it ends red, say each distinct cause. «Corriendo las pruebas del pago» sets the tone, never the words.
 - The screen says «paso», never slice, and never who writes or on which model: `oso-state report` answers that.
 
 ## Length

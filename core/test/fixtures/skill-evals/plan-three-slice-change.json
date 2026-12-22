@@ -73,10 +73,10 @@
       ]
     },
     {
-      "behavior": "Closes with the full bar once, a final review judged in a fresh context, every finding fixed, green last, the commit and oso-state close",
+      "behavior": "Closes with a final review judged in a fresh context, every finding fixed, then the full bar once on the final files, the commit and oso-state close",
       "anchors": [
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "## 8\\. Close" },
-        { "file": "plugin/skills/plan/SKILL.md", "pattern": "\\*\\*The full bar, once\\*\\*" },
+        { "file": "plugin/skills/plan/SKILL.md", "pattern": "the one full run\\. `oso-state verify --follow`" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "invoke the debt-sweep judge in its own fresh context" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Reviewing the change yourself in this conversation does not count" },
         { "file": "plugin/skills/plan/SKILL.md", "pattern": "Debt Sweep: clean" },

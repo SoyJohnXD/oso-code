@@ -35,7 +35,7 @@ A piece that needs a file outside the files it owns stops that part and edits no
 
 ## When you finish
 
-Go through the rubric's **Before handing over**, on a slice and on every fix, then run the slice's verify criteria yourself once — a cheap self-check, never the official verdict: the orchestrator's receipt judges the slice after you. Then return:
+Go through the rubric's **Before handing over**, on a slice and on every fix, then run the slice's verify criteria yourself once, except a command that tests the whole system, which only the orchestrator runs: `self_check` names it as left to the receipt. This is a cheap self-check, never the official verdict: the orchestrator's receipt judges the slice after you. Then return:
 
 ```
 status: done

@@ -15,7 +15,7 @@ const PHASES: readonly (readonly [string, readonly Entry[]])[] = [
 const PLAN_STEPS: readonly (readonly [number, readonly Entry[]])[] = [
   [6, [[1, "publish the plan"], [2, "save the plan"], [3, "update the index"], [4, "initialize the state"]]],
   [7, [[1, "arm"], [2, "build"], [3, "verify"], [4, "commit"], [5, "close the slice"]]],
-  [8, [[1, "the full bar, once"], [2, "what execution recorded"], [3, "the final review"], [4, "fix"], [5, "design audit"], [6, "records"], [7, "green, last"], [8, "commit"], [9, "close the state, last"]]],
+  [8, [[1, "open the close"], [2, "what execution recorded"], [3, "the final review"], [4, "fix"], [5, "design audit"], [6, "records"], [7, "green, last"], [8, "commit"], [9, "close the state, last"]]],
 ];
 
 const readSkill: SkillText = (flow) => readTrackedText(wrapperOf(flow)).text;
